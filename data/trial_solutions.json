@@ -447,10 +447,10 @@
      "Phanpy"
     ],
     "lead": "Buneary",
-    "odds": 0.83,
-    "guaranteed": false,
+    "odds": 1,
+    "guaranteed": true,
     "turns": 12,
-    "branches": 12,
+    "branches": 44,
     "play": {
      "turns": [
       {
