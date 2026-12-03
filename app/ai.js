@@ -89,9 +89,13 @@
       else if (HEAL_EFFECTS.has(e)) healing = true;
       if (cls) break;
       if (mm.cat !== 'X') attack++;
-      if (BOOST_EFFECTS.has(e)) boosting = true;
+      // Radical Red also counts the attacks that raise Attack (effect 139: Power-Up Punch, Metal Claw, Meteor Mash) as
+      // boosting moves, not the other stat-raising attacks; checked against the game's own AI (tools/game_ai.py)
+      if (BOOST_EFFECTS.has(e) || e === 139) boosting = true;
       else if (e === 112) {
-        if ((n === 'Stealth Rock' && !foeHz.sr) || (n === 'Toxic Spikes' && foeHz.tspikes < 2) || (n === 'Sticky Web' && !foeHz.web) || (n === 'Spikes' && foeHz.spikes < 3)) hazards++;
+        // EFFECT_SPIKES: anything but Stealth Rock, Toxic Spikes and Sticky Web counts as Spikes, so Stone Axe and
+        // Ceaseless Edge (this effect in Radical Red) make it a hazard setter
+        if (n === 'Stealth Rock' ? !foeHz.sr : n === 'Toxic Spikes' ? foeHz.tspikes < 2 : n === 'Sticky Web' ? !foeHz.web : foeHz.spikes < 3) hazards++;
       } else if (mm.cat === 'X') status++;
     }
     void healing;
@@ -103,7 +107,8 @@
     if (attack >= 2 && (boosting || status > 0 || phazing)) return boosting ? 'setup' : 'status';
     return 'stall';
   }
-  const isDamager = c => c === 'kill' || c === 'setup' || c === 'status';
+  // IsClassDamager: the sweepers, the doubles attackers and a sweeper that sets up screens
+  const isDamager = c => c === 'kill' || c === 'setup' || c === 'status' || c === 'setupScreens' || c === 'dAllOut' || c === 'dSetup' || c === 'dTRattack';
   const isScreener = c => c === 'screens' || c === 'setupScreens';
 
   /** End-of-turn damage a Pokemon takes (poison, burn, Leech Seed, sandstorm), net of Leftovers. */
@@ -139,9 +144,11 @@
       return sp;
     };
     let zSet = null;   // moves the AI would turn into Z-Moves this turn
-    function dmg(from, to, id) {
+    // pct: the AI's damage for a Pokemon on the bench (AI_CalcPartyDmg, AI_CalcMonDefDmg) is its top roll x 96%,
+    // "more idealistic" than the 93% it takes between the two on the field
+    function dmg(from, to, id, pct) {
       const z = !!(zSet && from === me && zSet.has(id));
-      const k = from.key + '>' + to.key + ':' + id + (z ? 'Z' : '');
+      const k = from.key + '>' + to.key + ':' + id + (z ? 'Z' : '') + (pct ? '@' + pct : '');
       let v = cache.get(k);
       if (v != null) return v;
       const mm = meta(id);
@@ -149,7 +156,7 @@
       if (mm.cat !== 'X' && to && !to.fainted) {
         const hits = z ? 0 : mm.multihit ? (from.ability === 'Skill Link' ? mm.multihit[1] : 3) : 0;
         const rr = E.rawRolls(specOf(from), specOf(to), id, Object.assign({ hits, crit: mm.alwaysCrit && !z, z }, fieldOpts(st, to.side)));
-        if (rr && rr.rolls && rr.rolls.length && rr.eff !== 0) v = rr.rolls[Math.min(8, rr.rolls.length - 1)];
+        if (rr && rr.rolls && rr.rolls.length && rr.eff !== 0) v = pct ? Math.floor(rr.rolls[rr.rolls.length - 1] * pct / 100) : rr.rolls[Math.min(8, rr.rolls.length - 1)];
       }
       cache.set(k, v);
       return v;
@@ -283,7 +290,7 @@
   function statusBonus(c, boost) {
     switch (c.cls) {
       case 'kill': return 0;
-      case 'setup': return c.foeCan2HKOMe ? 0 : 3;
+      case 'setup': return c.foeCan2HKOMe ? 0 : 3 + boost;   // Radical Red adds the boost here (the public engine source: a flat 3)
       case 'status': return 4 + boost;
       case 'stall': return 3 + boost;
       case 'baton': return boost >= 3 ? 1 : 0;
@@ -476,11 +483,14 @@
   function negatives(c, id) {
     const { st, me, foe } = c, mm = meta(id), n = mm.name, e = mm.eff;
     const mold = MOLD.has(me.ability);
+    // Radical Red rules out a Ground-type move, status ones included, against a Flying-type foe (score 0); against
+    // Levitate it's the usual no-effect cut below. Found by running the game's AI in an emulator (tools/game_ai.py)
+    if (mm.type === 'Ground' && hasType(foe, 'Flying') && n !== 'Thousand Arrows' && !st.gravity && itemName(foe) !== 'Iron Ball' && !foe.smackedDown && !foe.roosted) return -100;
     if (mm.cat !== 'X') {
       if (e === 148 && futurePending(st, foe)) return -10;   // a future attack is already coming there
       if (e === 168 && !bench(st, me.side).length) return -10;   // Final Gambit, the Memento effect: no one to come in after
       if (!mold && ABSORBS[foe.ability] === mm.type && !(foe.ability === 'Levitate')) return -20;
-      if (c.dmg(me, foe, id) === 0 && !(mm.power <= 1)) return -10;   // no effect (type immunity, Levitate, Wonder Guard)
+      if (c.dmg(me, foe, id) === 0 && !(mm.power <= 1)) return -15;   // no effect (type immunity, Levitate, Wonder Guard): AI_STANDARD_DAMAGE
       if (mm.power <= 1 && E.typeEff(mm.type, foe.types) === 0 && me.ability !== 'Scrappy') return -10;   // fixed damage into an immunity
       if (e === 8 && foe.status !== 'slp' && foe.ability !== 'Comatose') return -10;
       // moves that would fail (the engine's own checks: EFFECT_POLTERGEIST, EFFECT_LAST_RESORT, EFFECT_RECYCLE for Belch,
@@ -675,7 +685,7 @@
       const wantPhys = e === 65 && n !== 'Aurora Veil';
       const useful = n === 'Aurora Veil' || c.foe.moves.some(x => meta(x).cat === (wantPhys ? 'P' : 'S'));
       if (useful) add(isScreener(cls) ? (n === 'Aurora Veil' ? 8 : 7) : statusBonus(c, 2), 'screen');
-    } else if (e === 127 && ['U-turn', 'Volt Switch', 'Flip Turn', 'Parting Shot'].includes(n)) {
+    } else if ((e === 127 && ['U-turn', 'Volt Switch', 'Flip Turn', 'Parting Shot'].includes(n)) || e === 153) {   // EFFECT_TELEPORT goes to the same PIVOT_CHECK in trainer battles
       const p = shouldPivot(c, id);
       if (p === 'now') add(9, 'pivot out (wants to switch)');
       else if (p === 'pivot') add(PIVOT_BONUS[cls] || 3, 'pivot');
@@ -705,6 +715,10 @@
       if (!foe.confused && foe.ability !== 'Own Tempo') add(statusBonus(c, e === 49 ? 1 : 1), 'confusion');
     } else if (e === 228 && n === 'Trick Room') {
       if (!st.trickRoom && c.meSpe < c.foeSpe) add(statusBonus(c, 3), 'Trick Room');
+    } else if (e === 239 && n === 'Lucky Chant') {
+      add(statusBonus(c, 1), 'Lucky Chant');   // EFFECT_TEAM_EFFECTS in singles
+    } else if (n === 'Charge' && usable(me, st).some(x => meta(x).cat !== 'X' && meta(x).type === 'Electric' && c.dmg(me, foe, x) > 0)) {
+      add(statusBonus(c, 2), 'Charge (powers up its Electric attack)');   // EFFECT_CHARGE
     } else if (e === 239 && n === 'Tailwind') {
       if (!st[me.side].tailwind && c.meSpe <= c.foeSpe && c.meSpe * 2 > c.foeSpe) add(statusBonus(c, 3), 'Tailwind');
     } else if ([136, 137, 115, 164].includes(e)) {
@@ -831,30 +845,18 @@
   function scoreMoves(c, explain) {
     const { me, st } = c;
     const list = usable(me, st);
-    const basic = basicAI(me);
     return list.map(id => {
       const why = explain ? [] : null;
       let v = 100 + negatives(c, id);
       if (why && v !== 100) why.push(`${v - 100} ${v <= 80 ? 'absorbed or immune' : 'would fail or backfire'}`);
-      v = basic ? tryToKill(c, id, v, why) : positives(c, id, v, why);
+      v = positives(c, id, v, why);
       return { id, score: v, why };
     });
   }
-  /** The trainer's AI flags (gTrainers[id].aiFlags): 7 runs AIScript_Negatives, the semi-smart script and
-   *  AIScript_Positives; 1 only AIScript_Negatives. 56 of the bosses have 1 (Bugsy's second team, Cale, Ali, Ethan, the
-   *  Route 13, 16 and 18 trainers...). Unknown (the player's side, tests): the smart AI. */
-  const basicAI = m => !!(m && m.spec && m.spec.ai === 1);
-  /** AI flags 1 (ai_negatives.c, AI_TRY_TO_KILL_RATE 50): on half of the turns (gRandomTurnNumber) a damaging move that
-   *  knocks the foe out going first, with the best accuracy, gets +7, else its strongest move +2; on the other half every
-   *  move that isn't bad scores the same and it picks one at random. The expected dice take the knockout turn, its
-   *  likeliest pick (half the time, plus its share of the random half). */
-  function tryToKill(c, id, v, why) {
-    if (c.killTurn === undefined) c.killTurn = c.rng.expected ? true : c.rng() < 0.5;
-    if (!c.killTurn || meta(id).cat === 'X' || !(meta(id).power > 0)) return v;
-    if (koBestAccuracy(c, id, true)) { if (why) why.push('+7 knocks out first (half the turns)'); return v + 7; }
-    if (id === c.myStrongest) { if (why) why.push('+2 strongest move (half the turns)'); return v + 2; }
-    return v;
-  }
+  // Every trainer runs AI flags 7 (AIScript_Negatives, the semi-smart script and AIScript_Positives): Radical Red's
+  // GetAIFlags (0x090C77B0) returns 7 for any battle with BATTLE_TYPE_TRAINER before it would read the trainer table's
+  // aiFlags, so the table's 1s (Reli, Bugsy's second team, Ethan, the trial trainers...) never apply. Checked by running
+  // the game's own AI in an emulator (tools/game_ai.py).
 
   // ---------------- switching ----------------
   /** CalcMostSuitableMonToSwitchInto: score every Pokemon that could come in against the current foe. */
@@ -871,7 +873,7 @@
       const mSpe = speed(st, m), fSpe = speed(st, foe);
       if (st.trickRoom ? mSpe <= fSpe : mSpe >= fSpe) { score += SW.OUTSPEEDS; flags |= F.OUTSPEEDS; }
       const myAtk = m.moves.filter(id => meta(id).cat !== 'X');
-      const koMoves = myAtk.filter(id => ctx.dmg(m, foe, id) >= foe.hp && !(foe.hp === foe.maxHp && (foe.ability === 'Sturdy' || itemName(foe) === 'Focus Sash') && !meta(id).multihit));
+      const koMoves = myAtk.filter(id => ctx.dmg(m, foe, id, 96) >= foe.hp && !(foe.hp === foe.maxHp && (foe.ability === 'Sturdy' || itemName(foe) === 'Focus Sash') && !meta(id).multihit));
       if (koMoves.length) {
         score += SW.KO; flags |= F.KO;
         if (MOXIE.has(m.ability) || TRAPPERS.has(m.ability)) { score += SW.REVENGE; flags |= F.REVENGE; }
@@ -883,14 +885,14 @@
         if (!myAtk.length && !m.moves.length) { out.push({ i, m, score: -1, flags }); return; }
         const hz = st[side].hazards;
         if (m.moves.some(id => meta(id).eff === 129 || meta(id).name === 'Defog') && (hz.sr || hz.spikes || hz.tspikes || hz.web) && alive(st, side).length >= 2) { score += SW.HAZARDS; flags |= F.HAZARDS; }
-        if (myAtk.some(id => ctx.dmg(m, foe, id) >= foe.hp / 2)) { score += SW.TWO_HKO; flags |= F.TWO_HKO; }
+        if (myAtk.some(id => ctx.dmg(m, foe, id, 96) >= foe.hp / 2)) { score += SW.TWO_HKO; flags |= F.TWO_HKO; }
       }
       // defensive check against each of the foe's attacks (priority moves first)
       const hpIn = Math.max(0, m.hp - entry);
       const foeAtk = usable(foe, st).filter(id => meta(id).cat !== 'X').sort((a, b) => priorityOf(st, foe, b) - priorityOf(st, foe, a));
       let faints = false, weak = false, normal = 0;
       for (const id of foeAtk) {
-        let first = ctx.dmg(foe, m, id), others = first;
+        let first = ctx.dmg(foe, m, id, 96), others = first;
         if (m.disguise) first = 0;
         else if (first >= hpIn) {
           faints = true;
@@ -951,7 +953,7 @@
     if (cand.flags & F.RESIST_ALL) return true;
     if (meta(p).eff === 237) return true;
     const m = cand.m;
-    const d = (m.disguise ? Math.floor(m.maxHp / 8) : c.dmg(foe, m, p)) + hazardDamage(st, m.side, m);
+    const d = (m.disguise ? Math.floor(m.maxHp / 8) : c.dmg(foe, m, p, 96)) + hazardDamage(st, m.side, m);
     if (d >= m.hp) return false;
     if (d * 2 < m.hp) return true;
     return d * 2 >= m.maxHp && m.moves.some(id => HEAL_EFFECTS.has(meta(id).eff)) && speed(st, m) > speed(st, foe);
@@ -1009,7 +1011,7 @@
     const p = c.predicted;
     if (!p || meta(p).cat === 'X' || meta(p).eff === 237) return true;
     const m = cand.m;
-    const d = (m.disguise ? Math.floor(m.maxHp / 8) : c.dmg(c.foe, m, p)) + hazardDamage(c.st, m.side, m);
+    const d = (m.disguise ? Math.floor(m.maxHp / 8) : c.dmg(c.foe, m, p, 96)) + hazardDamage(c.st, m.side, m);
     return d < m.hp;
   }
   /** PredictedMoveKOsSelfDueToContact: the expected move makes contact and the switch-in's Rough Skin, Iron Barbs or
@@ -1066,6 +1068,10 @@
     if (!canSwitch(st, me)) return null;
     if (['Shadow Tag', 'Arena Trap'].includes(foe.ability) && !hasType(me, 'Ghost') && (foe.ability !== 'Arena Trap' || grounded(me))) return null;
     if (foe.ability === 'Magnet Pull' && hasType(me, 'Steel')) return null;
+    // Radical Red's ShouldSwitch (0x090D824C) gives up on every check below a quarter of the time, right after the
+    // trapping checks: if (AIRandom() % 4 == 0) return FALSE. The public engine source doesn't have this; the game's
+    // own code, run in an emulator, does (tools/game_ai.py)
+    if (coin(c.rng, 0.25)) return null;
     const cooldown = (me.swCooldown || 0) > 0;   // just switched in (the engine's switchingCooldown, kept by the simulator)
     const ranked = c.ranked || (c.ranked = switchScores(st, side, c));
     if (!ranked.length) return null;
@@ -1133,15 +1139,12 @@
         if (r && !(r.m.status === 'slp' && (r.m.sleep || 0) > 1) && wontDoTooMuch(c, r)) return { to: r.i, why: 'asleep' };
       }
     }
-    // the next three need the smart AI (aiFlags > AI_SCRIPT_CHECK_BAD_MOVE): a trainer with flags 1 never switches to
-    // shake off damage, to dodge a knockout or to save a sweeper
-    const smart = !basicAI(me);
     // taking heavy end-of-turn damage (bad poison, Leech Seed)
-    if (smart && !cooldown && ((me.status === 'tox' && (me.toxic || 0) >= 2) || me.seeded) && me.hp > me.maxHp / 3) {
+    if (!cooldown && ((me.status === 'tox' && (me.toxic || 0) >= 2) || me.seeded) && me.hp > me.maxHp / 3) {
       for (const r of ranked.slice(0, 2)) if (r.flags & (F.WALLS | F.RESIST_ALL) && wontDoTooMuch(c, r)) return { to: r.i, why: 'shake off end-of-turn damage' };
     }
     // would be knocked out before moving
-    if (smart && !cooldown && !me.destinyBond && p && meta(p).cat !== 'X' && !(me.status === 'par' && me.hp < me.maxHp / 3 && !['Quick Feet', 'Natural Cure'].includes(me.ability))) {
+    if (!cooldown && !me.destinyBond && p && meta(p).cat !== 'X' && !(me.status === 'par' && me.hp < me.maxHp / 3 && !['Quick Feet', 'Natural Cure'].includes(me.ability))) {
       const aiFirst = c.myStrongest && c.firstVs(me, foe, c.myStrongest, p);
       if (!aiFirst && c.foeKOsMe && hazardDamage(st, side, me) < me.maxHp / 3 && (me.hp > me.maxHp / 5 || ranked[0].score >= SW.MAX)) {
         for (const r of ranked) {
@@ -1166,7 +1169,7 @@
       }
     }
     // a damager that can't knock the foe out now: save it for later and bring in something better (ShouldSaveSweeperForLater)
-    const save = smart ? saveSweeper(c, ranked, cooldown) : null;
+    const save = saveSweeper(c, ranked, cooldown);
     if (save) return save;
     return null;
   }
@@ -1213,6 +1216,15 @@
     }
     return bestResist(c, ranked, willPivot, true, 'save it for later');
   }
+  /** What the switch check worked with: the predictions, the knockout checks and the switch-in scores. */
+  function debugView(c) {
+    const ranked = c.ranked || switchScores(c.st, c.side, c);
+    return { predicted: c.predicted, predSwitch: c.predSwitch, myStrongest: c.myStrongest, foeStrongest: c.foeStrongest,
+      iCanKO: c.iCanKO, iCan2HKO: c.iCan2HKO, foeKOsMe: c.foeKOsMe, foeCanKOMe: c.foeCanKOMe, foeCan2HKOMe: c.foeCan2HKOMe,
+      cls: c.cls, ranked: ranked.map(r => ({ i: r.i, score: r.score, flags: r.flags, hp: r.m.hp,
+        hits: usable(c.foe, c.st).filter(id => meta(id).cat !== 'X').map(id => [id, c.dmg(c.foe, r.m, id)]),
+        mine: r.m.moves.filter(id => meta(id).cat !== 'X').map(id => [id, c.dmg(r.m, c.foe, id)]) })) };
+  }
   /** CanHealFirstToPreventKnockOut: a healing move (or Protect against the expected move) that goes first and keeps it
    *  out of knockout range. */
   function canHealFirst(c) {
@@ -1228,7 +1240,10 @@
     }
     return false;
   }
-  /** OffensiveSetupMoveInMoveset: a move that raises its attacking stats (or evasion). */
+  /** OffensiveSetupMoveInMoveset: a status move that raises Attack, Special Attack or Evasion, or Speed by two, or Belly
+   *  Drum. The engine's test for attacks that raise a stat or lower the foe's defenses is backwards (it counts one only
+   *  when an ability blocks it), and the game behaves that way: a Snubbull with Power-Up Punch still steps aside
+   *  (checked in tools/game_ai.py), so those are left out here. */
   const offensiveSetup = c => usable(c.me, c.st).some(id => {
     const mm = meta(id), b = H.SETUP[mm.name] || H.EFFECT_BOOST[mm.eff];
     return mm.cat === 'X' && b && (b.atk > 0 || b.spa > 0 || b.eva > 0 || b.spe > 1);
@@ -1288,14 +1303,16 @@
         const me = act(st, side);
         const forced = usable(me, st);
         if (me.charging || (me.rampage && me.lock) || me.recharge) return { type: 'move', id: forced[0] };
+        let dbg = null;
         const c = context(st, side, rng);
         const sw = o.noSwitch ? null : shouldSwitch(c);      // noSwitch: trainers that never switch by choice (the puzzle battles)
+        if (explain === 'debug') dbg = debugView(c);            // the inputs to its decisions, for tools/ai_compare.js
         if (sw) {
           // ConfirmAISwitch with a fast pivot: it U-turns (or Volt Switches...) to that Pokemon instead (PIVOT_IMMEDIATELY)
           if (sw.pivot) { c.goodToPivot = true; c.pivotTarget = sw.to; if (!peek) st[side].pivotTo = { to: sw.to, turn: st.turn, foe: c.foe.key }; }
           else {
             if (!peek && /absorbs/.test(sw.why)) st[side].team[sw.to].absorbCooldown = true;
-            return { type: 'switch', to: sw.to, why: sw.why };
+            return { type: 'switch', to: sw.to, why: sw.why, dbg };
           }
         }
         // scores computed during the switch check are reused unless the pivot decision changed them
@@ -1308,6 +1325,7 @@
         const res = { type: 'move', id: pick.id, z: !!(c.zSet && c.zSet.has(pick.id)) };
         if (c.goodToPivot && meta(pick.id).eff === 127) res.pivotTo = c.pivotTarget;   // who it means to bring in
         if (explain || o.explain) { res.scores = scores; res.style = c.cls; res.ties = best.length; }
+        if (dbg) res.dbg = dbg;
         return res;
       },
       /** Doubles: both slots, the first slot first so the second knows which foe its partner is knocking out. */

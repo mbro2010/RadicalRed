@@ -16,7 +16,7 @@
     keep = keep || {};
     return { beaten: [], tms: [], enc: {}, dupes: keep.dupes !== false, checks: [], tutors: !!keep.tutors, no, started: null, starter: null,
       aiChecks: keep.aiChecks || null, bag: [], skipped: [], passed: [], variants: {}, postgame: false, care: !!keep.care, tr: {}, at: null,
-      mode: keep.mode === 'normal' ? 'normal' : 'hardcore' };
+      mode: keep.mode === 'normal' ? 'normal' : 'hardcore', prep: keep.prep != null ? keep.prep : null };
   }
   let SPR = null;   // sprite index (sprites/index.json); without it the page simply shows no sprites
   const S = {
@@ -94,7 +94,7 @@
   function syncMode() {
     const mode = modeNow(), key = mode + (S.run && S.run.postgame ? '+' : '');
     if (!D || appliedMode === key) return;
-    if (appliedMode && appliedMode.replace('+', '') !== mode) S.live = null;   // a battle set up for the other difficulty
+    if (appliedMode && appliedMode.replace('+', '') !== mode && S.live) dropLive('ended');   // a battle set up for the other difficulty
     appliedMode = key;
     E.setMode(mode, !!(S.run && S.run.postgame));
     const caps = D.caps[mode];
@@ -144,7 +144,8 @@
       no: run.no || (histLen + 1), started: run.started || null, starter: run.starter || null, aiChecks: run.aiChecks || null, bag: Array.isArray(run.bag) ? run.bag.slice() : [],
       skipped: Array.isArray(run.skipped) ? run.skipped.slice() : [], passed: Array.isArray(run.passed) ? run.passed.slice() : [],
       variants: run.variants && typeof run.variants === 'object' ? Object.assign({}, run.variants) : {}, postgame: !!run.postgame, care: run.care != null ? !!run.care : run.anyItems !== false,
-      tr: run.tr && typeof run.tr === 'object' ? Object.assign({}, run.tr) : {}, at: run.at || null, mode: run.mode === 'normal' ? 'normal' : 'hardcore' };
+      tr: run.tr && typeof run.tr === 'object' ? Object.assign({}, run.tr) : {}, at: run.at || null, mode: run.mode === 'normal' ? 'normal' : 'hardcore',
+      prep: Number.isInteger(run.prep) ? run.prep : null };
   }
   const store = {
     mode: 'loading', ready: false, col: null, unsub: null, timer: null, note: '',
@@ -249,12 +250,35 @@
       if (this.mode === 'db') { try { await this.drop(key); } catch (e) { flash('Couldn’t delete (' + e.code + ').'); } }
       else this.saveLocal();
     },
+    /** The battle logs: a folder of their own under your account (logs/fights), so the page doesn't load them on every
+     *  visit. One document per live battle, rewritten after each turn you report; one write at a time. */
+    fq: Promise.resolve(), fightNote: false,
+    fightsCol() { return this.col.doc('logs').collection('fights'); },
+    saveFight(doc) {
+      if (S.example) return this.fq;
+      if (this.mode !== 'db') {
+        try { const k = LS_KEY + ':fights', all = JSON.parse(localStorage.getItem(k) || '[]').filter(d => d.key !== doc.key); all.push(doc); localStorage.setItem(k, JSON.stringify(all.slice(-25))); } catch (e) { /* storage blocked */ }
+        return this.fq;
+      }
+      const body = plain(doc);
+      this.fq = this.fq.then(() => this.fightsCol().doc(doc.key).set(body)).catch(e => {
+        if (!this.fightNote) { this.fightNote = true; flash('Couldn’t save this battle’s log (' + ((e && e.code) || 'error') + ').'); }
+      });
+      return this.fq;
+    },
+    /** Your saved battle logs, newest first. */
+    async loadFights() {
+      if (this.mode !== 'db') { try { return JSON.parse(localStorage.getItem(LS_KEY + ':fights') || '[]').reverse(); } catch (e) { return []; } }
+      const snap = await this.fightsCol().orderBy('started', 'desc').limit(100).get();
+      return snap.docs.map(d => Object.assign(plain(d.data()), { key: d.id }));
+    },
     async saveRun() {
       if (S.example) return;
       if (!S.run.started && S.roster.length) S.run.started = Math.min(...S.roster.map(m => m.ord || Date.now()));
       if (this.mode === 'db') { try { await this.put('run', plain({ beaten: S.run.beaten, tms: S.run.tms || [], enc: S.run.enc || {}, dupes: S.run.dupes !== false, checks: (S.run.checks || []).slice(-50), tutors: !!S.run.tutors, aiChecks: S.run.aiChecks || null, bag: S.run.bag || [],
         no: S.run.no || 1, started: S.run.started || null, starter: S.run.starter || null,
-        skipped: S.run.skipped || [], passed: S.run.passed || [], variants: S.run.variants || {}, postgame: !!S.run.postgame, care: !!S.run.care, tr: S.run.tr || {}, at: S.run.at || null, mode: modeNow() })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
+        skipped: S.run.skipped || [], passed: S.run.passed || [], variants: S.run.variants || {}, postgame: !!S.run.postgame, care: !!S.run.care, tr: S.run.tr || {}, at: S.run.at || null, mode: modeNow(),
+        prep: S.run.prep != null ? S.run.prep : null })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
       else this.saveLocal();
     },
   };
@@ -1312,17 +1336,20 @@
     if (!roster.length) {
       html += `<div class="empty">Add your Pokémon (Menu → Pokémon) and the Coach will plan this fight.<button class="btn" id="plan-ex">Try an example team</button></div>`;
       html += `<section class="section"><h2>Their team</h2>${D.bosses[bi].party.map((_, j) => `<div class="card">${theirSetHTML(E.bossTeam(bi, b.cap)[j])}</div>`).join('')}</section>`;
-      html += howTheyFightHTML(bi, true);
-      main.innerHTML = html; wirePlan(); return;
+      html += howTheyFightHTML(bi, true) + prepHTML(bi, true);
+      S.prepOpen = null;
+      main.innerHTML = html; wirePlan(); wirePrep(); return;
     }
     main.innerHTML = html + '<div class="empty">Working out every matchup…</div>';
     wirePlan();
     setTimeout(() => {
       if (S.screen !== 'fight' || S.planBoss !== bi) return;   // you moved on meanwhile
       const P = matchups();
-      main.innerHTML = html + howTheyFightHTML(bi) + battlePlanHTML(planKey()) + theaterHTML() + planExtrasHTML(P, false)
+      main.innerHTML = html + howTheyFightHTML(bi) + prepHTML(bi, S.prepOpen === bi) + battlePlanHTML(planKey()) + theaterHTML() + planExtrasHTML(P, false)
         + `<section class="section" id="live"><div class="head"><h2>Play it live</h2></div>${liveBlockHTML(bi)}</section>`;
       wirePlan(P);
+      wirePrep();
+      if (S.prepOpen === bi) { S.prepOpen = null; keepInView($('#prep-card')); }
       wireTheater();
       wireLiveBlock(bi);
     }, 30);
@@ -1800,7 +1827,90 @@
     SIM.begin(st, SIM.expectedDice());
     // the opening plays on the battle screen: an empty field, then both sides send out their leads
     const intro = { p: [], a: [], pl: st.p.team.map(() => 1), al: st.a.team.map(() => 1) };
+    if (S.live) dropLive('ended');   // starting a battle ends the one before (its log is kept)
     S.live = { bi, doubles, st, step: 'choose', turns: [], checks: [], next: null, pred: null, anim: { from: intro, lines: st.log.slice(), intro: true } };
+    S.live.head = fightHead(S.live);
+  }
+  // ---------------- the battle log: every live battle, turn by turn, saved to your account ----------------
+  /** The log's header, taken when the battle starts: the run, the fight, its weather and AI, and both teams as the
+   *  Coach has them (species, level, nature, ability, item, moves, and the stats you entered). */
+  function fightHead(L) {
+    const b = D.bosses[L.bi], st = L.st, now = Date.now();
+    const team = sd => st[sd].team.map(m => {
+      const s = m.spec || {};
+      const o = { name: m.name, sp: (E.sp(s.s) || {}).n || '?', lv: s.lv, nat: (D.natures[s.nat] || {}).n || null, ab: m.ability || null,
+        it: s.it ? E.itemName(s.it) || null : null, mv: (s.mv || []).map(id => (E.mv(id) || {}).f || '?'), hp: m.maxHp };
+      if (s.iv) o.iv = s.iv.slice();
+      if (s.ev) o.ev = s.ev.slice();
+      if (s.exact) o.exact = true;
+      return o;
+    });
+    const ai = (st.a.team[0] && st.a.team[0].spec || {}).ai;
+    return { key: now + '-r' + (S.run.no || 0), v: 1, run: S.run.no || null, mode: modeNow(), fight: b.n, cls: b.cls || null, bi: L.bi, tid: b.id != null ? b.id : null,
+      route: !!b.route, cap: capNow(), doubles: !!L.doubles, wx: st.fieldWx || null, ai: ai != null ? ai : null, started: now, you: team('p'), foe: team('a') };
+  }
+  /** One reported turn: what each side did and what the Coach expected the boss to do, who moved first (if you said),
+   *  the Coach's play-by-play of it, HP afterwards (the Coach's average-roll guess and what you reported), who is out,
+   *  status and stat changes, and anything you typed. */
+  function turnRecord(L, st, nx, simHp) {
+    const hpOf = sd => sd.team.map(m => (m.fainted ? 0 : Math.round(100 * m.hp / m.maxHp)));
+    const who = (side, k) => { const m = SIM.actives(st, side)[k]; return m ? shortName(m.name) : '?'; };
+    const acts = (side, list) => (list || []).map((a, k) => who(side, k) + ': ' + actionLabel(st, side, a));
+    const t = { t: st.turn + 1, you: acts('p', L.acts.p), foe: acts('a', L.acts.a), pred: acts('a', L.pred), sim: simHp, hp: { p: hpOf(nx.p), a: hpOf(nx.a) },
+      out: { p: nx.p.slots.slice(), a: nx.a.slots.slice() }, lines: (L.prev.lines || []).map(l => l.text).filter(Boolean).slice(0, 40) };
+    const pa = L.acts.p[0], aa = L.acts.a[0];
+    if (pa && pa.first) t.first = 'p'; else if (aa && aa.first) t.first = 'a';
+    if (nx.weather) t.wx = nx.weather;
+    const status = sd => nx[sd].team.map(m => (m.fainted ? '' : m.status || ''));
+    if ([...status('p'), ...status('a')].some(Boolean)) t.status = { p: status('p'), a: status('a') };
+    const boosts = sd => SIM.actives(nx, sd).map(m => Object.entries(m.boosts || {}).filter(([, v]) => v).map(([k, v]) => k + (v > 0 ? '+' : '') + v).join(' '));
+    const bo = { p: boosts('p'), a: boosts('a') };
+    if ([...bo.p, ...bo.a].some(Boolean)) t.boosts = bo;
+    if (L.words) t.words = String(L.words).slice(0, 400);
+    return t;
+  }
+  /** Save the live battle's log: rewritten after every turn you report, and once more when the battle is left (won,
+   *  lost, or ended before the finish). */
+  function saveFightLog(L, why) {
+    if (!L || !L.head || S.example || !(L.turns || []).length) return;
+    S.fightLogs = null;   // the list on Past runs reloads next time
+    store.saveFight(fightDoc(L, why));
+  }
+  function fightDoc(L, why) {
+    const st = L.st;
+    const result = st.over ? (st.draw ? 'draw' : st.winner === 'p' ? 'won' : 'lost') : (why || 'open');
+    if (result !== 'open' && !L.endedAt) L.endedAt = Date.now();
+    const doc = Object.assign({}, L.head, { turns: L.turns, result, updated: Date.now(), ended: L.endedAt || null,
+      faints: (L.faints || []).map(f => ({ name: f.name || '', turn: f.turn || null, cause: f.cause || '' })),
+      checks: (L.checks || []).map(c => ({ t: c.turn, mon: c.mon, predicted: c.predicted, actual: c.actual, ok: !!c.ok, flagged: !!c.flagged })) });
+    return doc;
+  }
+  /** Leave the live battle, saving its log first. why: how it ended when the battle itself didn't say (won, ended). */
+  function dropLive(why) {
+    const L = S.live; S.live = null;
+    saveFightLog(L, why);
+  }
+  /** A saved battle as plain text, turn by turn. */
+  function fightText(d) {
+    const mon = m => `${m.name} Lv${m.lv}${m.nat ? ' ' + m.nat : ''}${m.it ? ' @' + m.it : ''}${m.ab ? ' (' + m.ab + ')' : ''}${m.hp ? ' ' + m.hp + ' HP' : ''}: ${(m.mv || []).join(', ')}`;
+    const out = [`${d.fight}${d.cls ? ' (' + d.cls + ')' : ''} · run #${d.run || '?'} · ${d.mode === 'normal' ? 'Normal' : 'Hardcore'} · cap ${d.cap}${d.wx ? ' · ' + d.wx + ' all battle' : ''} · ${fmtDate(d.started)}`];
+    out.push('You:', ...(d.you || []).map(m => '  ' + mon(m)), 'Them:', ...(d.foe || []).map(m => '  ' + mon(m)));
+    // who is out and their HP, plus anyone who fainted this turn
+    const hpLine = (t, prev, sd, team) => {
+      const out = t.out[sd] || [], bits = out.map(i => `${(team[i] || {}).name || '?'} ${t.hp[sd][i]}%`);
+      team.forEach((m, i) => { if (t.hp[sd][i] === 0 && !out.includes(i) && (!prev || prev[sd][i] !== 0)) bits.push(m.name + ' fainted'); });
+      return bits.join(', ');
+    };
+    let prev = null;
+    for (const t of d.turns || []) {
+      const exp = (t.pred || []).join(' / '), did = (t.foe || []).join(' / ');
+      out.push(`Turn ${t.t}${t.first ? (t.first === 'p' ? ' (you moved first)' : ' (they moved first)') : ''}: ${(t.you || []).join(' / ')}  |  ${did}${exp && exp !== did ? `  (Coach expected ${exp})` : ''}`);
+      out.push(`  after: you ${hpLine(t, prev, 'p', d.you || [])}; them ${hpLine(t, prev, 'a', d.foe || [])}${t.wx ? ' · ' + t.wx : ''}`);
+      if (t.words) out.push(`  you said: ${t.words}`);
+      prev = t.hp;
+    }
+    out.push(`Result: ${d.result}${(d.faints || []).length ? ' · fainted: ' + d.faints.map(f => f.name + (f.cause ? ' (' + f.cause + ')' : '')).join(', ') : ''}`);
+    return out.join('\n');
   }
   function actionLabel(st, side, a) {
     if (!a) return '—';
@@ -1904,6 +2014,7 @@
       html += `<div class="card rec"><h3>${won ? 'You won!' : 'The battle is over.'}</h3>
         <p class="small" style="margin:0">The boss AI did what the Coach predicted ${ok} of ${n} time${n === 1 ? '' : 's'}.</p>
         ${fallen.length ? `<p class="small" style="margin:0">Fainted: ${fallen.map(m => esc(m.name)).join(', ')}.</p>` : ''}
+        ${L.head && (L.turns || []).length && !S.example ? `<details class="small"><summary>Turn-by-turn log (saved ${store.mode === 'db' ? 'to your account' : 'in this browser'}; Past runs lists them all)</summary><pre class="fightlog">${esc(fightText(fightDoc(L)))}</pre></details>` : ''}
         <div class="row">${S.screen === 'run' ? `<button class="btn primary" id="lv-log">${won ? `Log the win${fallen.length ? ` and ${fallen.length} fainted` : ''}` : 'Log the loss'}</button>` : `${won && !S.run.beaten.includes(L.bi) && !b.route ? `<button class="btn primary" id="lv-beaten">Mark ${esc(b.n)} as beaten</button>` : ''}
           ${fallen.length && !S.example ? `<button class="btn" id="lv-dead">Mark ${fallen.length} fainted Pokémon as dead</button>` : ''}`}
           <button class="btn ghost" id="lv-close">Close</button></div></div>`;
@@ -2413,6 +2524,8 @@
   function applyReport() {
     const L = S.live; if (!L || !L.prev) return;
     const st = L.st, nx = L.prev.nx;
+    // HP as the Coach played the turn (average rolls), before your corrections: the log keeps both
+    const simHp = { p: nx.p.team.map(m => (m.fainted ? 0 : Math.round(100 * m.hp / m.maxHp))), a: nx.a.team.map(m => (m.fainted ? 0 : Math.round(100 * m.hp / m.maxHp))) };
     // the AI check: did the boss do what the ported AI predicted?
     SIM.actives(st, 'a').forEach((m, k) => {
       const p = (L.pred || [])[k], a = L.acts.a[k];
@@ -2467,7 +2580,12 @@
     if (!nx.p.team.some(m => !m.fainted)) { nx.over = true; nx.winner = 'a'; nx.draw = !nx.a.team.some(m => !m.fainted); }
     else if (!SIM.actives(nx, 'a').length && !nx.a.team.some(m => !m.fainted)) { nx.over = true; nx.winner = 'p'; }
     else { nx.over = false; nx.winner = null; }
-    L.st = nx; L.step = 'anim';
+    // the battle log: this turn, saved right away (a closed tab or a crash keeps everything up to here)
+    if (!L.turns) L.turns = [];
+    L.turns.push(turnRecord(L, st, nx, simHp));
+    L.st = nx;
+    saveFightLog(L);
+    L.step = 'anim';
     L.anim = { from: SIM.snapshot(st), lines: L.prev.lines };
     L.prev = null; L.acts = null; L.hpEdits = {}; L.statEdits = {}; L.cnfEdits = {}; L.sendout = {}; L.pivotIn = {}; L.pivotDefault = {}; L.words = ''; L.wordsNote = '';
     refreshLive();
@@ -2691,8 +2809,8 @@
   function wireLive() {
     const L = S.live; if (!L) return;
     const st = L.st;
-    const end = $('#lv-end'); if (end) end.onclick = () => { if (end.dataset.armed) { const bi = L.bi; S.live = null; redrawLive(bi); } else { end.dataset.armed = '1'; end.textContent = 'Confirm: end it'; end.classList.add('primary'); } };
-    const close = $('#lv-close'); if (close) close.onclick = () => { const bi = L.bi; S.live = null; redrawLive(bi); };
+    const end = $('#lv-end'); if (end) end.onclick = () => { if (end.dataset.armed) { const bi = L.bi; dropLive('ended'); redrawLive(bi); } else { end.dataset.armed = '1'; end.textContent = 'Confirm: end it'; end.classList.add('primary'); } };
+    const close = $('#lv-close'); if (close) close.onclick = () => { const bi = L.bi; dropLive('ended'); redrawLive(bi); };
     const beaten = $('#lv-beaten'); if (beaten) beaten.onclick = async () => { S.run.beaten.push(L.bi); await store.saveRun(); beaten.remove(); flash('Marked as beaten.'); };
     const dead = $('#lv-dead'); if (dead) dead.onclick = async () => {
       const b = D.bosses[L.bi];
@@ -3222,7 +3340,7 @@
       const dupe = S.run.dupes !== false && owned.has(familyOf(r.sid));
       const when = r.any || r.day === r.night ? `${r.day}%` : !r.night ? `${r.day}% by day only` : !r.day ? `${r.night}% at night only` : `${r.day}% day · ${r.night}% night`;
       return `<div class="enc-row ${dupe ? 'dupe' : ''}">${icon(r.sid)}<div><div class="nm">${esc(sp.n)} ${typesHTML(sp.t)}${dupe ? '<span class="tag">dupe</span>' : ''}</div>
-        <div class="meta">Lv ${r.lo === r.hi ? r.lo : r.lo + '–' + r.hi} · ${when}${r.rod ? ' · ' + esc(r.rod) : ''}</div></div>
+        <div class="meta">Lv ${r.lo === r.hi ? r.lo : r.lo + '–' + r.hi} · ${when}${r.rod ? ' · ' + esc(r.rod) : ''}${dupe ? '' : prepTagHTML(r.sid)}</div></div>
         <div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn small" data-got="${r.sid}" data-lv="${r.hi}" data-area="${esc(area)}">Caught</button><button class="btn small ghost" data-fail="${r.sid}" data-area="${esc(area)}" aria-label="Didn't catch ${esc(sp.n)}">✕</button></div></div>`;
     }).join('');
   }
@@ -3301,14 +3419,14 @@
     setTimeout(() => {
       if (!el.isConnected) { fillCatch(); return; }
       const a = D.areas.find(x => x.n === el.dataset.adv);
-      const html = a ? catchLine(catchFor(a)) : '';
+      const html = a ? catchLine(catchFor(a)) + prepLine(a) : '';
       main.querySelectorAll(`[data-adv="${CSS.escape(el.dataset.adv)}"]`).forEach(x => { x.innerHTML = html; x.dataset.pending = '0'; });
       fillCatch();
     }, 20);
   }
   function catchLineHTML(a) {
     const k = catchKey(a);
-    return CATCH.has(k) ? `<span class="adv" data-adv="${esc(a.n)}" data-pending="0">${catchLine(CATCH.get(k))}</span>` : `<span class="adv" data-adv="${esc(a.n)}" data-pending="1"><span class="muted">Working out what to hope for here…</span></span>`;
+    return CATCH.has(k) ? `<span class="adv" data-adv="${esc(a.n)}" data-pending="0">${catchLine(CATCH.get(k))}${prepLine(a)}</span>` : `<span class="adv" data-adv="${esc(a.n)}" data-pending="1"><span class="muted">Working out what to hope for here…</span></span>`;
   }
   /** The details behind a verdict: each way of meeting Pokemon here, by time of day, best species first. */
   function bestCatch(a) {
@@ -3339,6 +3457,155 @@
       ${byBoss.length ? byBoss.map(x => { const n = E.bossTeam(x.bi, D.bosses[x.bi].cap).length; return `<div class="gap-row"><b class="small">${esc(D.bosses[x.bi].n)}</b><span class="gap-icons">${x.list.map(g => `<span title="${esc(E.sp(g.s).n)}" role="img" aria-label="${esc(E.sp(g.s).n)}">${icon(g.s)}</span>`).join('')}</span><span class="small muted">${x.list.length === n ? `all ${n}` : `${x.list.length} of ${n}`}${x.list.length <= 2 ? ': ' + x.list.map(g => esc(E.sp(g.s).n)).join(', ') : ''}</span></div>`; }).join('') : '<div class="small">nobody: you have a safe answer to every Pokémon in both fights.</div>'}
       ${G.weak.length ? `<div class="small">Weak spots: ${G.weak.map(w => `${typeChip(w.t)} ${w.n} of ${G.size} weak`).join(', ')}.</div>` : ''}
       <div class="note">Each route below says what to hope for there, judged against this.</div></div>`;
+  }
+
+  // ---------------- what to catch for a fight: everything you can get before it, ranked against its team ----------------
+  const PREPV = new Map();   // fight, difficulty, your TMs and the items in reach -> { vals: Map(sid -> ADV.prepValue), running, wait }
+  const MEET_LABEL = { land: 'grass', rock: 'Rock Smash', water: 'surfing' };
+  const PF_WORD = { safe: 'beats it safely', ok: 'beats it', risky: 'risky', lose: 'loses' };
+  /** The step on the run path a fight is on (-1: not on it). */
+  function stepOfFight(bi) { const g = FLOW.groupOf(bi); return g ? FLOW.steps.findIndex(s => s.kind === 'fight' && s.g === g) : -1; }
+  /** Everything you can still get before a fight (flow.js sourcesBefore) and the scores worked out so far. */
+  function prepState(bi) {
+    const k = stepOfFight(bi);
+    if (k < 0) return null;
+    const src = FLOW.sourcesBefore(k, S.run);
+    const jk = [modeNow(), bi, (S.run.tms || []).join(','), [...src.items].sort((a, b) => a - b).join(',')].join('|');
+    let job = PREPV.get(jk);
+    if (!job) { job = { vals: new Map(), running: false, wait: [] }; PREPV.set(jk, job); if (PREPV.size > 8) PREPV.delete(PREPV.keys().next().value); }
+    return { bi, src, job, todo: [...src.species.keys()].filter(sid => !job.vals.has(sid)) };
+  }
+  /** Score what's left a slice at a time (a couple of hundred species: the page stays responsive), then call done. */
+  function prepFill(bi, done) {
+    const P = prepState(bi); if (!P) return;
+    if (!P.todo.length) { if (done) done(); return; }
+    if (done) P.job.wait.push(done);
+    if (P.job.running) return;
+    P.job.running = true;
+    const total = P.src.species.size, opts = { items: P.src.items, tms: S.run.tms || [] };
+    const slice = () => {
+      const t = performance.now();
+      while (P.todo.length && performance.now() - t < 35) {
+        const sid = P.todo.shift();
+        let v = null;
+        try { v = ADV.prepValue(sid, bi, opts); } catch (e) { v = null; }
+        P.job.vals.set(sid, v);
+      }
+      document.querySelectorAll(`[data-prep-progress="${bi}"]`).forEach(el => { el.textContent = `Scoring ${total - P.todo.length} of ${total} Pokémon…`; });
+      if (P.todo.length) { setTimeout(slice, 0); return; }
+      P.job.running = false;
+      P.job.wait.splice(0).forEach(f => { try { f(); } catch (e) { /* the page moved on */ } });
+    };
+    setTimeout(slice, 0);
+  }
+  /** The ranking: what each would add to your team in this fight (matchups it wins or saves that your Pokémon don't; with
+   *  no team yet, all of them), dupes last. null while it's still being worked out. */
+  function prepRows(bi) {
+    const P = prepState(bi); if (!P || P.todo.length) return null;
+    const ans = alive().length ? teamAnswers(bi) : [];
+    const owned = ownedFamilies();
+    const rows = [];
+    for (const [sid, where] of P.src.species) {
+      const v = P.job.vals.get(sid); if (!v) continue;
+      let gain = 0; const fills = [];
+      v.per.forEach((x, k) => { const have = ans[k] ? ans[k].best : 0; if (x.v > have + 0.05) { gain += x.v - have; if (have < VSV.ok - 0.05 && x.v >= VSV.ok - 0.05) fills.push(x.foe); } });
+      const dupe = S.run.dupes !== false && owned.has(familyOf(sid));
+      rows.push({ sid, v, where, gain: dupe ? 0 : gain, fills, dupe });
+    }
+    rows.sort((a, b) => (a.dupe - b.dupe) || (b.gain - a.gain) || (b.v.score - a.v.score));
+    return { rows, src: P.src };
+  }
+  function trainerLabel(id) { const b = D.bosses.find(x => x.id === id); return b ? `${b.cls} ${b.n}${b.loc ? ' (' + b.loc[0] + ')' : ''}` : 'an optional fight'; }
+  /** Where to get one: the area, how and how often, and what opens the area if it's off the path. */
+  function prepWhere(x) {
+    const via = x.via === true ? ', open early' : x.via != null ? `, once you beat ${trainerLabel(x.via)}` : '';
+    if (x.how === 'gift' || x.how === 'egg') return `${x.area} ${x.how}${via}`;
+    return `${x.area} · ${MEET_LABEL[x.how] || x.how} ${x.pct}%${via}`;
+  }
+  const aAn = n => (/^[AEIOU]/.test(n) ? 'an ' : 'a ') + n;
+  function prepRowHTML(r, src, team) {
+    const v = r.v, sp = E.sp(r.sid), to = E.sp(v.as);
+    const itemAt = v.item ? ((D.itemWhere || {})[v.item] || []).find(([n]) => src.areas.has(n)) : null;
+    const evo = v.as !== r.sid ? ` → ${to.n}${v.item ? ` with ${aAn(E.itemName(v.item))}${itemAt ? ' (' + itemAt[0] + ')' : ''}` : ''}` : '';
+    const ab = v.abilities.length > 1 && Math.abs(v.abilities[0].score - v.abilities[1].score) > 1.5 ? v.abilities.slice().sort((a, b) => b.score - a.score)[0].ab : null;
+    const where = r.where.slice().sort((a, b) => (b.pct - a.pct) || ((a.via != null) - (b.via != null))).slice(0, 3).map(prepWhere).join('; ');
+    const foes = v.per.map((x, k) => `<span class="pf v-${x.verdict}" title="${esc(x.foe)}: ${PF_WORD[x.verdict]}" role="img" aria-label="${esc(x.foe)}: ${PF_WORD[x.verdict]}">${icon(team[k] ? team[k].s : 0) || esc(x.foe)}</span>`).join('');
+    return `<div class="slot catch-row prep-row">${icon(r.sid)}<div class="who"><span class="cr-n"><b>${esc(sp.n)}</b>${evo ? `<span class="small muted">${esc(evo)}</span>` : ''}${r.dupe ? ' <span class="tag">dupe</span>' : ''}</span>
+      <span class="small muted">${esc(where)}</span>
+      <span class="prep-foes">${foes}</span>${ab ? `<span class="small">Much better with ${esc(ab)} (you get one of its two abilities at random).</span>` : ''}</div>
+      <span class="num">${r.gain > 0.05 ? '+' + r.gain.toFixed(1) : '—'}</span></div>`;
+  }
+  /** Which team the list is for: in a fight with versions, the one you picked here, else the one you'll face. */
+  function prepVersion(bi) {
+    const g = FLOW.groupOf(bi);
+    if (!g || g.members.length < 2) return bi;
+    const pick = (S.prepVer || {})[g.first];
+    return pick != null && g.members.includes(pick) ? pick : fightOf(g);
+  }
+  function prepBodyHTML(bi) {
+    const b = D.bosses[bi], g = FLOW.groupOf(bi), R = prepRows(bi);
+    const team = E.bossTeam(bi, b.cap);
+    const vers = g && g.members.length > 1 ? `<div class="chips" role="group" aria-label="Which team">${g.members.map(i => `<button class="chipbtn" data-prepver="${i}" data-g="${g.first}" aria-pressed="${i === bi}">${esc(variantLabel(g, i))} (${E.bossTeam(i, D.bosses[i].cap).length})</button>`).join('')}</div>` : '';
+    const wx = b.wx ? { Rain: ', in the rain', Sun: ', in harsh sun', Sand: ', in the sandstorm' }[b.wx] || '' : '';
+    const intro = `<p class="small" style="margin:0">Everything you can still get before ${esc(b.n)} (wild Pokémon on the routes before ${esc(b.n)} and those you can reach early, gifts and eggs), ranked by what each would add to ${alive().length ? 'your team' : 'a team'} here: one on one against each of ${esc(b.n)}’s Pokémon at the level cap (Lv ${b.cap})${wx}, evolved as far as it gets by then, with its own level-up moves${(S.run.tms || []).length ? ' and your TMs' : ''}.</p>`;
+    if (!R) return vers + intro + `<p class="note" data-prep-progress="${bi}" style="margin:0">Scoring every Pokémon you can get…</p>`;
+    const shown = S.prepAll ? R.rows : R.rows.slice(0, 12);
+    const tagOn = S.run.prep === (g ? g.first : bi);
+    return vers + intro + `<div class="prep-legend small muted"><span class="pf v-safe">safe</span><span class="pf v-ok">wins</span><span class="pf v-risky">risky</span><span class="pf v-lose">loses</span> against each of their Pokémon, in order: ${team.map(t => esc(E.sp(t.s).n)).join(', ')}</div>
+      <div class="section" style="gap:6px">${shown.map(r => prepRowHTML(r, R.src, team)).join('') || '<div class="small">Nothing left to catch before this fight.</div>'}</div>
+      <div class="row">${R.rows.length > 12 ? `<button class="btn small" id="prep-all">${S.prepAll ? 'Show the top 12' : `Show all ${R.rows.length}`}</button>` : ''}${S.example ? '' : `<button class="btn small${tagOn ? ' primary' : ''}" data-preptag="${g ? g.first : bi}" aria-pressed="${tagOn}">${tagOn ? `Marked on the routes ✓` : 'Mark these on the routes'}</button>`}</div>
+      <p class="note" style="margin:0">The number is what it adds: matchups against this team it wins or saves that ${alive().length ? 'your Pokémon don’t' : 'nothing else covers yet'}. Neutral nature; both of its regular abilities are played and averaged, since you get one at random; a stone or other item counts when you can find it before the fight.${tagOn ? ' Each route’s card now says which of these it has.' : ''}</p>`;
+  }
+  /** The card on a fight's page and on Plan any fight. Scoring starts when you open it. */
+  function prepHTML(bi, open) {
+    if (!FLOW || stepOfFight(bi) < 0) return '';
+    const v = prepVersion(bi), b = D.bosses[v];
+    return `<details class="more card prep-card" id="prep-card" data-prep="${v}" ${open ? 'open' : ''}><summary>What to catch for ${esc(b.n)}</summary><div class="prep-body">${open ? prepBodyHTML(v) : ''}</div></details>`;
+  }
+  /** Fill the card (once its scores are in) and wire its buttons. */
+  function wirePrep() {
+    const card = $('#prep-card'); if (!card) return;
+    const fill = () => {
+      if (!card.isConnected || !card.open) return;
+      const bi = +card.dataset.prep, body = card.querySelector('.prep-body');
+      body.innerHTML = prepBodyHTML(bi);
+      body.querySelectorAll('[data-prepver]').forEach(btn => btn.onclick = () => { S.prepVer = Object.assign({}, S.prepVer, { [btn.dataset.g]: +btn.dataset.prepver }); card.dataset.prep = btn.dataset.prepver; fill(); });
+      const all = body.querySelector('#prep-all'); if (all) all.onclick = () => { S.prepAll = !S.prepAll; fill(); };
+      const tag = body.querySelector('[data-preptag]');
+      if (tag) tag.onclick = () => { const g = +tag.dataset.preptag; S.run.prep = S.run.prep === g ? null : g; store.saveRun(); fill(); flash(S.run.prep != null ? `Each route now shows its best catches for ${D.bosses[g].n}.` : 'Route marks off.'); };
+      if (!prepRows(bi)) prepFill(bi, fill);
+    };
+    card.addEventListener('toggle', fill);
+    if (card.open) fill();
+  }
+  // ---- the fight you're getting ready for, marked on the routes ----
+  /** The fight you asked the routes to mark (its version you'll face), unless it's behind you. */
+  function prepTarget() {
+    if (S.run.prep == null || !FLOW) return null;
+    const g = FLOW.groupOf(S.run.prep);
+    if (!g || g.members.some(i => S.run.beaten.includes(i))) return null;
+    return prepVersion(g.first);
+  }
+  /** The top picks for that fight, by species: rank (1 = best), once its scores are in; else starts them and redraws. */
+  function prepRanks() {
+    const bi = prepTarget(); if (bi == null) return null;
+    const R = prepRows(bi);
+    if (!R) { prepFill(bi, () => { if (S.screen === 'run' || S.screen === 'areas') render(); }); return null; }
+    const out = new Map();
+    let k = 0;
+    for (const r of R.rows) { if (r.dupe || r.gain <= 0.05) continue; if (++k > 12) break; out.set(r.sid, k); }
+    return { bi, ranks: out };
+  }
+  function prepTagHTML(sid) {
+    const P = prepRanks(); if (!P || !P.ranks.has(sid)) return '';
+    return `<span class="tag prep" title="One of the best catches for ${esc(D.bosses[P.bi].n)}">#${P.ranks.get(sid)} for ${esc(D.bosses[P.bi].n)}</span>`;
+  }
+  /** One line on a route: which of the top picks for that fight live here. */
+  function prepLine(a) {
+    const P = prepRanks(); if (!P) return '';
+    const here = areaSpecies(a).filter(sid => P.ranks.has(sid)).sort((x, y) => P.ranks.get(x) - P.ranks.get(y));
+    if (!here.length) return '';
+    return ` <span class="prep-line">For ${esc(D.bosses[P.bi].n)}: ${here.slice(0, 3).map(sid => `<b>${esc(E.sp(sid).n)}</b> (#${P.ranks.get(sid)})`).join(', ')}.</span>`;
   }
 
   // ---------------- YOUR RUN: the whole run as one path, step by step ----------------
@@ -3597,7 +3864,7 @@
   }
   function fightPanelHTML(key, tab, bi, cap, result) {
     const nextBtn = (t, l) => `<div class="pnav"><span></span><button class="btn primary" data-ftab="${t}" data-fkey="${esc(String(key))}">${l} →</button></div>`;
-    if (tab === 'plan') return readyHTML(cap) + howTheyFightHTML(bi) + (alive().length ? battlePlanHTML(planKey(), true) + theaterHTML() + '<div id="fight-more" class="section"><div class="note">Working out every matchup…</div></div>' : '<div class="empty">Add your Pokémon first.</div>') + nextBtn('battle', 'Next: the battle');
+    if (tab === 'plan') return readyHTML(cap) + howTheyFightHTML(bi) + prepHTML(bi, !alive().length) + (alive().length ? battlePlanHTML(planKey(), true) + theaterHTML() + '<div id="fight-more" class="section"><div class="note">Working out every matchup…</div></div>' : '<div class="empty">Add your Pokémon first.</div>') + nextBtn('battle', 'Next: the battle');
     if (tab === 'battle') return `<section class="section" id="live">${liveBlockHTML(bi)}</section>` + (S.live && S.live.bi === bi && !S.live.st.over ? '' : nextBtn('result', 'Next: log the result'));
     return `<div id="result">${result}</div>`;
   }
@@ -3627,7 +3894,7 @@
     setTrainer(b.id, 'won');
     const dead = [];
     for (const key of fainted) { const m = S.roster.find(x => x.key === key); if (m && m.box !== 'dead') { m.box = 'dead'; m.died = Object.assign({ at: Date.now(), before: `${b.cls} ${b.n}` }, liveCause(key) || {}); dead.push(m); } }
-    if (S.live && S.live.bi === b.i) S.live = null;
+    if (S.live && S.live.bi === b.i) dropLive('won');
     S.resultForm = null; S.trainerBi = null;
     render();
     flash(`Beat ${b.cls} ${b.n}.`);
@@ -3648,8 +3915,29 @@
       <div class="row"><h2 class="grow">Run #${no}</h2><span class="pill">${esc(MODE_NAME[modeNow()])}</span><span class="pill">${r.milestones} of 16 milestones</span></div>
       ${badgesHTML()}
       ${party().length ? partyStrip(r.cap) : ''}
+      ${wallHTML()}
       <div class="row small"><span class="muted grow">${S.roster.length ? `${party().length}/6 in party · ${box} in box · ${r.fainted} fainted · ${r.caught} caught` : 'No Pokémon yet'}</span><button class="btn small ghost" data-go="team">Pokémon</button>${S.run.started || S.roster.length ? '<button class="btn small ghost" data-go="newrun">Start a new run</button>' : ''}${S.run.started ? `<button class="btn small ghost" data-modeswitch="1">Difficulty: ${modeNow() === 'normal' ? 'Normal' : 'Hardcore'}</button>` : ''}</div>
     </section>`;
+  }
+  /** The fight your recent runs ended at, when it's still ahead in this one: { bi (the version you'll face), runs }. */
+  function lastWall() {
+    if (!FLOW || S.example) return null;
+    const ends = (S.history || []).filter(h => h.result !== 'win' && h.endedAt && (h.mode || 'hardcore') === modeNow()).slice(0, 3);
+    for (const h of ends) {
+      const m = /^(.*) \(cap (\d+)\)$/.exec(h.endedAt); if (!m) continue;
+      const gs = FLOW.groups.filter(g => D.bosses[g.first].n === m[1] && !g.members.some(i => S.run.beaten.includes(i)));
+      const g = gs.find(x => D.bosses[x.first].cap === +m[2]) || gs[0];
+      if (!g) continue;
+      const runs = ends.filter(x => (x.endedAt || '').startsWith(m[1] + ' (')).map(x => x.no).filter(Boolean).sort((a, b) => a - b);
+      return { bi: fightOf(g), g, runs };
+    }
+    return null;
+  }
+  function wallHTML() {
+    const W = lastWall(); if (!W) return '';
+    const b = D.bosses[W.bi], tagged = S.run.prep === W.g.first;
+    const which = W.runs.length > 1 ? `Runs ${W.runs.map(n => '#' + n).join(' and ')} ended at ${esc(b.n)}.` : W.runs.length ? `Run #${W.runs[0]} ended at ${esc(b.n)}.` : `Your last run ended at ${esc(b.n)}.`;
+    return `<div class="row small wall"><span class="grow">${which}${tagged ? ` Routes show the best catches for ${esc(b.n)}.` : ''}</span><button class="btn small${tagged ? ' ghost' : ''}" data-prepfor="${W.bi}">What to catch for ${esc(b.n)}</button></div>`;
   }
   function wipeHTML() {
     const no = S.run.no || S.history.length + 1;
@@ -3895,7 +4183,7 @@
     S.run.beaten = [...new Set(S.run.beaten.concat(g.members))];
     const dead = [];
     for (const key of fainted) { const m = S.roster.find(x => x.key === key); if (m && m.box !== 'dead') { m.box = 'dead'; m.died = Object.assign({ at: Date.now(), before: b.n, fight: g.first }, liveCause(key) || {}); dead.push(m); } }
-    if (S.live && g.members.includes(S.live.bi)) S.live = null;
+    if (S.live && g.members.includes(S.live.bi)) dropLive('won');
     S.resultForm = null; S.focus = null; S.openStep = null; S.extraArea = null; S.run.at = null; S.view = null;
     const cap = capNow();
     render();
@@ -3907,6 +4195,8 @@
   }
   function wireRun() {
     const on = (sel, fn) => { const el = $(sel); if (el) el.onclick = fn; };
+    wirePrep();
+    main.querySelectorAll('[data-prepfor]').forEach(b => b.onclick = () => { S.planBoss = +b.dataset.prepfor; S.prepOpen = S.planBoss; go('fight'); });
     on('#ex-clear', () => { S.example = false; S.roster = []; render(); });
     main.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { const m = S.roster.find(x => x.key === b.dataset.edit); if (m) openMon(m); });
     main.querySelectorAll('details.chap').forEach(d => d.addEventListener('toggle', () => { const k = +d.dataset.ch; if (d.open) S.openChapters.add(k); else S.openChapters.delete(k); }));
@@ -4202,13 +4492,37 @@
           ${teamIcons(h.team || [])}
           <div class="row"><button class="btn small ghost" data-delhist="${esc(h.id)}">Delete…</button></div></div>`;
       }).join('') : '<div class="empty">Finished runs show up here: how far you got, your team, who fell and where.</div>'}</section>`;
+    html += battleLogsHTML();
     main.innerHTML = html;
     const end = $('#run-end'); if (end) end.onclick = () => openEndRun(alive().length ? 'quit' : 'wipe');
+    const fl = $('#fl-load');
+    if (fl) fl.onclick = async () => {
+      S.fightLogs = 'loading'; renderRuns();
+      try { S.fightLogs = await store.loadFights(); } catch (e) { S.fightLogs = { error: (e && e.code) || 'error' }; }
+      if (S.screen === 'runs') renderRuns();
+    };
+    // a log's text is filled in when you open it (a long list stays light)
+    main.querySelectorAll('details[data-fl]').forEach(el => el.addEventListener('toggle', () => {
+      const pre = el.querySelector('pre'), d = Array.isArray(S.fightLogs) ? S.fightLogs.find(x => x.key === el.dataset.fl) : null;
+      if (el.open && pre && d && !pre.textContent) pre.textContent = fightText(d);
+    }));
     wireTiers();
     main.querySelectorAll('[data-delhist]').forEach(b => b.onclick = () => {
       if (b.dataset.armed) { const id = b.dataset.delhist; S.history = S.history.filter(h => h.id !== id); renderRuns(); store.deleteHist(id); return; }
       b.dataset.armed = '1'; b.textContent = 'Confirm delete'; b.classList.add('primary');
     });
+  }
+  const FIGHT_RESULT = { won: 'won', lost: 'lost', draw: 'draw (a loss)', ended: 'left unfinished', open: 'in progress' };
+  /** Past runs: your saved battle logs, loaded when you ask, newest first; each opens to its turn-by-turn text. */
+  function battleLogsHTML() {
+    const F = S.fightLogs;
+    let body;
+    if (!F) body = `<div class="row"><button class="btn" id="fl-load">Show battle logs</button><span class="note">Every battle you play live in the Coach is saved here turn by turn: what both sides did, what the Coach expected, HP after each turn.</span></div>`;
+    else if (F === 'loading') body = '<p class="small muted" style="margin:0">Loading…</p>';
+    else if (F.error) body = `<p class="small" style="margin:0">Couldn’t load them (${esc(F.error)}).</p>`;
+    else if (!F.length) body = '<p class="small muted" style="margin:0">No battle logs yet. Play a fight live in the Coach and every turn you report is saved here.</p>';
+    else body = F.map(d => `<details data-fl="${esc(d.key)}"><summary class="small"><b>${esc(d.fight || '?')}</b> · run #${esc(d.run || '?')} · ${fmtDate(d.started)} · ${(d.turns || []).length} turn${(d.turns || []).length === 1 ? '' : 's'} · ${esc(FIGHT_RESULT[d.result] || d.result || '')}</summary><pre class="fightlog"></pre></details>`).join('');
+    return `<section class="section"><div class="head"><h2>Battle logs</h2>${Array.isArray(F) && F.length ? `<span class="muted small">${F.length} saved</span>` : ''}</div><div class="card">${body}</div></section>`;
   }
   function wireTiers() {
     main.querySelectorAll('[data-tier]').forEach(b => b.onclick = () => { S.tierPick = S.tierPick === +b.dataset.tier ? null : +b.dataset.tier; render(); });
@@ -4268,7 +4582,8 @@
     const keys = S.roster.map(m => m.key);
     S.roster = [];
     S.run = newRun(no + 1, S.run);
-    S.live = null; S.focus = null; S.resultForm = null; S.openStep = null; S.extraArea = null; S.openChapters = new Set(); lastNow = null;
+    if (S.live) dropLive('ended');
+    S.focus = null; S.resultForm = null; S.openStep = null; S.extraArea = null; S.openChapters = new Set(); lastNow = null;
     S.plans = {}; planCache = { key: '', plan: null }; S.planBoss = null; S.tierPick = null;
     S.battle = { boss: null, them: 0, me: null, themHp: 100, meHp: 100, themBoost: {}, meBoost: {}, weather: 'auto', themStatus: '', meStatus: '' };
     for (const k of keys) await store.deleteMon(k);

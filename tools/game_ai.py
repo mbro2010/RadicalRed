@@ -1,0 +1,187 @@
+"""Radical Red's own boss AI, run in a CPU emulator (see gba_emu.py), to check the Coach's port of it (app/ai.js).
+
+Each case is a single battle position: both teams (species, level, stats, moves, ability, item, nature, HP, status),
+who is out, the boss's trainer ID (the game looks its AI flags up itself) and the field. The harness builds both
+parties in the game's memory, writes the two battlers into gBattleMons and runs what the game runs when the
+opponent picks its action:
+  AI_TrySwitchOrUseItem (0x090C802C): the turn's predictions (strongest moves, knockouts, the player's predicted
+      move), then ShouldSwitch; it answers in gBattleBufferB (action 0 = a move, 1 = an item, 2 = a switch) and
+      gBattleStruct->monToSwitchIntoId;
+  BattleAI_SetupAIData(0xF) (0x090C7880) and BattleAI_ChooseMoveOrAction (0x090C82C0): the four move scores
+      (AI_THINKING_STRUCT->score) and the move it picks. These run even when it switches, so the scores can be compared.
+Before the switch check, BattleAI_SetupAIData runs once as the battle start does: the switch checks read the AI
+flags it leaves behind. The turn starts with the game's own cache resets (ClearCachedAIData 0x090C8BA4, ClearMonCachedDamageCalcs
+0x090C8ED0). The AI's dice come from the LCG at 0x0808322C (state 0x020386D0, the one the damage roll uses: Radical Red's AIRandom);
+every case runs once per seed.
+
+  RR_ROM=... RR_PYLIB=... python3 -I tools/game_ai.py cases.json out.json      (cases from tools/ai_cases.js)
+"""
+import json, os, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gba_emu import (GBA, CREATE_MON, SET_MON_DATA, G_PLAYER_PARTY, G_PLAYER_COUNT, G_ENEMY_PARTY, G_ENEMY_COUNT,
+                     OPPONENT_A, BATTLE_TYPE, RNG)
+from game_damage import (G_BATTLE_MONS, G_BATTLERS_COUNT, G_BATTLER_PARTY_INDEXES, G_BATTLER_POSITIONS, G_SIDE_STATUSES,
+                         G_DISABLE_STRUCTS, G_BATTLE_WEATHER, G_BATTLE_STRUCT_PTR, G_NEW_BS_PTR, G_TERRAIN,
+                         BATTLE_RANDOM_STATE, TERRAIN, TYPE_BLANK)
+
+AI_TRY_SWITCH_OR_USE_ITEM, AI_SETUP, AI_CHOOSE = 0x090C802C, 0x090C7880, 0x090C82C0
+CLEAR_CACHED_AI_DATA, CLEAR_MON_CACHED_DAMAGE = 0x090C8BA4, 0x090C8ED0   # what the game runs at the start of every turn
+GET_MON_ABILITY = 0x08040D38
+G_BATTLE_RESOURCES, G_ACTIVE_BATTLER, G_BATTLE_BUFFER_B = 0x02023FF4, 0x02023BC4, 0x020233C4
+G_ABSENT, G_RANDOM_TURN = 0x02023D70, 0x02023E80
+MOVES_TABLE = 0x091521D0                        # gBattleMoves, 12 bytes each: PP at +4
+BS_MON_TO_SWITCH, BS_SWITCHOUT_INDEX = 0x5C, 0x92
+NEW_BS, BATTLE_STRUCT, RESOURCES, SCRATCH = 0x02008000, 0x02014000, 0x02018000, 0x0201F000   # the (unused) heap
+# gBattleWeather: temporary and permanent bits (CFRU)
+WEATHER = {'': (0, 0), 'rain': (0x1, 0x4), 'sand': (0x8, 0x10), 'sun': (0x20, 0x40), 'hail': (0x80, 0x100)}
+ROM_MOVES = None
+
+class AIOracle(GBA):
+    def __init__(self):
+        super().__init__()
+        self.clean = (bytes(self.mu.mem_read(0x02000000, 0x40000)), bytes(self.mu.mem_read(0x03000000, 0x8000)))
+
+    def reset(self):
+        self.mu.mem_write(0x02000000, self.clean[0]); self.mu.mem_write(0x03000000, self.clean[1])
+
+    def move_pp(self, move):
+        return self.r8(MOVES_TABLE + 12 * move + 4) if move else 0
+
+    def set_mon(self, mon, field, value, size=4):
+        self.mu.mem_write(SCRATCH, int(value & ((1 << (8 * size)) - 1)).to_bytes(size, 'little'))
+        self.call(SET_MON_DATA, mon, field, SCRATCH)
+
+    def party_mon(self, mon, b):
+        """CreateMon, then the moves, item, HP, stats and the ability slot that gives the case's ability."""
+        nat = b.get('nature', 0)
+        tried = []
+        for parity, hidden in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            pers = nat + 25 * ((parity - nat) % 2)            # same nature, bit 0 picks ability slot 1 or 2
+            self.mu.mem_write(mon, bytes(100))
+            self.call(CREATE_MON, mon, b['species'], b['level'], 31, stack=(1, pers, 0, 0))
+            if hidden: self.set_mon(mon, 0x2E, 1, 1)           # the hidden-ability flag (bit 31 of the IV word)
+            got = self.call(GET_MON_ABILITY, mon) & 0xFF
+            tried.append(got)
+            if got == b['ability']: break
+        b['_pers'] = pers
+        for i in range(4):
+            mv = b['moves'][i] if i < len(b['moves']) else 0
+            self.set_mon(mon, 0x0D + i, mv, 2)
+            self.set_mon(mon, 0x11 + i, self.move_pp(mv), 1)
+        self.set_mon(mon, 0x0C, b.get('item', 0), 2)
+        st = b['stats']                                         # HP Atk Def Spe SpA SpD
+        self.set_mon(mon, 0x3A, st[0], 2)
+        for k in range(1, 6): self.set_mon(mon, 0x3A + k, st[k], 2)
+        self.set_mon(mon, 0x39, b['hp'], 2)
+        self.set_mon(mon, 0x37, b.get('status1', 0), 4)
+        return got == b['ability'], tried
+
+    def battler(self, bank, b):
+        base = G_BATTLE_MONS + 0x58 * bank
+        st = b['stats']
+        mon = bytearray(0x58)
+        def p16(o, v): mon[o:o + 2] = (v & 0xFFFF).to_bytes(2, 'little')
+        def p32(o, v): mon[o:o + 4] = (v & 0xFFFFFFFF).to_bytes(4, 'little')
+        p16(0x00, b['species'])
+        p16(0x02, st[1]); p16(0x04, st[2]); p16(0x06, st[3]); p16(0x08, st[4]); p16(0x0A, st[5])
+        for i in range(4):
+            mv = b['moves'][i] if i < len(b['moves']) else 0
+            p16(0x0C + 2 * i, mv); mon[0x24 + i] = self.move_pp(mv)
+        p32(0x14, 0x3FFFFFFF)
+        stages = b.get('stages') or {}
+        mon[0x18] = TYPE_BLANK
+        for i, k in enumerate(['atk', 'def', 'spe', 'spa', 'spd', 'acc', 'eva']):
+            mon[0x19 + i] = 6 + int(stages.get(k, 0))
+        mon[0x20] = b.get('ability', 0)
+        t = b['types']
+        mon[0x21], mon[0x22] = t[0], t[1] if len(t) > 1 else t[0]
+        p16(0x28, b['hp']); mon[0x2A] = b['level']; mon[0x2B] = 255; p16(0x2C, st[0])
+        p16(0x2E, b.get('item', 0))
+        p32(0x48, b.get('_pers', 0)); p32(0x4C, b.get('status1', 0)); p32(0x50, b.get('status2', 0))
+        self.mu.mem_write(base, bytes(mon))
+
+    def setup(self, case, seed):
+        self.reset()
+        self.w32(G_NEW_BS_PTR, NEW_BS); self.w32(G_BATTLE_STRUCT_PTR, BATTLE_STRUCT)
+        # gBattleResources: eight pointers (secret base, flags, script stack, callback stack, stats before level up,
+        # AI_THINKING_STRUCT, battle history, AI script stack), each to its own zeroed block
+        for i in range(8): self.w32(RESOURCES + 4 * i, RESOURCES + 0x100 + 0x200 * i)
+        self.w32(G_BATTLE_RESOURCES, RESOURCES)
+        self.w32(BATTLE_TYPE, 0x8)                              # a single trainer battle
+        self.w16(OPPONENT_A, case['tid'])
+        self.w8(G_BATTLERS_COUNT, 2); self.w8(G_ABSENT, 0)
+        warn = []
+        for party, count, team, active, bank in ((G_PLAYER_PARTY, G_PLAYER_COUNT, case['p'], case['pActive'], 0),
+                                                 (G_ENEMY_PARTY, G_ENEMY_COUNT, case['a'], case['aActive'], 1)):
+            self.mu.mem_write(party, bytes(600))
+            for k, b in enumerate(team):
+                ok, tried = self.party_mon(party + 100 * k, b)
+                if not ok and k != active: warn.append(f"{'pa'[bank]}{k} ability {b['ability']} not in {tried}")
+            self.w8(count, len(team))
+            self.w16(G_BATTLER_PARTY_INDEXES + 2 * bank, active); self.w8(G_BATTLER_POSITIONS + bank, bank)
+            self.battler(bank, team[active])
+        for bank in range(2): self.w8(BATTLE_STRUCT + BS_MON_TO_SWITCH + bank, 6)
+        for side in range(2): self.w8(BATTLE_STRUCT + BS_SWITCHOUT_INDEX + side, 6)
+        first = 2 if case.get('turn', 1) == 1 else 0
+        for bank in range(2): self.w8(G_DISABLE_STRUCTS + 0x1C * bank + 0x16, first)
+        temp, perm = WEATHER[case.get('weather') or '']
+        self.w16(G_BATTLE_WEATHER, perm if case.get('weatherPerm') else temp)
+        self.w8(G_TERRAIN, TERRAIN[case.get('terrain') or ''])
+        self.w32(BATTLE_RANDOM_STATE, seed); self.w32(RNG, seed ^ 0x5A5A5A5A)
+        self.w16(G_RANDOM_TURN, seed & 0xFFFF)
+        self.w8(G_ACTIVE_BATTLER, 1)
+        # the AI data the battle start (BattleAI_HandleItemUseBeforeAISetup) or the last move choice left behind: the
+        # switch checks read AI_THINKING_STRUCT->aiFlags before this turn's BattleAI_SetupAIData runs, and the smart
+        # ones (ShouldSwitchToAvoidDeath, ShouldSaveSweeperForLater, the switch-in damage check) need flags above 1
+        self.call(AI_SETUP, 0xF)
+        # the turn start: its AI caches marked not worked out yet (0xFF...), as BattleBeginFirstTurn and the end of
+        # each turn do (ClearCachedAIData, ClearMonCachedDamageCalcs)
+        self.call(CLEAR_CACHED_AI_DATA); self.call(CLEAR_MON_CACHED_DAMAGE)
+        return warn
+
+    def internals(self):
+        """What the switch check worked out (gNewBS->ai, CFRU's struct AIScript): the predicted moves (0xFFFF = a
+        switch), the strongest moves, the knockout checks, the fighting style and the switch-in scores and flags."""
+        r16, r8 = self.r16, self.r8
+        s16 = lambda a: (lambda v: v - 0x10000 if v & 0x8000 else v)(r16(a))
+        return {
+            'predicted': r16(NEW_BS + 0x1EE + 2 * 1), 'ownPrediction': r16(NEW_BS + 0x1EE + 2 * 4),
+            'foeStrongest': r16(NEW_BS + 0x22E + 2 * 1), 'myStrongest': r16(NEW_BS + 0x22E + 2 * 4),
+            'iCanKO': r8(NEW_BS + 0x820 + 4), 'foeCanKOMe': r8(NEW_BS + 0x820 + 1),
+            'iCan2HKO': r8(NEW_BS + 0x830 + 4), 'foeCan2HKOMe': r8(NEW_BS + 0x830 + 1),
+            'style': r8(NEW_BS + 0x888 + 1),
+            'best': [r8(NEW_BS + 0x842), r8(NEW_BS + 0x843)], 'bestScores': [s16(NEW_BS + 0x84C), s16(NEW_BS + 0x84E)],
+            'bestFlags': [r8(NEW_BS + 0x85A), r8(NEW_BS + 0x85B)],
+            'scores': [s16(NEW_BS + 0x86C + 2 * i) for i in range(6)], 'flags': [r8(NEW_BS + 0x87E + i) for i in range(6)],
+        }
+
+    def decide(self, case, seed):
+        warn = self.setup(case, seed)
+        self.call(AI_TRY_SWITCH_OR_USE_ITEM)
+        action, to = self.r8(G_BATTLE_BUFFER_B + 0x200 + 1), self.r8(BATTLE_STRUCT + BS_MON_TO_SWITCH + 1)
+        self.w8(G_ACTIVE_BATTLER, 1)
+        self.call(AI_SETUP, 0xF)
+        pick = self.call(AI_CHOOSE) & 0xFF
+        ai = self.r32(self.r32(G_BATTLE_RESOURCES) + 0x14)
+        scores = [self.r8(ai + 4 + i) for i in range(4)]
+        flags = self.r32(ai + 0xC)
+        dbg = self.internals() if case.get('debug') else None   # after the move scores: the pivot check fills in more
+        out = {'seed': seed, 'action': action, 'to': to, 'pick': pick, 'scores': scores, 'flags': flags, 'warn': warn}
+        if dbg: out['dbg'] = dbg
+        return out
+
+SEEDS = (0x1234, 0xBEEF, 0x2468ACE, 0x7777, 0x31337, 0xC0FFEE)
+
+if __name__ == '__main__':
+    src, dst = sys.argv[-2], sys.argv[-1]
+    cases = json.load(open(src))
+    g = AIOracle()
+    t0 = time.time()
+    for i, c in enumerate(cases):
+        try:
+            c['game'] = [g.decide(c, s) for s in SEEDS[:c.get('seeds', len(SEEDS))]]
+        except Exception as e:                                   # keep going; the comparison reports these
+            c['game'], c['error'] = None, str(e)
+        if i % 50 == 49: print(i + 1, 'cases', round(time.time() - t0, 1), 's', flush=True)
+    json.dump(cases, open(dst, 'w'))
+    print('done', len(cases), 'errors', sum(1 for c in cases if c.get('error')), round(time.time() - t0, 1), 's')

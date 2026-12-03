@@ -272,6 +272,77 @@
     };
   }
 
+  // ---- everything you can get before a fight ----
+  const speciesIds = new Set(D.species.map(s => s.i));
+  /** Is a fight's gate behind you by a step: from the start, a fight before it, or an optional fight you can reach by
+   *  then (reached before it is won, and not a milestone: the Dig Grunt). */
+  function gateOpen(t, uptoStep, won) {
+    if (t === 'start' || (won && won.has(t))) return true;
+    const at = stepAfter(t);
+    if (at != null && at < uptoStep) return true;
+    const seen = WORLD && WORLD.seen ? WORLD.seen[t] : null, g = groupOfTrainer.get(t);
+    return seen != null && (seen === 'start' || (stepAfter(seen) != null && stepAfter(seen) < uptoStep)) && !!g && !D.bosses[g.first].ms;
+  }
+  /** Every Pokémon you can get before a step of the run, and where: wild ones in the areas on the path before it and in
+   *  those that open earlier (grass, caves and Rock Smash; fishing once that rod is in reach; surfing only after the Soul
+   *  Badge), and the gifts and eggs the world data reaches by then (tools/world_logic.py). An area's chance for a species
+   *  is its best spot (part of the area, time of day). Areas you've had your encounter in are left out.
+   *  { species: Map(sid -> [{ area, how, pct, lv, via }]), areas: Map(area -> via), items: Set of item ids found there }
+   *  via: null on the path, true open early, or the trainer id of the optional fight that opens it. */
+  function sourcesBefore(uptoStep, run) {
+    run = run || {};
+    const enc = run.enc || {}, won = wonTrainers(run);
+    const areas = new Map();
+    for (const s of steps) {
+      if (s.k >= uptoStep) break;
+      if (s.kind === 'areas' && !(s.post && !run.postgame)) for (const n of s.areas) if (!areas.has(n)) areas.set(n, null);
+    }
+    for (const x of openEarly({ beaten: run.beaten || [], enc: {}, postgame: run.postgame }, uptoStep)) if (!areas.has(x.area)) areas.set(x.area, x.via == null ? true : x.via);
+    const soul = steps.find(s => s.kind === 'fight' && s.g.members.some(i => D.bosses[i].ms === 'Soul Badge'));
+    const surf = !!soul && soul.k < uptoStep;
+    const rodOk = rod => { const w = ((D.rods || {})[rod] || [])[0]; return !w || areas.has(w); };
+    const species = new Map();
+    const add = (sid, src) => {
+      if (!speciesIds.has(sid)) return;
+      const l = species.get(sid) || [];
+      const same = l.find(x => x.area === src.area && x.how === src.how);
+      if (same) { same.pct = Math.max(same.pct, src.pct); same.lv = Math.max(same.lv || 0, src.lv || 0); } else l.push(src);
+      species.set(sid, l);
+    };
+    for (const [n, via] of areas) {
+      const a = areaByName.get(n);
+      if (!a || a.fo || enc[n]) continue;
+      for (const part of a.parts) for (const [kind, t] of Object.entries(part.k)) {
+        if (kind === 'water' && !surf) continue;
+        for (const rows of Object.values(t)) {
+          // one time table of one spot: a species' slots add up
+          const here = new Map();
+          for (const r of rows || []) {
+            if (kind === 'fish' && !rodOk(r[4])) continue;
+            const key = r[0] + '|' + (r[4] || '');
+            const x = here.get(key) || { sid: r[0], pct: 0, lv: 0, how: kind === 'fish' ? r[4] || 'fishing' : kind };
+            x.pct += r[3]; x.lv = Math.max(x.lv, r[2]);
+            here.set(key, x);
+          }
+          for (const x of here.values()) add(x.sid, { area: n, how: x.how, pct: Math.min(100, x.pct), lv: x.lv, via });
+        }
+      }
+    }
+    // gifts and eggs the world walk reaches by then; the area is where the ROM's scripts hand that species out
+    for (const r of (WORLD && WORLD.rewards) || []) {
+      if (r.k !== 'mon' || !gateOpen(r.a, uptoStep, won)) continue;
+      const [sid, lv, kind] = r.w;
+      const fk = kind === 'egg' ? 'e' : 'g';
+      let area = null;
+      for (const [n, f] of Object.entries(D.finds || {})) if ((f.g || []).some(([k2, s2, l2]) => k2 === fk && s2 === sid && (fk === 'e' || l2 === lv))) { area = n; break; }
+      add(sid, { area: area || 'a gift', how: kind === 'egg' ? 'egg' : 'gift', pct: 100, lv: lv || 1, via: r.a === 'start' || stepAfter(r.a) != null && stepAfter(r.a) < uptoStep ? null : r.a });
+    }
+    // items lying around (or sold) where you'll have been: what an item evolution can use
+    const items = new Set();
+    for (const [id, list] of Object.entries(D.itemWhere || {})) if (list.some(([n]) => areas.has(n))) items.add(+id);
+    return { species, areas, items };
+  }
+
   return { steps, chapters, groups, champ, PLACES, postAreas, variantsOf, groupOf: i => groupOf.get(i) || null, isWild, waterOnly, needOf, placeOf: n => place.get(n) || null,
-    chapterTitle, chosenFight, progress, stillOpen, RIVAL_POS, WORLD, openEarly, areaOpensAfter, mapOpens, sideList, stepAfter };
+    chapterTitle, chosenFight, progress, stillOpen, RIVAL_POS, WORLD, openEarly, areaOpensAfter, mapOpens, sideList, stepAfter, sourcesBefore, gateOpen };
 });

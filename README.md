@@ -80,6 +80,11 @@ node tools/damage_cases.js data app/rrdata.json cases.json 30000
 python3 tools/game_damage.py cases.json out.json
 node tools/damage_compare.js out.json
 
+# check the boss AI against the game's own AI code (move scores, switches, predictions; NOTES.md)
+node tools/ai_cases.js data app/rrdata.json cases.json normal 400 22 30   # mode, positions, seed, highest level cap
+python3 tools/game_ai.py cases.json out.json
+node tools/ai_compare.js out.json
+
 # optional: sprites for the app, decoded from your own ROM (kept out of git)
 python3 tools/extract_sprites.py app/sprites
 ```

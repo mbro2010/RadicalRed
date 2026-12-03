@@ -631,7 +631,7 @@
       // the weather of the map it's fought on, all battle long (Bugsy's Route 25 rains, Blaine's Cinnabar Island is in
       // harsh sun): the battle starts with it, matchups assume it
       fieldWx: b.wx || null,
-      ai: b.ai != null ? b.ai : 7,   // the trainer's AI flags (ai.js: 1 is the basic AI)
+      ai: 7,   // every trainer battle runs AI flags 7 (the game's GetAIFlags ignores the trainer table's flags: ai.js)
     }));
   }
 

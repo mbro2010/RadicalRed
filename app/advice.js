@@ -153,6 +153,50 @@
     return { score, per, set };
   }
 
+  /** What a species is by a level through level-up evolutions. */
+  function evolvedBy(sid, lv) {
+    let s = sid, guard = 0;
+    while (guard++ < 4) {
+      const next = (D.evo[s] || []).find(([to, method, param]) => E.LEVEL_EVO.has(method) && param <= lv && E.sp(to));
+      if (!next) break;
+      s = next[0];
+    }
+    return s;
+  }
+  const VS_OF = v => (v > 2.5 ? 'safe' : v > 1.5 ? 'ok' : v > 0.5 ? 'risky' : 'lose');
+  /** What a Pokemon you could catch is worth in a boss fight: at the cap, evolved as far as it gets by then (by level, or
+   *  with an item you can have by then: opts.items, a Set of item ids), with its best level-up moves (and opts.tms), one
+   *  on one against each of their Pokemon in the fight's weather. You get one of its two regular abilities at random,
+   *  so both are played and averaged. The best form: { as, item, per: [{ foe, v, verdict }], score, abilities, set }. */
+  function prepValue(sid, bossIndex, opts) {
+    opts = opts || {};
+    const b = D.bosses[bossIndex], cap = b.cap;
+    const forms = [{ as: evolvedBy(sid, cap), item: null }];
+    // an item can evolve it, or the form it reaches by level on the way (Gloom with a Leaf Stone)
+    const chain = [sid];
+    for (let s = sid, k = 0; k < 4; k++) { const n = evolvedBy(s, cap); if (n === s) break; const step = (D.evo[s] || []).find(([to, m, p]) => E.LEVEL_EVO.has(m) && p <= cap && E.sp(to)); if (!step) break; s = step[0]; chain.push(s); }
+    for (const s of chain) for (const w of E.evoWays(s)) {
+      if (!w.item || !opts.items || !opts.items.has(w.item)) continue;
+      const as = evolvedBy(w.to, cap);
+      if (E.sp(as) && !forms.some(f => f.as === as)) forms.push({ as, item: w.item, from: s });
+    }
+    let best = null;
+    for (const f of forms) {
+      const s = E.sp(f.as);
+      const abs = [...new Set((s.a || []).slice(0, 2).filter(Boolean).map(a => E.hardcoreAbility(a, f.as)))];
+      if (!abs.length) abs.push(null);
+      const runs = abs.map(ab => ({ ab, r: fightScore({ key: 'cand', s: f.as, lv: cap, nat: 0, ab, it: null, mv: [] }, bossIndex, opts.tms || []) }));
+      const per = runs[0].r.per.map((x, k) => {
+        const v = runs.reduce((a, y) => a + VS[y.r.per[k].verdict] - y.r.per[k].risk, 0) / runs.length;
+        return { foe: x.foe, v, verdict: VS_OF(v) };
+      });
+      const score = per.reduce((a, x) => a + x.v, 0);
+      const o = { as: f.as, item: f.item, from: f.from || null, per, score, abilities: runs.map(y => ({ ab: y.ab, score: y.r.score })), set: runs[0].r.set.map(x => x.id) };
+      if (!best || score > best.score + 1e-9) best = o;
+    }
+    return best;
+  }
+
   /** Rank natures for this Pokemon against the next big fights. */
   function natureAdvice(spec, fromBoss, ownedTMs, count) {
     const bosses = upcomingMajor(fromBoss, count || 3);
@@ -352,5 +396,5 @@
     return { changed, info, specs: specs.map((sp, k) => Object.assign({}, sp, { nat: info[k].nat, it: info[k].it })) };
   }
 
-  return { natureAdvice, movePlan, learnAdvice, available, bestSet, upcomingMajor, fightScore, setOptions, duelPlan, setValue, planSetup };
+  return { natureAdvice, movePlan, learnAdvice, available, bestSet, upcomingMajor, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue };
 });

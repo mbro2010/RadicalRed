@@ -130,3 +130,35 @@ test('flow: the world data opens Route 5 early, behind the optional fight with t
   const done = FH.openEarly({ beaten: [grunt.i, D.bosses.find(b => b.id === 355).i], enc: {} }, bugsy).find(x => x.area === 'Route 5');
   assert(done && done.via == null, 'with the Dig Grunt beaten it is simply open');
 });
+test('flow: what you can get before Bugsy (Normal Mode): wild Pokémon on the way, the Dig Grunt\'s Route 5 Eevee, eggs, stones; not scripted gifts the world walk never reaches', () => {
+  if (!D.world || !D.world.normal) return;
+  const createFlow = require('../app/flow.js');
+  const FN = createFlow(Object.assign({}, D, { bosses: D.bosses.map(b => Object.assign({}, b, { cap: D.caps.normal[b.mi] })) }), 'normal');
+  const k = FN.steps.findIndex(s => s.kind === 'fight' && D.bosses[s.g.first].n === 'Bugsy');
+  const S = FN.sourcesBefore(k, { beaten: [], enc: {} });
+  const id = n => D.species.find(s => s.n === n).i;
+  const at = n => S.species.get(id(n)) || [];
+  assert(at('Natu').some(x => x.area === 'Viridian Forest' && x.how === 'land' && x.pct === 10), 'Natu, 10% in Viridian Forest');
+  assert(at('Eevee').some(x => x.how === 'gift' && x.area === 'Route 5' && x.via === 355), 'the Day Care Eevee, once the Dig Grunt is beaten');
+  assert(at('Mudkip').some(x => x.how === 'egg'), 'the Mudkip egg');
+  assert(at('Magikarp').some(x => x.how === 'Old Rod'), 'fishing with the Old Rod (Viridian City)');
+  assert(![...S.species.values()].flat().some(x => x.how === 'water'), 'no surfing before the Soul Badge');
+  assert(!at('Dragapult').length && !at('Cobalion').length && !at('Lapras').length, 'no gift or one-time encounter the world walk does not reach by then');
+  assert([93, 96, 97].every(i => S.items.has(i)) && !S.items.has(102), 'Sun, Thunder and Water Stones lie on Routes 3 and 4; the Ice Stone is only sold in Celadon');
+  const used = FN.sourcesBefore(k, { beaten: [], enc: { 'Viridian Forest': { r: 'caught', s: id('Caterpie') } } });
+  assert(!(used.species.get(id('Natu')) || []).length, 'an area you have had your encounter in drops out (Natu lives only there)');
+});
+test('advice: a catch is scored at the fight\'s cap, evolved as far as it gets (a stone counts when you can have one), each regular ability played', () => {
+  const { E, ADV } = require('./lib');
+  const bugsy = D.bosses.findIndex(b => b.n === 'Bugsy' && b.id === 47);
+  const id = n => D.species.find(s => s.n === n).i;
+  const natu = ADV.prepValue(id('Natu'), bugsy, { items: new Set() });
+  assert(E.sp(natu.as).n === 'Xatu', 'Natu is a Xatu by Lv ' + D.bosses[bugsy].cap);
+  assert(natu.per.length === E.bossTeam(bugsy, D.bosses[bugsy].cap).length, 'one matchup per boss Pokémon');
+  const plain = ADV.prepValue(id('Eevee'), bugsy, { items: new Set() });
+  const stone = ADV.prepValue(id('Eevee'), bugsy, { items: new Set([97]) });
+  assert(plain.as === id('Eevee') && !plain.item, 'no stone in reach: it stays an Eevee');
+  assert(E.sp(stone.as).n === 'Vaporeon' && stone.item === 97 && stone.score > plain.score, `a Water Stone in reach: Vaporeon (${stone.score.toFixed(1)} vs ${plain.score.toFixed(1)})`);
+  const two = ADV.prepValue(id('Wattrel'), bugsy, {});
+  assert(two.abilities.length === 2, 'both of Kilowattrel\'s abilities are played: ' + two.abilities.map(a => a.ab));
+});

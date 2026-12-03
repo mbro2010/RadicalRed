@@ -548,6 +548,20 @@ ol.path::before { content: ""; position: absolute; left: 9px; top: 8px; bottom: 
 .gap-row > .small.muted { grid-column: 2; }
 .gap-icons { display: flex; flex-wrap: wrap; gap: 0; }
 .catch-row .cr-n { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
+/* what to catch for a fight: each boss Pokemon's icon, tinted by how the catch does against it */
+.prep-foes { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
+.pf { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; border-radius: 7px; font-size: 11.5px; line-height: 1.5; }
+.pf .ico { width: 28px; height: 28px; background-size: calc(28px * var(--icols, 40)) auto; background-position: calc(-28px * var(--x)) calc(-56px * var(--y)); }
+.pf.v-safe { background: var(--safe-soft); box-shadow: inset 0 -3px 0 var(--safe); }
+.pf.v-ok { background: var(--ok-soft); box-shadow: inset 0 -3px 0 var(--ok); }
+.pf.v-risky { background: var(--risky-soft); box-shadow: inset 0 -3px 0 var(--risky); }
+.pf.v-lose { background: var(--lose-soft); box-shadow: inset 0 -3px 0 var(--lose); }
+.pf.v-lose .ico { opacity: .55; }
+.prep-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.prep-legend .pf { padding: 0 7px 2px; color: var(--ink); }
+.tag.prep { background: var(--ok-soft); color: var(--ok); font-weight: 600; margin-left: 4px; }
+.prep-line { display: block; color: var(--ok); }
+.wall { padding: 6px 8px; border-radius: 10px; background: var(--risky-soft); align-items: center; }
 .care-list { display: grid; gap: 4px; margin: 8px 0; }
 .care-row { display: grid; grid-template-columns: 18px 1fr; gap: 6px; font-size: 13.5px; opacity: .75; }
 .care-row.got { opacity: 1; }
@@ -621,6 +635,7 @@ table.grid th { font-weight: 600; text-align: left; padding: 4px 6px; white-spac
 table.grid td { padding: 5px 6px; border-radius: 6px; text-align: center; white-space: nowrap; font-family: var(--font-data); }
 details.more > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .claude-out { white-space: pre-wrap; font-size: 14px; line-height: 1.5; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.fightlog { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 6px 0 0; max-height: 55vh; overflow: auto; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chipbtn { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 10px; font-size: 13px; font-weight: 600; }
 .chipbtn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }

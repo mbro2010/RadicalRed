@@ -28,24 +28,20 @@ test('ai: fighting styles', () => {
   const st = battle([mon('Golem', 36)], [rotom]);
   assert(SIM.AI.fightingStyle(st, st.a.team[0]) === 'setup', 'Rotom-Frost with Nasty Plot is a set-up sweeper');
 });
-test('ai: Power-Up Punch scores like setup (Route 22 rival, Snubbull vs Totodile): paralyze, then punch and boost', () => {
-  const { D } = require('./lib');
+// The positions below were checked against the game's own AI, run in an emulator (tools/game_ai.py): the scores are
+// the game's
+test('ai: Route 22 rival, Snubbull vs Totodile: Power-Up Punch and Thunder Wave tie at 105 (Covet 102, Fire Fang 100), as in the game', () => {
   const team = E.bossTeam(1, 16).map((t, i) => Object.assign({ key: 'b' + i, label: E.sp(t.s).n }, t));
-  const st = SIM.newBattle([mon('Totodile', 16), mon('Pidgey', 15)], team, { record: true });
-  st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
-  SIM.begin(st, SIM.expectedDice());
-  const picks = [];
-  for (let k = 0; k < 3 && !st.over; k++) {
-    const a = st.policies.a.choose(st, 'a', SIM.expectedDice(), true, true);
-    picks.push(a.type === 'move' ? E.mv(a.id).f : 'switch');
-    if (k === 1) {
-      const pup = Object.values(a.scores).find(s => E.mv(s.id).f === 'Power-Up Punch');
-      assert(pup && pup.why.some(w => /raises Attack/.test(w)), 'Power-Up Punch gets the setup bonus: ' + JSON.stringify(pup));
-    }
-    SIM.playTurn(st, SIM.expectedDice());
-  }
-  assert(picks[0] === 'Thunder Wave' && picks[1] === 'Power-Up Punch' && picks[2] === 'Power-Up Punch', picks.join(', '));
-  void D;
+  const st = battle([mon('Totodile', 16), mon('Pidgey', 15)], team);
+  const r = st.policies.a.choose(st, 'a', SIM.expectedDice(), true, true);
+  const score = n => r.scores.find(s => E.mv(s.id).f === n);
+  const got = ['Power-Up Punch', 'Thunder Wave', 'Covet', 'Fire Fang'].map(n => score(n).score).join(' ');
+  assert(got === '105 105 102 100', 'the game scores them 105 105 102 100, the Coach ' + got);
+  assert(score('Power-Up Punch').why.some(w => /raises Attack/.test(w)), 'Power-Up Punch gets the setup bonus: ' + JSON.stringify(score('Power-Up Punch').why));
+  // a tie is a coin flip: run 2's Thunder Wave was one side of it
+  const picks = new Set();
+  for (let seed = 1; seed <= 30; seed++) { const x = st.policies.a.choose(st, 'a', SIM.mulberry32(seed), false, true); if (x.type === 'move') picks.add(E.mv(x.id).f); }
+  assert(picks.has('Power-Up Punch') && picks.has('Thunder Wave'), 'either one: ' + [...picks]);
 });
 test('ai: replacements on equal scores are a coin flip unless one would faint (CalcMostSuitableMonToSwitchInto)', () => {
   const lead = bossSpecs(414, 16)[0];
@@ -63,7 +59,8 @@ test('ai: switches out when only bad moves are left (Snubbull to Squirtle agains
   const team = E.bossTeam(rival, 16).map((t, i) => Object.assign({ key: 'b' + i, label: E.sp(t.s).n }, t));
   const st = battle([mon('Tentacool', 16, { moves: ['Acid', 'Water Gun', 'Wrap', 'Supersonic'] }), mon('Charmeleon', 16)], team);
   let r = st.policies.a.choose(st, 'a', SIM.expectedDice(), true, true);
-  assert(r.type === 'move' && E.mv(r.id).f === 'Thunder Wave', 'turn 1: Thunder Wave still works, so no switch: ' + JSON.stringify(r).slice(0, 60));
+  // the game: Covet 102, the rest 100, and it stays in
+  assert(r.type === 'move' && E.mv(r.id).f === 'Covet', 'turn 1: Covet, its strongest move, and no switch: ' + JSON.stringify(r).slice(0, 60));
   SIM.actives(st, 'p')[0].status = 'par';
   r = st.policies.a.choose(st, 'a', SIM.expectedDice(), true, true);
   assert(r.type === 'switch' && st.a.team[r.to].name === 'Squirtle' && /only bad moves/.test(r.why), 'then every attack is resisted: switch to Squirtle, got ' + JSON.stringify(r).slice(0, 80));
@@ -127,28 +124,40 @@ test('ai: no second Wish while one is coming; Future Sight not while one is on i
   const after = scores();
   assert(after('Wish') === 90 && after('Future Sight') === before('Future Sight') - 10, 'both lose 10: Wish ' + after('Wish') + ', Future Sight ' + before('Future Sight') + ' -> ' + after('Future Sight'));
 });
-// AI flags 1 (gTrainers[id].aiFlags): only AIScript_Negatives and the try-to-kill rule; none of the smart switches
-function normalMon(bossId, name, lv, ai) {
+// Run 7's two positions, under the smart AI that every trainer runs (the game ignores the trainer table's AI flags)
+function normalMon(bossId, name, lv) {
   const b = D.bosses.find(x => x.id === bossId);
   const m = b.np.find(x => E.sp(x.s).n === name);
-  return Object.assign({ key: 'b-' + name, label: name }, m, { lv, nat: m.nat != null ? m.nat : 0, ab: m.ab || E.sp(m.s).a[0], iv: m.iv || [31, 31, 31, 31, 31, 31], ai });
+  return Object.assign({ key: 'b-' + name, label: name }, m, { lv, nat: m.nat != null ? m.nat : 0, ab: m.ab || E.sp(m.s).a[0], iv: m.iv || [31, 31, 31, 31, 31, 31] });
 }
-test('ai: a trainer with AI flags 1 (basic AI) goes for its strongest move instead of the smart AI\'s status play (run 7: Reli\'s Togetic)', () => {
-  assert(D.bosses.find(x => x.id === 122).ai === 1, "Reli's AI flags are 1");
-  const pick = (ai, dice) => { const st = battle([mon('Raticate', 27)], [normalMon(122, 'Togetic', 25, ai)]); const r = st.policies.a.choose(st, 'a', dice, false, true); return r.type === 'move' ? E.mv(r.id).f : 'switch'; };
-  assert(pick(1, SIM.expectedDice()) === 'Air Slash', 'basic AI: Air Slash (the game used it four times), got ' + pick(1, SIM.expectedDice()));
-  assert(pick(7, SIM.expectedDice()) !== 'Air Slash', 'the smart AI would have played it otherwise');
-  // the other half of the turns: any move that isn't bad, at random
-  const seen = new Set();
-  for (const v of [0.55, 0.7, 0.85, 0.99]) { const d = () => v; d.expected = false; seen.add(pick(1, d)); }
-  assert(seen.size >= 2, 'random picks on the other half: ' + [...seen]);
+test('ai: run 7, Reli\'s Togetic vs Raticate: Thunder Wave 106, Air Slash 102, the rest 100, as in the game', () => {
+  E.setMode('normal', false);
+  try {
+    const st = battle([mon('Raticate', 27)], [normalMon(122, 'Togetic', 25)]);
+    const r = st.policies.a.choose(st, 'a', SIM.expectedDice(), true, true);
+    const got = ['Thunder Wave', 'Air Slash', 'Draining Kiss', 'Magical Leaf'].map(n => r.scores.find(s => E.mv(s.id).f === n).score).join(' ');
+    assert(got === '106 102 100 100', 'the game scores them 106 102 100 100, the Coach ' + got);
+    assert(r.type === 'move' && E.mv(r.id).f === 'Thunder Wave', 'it opens with Thunder Wave');
+  } finally { E.setMode('hardcore'); }
 });
-test('ai: the basic AI never switches out to save an attacker for later (run 7: Bugsy\'s Lokix stayed in and attacked)', () => {
-  const lokix = ai => [normalMon(47, 'Lokix (Bug/Dark)', 25, ai), normalMon(47, 'Scizor', 25, ai)];
-  const smart = battle([mon('Glameow', 27)], lokix(7));
-  const r7 = smart.policies.a.choose(smart, 'a', SIM.expectedDice(), false, true);
-  assert(r7.type === 'switch' || r7.pivotTo != null, 'the smart AI steps aside for Scizor (a switch, or U-turn to it): ' + JSON.stringify(r7).slice(0, 60));
-  const basic = battle([mon('Glameow', 27)], lokix(1));
-  const r1 = basic.policies.a.choose(basic, 'a', SIM.expectedDice(), false, true);
-  assert(r1.type === 'move' && r1.pivotTo == null, 'the basic AI attacks: ' + JSON.stringify(r1).slice(0, 60));
+test('ai: run 7, Bugsy\'s Lokix vs Glameow: U-turn to Scizor 103 over First Impression 102, as in the game', () => {
+  E.setMode('normal', false);
+  try {
+    const st = battle([mon('Glameow', 27)], [normalMon(47, 'Lokix (Bug/Dark)', 25), normalMon(47, 'Scizor', 25)]);
+    const r = st.policies.a.choose(st, 'a', SIM.expectedDice(), true, true);
+    const got = ['U-turn', 'First Impression', 'Knock Off', 'Leech Life'].map(n => r.scores.find(s => E.mv(s.id).f === n).score).join(' ');
+    assert(got === '103 102 100 100' || got === '109 102 100 100', 'the game scores them 103 (or 109, when it means to switch) 102 100 100, the Coach ' + got);
+    assert(r.type === 'move' && E.mv(r.id).f === 'U-turn' && r.pivotTo === 1, 'U-turn to Scizor: ' + JSON.stringify(r).slice(0, 80));
+  } finally { E.setMode('hardcore'); }
 });
+// Radical Red's ShouldSwitch gives up a quarter of the time before any of its checks (found by running the game's code)
+test('ai: a switch it would make, it skips a quarter of the time (AIRandom() % 4 == 0 in Radical Red\'s ShouldSwitch)', () => {
+  const rival = D.bosses.findIndex(b => b.n === 'Terry' && b.party.some(m => E.sp(m.s).n === 'Squirtle'));
+  const team = E.bossTeam(rival, 16).map((t, i) => Object.assign({ key: 'b' + i, label: E.sp(t.s).n }, t));
+  const st = battle([mon('Tentacool', 16, { moves: ['Acid', 'Water Gun', 'Wrap', 'Supersonic'] }), mon('Charmeleon', 16)], team);
+  SIM.actives(st, 'p')[0].status = 'par';
+  let stays = 0;
+  for (let seed = 1; seed <= 200; seed++) if (st.policies.a.choose(st, 'a', SIM.mulberry32(seed), false, true).type !== 'switch') stays++;
+  assert(stays >= 25 && stays <= 80, 'it stays in about a quarter of the time: ' + stays + '/200');
+});
+
