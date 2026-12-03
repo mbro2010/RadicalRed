@@ -139,15 +139,17 @@ The **first fights** (caps 16 and 23: the rival, Falkner, Brock and Archer) are 
 
 | Tier | Starters |
 | --- | --- |
-| S | Scorbunny, Fennekin, Charmander, Totodile, Torchic |
-| A | Cyndaquil, Fuecoco, Mudkip, Litten, Popplio, Chimchar |
-| B | Quaxly, Sobble, Piplup, Rowlet, Turtwig, Tepig, Grookey |
+| S | Scorbunny, Fennekin, Totodile, Charmander |
+| A | Torchic, Mudkip, Cyndaquil, Popplio, Quaxly, Litten |
+| B | Sobble, Fuecoco, Chimchar, Rowlet, Piplup, Turtwig, Tepig, Grookey |
 | C | Oshawott, Bulbasaur, Chespin |
-| D | Chikorita, Sprigatito, Treecko, Snivy, Squirtle, Froakie |
+| D | Chikorita, Froakie, Sprigatito, Treecko, Squirtle, Snivy |
+
+Fights fought in their map's weather count it: Bugsy on Route 25 is in rain all battle, which halves Fire moves and lifts Water ones; that is most of why fire starters dropped and water starters rose when the weather went in.
 
 For the first fights alone, the order is Scorbunny and Totodile, then Charmander, Sobble, Litten, Torchic, Popplio and Quaxly. Fennekin, second overall for its late game, is weak in the first fights.
 
-**Normal Mode with Minimal Grinding** has its own list (`node tools/starter_tiers.js data app/rrdata.json app/starters-normal.json normal`), against its teams and caps. The Route 22 rival is easy there (every starter beats his two Lv 9 Pokémon alone), but Falkner and Brock still can't be beaten by a starter alone. Totodile, Tepig, Mudkip and Quaxly lead; Fennekin, Chimchar, Torchic, Charmander and Scorbunny are A.
+**Normal Mode with Minimal Grinding** has its own list (`node tools/starter_tiers.js data app/rrdata.json app/starters-normal.json normal`), against its teams and caps. The Route 22 rival is easy there (every starter beats his two Lv 9 Pokémon alone), but Falkner and Brock still can't be beaten by a starter alone. Totodile, Mudkip and Quaxly lead; Tepig, Fennekin, Oshawott, Piplup, Charmander, Sobble and Torchic are A. Tepig was S before Bugsy's rain was counted: its Fire moves do half there.
 
 ## Roadmap
 

@@ -3,7 +3,8 @@
 // A puzzle battle (data/trials.json, tools/extract_trials.py) lends you six Pokemon; you pick three. The opponent
 // sends its Pokemon out in party order and never switches by choice. Every pick of three, in every order, is searched
 // turn by turn (each move and switch you could choose, and who you send in after a faint, which the game asks you
-// once you have seen the turn) against the moves the boss AI would pick (all those tied for its top score) with the
+// once you have seen the turn) against the moves its AI could pick (all those tied for its top score; the trial
+// trainers have AI flags 1, the basic AI, which on half its turns picks any move that isn't bad, at random) with the
 // expected dice (middle damage roll, no crits, hits that are likely land), until a line wins. A win must leave you a Pokemon standing: if your last
 // Pokemon and theirs go down together, the game counts a draw, and a draw is a loss (sim.js battleOver).
 // Each winning line is then replayed with real dice: at every turn the search runs again from where the battle stands
@@ -22,6 +23,8 @@ const D = require(path.resolve(process.argv[3] || 'app/rrdata.json'));
 const E = require(path.resolve(__dirname, '../app/engine.js'))(C, D);
 const SIM = require(path.resolve(__dirname, '../app/sim.js'))(E);
 const TRIALS = require(path.resolve(process.argv[2] || 'data/trials.json'));
+// the trial trainers' AI flags (all four are 1: the basic AI, which picks at random half the time)
+const TRAINERS = (() => { try { const t = require(path.resolve(path.dirname(process.argv[2] || 'data/trials.json'), 'trainers.json')); return new Map((Array.isArray(t) ? t : Object.values(t)).map(x => [x.id, x])); } catch (e) { return new Map(); } })();
 
 // FireRed keeps stats as HP Atk Def Spe SpA SpD; the engine wants HP Atk Def SpA SpD Spe
 const order = a => [a[0], a[1], a[2], a[4], a[5], a[3]];
@@ -100,6 +103,16 @@ function hintFor(t, team) {
   });
 }
 const same = (a, h) => !!h && a.type === h.type && (a.type === 'switch' ? a.to === h.to : a.id === h.id);
+/** A known line as a strategy to keep to, whatever the opponent does ('*'): for a trial with no line that wins against
+ *  every move it could pick. */
+function planOf(hint) {
+  let node = { done: true };
+  for (let k = hint.length - 1; k >= 0; k--) {
+    const h = hint[k];
+    node = { a: h.type === 'switch' ? { type: 'switch', to: h.to } : { type: 'move', id: h.id }, then: [[{ move: '*' }, node, h.rep != null ? h.rep : null]] };
+  }
+  return node;
+}
 /** The opponent's possible actions this turn: what its AI would pick here (every move tied for the top score, since
  *  the AI breaks ties at random), or with WORST=1 every move it has; and with a Roar-like move of yours, each Pokemon
  *  it could drag in. */
@@ -108,7 +121,14 @@ function aiPicks(st) {
   const out = new Set();
   for (const d of TIE_DICE) {
     const c = SIM.cloneState(st);
-    try { const a = AI.choose(c, 'a', d, false, true); if (a && a.type === 'move') out.add(a.id); } catch (e) { /* fall back below */ }
+    try {
+      const a = AI.choose(c, 'a', d, true, true);
+      if (a && a.type === 'move') {
+        out.add(a.id);
+        // the basic AI (flags 1) on a turn it doesn't go for the kill: every move tied for the top score, at random
+        if (a.scores && a.ties > 1) { const top = Math.max(...a.scores.map(x => x.score)); for (const x of a.scores) if (x.score === top) out.add(x.id); }
+      }
+    } catch (e) { /* fall back below */ }
   }
   return [...out];
 }
@@ -234,14 +254,18 @@ function odds(team, opp, runs, depth, budget, root) {
       limit = Infinity;
       if (strat && !strat.done) plan = strat;
       const ev = st.events.length;
+      if (process.env.DEBUG_ODDS) process.stderr.write(`    run ${r} turn ${st.turn + 1}: ${strat && !strat.done ? 'sure line' : plan && !plan.done ? 'keeps to the line' : 'planner'}; ${st.p.team.map(m => m.name + ' ' + m.hp).join(', ')} | ${st.a.team.map(m => m.name.slice(0, 7) + ' ' + m.hp).join(', ')}\n`);
       if (plan && !plan.done) {
         const node = plan;
         // after a faint, send in the one the strategy picked for the move the boss actually used
-        const pick = now => { const used = bossMoves(now, ev); return node.then.find(([x]) => used.includes(x.move)); };
+        // (a turn the boss didn't move, a flinch or a faint, follows the line it expected)
+        const pick = now => { const used = bossMoves(now, ev); return node.then.find(([x]) => x.move === '*' || used.includes(x.move)) || (used.length ? null : node.then[0]); };
         st.policies = { p: you(node.a, now => { const hit = pick(now); return hit ? hit[2] : null; }), a: AI };
         SIM.playTurn(st, rng);
         const next = pick(st);
         plan = next ? next[1] : null;
+        // off the strategy: back to the known line where it stands at this turn
+        if (!plan && root && root.then && root.then[0][0].move === '*') { plan = root; for (let k = 0; k < st.turn && plan && !plan.done; k++) plan = plan.then[0][1]; }
       } else {
         st.policies = { p: planner, a: AI };
         SIM.playTurn(st, rng);
@@ -256,7 +280,8 @@ const out = [];
 const only = process.env.TRIAL ? +process.env.TRIAL : null;
 for (const t of TRIALS) {
   if (only != null && t.trainer !== only) continue;
-  const opp = t.opponent.map((m, i) => spec(m, 'b' + i));
+  const aiFlags = (TRAINERS.get(t.trainer) || {}).aiFlags;
+  const opp = t.opponent.map((m, i) => Object.assign(spec(m, 'b' + i), aiFlags != null ? { ai: aiFlags } : {}));
   if ((t.bets || []).length) {
     // the Metronome bet: every Pokemon on both sides only knows Metronome, so nothing to plan: luck
     out.push({ map: t.map, mapName: t.mapName, trainer: t.trainer, kind: t.kind, odds: null, note: 'Metronome on both sides: luck' });
@@ -295,13 +320,21 @@ for (const t of TRIALS) {
     if (strat) found.push({ lineup, team, strat, line: lineOf(st, strat), nodes, hint: HINT });
     process.stderr.write(`  ${team.map(m => m.label).join('/')}: ${strat ? 'wins' : 'no line'} (${nodes} turns searched)\n`);
   }
+  // nothing wins against every move it could pick (the basic AI picks at random half the time): the known line, kept to
+  // turn by turn, with the search taking over wherever it finds a sure win from where the battle stands
+  if (!found.length) for (const lineup of known) {
+    const team = lineup.map(i => spec(t.rentals[i], 'r' + i));
+    const hint = hintFor(t, team);
+    found.push({ lineup, team, strat: planOf(hint), line: hint.map(h => Object.assign({}, h, h.rep == null ? {} : { rep: h.rep })), nodes: 0, hint, guaranteed: false });
+    process.stderr.write(`  ${team.map(m => m.label).join('/')}: no sure line; replaying the known one\n`);
+  }
   const scored = found.map(f => { HINT = f.hint; return Object.assign(f, { odds: odds(f.team, opp, +(process.env.RUNS || 40), 10, 20000, f.strat) }); });
   HINT = null;
   scored.sort((x, y) => y.odds - x.odds || x.line.length - y.line.length);
   out.push({
     map: t.map, mapName: t.mapName, trainer: t.trainer, kind: t.kind, searched: combos(t.rentals.length, t.pick).length * 6,
     solutions: scored.slice(0, 6).map(f => ({
-      lineup: f.lineup.map(i => t.rentals[i].n), lead: t.rentals[f.lineup[0]].n, odds: f.odds, guaranteed: true,
+      lineup: f.lineup.map(i => t.rentals[i].n), lead: t.rentals[f.lineup[0]].n, odds: f.odds, guaranteed: f.guaranteed !== false,
       turns: f.line.length, branches: size(f.strat), play: replay(f.team, opp, f.line),
     })),
   });

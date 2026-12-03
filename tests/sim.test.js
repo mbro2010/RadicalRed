@@ -365,3 +365,24 @@ test("sim: items the ROM shortens work (Heavy-Duty Boots, Weakness Policy), and 
   playWith(fg, mid('Final Gambit'), mid('Splash'));
   assert(!fg.a.team[0].fainted && !fg.p.team[0].fainted, "Final Gambit can't touch a Ghost (and the user stays)");
 });
+test('sim: the map\'s weather starts the battle: Bugsy\'s Route 25 rains all battle and halves Fire moves; a weather ability replaces it for 5 turns, then the sky clears', () => {
+  assert(D.bosses.find(b => b.id === 47).wx === 'Rain' && D.bosses.find(b => b.id === 8).wx === 'Rain', 'both Bugsy fights are in the rain');
+  assert(D.bosses.find(b => b.id === 419).wx === 'Sun', 'Blaine (Cinnabar Island) is in harsh sun');
+  const team = bossSpecs(47, 27);
+  assert(team.every(t => t.fieldWx === 'Rain'), 'boss team carries the weather');
+  const st = SIM.newBattle([mon('Pignite', 27, { moves: ['Flame Charge', 'Splash'] })], team, {});
+  assert(st.weather === 'Rain' && st.weatherTurns > 100, 'the battle starts in rain, for good');
+  // matchups assume it: Pignite's Flame Charge does half to Bugsy's lead
+  const lead = team[0], pig = mon('Pignite', 27, { moves: ['Flame Charge'] });
+  const wet = E.damage(pig, lead, mid('Flame Charge'), { weather: 'Rain' }), dry = E.damage(pig, lead, mid('Flame Charge'), { weather: null });
+  assert(wet.max < dry.max * 0.6, `rain halves Fire: ${wet.max} vs ${dry.max}`);
+  const mu = E.matchup(pig, lead), muDry = E.matchup(pig, Object.assign({}, lead, { fieldWx: null }));
+  assert(mu.best && muDry.best && mu.best.max < muDry.best.max, 'the matchup uses the rain');
+  // Drought replaces it for 5 turns; when that ends there's no weather at all
+  const st2 = SIM.newBattle([mon('Torkoal', 100, { ability: 'Drought', moves: ['Splash'] })], team, {});
+  st2.policies = { p: { choose: () => ({ type: 'move', id: mid('Splash') }), replace: () => null }, a: SIM.bossPolicy() };
+  SIM.begin(st2, SIM.expectedDice());
+  assert(st2.weather === 'Sun' && st2.weatherTurns === 5, 'Drought: sun for 5 turns, got ' + st2.weather + ' ' + st2.weatherTurns);
+  for (let k = 0; k < 5 && !st2.over; k++) SIM.playTurn(st2, SIM.expectedDice());
+  assert(!st2.weather, 'after the sun: clear skies, not rain again (' + st2.weather + ')');
+});

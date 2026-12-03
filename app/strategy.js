@@ -260,6 +260,16 @@
     if (terr.length) teamNotes.push({ k: 'field', t: `Terrain: ${terr.map(t => `${E.sp(t.s).n} (${E.canonAbility(t.ab)})`).join(', ')}.` });
     const intim = team.filter((t, j) => ab[j] === 'Intimidate');
     if (intim.length) teamNotes.push({ k: 'field', t: `Intimidate x${intim.length} (${intim.map(t => E.sp(t.s).n).join(', ')}): physical attackers lose Attack each time one comes in.` });
+    // the map's own weather: the battle starts with it and it stays until a weather ability or move replaces it
+    if (b.wx) {
+      const where = (b.loc && b.loc[0]) || (b.areas && b.areas[0]) || 'this place';
+      const what = {
+        Rain: `Rain all battle (${where}): Water moves do 1.5x, Fire moves half; Thunder and Hurricane never miss; Swift Swim doubles Speed, Rain Dish and Hydration heal.`,
+        Sun: `Harsh sun all battle (${where}): Fire moves do 1.5x, Water moves half; Solar Beam needs no charge turn; Chlorophyll doubles Speed; Thunder and Hurricane hit only half the time; nothing freezes.`,
+        Sand: `Sandstorm all battle (${where}): everything but Rock, Ground and Steel types loses 1/16 of its HP each turn (Focus Sash and Sturdy break); Rock types get 1.5x Sp. Def.`,
+      }[b.wx];
+      if (what) teamNotes.push({ k: 'field', t: what + ' A weather ability or move replaces it for 5 turns, then the sky stays clear. The plan and its odds assume it.' });
+    }
 
     // exploits from the AI's rules
     const ex = [];
@@ -268,13 +278,17 @@
     const anyAb = re => ab.some(a => re.test(a || ''));
     ex.push({ k: 'cheese', t: 'It reads your move the way it scores its own: it expects your best-scoring move and plays against that. It doesn\'t see a switch coming unless all your moves look bad, so a switch into the move it expects to answer is the cleanest way to get a free turn.' });
     ex.push({ k: 'cheese', t: 'It judges its damage at the 93% roll and counts on a critical hit only for moves that always crit. If its best hit at that roll leaves you standing, it plays as if it can\'t knock you out.' });
-    ex.push({ k: 'cheese', t: 'It stays in unless: a teammate\'s ability would absorb the attack it expects (Volt Absorb, Flash Fire...); it\'s asleep without Sleep Talk (half the time); it\'s badly poisoned or seeded with more than a third of its HP; it would be knocked out before moving and a teammate resists or walls you; its Attack or Sp. Atk is at -3; it has nothing useful left; or an attacker that can\'t knock you out steps aside for a teammate that can.' });
+    const basic = b.ai === 1;
+    if (basic) {
+      ex.push({ k: 'cheese', t: 'Basic AI (this trainer\'s AI flags are 1): half the turns it goes for a knockout, else its strongest move; the other half it picks any move that isn\'t useless, at random, status moves included. Expect its strongest hit, but don\'t bet a Pokémon on it.' });
+      ex.push({ k: 'cheese', t: 'It never switches to dodge your knockout, to shake off poison or Leech Seed, or to save an attacker for later. It stays in and attacks unless: a teammate would absorb the attack it expects; it\'s asleep (half the time); its Attack or Sp. Atk is at -3; or every move it has is bad against you.' });
+    } else ex.push({ k: 'cheese', t: 'It stays in unless: a teammate\'s ability would absorb the attack it expects (Volt Absorb, Flash Fire...); it\'s asleep without Sleep Talk (half the time); it\'s badly poisoned or seeded with more than a third of its HP; it would be knocked out before moving and a teammate resists or walls you; its Attack or Sp. Atk is at -3; it has nothing useful left; or an attacker that can\'t knock you out steps aside for a teammate that can.' });
     if (any(/^(Sucker Punch|Thunderclap)$/)) ex.push({ k: 'cheese', t: 'Sucker Punch: it fires when it expects your attack. When your best move is an attack, that\'s the turn to Protect, set up or use a status move: Sucker Punch fails and you get the turn.' });
     if (anyItem(/^Focus Sash$/) || anyAb(/^(Sturdy|Multiscale|Shadow Shield)$/)) ex.push({ k: 'cheese', t: 'Focus Sash, Sturdy and Multiscale need full HP: Stealth Rock, Spikes, sand or hail, or any chip hit first turns them off. Multi-hit moves break a Sash in one turn.' });
     if (anyItem(/^Choice /) || anyAb(/^(Gorilla Tactics|Sage Power)$/)) ex.push({ k: 'cheese', t: 'Choice-locked Pokémon (and Gorilla Tactics or Sage Power): see its first move, then switch to something that walls it. It only switches out once that move is useless.' });
     if (any(/^(Explosion|Self-Destruct|Misty Explosion)$/)) ex.push({ k: 'cheese', t: 'Explosion users explode when they would faint anyway: if you threaten a knockout, expect it. A Ghost type or Protect that turn wastes it.' });
     if (any(/^Destiny Bond$/)) ex.push({ k: 'cheese', t: 'Destiny Bond: the turn it moves second into your knockout, it bonds. Make that turn a switch, a boost or Protect, and knock it out the turn after (it can\'t use it twice in a row).' });
-    if (team.some((t, j) => styles[j] === 'setup')) ex.push({ k: 'cheese', t: 'Its set-up sweepers won\'t boost while you can knock them out or nearly do. Keep something faster and strong in front of them; an Unaware Pokémon stops their boosts from mattering at all.' });
+    if (!basic && team.some((t, j) => styles[j] === 'setup')) ex.push({ k: 'cheese', t: 'Its set-up sweepers won\'t boost while you can knock them out or nearly do. Keep something faster and strong in front of them; an Unaware Pokémon stops their boosts from mattering at all.' });
     if (any(/^(Spore|Sleep Powder|Hypnosis|Yawn|Will-O-Wisp|Thunder Wave|Toxic|Glare|Stun Spore)$/)) ex.push({ k: 'cheese', t: 'Its status moves are only used where they work: a Pokémon they can\'t affect (Electric types vs Thunder Wave, Fire vs Will-O-Wisp, Poison and Steel vs Toxic, Grass or Overcoat vs powders, Misty or Electric Terrain, Safeguard) takes attacks instead.' });
     if (team.some(t => E.canonAbility(t.ab) === 'Natural Cure' || E.canonAbility(t.ab) === 'Regenerator')) ex.push({ k: 'cheese', t: 'Natural Cure and Regenerator Pokémon switch out to cure or heal: punish the switch with hazards or a strong hit on what comes in.' });
     if (any(/^Trick Room$/)) ex.push({ k: 'cheese', t: 'Trick Room: it sets it only when it\'s slower. Lead with something slower than it and it won\'t set it, or stall out the 5 turns with Protect and switches.' });

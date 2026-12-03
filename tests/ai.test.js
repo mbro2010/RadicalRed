@@ -127,3 +127,28 @@ test('ai: no second Wish while one is coming; Future Sight not while one is on i
   const after = scores();
   assert(after('Wish') === 90 && after('Future Sight') === before('Future Sight') - 10, 'both lose 10: Wish ' + after('Wish') + ', Future Sight ' + before('Future Sight') + ' -> ' + after('Future Sight'));
 });
+// AI flags 1 (gTrainers[id].aiFlags): only AIScript_Negatives and the try-to-kill rule; none of the smart switches
+function normalMon(bossId, name, lv, ai) {
+  const b = D.bosses.find(x => x.id === bossId);
+  const m = b.np.find(x => E.sp(x.s).n === name);
+  return Object.assign({ key: 'b-' + name, label: name }, m, { lv, nat: m.nat != null ? m.nat : 0, ab: m.ab || E.sp(m.s).a[0], iv: m.iv || [31, 31, 31, 31, 31, 31], ai });
+}
+test('ai: a trainer with AI flags 1 (basic AI) goes for its strongest move instead of the smart AI\'s status play (run 7: Reli\'s Togetic)', () => {
+  assert(D.bosses.find(x => x.id === 122).ai === 1, "Reli's AI flags are 1");
+  const pick = (ai, dice) => { const st = battle([mon('Raticate', 27)], [normalMon(122, 'Togetic', 25, ai)]); const r = st.policies.a.choose(st, 'a', dice, false, true); return r.type === 'move' ? E.mv(r.id).f : 'switch'; };
+  assert(pick(1, SIM.expectedDice()) === 'Air Slash', 'basic AI: Air Slash (the game used it four times), got ' + pick(1, SIM.expectedDice()));
+  assert(pick(7, SIM.expectedDice()) !== 'Air Slash', 'the smart AI would have played it otherwise');
+  // the other half of the turns: any move that isn't bad, at random
+  const seen = new Set();
+  for (const v of [0.55, 0.7, 0.85, 0.99]) { const d = () => v; d.expected = false; seen.add(pick(1, d)); }
+  assert(seen.size >= 2, 'random picks on the other half: ' + [...seen]);
+});
+test('ai: the basic AI never switches out to save an attacker for later (run 7: Bugsy\'s Lokix stayed in and attacked)', () => {
+  const lokix = ai => [normalMon(47, 'Lokix (Bug/Dark)', 25, ai), normalMon(47, 'Scizor', 25, ai)];
+  const smart = battle([mon('Glameow', 27)], lokix(7));
+  const r7 = smart.policies.a.choose(smart, 'a', SIM.expectedDice(), false, true);
+  assert(r7.type === 'switch' || r7.pivotTo != null, 'the smart AI steps aside for Scizor (a switch, or U-turn to it): ' + JSON.stringify(r7).slice(0, 60));
+  const basic = battle([mon('Glameow', 27)], lokix(1));
+  const r1 = basic.policies.a.choose(basic, 'a', SIM.expectedDice(), false, true);
+  assert(r1.type === 'move' && r1.pivotTo == null, 'the basic AI attacks: ' + JSON.stringify(r1).slice(0, 60));
+});

@@ -197,6 +197,28 @@ function category(t) {
 }
 const HC = caps.hardcore;
 // where each fight is: the map its trainer stands on, else the map whose scripts start it (rivals, admins, leaders)
+// The weather of a fight's map: rain (light, medium, heavy), sandstorm and drought start the battle with permanent
+// rain, sandstorm or sun (CFRU's ABILITYEFFECT_SWITCH_IN_WEATHER; snow and fog do nothing there with its default
+// config). Where each fight is: the map the world walk met it on (tools/world_logic.py), else the maps whose people
+// battle with it (tools/extract_world.py); a weather only when every one of its maps has it.
+const MAP_WX = { 3: 'Rain', 5: 'Rain', 13: 'Rain', 8: 'Sand', 12: 'Sun' };
+const mapWx = Object.fromEntries(read('maps.json').map(m => [m.group + '.' + m.num, MAP_WX[m.weather] || null]));
+const trainerMaps = fs.existsSync(path.join(D, 'trainer_maps.json')) ? read('trainer_maps.json') : {};
+const metMaps = {};
+for (const mode of ['hardcore', 'normal']) {
+  const f = path.join(D, `world_${mode}.json`);
+  if (!fs.existsSync(f)) continue;
+  for (const [tid, where] of Object.entries(read(path.basename(f)).bossesMet || {})) {
+    const mk = String(where[0]).replace(/[() ]/g, '').replace(',', '.');
+    (metMaps[tid] = metMaps[tid] || new Set()).add(mk);
+  }
+}
+function fightWeather(tid) {
+  const keys = metMaps[tid] ? [...metMaps[tid]] : (trainerMaps[tid] || []);
+  if (!keys.length) return null;
+  const w = keys.map(k => mapWx[k] || null);
+  return w.every(x => x && x === w[0]) ? w[0] : null;
+}
 const standing = read('trainer_locations.json');
 const scripted = fs.existsSync(path.join(D, 'fight_places.json')) ? read('fight_places.json') : { fights: {}, given: {} };
 const bossLoc = Object.assign({}, scripted.fights, standing);
@@ -206,6 +228,8 @@ const bosses = order.map((tid, i) => {
   const ov = t.hardcoreOverride.find(p => p.order === i);
   const b = {
     i, id: tid, n: t.name, cls: t.class, cat: category(t), dbl: ov.double ? 1 : 0, cap: HC[done], ...(bossLoc[tid] ? { loc: bossLoc[tid] } : {}),
+    ...(fightWeather(tid) ? { wx: fightWeather(tid) } : {}),
+    ai: t.aiFlags,   // the trainer's AI flags: 7 smart, 1 basic (only AIScript_Negatives)
     party: fromGame(ov.party.map(recordMon), tid, 'hardcore'),
   };
   b.mi = done;   // milestones done before this fight: the level cap in any mode is caps[mode][mi]
@@ -215,6 +239,12 @@ const bosses = order.map((tid, i) => {
   if (MILESTONE_AFTER[tid]) { b.ms = MILESTONE_AFTER[tid]; b.capAfter = HC[done + 1]; done++; }
   return b;
 });
+// versions of one fight (same trainer name, same point in the run) are fought in the same place: the walk meets one
+for (const b of bosses) {
+  if (b.wx || metMaps[b.id] || trainerMaps[b.id]) continue;
+  const twin = bosses.find(x => x !== b && x.wx && x.n === b.n && x.mi === b.mi);
+  if (twin) b.wx = twin.wx;
+}
 for (const b of bosses) if (b.cat === 'rival') {
   const last = b.party[b.party.length - 1];
   b.v = (outSpecies.find(s => s.i === last.s) || {}).n;
@@ -290,7 +320,7 @@ for (const [tid, places] of Object.entries(locations)) {
   const t = trainers[tid];
   if (!t || bossIds.has(+tid)) continue;
   const team = regularTeam(t);
-  outTrainers[tid] = { n: t.name, cls: t.class, dbl: team.dbl, a: places, party: fromGame(team.party, tid, 'normal') };
+  outTrainers[tid] = { n: t.name, cls: t.class, dbl: team.dbl, a: places, party: fromGame(team.party, tid, 'normal'), ai: t.aiFlags, ...(fightWeather(tid) ? { wx: fightWeather(tid) } : {}) };
 }
 
 // ---------- gifts, static encounters, items, shops, and where each TM is ----------
@@ -370,7 +400,7 @@ const side = {
     const sol = solutions.find(x => x.trainer === t.trainer && x.map.join('.') === t.map.join('.')) || {};
     return { tr: t.trainer, m: t.map.join('.'), area: t.mapName, at: t.at, kind: t.kind, pick: t.pick, rentals: t.rentals.map(trialMon), opp: t.opponent.map(trialMon),
       hint: t.hint, prize: t.prize, bets: t.bets, odds: sol.odds != null ? sol.odds : null,
-      sol: (sol.solutions || []).slice(0, 3).map(x => ({ lineup: x.lineup, odds: x.odds, turns: x.play ? x.play.turns.map(tt => ({ you: tt.you, log: tt.log })) : [] })) };
+      sol: (sol.solutions || []).slice(0, 3).map(x => ({ lineup: x.lineup, odds: x.odds, sure: x.guaranteed !== false, turns: x.play ? x.play.turns.map(tt => ({ you: tt.you, log: tt.log })) : [] })) };
   }),
 };
 

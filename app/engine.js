@@ -534,7 +534,8 @@
   function weatherFor(a, b, aFirst) {
     const wa = WEATHER_SETTERS[a.ab], wb = WEATHER_SETTERS[b.ab];
     if (wa && wb) return aFirst ? wb : wa;   // the slower setter's weather lasts
-    return wa || wb || null;
+    // else a setter's weather, else the fight's own: the map's rain, sandstorm or sun (bossTeam's fieldWx)
+    return wa || wb || a.fieldWx || b.fieldWx || null;
   }
 
   function maxHP(spec) { return memo('H|' + specKey(spec, false), () => buildMon(Object.assign({}, spec, { hpPct: 100 })).maxHP()); }
@@ -546,7 +547,7 @@
   function matchup(mine, theirs, opts) {
     const o = opts || {};
     const key = ['MU', specKey(mine, true), (mine.mv || []).join('.'), specKey(theirs, true), (theirs.mv || []).join('.'),
-      o.weather === undefined ? 'auto' : (o.weather || ''), o.entry === false ? 0 : 1].join('|');
+      o.weather === undefined ? 'auto:' + (mine.fieldWx || theirs.fieldWx || '') : (o.weather || ''), o.entry === false ? 0 : 1].join('|');
     return memo(key, () => matchupRaw(mine, theirs, o));
   }
   function matchupRaw(mine, theirs, { weather: forced, entry = true } = {}) {
@@ -627,6 +628,10 @@
       nat: m.nat != null ? m.nat : 0,
       ab: canonAbility(m.ab || ((sp(m.s) || {}).a || [])[0] || null),
       fr: (m.mv || []).includes(FRUSTRATION) ? 0 : 255,     // CFRU: trainer Pokemon get full friendship, or none with Frustration
+      // the weather of the map it's fought on, all battle long (Bugsy's Route 25 rains, Blaine's Cinnabar Island is in
+      // harsh sun): the battle starts with it, matchups assume it
+      fieldWx: b.wx || null,
+      ai: b.ai != null ? b.ai : 7,   // the trainer's AI flags (ai.js: 1 is the basic AI)
     }));
   }
 
@@ -634,10 +639,10 @@
   const WEATHER_USERS = { 'Sand Rush': 'Sand', 'Sand Force': 'Sand', 'Swift Swim': 'Rain', 'Rain Dish': 'Rain', Hydration: 'Rain',
     Chlorophyll: 'Sun', 'Solar Power': 'Sun', 'Leaf Guard': 'Sun', 'Slush Rush': 'Snow', 'Ice Body': 'Snow', Protosynthesis: 'Sun' };
 
-  /** Weather the boss team keeps up: the first weather setter in its party. */
+  /** Weather the boss team keeps up: the first weather setter in its party, else the map's own weather. */
   function teamWeather(team) {
     for (const t of team) if (WEATHER_SETTERS[t.ab]) return WEATHER_SETTERS[t.ab];
-    return null;
+    return (team.find(t => t.fieldWx) || {}).fieldWx || null;
   }
 
   /** Best six (and a lead) from the roster against one boss. roster: array of specs with a `key`. */

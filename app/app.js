@@ -1304,8 +1304,9 @@
     const roster = alive();
     let html = `<section class="section">
       <div class="field"><label for="plan-boss">Fight</label><select id="plan-boss" class="inline">${bossOptions(bi)}</select></div>
-      <div class="row small"><span class="pill cap">Cap ${b.cap}</span>${b.ms ? `<span class="pill">Win: cap rises to ${b.capAfter}</span>` : ''}${b.dbl ? '<span class="pill warn">Double battle</span>' : ''}
+      <div class="row small"><span class="pill cap">Cap ${b.cap}</span>${b.ms ? `<span class="pill">Win: cap rises to ${b.capAfter}</span>` : ''}${b.dbl ? '<span class="pill warn">Double battle</span>' : ''}${b.wx ? `<span class="pill warn">${esc(WX_PILL[b.wx] || b.wx)} all battle</span>` : ''}
         <span class="grow"></span><button class="btn small" id="plan-beaten" ${S.example ? 'disabled' : ''}>${S.run.beaten.includes(b.i) ? 'Mark as not beaten' : 'Mark as beaten'}</button></div>
+      ${weatherHTML(bi)}
       <p class="note" style="margin:0">Plan ahead for any fight here. For the next fight on your run, the run page has all of this in one place.</p>
     </section>`;
     if (!roster.length) {
@@ -3536,7 +3537,7 @@
       const solved = t.sol && t.sol[0];
       const how = solved
         ? `<div class="lbl" style="margin-top:6px">How to win${solved.odds != null ? ` (won ${Math.round(100 * solved.odds)}% of replays with real dice)` : ''}</div>
-          <p class="small" style="margin:0">Take <b>${solved.lineup.map(esc).join(', ')}</b>, leading with ${esc(solved.lineup[0])}. It wins whatever he picks each turn:</p>
+          <p class="small" style="margin:0">Take <b>${solved.lineup.map(esc).join(', ')}</b>, leading with ${esc(solved.lineup[0])}. ${solved.sure !== false ? 'It wins whatever he picks each turn:' : 'No line wins against every move he could pick: on half his turns his AI picks any move that isn’t useless, at random. This line does best in the Coach’s replays:'}</p>
           <ol class="small">${solved.turns.map(tt => `<li><b>${esc(tt.you)}</b><div class="muted">${tt.log.map(esc).join(' · ')}</div></li>`).join('')}</ol>`
         : t.bets && t.bets.length ? '<p class="small">Every Pokémon on both sides only knows Metronome: it is luck, so save before you bet.</p>'
           : t.odds != null ? `<p class="small">With all six, the Coach's planner wins about ${Math.round(100 * t.odds)}% of the time. Nothing of yours is at stake: try again as often as you like.</p>` : '';
@@ -3852,6 +3853,7 @@
       <div class="vs-team">${team.map((m, k) => `<span class="vs-mon" style="--k:${k}" title="${esc(E.sp(m.s).n)}">${front(m.s, 's48') || icon(m.s)}<span>Lv ${m.lv}</span></span>`).join('')}</div>
       ${g.members.length > 1 ? variantHTML(g, bi) : ''}
       ${ruleHTML(bi)}
+      ${weatherHTML(bi)}
       ${focusHTML(st, g)}
     </div>`;
     const tab = fightTab(g.first, bi);
@@ -3860,6 +3862,20 @@
     // what else you could do before this fight: areas and side quests the story order puts later
     if (g === st.step.g) h += `<div class="section">${earlyHTML(st.step, FLOW.stillOpen(S.run, st.step.k))}${sideNowHTML(st.step)}</div>`;
     return h;
+  }
+  /** The weather of the map the fight is on (rain on Route 25 for Bugsy, harsh sun on Cinnabar Island for Blaine...): the
+   *  battle starts with it and it lasts until a weather ability or move replaces it. */
+  const WX_PILL = { Rain: 'Rain', Sun: 'Harsh sun', Sand: 'Sandstorm' };
+  const WX_LINE = {
+    Rain: 'Water moves do 1.5x and Fire moves half; Thunder and Hurricane never miss; Swift Swim doubles Speed.',
+    Sun: 'Fire moves do 1.5x and Water moves half; Solar Beam needs no charge turn; Chlorophyll doubles Speed.',
+    Sand: 'Everything but Rock, Ground and Steel types loses 1/16 of its HP each turn (Focus Sash and Sturdy break); Rock types get 1.5x Sp. Def.',
+  };
+  function weatherHTML(bi) {
+    const b = D.bosses[bi];
+    if (!b || !b.wx) return '';
+    const where = (b.loc && b.loc[0]) || (b.areas && b.areas[0]) || 'This place';
+    return `<div class="banner warn" style="margin-top:8px"><b>${esc(WX_PILL[b.wx] || b.wx)} all battle:</b> ${esc(where)}'s weather starts the fight. ${esc(WX_LINE[b.wx] || '')} A weather ability or move replaces it for 5 turns, then the sky stays clear. The plan and its odds assume it.</div>`;
   }
   /** The boss's rule, and who in your party breaks it (box them before you talk to the boss). */
   function ruleHTML(bi) {
@@ -4266,7 +4282,7 @@
       const party = t.party.filter(m => E.sp(m.s)).map(m => ({ s: m.s, lv: m.lv, rel: m.rel, iv: m.iv || [31, 31, 31, 31, 31, 31], ev: m.ev || null,
         nat: m.nat != null ? m.nat : 0, ab: m.ab || E.sp(m.s).a[0], abr: m.abr || undefined, it: m.it || null, mv: (m.mv || []).filter(id => E.mv(id)) }));
       if (!party.length) continue;
-      D.bosses.push({ i: D.bosses.length, id: +tid, n: t.n, cls: t.cls, cat: 'trainer', dbl: t.dbl, cap: null, party, route: true, areas: t.a });
+      D.bosses.push({ i: D.bosses.length, id: +tid, n: t.n, cls: t.cls, cat: 'trainer', dbl: t.dbl, cap: null, party, route: true, areas: t.a, ai: t.ai, wx: t.wx });
     }
   }
 

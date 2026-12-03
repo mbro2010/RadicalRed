@@ -147,11 +147,15 @@
   function newBattle(playerSpecs, bossSpecs, opts) {
     const o = opts || {};
     const size = o.doubles ? 2 : 1;
+    // the map's weather (rain on Route 25, sun on Cinnabar Island...): the battle starts with it, and it stays until a
+    // weather ability or move replaces it (CFRU's ABILITYEFFECT_SWITCH_IN_WEATHER sets it permanent); when that one
+    // ends, the sky stays clear
+    const fieldWx = o.weather !== undefined ? o.weather : ((bossSpecs.find(s => s && s.fieldWx) || {}).fieldWx || null);
     return {
       size,
       p: makeSide(playerSpecs.map((s, i) => makeMon(s, 'p', i)), size, o.lead != null ? o.lead : 0),
       a: makeSide(bossSpecs.map((s, i) => makeMon(s, 'a', i)), size, 0),
-      weather: null, weatherTurns: 0, terrain: null, terrainTurns: 0, trickRoom: 0, turn: 0, log: [], events: [], over: false, winner: null,
+      weather: fieldWx, weatherTurns: fieldWx ? 999 : 0, fieldWx, terrain: null, terrainTurns: 0, trickRoom: 0, turn: 0, log: [], events: [], over: false, winner: null,
       opts: o,
     };
   }
@@ -2283,6 +2287,7 @@
     const names = side => actives(st, side).map(m => m.name).join(' and ');
     st.events.push({ turn: 0, type: 'lead', p: act(st, 'p').key, a: act(st, 'a').key, pAll: actives(st, 'p').map(m => m.key), aAll: actives(st, 'a').map(m => m.key) });
     log(st, `You lead with ${names('p')}; the boss leads with ${names('a')}`, 'switch');
+    if (st.fieldWx && st.weather === st.fieldWx) log(st, `${{ Rain: 'It is raining', Sun: 'The sunlight is strong', Sand: 'A sandstorm is raging' }[st.fieldWx] || st.fieldWx} here, all battle long`);
     for (const m of actives(st, 'p').concat(actives(st, 'a')).sort((x, y) => speed(st, y) - speed(st, x))) onEntry(st, m.side, rng, m.slot);
     return st;
   }

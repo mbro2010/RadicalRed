@@ -32,9 +32,9 @@
    "bst": 530,
    "nature": "Adamant",
    "first": 1.035,
-   "early": 0.671,
-   "late": 0.363,
-   "overall": 0.709,
+   "early": 0.442,
+   "late": 0.34,
+   "overall": 0.644,
    "best": [
     {
      "name": "Erika",
@@ -119,8 +119,8 @@
     [
      "Bugsy",
      28,
-     0.852,
-     3,
+     -0.292,
+     1,
      6,
      null
     ],
@@ -279,8 +279,8 @@
     [
      "Blaine",
      76,
-     -0.301,
-     1,
+     -0.896,
+     0,
      6,
      null
     ],
@@ -420,9 +420,9 @@
    "bst": 534,
    "nature": "Timid",
    "first": 0.638,
-   "early": 0.671,
-   "late": 0.501,
-   "overall": 0.598,
+   "early": 0.546,
+   "late": 0.476,
+   "overall": 0.559,
    "best": [
     {
      "name": "Erika",
@@ -507,8 +507,8 @@
     [
      "Bugsy",
      28,
-     0.249,
-     2,
+     -0.376,
+     1,
      6,
      null
     ],
@@ -667,8 +667,8 @@
     [
      "Blaine",
      76,
-     1.493,
-     4,
+     0.826,
+     3,
      6,
      null
     ],
@@ -779,394 +779,6 @@
    "rank": 2
   },
   {
-   "s": 4,
-   "name": "Charmander",
-   "gen": 1,
-   "ball": 3,
-   "type": "Fire",
-   "rival": "Squirtle",
-   "stages": [
-    {
-     "s": 4,
-     "lv": 5
-    },
-    {
-     "s": 5,
-     "lv": 16
-    },
-    {
-     "s": 6,
-     "lv": 36
-    }
-   ],
-   "types": [
-    "Fire",
-    "Flying"
-   ],
-   "ability": "Blaze",
-   "hidden": "Solar Power",
-   "bst": 534,
-   "nature": "Timid",
-   "first": 0.871,
-   "early": 0.528,
-   "late": 0.191,
-   "overall": 0.547,
-   "best": [
-    {
-     "name": "Falkner",
-     "cap": 16,
-     "handles": 4,
-     "size": 5
-    },
-    {
-     "name": "Archer",
-     "cap": 56,
-     "handles": 2,
-     "size": 3
-    },
-    {
-     "name": "Whitney",
-     "cap": 36,
-     "handles": 5,
-     "size": 6
-    }
-   ],
-   "worst": [
-    {
-     "name": "Lance",
-     "cap": 85,
-     "handles": 0,
-     "size": 6
-    },
-    {
-     "name": "Lt. Surge",
-     "cap": 68,
-     "handles": 0,
-     "size": 6
-    },
-    {
-     "name": "Misty",
-     "cap": 28,
-     "handles": 0,
-     "size": 6
-    }
-   ],
-   "fights": [
-    [
-     "Terry",
-     16,
-     1.667,
-     2,
-     3,
-     0.025
-    ],
-    [
-     "Falkner",
-     16,
-     2.57,
-     4,
-     5,
-     0.445
-    ],
-    [
-     "Brock",
-     16,
-     1.493,
-     4,
-     6,
-     0.008
-    ],
-    [
-     "Archer",
-     23,
-     -0.2,
-     1,
-     5,
-     0
-    ],
-    [
-     "Terry",
-     28,
-     -0.212,
-     1,
-     6,
-     null
-    ],
-    [
-     "Bugsy",
-     28,
-     1.41,
-     4,
-     6,
-     null
-    ],
-    [
-     "Misty",
-     28,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Whitney",
-     36,
-     2.16,
-     5,
-     6,
-     null
-    ],
-    [
-     "Lt. Surge",
-     36,
-     0.285,
-     2,
-     6,
-     null
-    ],
-    [
-     "Erika",
-     44,
-     0.488,
-     2,
-     6,
-     null
-    ],
-    [
-     "Morty",
-     47,
-     0.958,
-     3,
-     6,
-     null
-    ],
-    [
-     "Giovanni",
-     47,
-     -0.292,
-     1,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     56,
-     -0.333,
-     1,
-     6,
-     null
-    ],
-    [
-     "Archer",
-     56,
-     2.222,
-     2,
-     3,
-     null
-    ],
-    [
-     "Giovanni",
-     57,
-     -0.692,
-     0,
-     6,
-     null
-    ],
-    [
-     "Chuck",
-     59,
-     1.954,
-     4,
-     6,
-     null
-    ],
-    [
-     "Sabrina",
-     59,
-     -0.004,
-     2,
-     6,
-     null
-    ],
-    [
-     "Brock",
-     68,
-     -0.333,
-     1,
-     6,
-     null
-    ],
-    [
-     "Misty",
-     68,
-     -0.987,
-     0,
-     6,
-     null
-    ],
-    [
-     "Lt. Surge",
-     68,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Koga",
-     68,
-     -0.416,
-     0,
-     6,
-     null
-    ],
-    [
-     "Pryce",
-     73,
-     0.296,
-     1.7,
-     6,
-     null
-    ],
-    [
-     "Erika",
-     73,
-     1.51,
-     4,
-     6,
-     null
-    ],
-    [
-     "May",
-     73,
-     -0.317,
-     1,
-     6,
-     null
-    ],
-    [
-     "Jasmine",
-     76,
-     1.668,
-     4,
-     6,
-     null
-    ],
-    [
-     "Blaine",
-     76,
-     1,
-     3,
-     6,
-     null
-    ],
-    [
-     "Ariana",
-     79,
-     1.074,
-     2,
-     4,
-     null
-    ],
-    [
-     "Giovanni",
-     80,
-     0.452,
-     2,
-     6,
-     null
-    ],
-    [
-     "Clair",
-     81,
-     0.16,
-     2,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     82,
-     0.437,
-     2,
-     6,
-     null
-    ],
-    [
-     "Brendan",
-     82,
-     -0.508,
-     1,
-     6,
-     null
-    ],
-    [
-     "Lorelei",
-     85,
-     -0.248,
-     1,
-     6,
-     null
-    ],
-    [
-     "Bruno",
-     85,
-     0.751,
-     3,
-     6,
-     null
-    ],
-    [
-     "Agatha",
-     85,
-     -0.69,
-     0,
-     6,
-     null
-    ],
-    [
-     "Lance",
-     85,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     85,
-     -0.993,
-     0,
-     6,
-     null
-    ]
-   ],
-   "keyMoves": [
-    {
-     "id": 53,
-     "lv": 37
-    },
-    {
-     "id": 434,
-     "lv": 1
-    },
-    {
-     "id": 257,
-     "lv": 1
-    },
-    {
-     "id": 356,
-     "lv": 1
-    },
-    {
-     "id": 246,
-     "lv": 12
-    }
-   ],
-   "tier": "S",
-   "rank": 3
-  },
-  {
    "s": 158,
    "name": "Totodile",
    "gen": 2,
@@ -1195,9 +807,9 @@
    "bst": 530,
    "nature": "Adamant",
    "first": 0.961,
-   "early": 0.192,
-   "late": 0.287,
-   "overall": 0.533,
+   "early": 0.292,
+   "late": 0.281,
+   "overall": 0.556,
    "best": [
     {
      "name": "Whitney",
@@ -1282,8 +894,8 @@
     [
      "Bugsy",
      28,
-     0.332,
-     2,
+     0.831,
+     3,
      6,
      null
     ],
@@ -1442,7 +1054,7 @@
     [
      "Blaine",
      76,
-     -0.333,
+     -0.503,
      1,
      6,
      null
@@ -1551,6 +1163,394 @@
     }
    ],
    "tier": "S",
+   "rank": 3
+  },
+  {
+   "s": 4,
+   "name": "Charmander",
+   "gen": 1,
+   "ball": 3,
+   "type": "Fire",
+   "rival": "Squirtle",
+   "stages": [
+    {
+     "s": 4,
+     "lv": 5
+    },
+    {
+     "s": 5,
+     "lv": 16
+    },
+    {
+     "s": 6,
+     "lv": 36
+    }
+   ],
+   "types": [
+    "Fire",
+    "Flying"
+   ],
+   "ability": "Blaze",
+   "hidden": "Solar Power",
+   "bst": 534,
+   "nature": "Timid",
+   "first": 0.871,
+   "early": 0.288,
+   "late": 0.166,
+   "overall": 0.478,
+   "best": [
+    {
+     "name": "Falkner",
+     "cap": 16,
+     "handles": 4,
+     "size": 5
+    },
+    {
+     "name": "Archer",
+     "cap": 56,
+     "handles": 2,
+     "size": 3
+    },
+    {
+     "name": "Whitney",
+     "cap": 36,
+     "handles": 5,
+     "size": 6
+    }
+   ],
+   "worst": [
+    {
+     "name": "Lance",
+     "cap": 85,
+     "handles": 0,
+     "size": 6
+    },
+    {
+     "name": "Lt. Surge",
+     "cap": 68,
+     "handles": 0,
+     "size": 6
+    },
+    {
+     "name": "Misty",
+     "cap": 28,
+     "handles": 0,
+     "size": 6
+    }
+   ],
+   "fights": [
+    [
+     "Terry",
+     16,
+     1.667,
+     2,
+     3,
+     0.025
+    ],
+    [
+     "Falkner",
+     16,
+     2.57,
+     4,
+     5,
+     0.445
+    ],
+    [
+     "Brock",
+     16,
+     1.493,
+     4,
+     6,
+     0.008
+    ],
+    [
+     "Archer",
+     23,
+     -0.2,
+     1,
+     5,
+     0
+    ],
+    [
+     "Terry",
+     28,
+     -0.212,
+     1,
+     6,
+     null
+    ],
+    [
+     "Bugsy",
+     28,
+     0.205,
+     2,
+     6,
+     null
+    ],
+    [
+     "Misty",
+     28,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Whitney",
+     36,
+     2.16,
+     5,
+     6,
+     null
+    ],
+    [
+     "Lt. Surge",
+     36,
+     0.285,
+     2,
+     6,
+     null
+    ],
+    [
+     "Erika",
+     44,
+     0.488,
+     2,
+     6,
+     null
+    ],
+    [
+     "Morty",
+     47,
+     0.958,
+     3,
+     6,
+     null
+    ],
+    [
+     "Giovanni",
+     47,
+     -0.292,
+     1,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     56,
+     -0.333,
+     1,
+     6,
+     null
+    ],
+    [
+     "Archer",
+     56,
+     2.222,
+     2,
+     3,
+     null
+    ],
+    [
+     "Giovanni",
+     57,
+     -0.692,
+     0,
+     6,
+     null
+    ],
+    [
+     "Chuck",
+     59,
+     1.954,
+     4,
+     6,
+     null
+    ],
+    [
+     "Sabrina",
+     59,
+     -0.004,
+     2,
+     6,
+     null
+    ],
+    [
+     "Brock",
+     68,
+     -0.333,
+     1,
+     6,
+     null
+    ],
+    [
+     "Misty",
+     68,
+     -0.987,
+     0,
+     6,
+     null
+    ],
+    [
+     "Lt. Surge",
+     68,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Koga",
+     68,
+     -0.416,
+     0,
+     6,
+     null
+    ],
+    [
+     "Pryce",
+     73,
+     0.296,
+     1.7,
+     6,
+     null
+    ],
+    [
+     "Erika",
+     73,
+     1.51,
+     4,
+     6,
+     null
+    ],
+    [
+     "May",
+     73,
+     -0.317,
+     1,
+     6,
+     null
+    ],
+    [
+     "Jasmine",
+     76,
+     1.668,
+     4,
+     6,
+     null
+    ],
+    [
+     "Blaine",
+     76,
+     0.313,
+     2,
+     6,
+     null
+    ],
+    [
+     "Ariana",
+     79,
+     1.074,
+     2,
+     4,
+     null
+    ],
+    [
+     "Giovanni",
+     80,
+     0.452,
+     2,
+     6,
+     null
+    ],
+    [
+     "Clair",
+     81,
+     0.16,
+     2,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     82,
+     0.437,
+     2,
+     6,
+     null
+    ],
+    [
+     "Brendan",
+     82,
+     -0.508,
+     1,
+     6,
+     null
+    ],
+    [
+     "Lorelei",
+     85,
+     -0.248,
+     1,
+     6,
+     null
+    ],
+    [
+     "Bruno",
+     85,
+     0.751,
+     3,
+     6,
+     null
+    ],
+    [
+     "Agatha",
+     85,
+     -0.69,
+     0,
+     6,
+     null
+    ],
+    [
+     "Lance",
+     85,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     85,
+     -0.993,
+     0,
+     6,
+     null
+    ]
+   ],
+   "keyMoves": [
+    {
+     "id": 53,
+     "lv": 37
+    },
+    {
+     "id": 434,
+     "lv": 1
+    },
+    {
+     "id": 257,
+     "lv": 1
+    },
+    {
+     "id": 356,
+     "lv": 1
+    },
+    {
+     "id": 246,
+     "lv": 12
+    }
+   ],
+   "tier": "S",
    "rank": 4
   },
   {
@@ -1583,9 +1583,9 @@
    "bst": 530,
    "nature": "Adamant",
    "first": 0.816,
-   "early": 0.324,
+   "early": 0.124,
    "late": 0.224,
-   "overall": 0.486,
+   "overall": 0.436,
    "best": [
     {
      "name": "Erika",
@@ -1670,8 +1670,8 @@
     [
      "Bugsy",
      28,
-     0.575,
-     2.5,
+     -0.429,
+     1,
      6,
      null
     ],
@@ -1938,8 +1938,396 @@
      "lv": 44
     }
    ],
-   "tier": "S",
+   "tier": "A",
    "rank": 5
+  },
+  {
+   "s": 283,
+   "name": "Mudkip",
+   "gen": 3,
+   "ball": 2,
+   "type": "Water",
+   "rival": "Bulbasaur",
+   "stages": [
+    {
+     "s": 283,
+     "lv": 5
+    },
+    {
+     "s": 284,
+     "lv": 16
+    },
+    {
+     "s": 285,
+     "lv": 36
+    }
+   ],
+   "types": [
+    "Water",
+    "Ground"
+   ],
+   "ability": "Torrent",
+   "hidden": "Damp",
+   "bst": 535,
+   "nature": "Jolly",
+   "first": 0.532,
+   "early": 0.146,
+   "late": 0.356,
+   "overall": 0.374,
+   "best": [
+    {
+     "name": "Falkner",
+     "cap": 16,
+     "handles": 3,
+     "size": 5
+    },
+    {
+     "name": "Whitney",
+     "cap": 36,
+     "handles": 3,
+     "size": 6
+    },
+    {
+     "name": "Archer",
+     "cap": 56,
+     "handles": 2,
+     "size": 3
+    }
+   ],
+   "worst": [
+    {
+     "name": "Lorelei",
+     "cap": 85,
+     "handles": 0,
+     "size": 6
+    },
+    {
+     "name": "Terry",
+     "cap": 28,
+     "handles": 1,
+     "size": 6
+    },
+    {
+     "name": "Blaine",
+     "cap": 76,
+     "handles": 1,
+     "size": 6
+    }
+   ],
+   "fights": [
+    [
+     "Terry",
+     16,
+     0.555,
+     1,
+     3,
+     0.033
+    ],
+    [
+     "Falkner",
+     16,
+     1.584,
+     3,
+     5,
+     0
+    ],
+    [
+     "Brock",
+     16,
+     1.146,
+     3,
+     6,
+     0
+    ],
+    [
+     "Archer",
+     23,
+     0.6,
+     2,
+     5,
+     0.09
+    ],
+    [
+     "Terry",
+     28,
+     -0.503,
+     1,
+     6,
+     null
+    ],
+    [
+     "Bugsy",
+     28,
+     0.186,
+     1.5,
+     6,
+     null
+    ],
+    [
+     "Misty",
+     28,
+     -0.326,
+     1,
+     6,
+     null
+    ],
+    [
+     "Whitney",
+     36,
+     1.358,
+     3,
+     6,
+     null
+    ],
+    [
+     "Lt. Surge",
+     36,
+     0.014,
+     2,
+     6,
+     null
+    ],
+    [
+     "Erika",
+     44,
+     0.161,
+     2,
+     6,
+     null
+    ],
+    [
+     "Morty",
+     47,
+     0.348,
+     2,
+     6,
+     null
+    ],
+    [
+     "Giovanni",
+     47,
+     0.736,
+     2,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     56,
+     0.833,
+     3,
+     6,
+     null
+    ],
+    [
+     "Archer",
+     56,
+     1.33,
+     2,
+     3,
+     null
+    ],
+    [
+     "Giovanni",
+     57,
+     0.075,
+     1,
+     6,
+     null
+    ],
+    [
+     "Chuck",
+     59,
+     0.759,
+     2,
+     6,
+     null
+    ],
+    [
+     "Sabrina",
+     59,
+     0.341,
+     2,
+     6,
+     null
+    ],
+    [
+     "Brock",
+     68,
+     0.378,
+     1,
+     6,
+     null
+    ],
+    [
+     "Misty",
+     68,
+     0.007,
+     2,
+     6,
+     null
+    ],
+    [
+     "Lt. Surge",
+     68,
+     0.699,
+     2,
+     6,
+     null
+    ],
+    [
+     "Koga",
+     68,
+     -0.109,
+     1,
+     6,
+     null
+    ],
+    [
+     "Pryce",
+     73,
+     0.325,
+     2,
+     6,
+     null
+    ],
+    [
+     "Erika",
+     73,
+     0.333,
+     2,
+     6,
+     null
+    ],
+    [
+     "May",
+     73,
+     1.247,
+     3,
+     6,
+     null
+    ],
+    [
+     "Jasmine",
+     76,
+     0.455,
+     2,
+     6,
+     null
+    ],
+    [
+     "Blaine",
+     76,
+     -0.333,
+     1,
+     6,
+     null
+    ],
+    [
+     "Ariana",
+     79,
+     0.481,
+     1,
+     4,
+     null
+    ],
+    [
+     "Giovanni",
+     80,
+     0.052,
+     0,
+     6,
+     null
+    ],
+    [
+     "Clair",
+     81,
+     0.434,
+     2,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     82,
+     0.672,
+     3,
+     6,
+     null
+    ],
+    [
+     "Brendan",
+     82,
+     0.831,
+     3,
+     6,
+     null
+    ],
+    [
+     "Lorelei",
+     85,
+     -0.596,
+     0,
+     6,
+     null
+    ],
+    [
+     "Bruno",
+     85,
+     -0.287,
+     1,
+     6,
+     null
+    ],
+    [
+     "Agatha",
+     85,
+     0.261,
+     1,
+     6,
+     null
+    ],
+    [
+     "Lance",
+     85,
+     0.16,
+     2,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     85,
+     0.03,
+     1,
+     6,
+     null
+    ]
+   ],
+   "keyMoves": [
+    {
+     "id": 404,
+     "lv": 0
+    },
+    {
+     "id": 89,
+     "lv": 48
+    },
+    {
+     "id": 379,
+     "lv": 1
+    },
+    {
+     "id": 330,
+     "lv": 38
+    },
+    {
+     "id": 157,
+     "lv": 25
+    }
+   ],
+   "tier": "A",
+   "rank": 6
   },
   {
    "s": 155,
@@ -1971,9 +2359,9 @@
    "bst": 534,
    "nature": "Modest",
    "first": 0.529,
-   "early": 0.378,
-   "late": 0.311,
-   "overall": 0.415,
+   "early": 0.188,
+   "late": 0.305,
+   "overall": 0.365,
    "best": [
     {
      "name": "Erika",
@@ -2058,8 +2446,8 @@
     [
      "Bugsy",
      28,
-     0.248,
-     2,
+     -0.703,
+     0.5,
      6,
      null
     ],
@@ -2218,7 +2606,7 @@
     [
      "Blaine",
      76,
-     -0.333,
+     -0.5,
      1,
      6,
      null
@@ -2327,450 +2715,68 @@
     }
    ],
    "tier": "A",
-   "rank": 6
-  },
-  {
-   "s": 924,
-   "name": "Fuecoco",
-   "gen": 9,
-   "ball": 3,
-   "type": "Fire",
-   "rival": "Squirtle",
-   "stages": [
-    {
-     "s": 924,
-     "lv": 5
-    },
-    {
-     "s": 925,
-     "lv": 16
-    },
-    {
-     "s": 926,
-     "lv": 36
-    }
-   ],
-   "types": [
-    "Fire",
-    "Ghost"
-   ],
-   "ability": "Blaze",
-   "hidden": "Unaware",
-   "bst": 530,
-   "nature": "Modest",
-   "first": 0.369,
-   "early": 0.405,
-   "late": 0.357,
-   "overall": 0.374,
-   "best": [
-    {
-     "name": "Erika",
-     "cap": 73,
-     "handles": 5,
-     "size": 6
-    },
-    {
-     "name": "Whitney",
-     "cap": 36,
-     "handles": 5,
-     "size": 6
-    },
-    {
-     "name": "Falkner",
-     "cap": 16,
-     "handles": 4,
-     "size": 5
-    }
-   ],
-   "worst": [
-    {
-     "name": "Terry",
-     "cap": 85,
-     "handles": 0,
-     "size": 6
-    },
-    {
-     "name": "Giovanni",
-     "cap": 57,
-     "handles": 0,
-     "size": 6
-    },
-    {
-     "name": "Misty",
-     "cap": 28,
-     "handles": 0,
-     "size": 6
-    }
-   ],
-   "fights": [
-    [
-     "Terry",
-     16,
-     0.333,
-     1,
-     3,
-     0.017
-    ],
-    [
-     "Falkner",
-     16,
-     2,
-     4,
-     5,
-     0.185
-    ],
-    [
-     "Brock",
-     16,
-     1,
-     3,
-     6,
-     0.004
-    ],
-    [
-     "Archer",
-     23,
-     -1,
-     0,
-     5,
-     0
-    ],
-    [
-     "Terry",
-     28,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Bugsy",
-     28,
-     1.204,
-     3.5,
-     6,
-     null
-    ],
-    [
-     "Misty",
-     28,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Whitney",
-     36,
-     2.162,
-     5,
-     6,
-     null
-    ],
-    [
-     "Lt. Surge",
-     36,
-     0.66,
-     3,
-     6,
-     null
-    ],
-    [
-     "Erika",
-     44,
-     0.911,
-     2,
-     6,
-     null
-    ],
-    [
-     "Morty",
-     47,
-     0.826,
-     3,
-     6,
-     null
-    ],
-    [
-     "Giovanni",
-     47,
-     0.67,
-     3,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     56,
-     0.656,
-     2,
-     6,
-     null
-    ],
-    [
-     "Archer",
-     56,
-     0.626,
-     1,
-     3,
-     null
-    ],
-    [
-     "Giovanni",
-     57,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Chuck",
-     59,
-     0.493,
-     3,
-     6,
-     null
-    ],
-    [
-     "Sabrina",
-     59,
-     0.666,
-     3,
-     6,
-     null
-    ],
-    [
-     "Brock",
-     68,
-     -0.503,
-     1,
-     6,
-     null
-    ],
-    [
-     "Misty",
-     68,
-     -0.909,
-     0,
-     6,
-     null
-    ],
-    [
-     "Lt. Surge",
-     68,
-     0,
-     2,
-     6,
-     null
-    ],
-    [
-     "Koga",
-     68,
-     -0.68,
-     0,
-     6,
-     null
-    ],
-    [
-     "Pryce",
-     73,
-     1.999,
-     4.7,
-     6,
-     null
-    ],
-    [
-     "Erika",
-     73,
-     2.644,
-     5,
-     6,
-     null
-    ],
-    [
-     "May",
-     73,
-     1.301,
-     4,
-     6,
-     null
-    ],
-    [
-     "Jasmine",
-     76,
-     1.696,
-     4,
-     6,
-     null
-    ],
-    [
-     "Blaine",
-     76,
-     -0.333,
-     1,
-     6,
-     null
-    ],
-    [
-     "Ariana",
-     79,
-     1,
-     2,
-     4,
-     null
-    ],
-    [
-     "Giovanni",
-     80,
-     0.856,
-     3,
-     6,
-     null
-    ],
-    [
-     "Clair",
-     81,
-     0.333,
-     2,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     82,
-     0.423,
-     2,
-     6,
-     null
-    ],
-    [
-     "Brendan",
-     82,
-     -0.137,
-     1,
-     6,
-     null
-    ],
-    [
-     "Lorelei",
-     85,
-     -0.305,
-     1,
-     6,
-     null
-    ],
-    [
-     "Bruno",
-     85,
-     0.42,
-     2.5,
-     6,
-     null
-    ],
-    [
-     "Agatha",
-     85,
-     -0.915,
-     0,
-     6,
-     null
-    ],
-    [
-     "Lance",
-     85,
-     -0.088,
-     1,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     85,
-     -1,
-     0,
-     6,
-     null
-    ]
-   ],
-   "keyMoves": [
-    {
-     "id": 53,
-     "lv": 28
-    },
-    {
-     "id": 126,
-     "lv": 36
-    },
-    {
-     "id": 315,
-     "lv": 51
-    },
-    {
-     "id": 436,
-     "lv": 38
-    },
-    {
-     "id": 474,
-     "lv": 14
-    }
-   ],
-   "tier": "A",
    "rank": 7
   },
   {
-   "s": 283,
-   "name": "Mudkip",
-   "gen": 3,
+   "s": 945,
+   "name": "Popplio",
+   "gen": 7,
    "ball": 2,
    "type": "Water",
    "rival": "Bulbasaur",
    "stages": [
     {
-     "s": 283,
+     "s": 945,
      "lv": 5
     },
     {
-     "s": 284,
+     "s": 946,
      "lv": 16
     },
     {
-     "s": 285,
+     "s": 947,
      "lv": 36
     }
    ],
    "types": [
     "Water",
-    "Ground"
+    "Fairy"
    ],
    "ability": "Torrent",
-   "hidden": "Damp",
-   "bst": 535,
-   "nature": "Adamant",
-   "first": 0.505,
-   "early": 0.148,
-   "late": 0.376,
-   "overall": 0.37,
+   "hidden": "Liquid Voice",
+   "bst": 530,
+   "nature": "Modest",
+   "first": 0.798,
+   "early": -0.257,
+   "late": 0.297,
+   "overall": 0.359,
    "best": [
     {
      "name": "Whitney",
      "cap": 36,
+     "handles": 5,
+     "size": 6
+    },
+    {
+     "name": "Brock",
+     "cap": 16,
      "handles": 4,
      "size": 6
     },
     {
-     "name": "Falkner",
-     "cap": 16,
-     "handles": 3,
-     "size": 5
-    },
-    {
-     "name": "May",
-     "cap": 73,
-     "handles": 3,
+     "name": "Morty",
+     "cap": 47,
+     "handles": 5,
      "size": 6
     }
    ],
    "worst": [
+    {
+     "name": "Misty",
+     "cap": 28,
+     "handles": 0,
+     "size": 6
+    },
     {
      "name": "Terry",
      "cap": 28,
@@ -2778,15 +2784,9 @@
      "size": 6
     },
     {
-     "name": "Lorelei",
-     "cap": 85,
-     "handles": 0.5,
-     "size": 6
-    },
-    {
-     "name": "Misty",
-     "cap": 28,
-     "handles": 1,
+     "name": "Lt. Surge",
+     "cap": 36,
+     "handles": 0,
      "size": 6
     }
    ],
@@ -2794,24 +2794,24 @@
     [
      "Terry",
      16,
-     0.555,
-     1,
+     1.323,
+     2,
      3,
-     0.042
+     0.05
     ],
     [
      "Falkner",
      16,
-     1.584,
-     3,
+     0.983,
+     2,
      5,
-     0
+     0.18
     ],
     [
      "Brock",
      16,
-     1.146,
-     3,
+     2.065,
+     4,
      6,
      0
     ],
@@ -2821,7 +2821,7 @@
      0.6,
      2,
      5,
-     0.01
+     0.24
     ],
     [
      "Terry",
@@ -2834,39 +2834,39 @@
     [
      "Bugsy",
      28,
-     0.2,
-     1.5,
+     -0.517,
+     0,
      6,
      null
     ],
     [
      "Misty",
      28,
-     -0.326,
-     1,
+     -1,
+     0,
      6,
      null
     ],
     [
      "Whitney",
      36,
-     1.851,
-     4,
+     2.226,
+     5,
      6,
      null
     ],
     [
      "Lt. Surge",
      36,
-     0.014,
-     2,
+     -0.995,
+     0,
      6,
      null
     ],
     [
      "Erika",
      44,
-     0.161,
+     0.443,
      2,
      6,
      null
@@ -2874,47 +2874,47 @@
     [
      "Morty",
      47,
-     0.412,
-     2,
+     1.996,
+     5,
      6,
      null
     ],
     [
      "Giovanni",
      47,
-     0.384,
-     1,
+     -0.661,
+     0,
      6,
      null
     ],
     [
      "Terry",
      56,
-     0.833,
-     3,
+     0.163,
+     2,
      6,
      null
     ],
     [
      "Archer",
      56,
-     1.33,
-     2,
+     0.588,
+     1,
      3,
      null
     ],
     [
      "Giovanni",
      57,
-     0.075,
-     1,
+     0.361,
+     2,
      6,
      null
     ],
     [
      "Chuck",
      59,
-     0.759,
+     0.333,
      2,
      6,
      null
@@ -2922,63 +2922,63 @@
     [
      "Sabrina",
      59,
+     -0.017,
      1,
-     3,
      6,
      null
     ],
     [
      "Brock",
      68,
-     0.603,
-     2,
+     1.813,
+     4,
      6,
      null
     ],
     [
      "Misty",
      68,
-     0.007,
-     2,
+     -0.472,
+     1,
      6,
      null
     ],
     [
      "Lt. Surge",
      68,
-     0.699,
-     2,
+     -0.971,
+     0,
      6,
      null
     ],
     [
      "Koga",
      68,
-     0.557,
-     2,
+     -0.498,
+     1,
      6,
      null
     ],
     [
      "Pryce",
      73,
-     0.316,
-     1.7,
+     0.226,
+     2,
      6,
      null
     ],
     [
      "Erika",
      73,
-     0.333,
-     2,
+     1,
+     3,
      6,
      null
     ],
     [
      "May",
      73,
-     1.414,
+     0.827,
      3,
      6,
      null
@@ -2986,47 +2986,47 @@
     [
      "Jasmine",
      76,
-     -0.038,
-     1,
+     0.164,
+     2,
      6,
      null
     ],
     [
      "Blaine",
      76,
-     -0.052,
-     1,
+     -0.327,
+     0,
      6,
      null
     ],
     [
      "Ariana",
      79,
-     0.481,
-     1,
+     1.746,
+     3,
      4,
      null
     ],
     [
      "Giovanni",
      80,
-     0.584,
-     2,
+     0.666,
+     3,
      6,
      null
     ],
     [
      "Clair",
      81,
-     -0.13,
-     1,
+     0.333,
+     2,
      6,
      null
     ],
     [
      "Terry",
      82,
-     0.84,
+     0.766,
      3,
      6,
      null
@@ -3034,15 +3034,15 @@
     [
      "Brendan",
      82,
-     0.664,
-     3,
+     1.484,
+     4,
      6,
      null
     ],
     [
      "Lorelei",
      85,
-     -0.661,
+     -0.628,
      0.5,
      6,
      null
@@ -3050,15 +3050,403 @@
     [
      "Bruno",
      85,
-     -0.287,
-     1,
+     0.393,
+     2,
      6,
      null
     ],
     [
      "Agatha",
      85,
+     -0.232,
+     1,
+     6,
+     null
+    ],
+    [
+     "Lance",
+     85,
+     -0.992,
+     0,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     85,
+     -0.49,
+     1,
+     6,
+     null
+    ]
+   ],
+   "keyMoves": [
+    {
+     "id": 612,
+     "lv": 0
+    },
+    {
+     "id": 464,
+     "lv": 36
+    },
+    {
+     "id": 61,
+     "lv": 22
+    },
+    {
+     "id": 56,
+     "lv": 43
+    },
+    {
+     "id": 196,
+     "lv": 16
+    }
+   ],
+   "tier": "A",
+   "rank": 8
+  },
+  {
+   "s": 927,
+   "name": "Quaxly",
+   "gen": 9,
+   "ball": 2,
+   "type": "Water",
+   "rival": "Bulbasaur",
+   "stages": [
+    {
+     "s": 927,
+     "lv": 5
+    },
+    {
+     "s": 928,
+     "lv": 16
+    },
+    {
+     "s": 929,
+     "lv": 36
+    }
+   ],
+   "types": [
+    "Water",
+    "Fighting"
+   ],
+   "ability": "Torrent",
+   "hidden": "Moxie",
+   "bst": 530,
+   "nature": "Adamant",
+   "first": 0.782,
+   "early": -0.15,
+   "late": 0.183,
+   "overall": 0.339,
+   "best": [
+    {
+     "name": "Brock",
+     "cap": 16,
+     "handles": 4,
+     "size": 6
+    },
+    {
+     "name": "Brendan",
+     "cap": 82,
+     "handles": 4,
+     "size": 6
+    },
+    {
+     "name": "Terry",
+     "cap": 16,
+     "handles": 2,
+     "size": 3
+    }
+   ],
+   "worst": [
+    {
+     "name": "Misty",
+     "cap": 28,
+     "handles": 0,
+     "size": 6
+    },
+    {
+     "name": "Erika",
+     "cap": 44,
+     "handles": 0,
+     "size": 6
+    },
+    {
+     "name": "Bruno",
+     "cap": 85,
+     "handles": 0.5,
+     "size": 6
+    }
+   ],
+   "fights": [
+    [
+     "Terry",
+     16,
+     1.334,
+     2,
+     3,
+     0.075
+    ],
+    [
+     "Falkner",
+     16,
+     0.4,
+     2,
+     5,
+     0.2
+    ],
+    [
+     "Brock",
+     16,
+     1.944,
+     4,
+     6,
+     0
+    ],
+    [
+     "Archer",
+     23,
+     0.984,
+     2,
+     5,
+     0.255
+    ],
+    [
+     "Terry",
+     28,
+     -0.505,
+     1,
+     6,
+     null
+    ],
+    [
+     "Bugsy",
+     28,
+     0.779,
+     2.5,
+     6,
+     null
+    ],
+    [
+     "Misty",
+     28,
+     -0.995,
+     0,
+     6,
+     null
+    ],
+    [
+     "Whitney",
+     36,
+     0.475,
+     2,
+     6,
+     null
+    ],
+    [
+     "Lt. Surge",
+     36,
+     -0.506,
+     1,
+     6,
+     null
+    ],
+    [
+     "Erika",
+     44,
+     -0.702,
+     0,
+     6,
+     null
+    ],
+    [
+     "Morty",
+     47,
+     0.565,
+     2,
+     6,
+     null
+    ],
+    [
+     "Giovanni",
+     47,
+     0,
+     2,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     56,
+     -0.333,
+     1,
+     6,
+     null
+    ],
+    [
+     "Archer",
+     56,
+     0.919,
+     1,
+     3,
+     null
+    ],
+    [
+     "Giovanni",
+     57,
+     0.349,
+     2,
+     6,
+     null
+    ],
+    [
+     "Chuck",
+     59,
+     -0.007,
+     2,
+     6,
+     null
+    ],
+    [
+     "Sabrina",
+     59,
+     0.333,
+     2,
+     6,
+     null
+    ],
+    [
+     "Brock",
+     68,
+     0.617,
+     3,
+     6,
+     null
+    ],
+    [
+     "Misty",
+     68,
+     -0.424,
+     1,
+     6,
+     null
+    ],
+    [
+     "Lt. Surge",
+     68,
+     -0.507,
+     1,
+     6,
+     null
+    ],
+    [
+     "Koga",
+     68,
      -0.017,
+     1,
+     6,
+     null
+    ],
+    [
+     "Pryce",
+     73,
+     1.013,
+     3,
+     6,
+     null
+    ],
+    [
+     "Erika",
+     73,
+     0.546,
+     2,
+     6,
+     null
+    ],
+    [
+     "May",
+     73,
+     1.151,
+     3,
+     6,
+     null
+    ],
+    [
+     "Jasmine",
+     76,
+     -0.01,
+     1,
+     6,
+     null
+    ],
+    [
+     "Blaine",
+     76,
+     -0.5,
+     1,
+     6,
+     null
+    ],
+    [
+     "Ariana",
+     79,
+     -0.26,
+     1,
+     4,
+     null
+    ],
+    [
+     "Giovanni",
+     80,
+     0.19,
+     2,
+     6,
+     null
+    ],
+    [
+     "Clair",
+     81,
+     -0.014,
+     1,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     82,
+     0.393,
+     2,
+     6,
+     null
+    ],
+    [
+     "Brendan",
+     82,
+     1.789,
+     4,
+     6,
+     null
+    ],
+    [
+     "Lorelei",
+     85,
+     0.528,
+     2,
+     6,
+     null
+    ],
+    [
+     "Bruno",
+     85,
+     -0.573,
+     0.5,
+     6,
+     null
+    ],
+    [
+     "Agatha",
+     85,
+     -0.493,
      1,
      6,
      null
@@ -3074,36 +3462,36 @@
     [
      "Terry",
      85,
-     -0.29,
-     1,
+     0.235,
+     2,
      6,
      null
     ]
    ],
    "keyMoves": [
     {
-     "id": 404,
-     "lv": 0
+     "id": 440,
+     "lv": 28
     },
     {
-     "id": 89,
-     "lv": 48
+     "id": 764,
+     "lv": 54
     },
     {
-     "id": 379,
-     "lv": 1
+     "id": 365,
+     "lv": 50
     },
     {
-     "id": 157,
-     "lv": 25
+     "id": 596,
+     "lv": 31
     },
     {
-     "id": 330,
-     "lv": 38
+     "id": 771,
+     "lv": 17
     }
    ],
    "tier": "A",
-   "rank": 8
+   "rank": 9
   },
   {
    "s": 942,
@@ -3135,9 +3523,9 @@
    "bst": 530,
    "nature": "Adamant",
    "first": 0.819,
-   "early": 0.042,
+   "early": -0.112,
    "late": 0.089,
-   "overall": 0.369,
+   "overall": 0.331,
    "best": [
     {
      "name": "Falkner",
@@ -3222,8 +3610,8 @@
     [
      "Bugsy",
      28,
-     0.453,
-     2.5,
+     -0.315,
+     1,
      6,
      null
     ],
@@ -3491,1171 +3879,7 @@
     }
    ],
    "tier": "A",
-   "rank": 9
-  },
-  {
-   "s": 945,
-   "name": "Popplio",
-   "gen": 7,
-   "ball": 2,
-   "type": "Water",
-   "rival": "Bulbasaur",
-   "stages": [
-    {
-     "s": 945,
-     "lv": 5
-    },
-    {
-     "s": 946,
-     "lv": 16
-    },
-    {
-     "s": 947,
-     "lv": 36
-    }
-   ],
-   "types": [
-    "Water",
-    "Fairy"
-   ],
-   "ability": "Torrent",
-   "hidden": "Liquid Voice",
-   "bst": 530,
-   "nature": "Modest",
-   "first": 0.798,
-   "early": -0.32,
-   "late": 0.35,
-   "overall": 0.362,
-   "best": [
-    {
-     "name": "Whitney",
-     "cap": 36,
-     "handles": 5,
-     "size": 6
-    },
-    {
-     "name": "Brock",
-     "cap": 16,
-     "handles": 4,
-     "size": 6
-    },
-    {
-     "name": "Morty",
-     "cap": 47,
-     "handles": 5,
-     "size": 6
-    }
-   ],
-   "worst": [
-    {
-     "name": "Misty",
-     "cap": 28,
-     "handles": 0,
-     "size": 6
-    },
-    {
-     "name": "Terry",
-     "cap": 28,
-     "handles": 0,
-     "size": 6
-    },
-    {
-     "name": "Lt. Surge",
-     "cap": 36,
-     "handles": 0,
-     "size": 6
-    }
-   ],
-   "fights": [
-    [
-     "Terry",
-     16,
-     1.323,
-     2,
-     3,
-     0.05
-    ],
-    [
-     "Falkner",
-     16,
-     0.983,
-     2,
-     5,
-     0.18
-    ],
-    [
-     "Brock",
-     16,
-     2.065,
-     4,
-     6,
-     0
-    ],
-    [
-     "Archer",
-     23,
-     0.6,
-     2,
-     5,
-     0.24
-    ],
-    [
-     "Terry",
-     28,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Bugsy",
-     28,
-     -0.832,
-     0,
-     6,
-     null
-    ],
-    [
-     "Misty",
-     28,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Whitney",
-     36,
-     2.226,
-     5,
-     6,
-     null
-    ],
-    [
-     "Lt. Surge",
-     36,
-     -0.995,
-     0,
-     6,
-     null
-    ],
-    [
-     "Erika",
-     44,
-     0.443,
-     2,
-     6,
-     null
-    ],
-    [
-     "Morty",
-     47,
-     1.996,
-     5,
-     6,
-     null
-    ],
-    [
-     "Giovanni",
-     47,
-     -0.661,
-     0,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     56,
-     0.163,
-     2,
-     6,
-     null
-    ],
-    [
-     "Archer",
-     56,
-     0.588,
-     1,
-     3,
-     null
-    ],
-    [
-     "Giovanni",
-     57,
-     0.361,
-     2,
-     6,
-     null
-    ],
-    [
-     "Chuck",
-     59,
-     0.333,
-     2,
-     6,
-     null
-    ],
-    [
-     "Sabrina",
-     59,
-     -0.017,
-     1,
-     6,
-     null
-    ],
-    [
-     "Brock",
-     68,
-     1.813,
-     4,
-     6,
-     null
-    ],
-    [
-     "Misty",
-     68,
-     -0.472,
-     1,
-     6,
-     null
-    ],
-    [
-     "Lt. Surge",
-     68,
-     -0.971,
-     0,
-     6,
-     null
-    ],
-    [
-     "Koga",
-     68,
-     -0.498,
-     1,
-     6,
-     null
-    ],
-    [
-     "Pryce",
-     73,
-     0.226,
-     2,
-     6,
-     null
-    ],
-    [
-     "Erika",
-     73,
-     1,
-     3,
-     6,
-     null
-    ],
-    [
-     "May",
-     73,
-     0.827,
-     3,
-     6,
-     null
-    ],
-    [
-     "Jasmine",
-     76,
-     0.164,
-     2,
-     6,
-     null
-    ],
-    [
-     "Blaine",
-     76,
-     1.121,
-     3,
-     6,
-     null
-    ],
-    [
-     "Ariana",
-     79,
-     1.746,
-     3,
-     4,
-     null
-    ],
-    [
-     "Giovanni",
-     80,
-     0.666,
-     3,
-     6,
-     null
-    ],
-    [
-     "Clair",
-     81,
-     0.333,
-     2,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     82,
-     0.766,
-     3,
-     6,
-     null
-    ],
-    [
-     "Brendan",
-     82,
-     1.484,
-     4,
-     6,
-     null
-    ],
-    [
-     "Lorelei",
-     85,
-     -0.628,
-     0.5,
-     6,
-     null
-    ],
-    [
-     "Bruno",
-     85,
-     0.393,
-     2,
-     6,
-     null
-    ],
-    [
-     "Agatha",
-     85,
-     -0.232,
-     1,
-     6,
-     null
-    ],
-    [
-     "Lance",
-     85,
-     -0.992,
-     0,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     85,
-     -0.49,
-     1,
-     6,
-     null
-    ]
-   ],
-   "keyMoves": [
-    {
-     "id": 612,
-     "lv": 0
-    },
-    {
-     "id": 464,
-     "lv": 36
-    },
-    {
-     "id": 61,
-     "lv": 22
-    },
-    {
-     "id": 56,
-     "lv": 43
-    },
-    {
-     "id": 196,
-     "lv": 16
-    }
-   ],
-   "tier": "A",
    "rank": 10
-  },
-  {
-   "s": 443,
-   "name": "Chimchar",
-   "gen": 4,
-   "ball": 3,
-   "type": "Fire",
-   "rival": "Squirtle",
-   "stages": [
-    {
-     "s": 443,
-     "lv": 5
-    },
-    {
-     "s": 444,
-     "lv": 16
-    },
-    {
-     "s": 445,
-     "lv": 36
-    }
-   ],
-   "types": [
-    "Fire",
-    "Fighting"
-   ],
-   "ability": "Blaze",
-   "hidden": "Iron Fist",
-   "bst": 551,
-   "nature": "Adamant",
-   "first": 0.351,
-   "early": 0.384,
-   "late": 0.356,
-   "overall": 0.361,
-   "best": [
-    {
-     "name": "Erika",
-     "cap": 73,
-     "handles": 6,
-     "size": 6
-    },
-    {
-     "name": "Archer",
-     "cap": 56,
-     "handles": 2,
-     "size": 3
-    },
-    {
-     "name": "Lt. Surge",
-     "cap": 36,
-     "handles": 4,
-     "size": 6
-    }
-   ],
-   "worst": [
-    {
-     "name": "Brock",
-     "cap": 68,
-     "handles": 0,
-     "size": 6
-    },
-    {
-     "name": "Misty",
-     "cap": 28,
-     "handles": 0,
-     "size": 6
-    },
-    {
-     "name": "Terry",
-     "cap": 85,
-     "handles": 0,
-     "size": 6
-    }
-   ],
-   "fights": [
-    [
-     "Terry",
-     16,
-     0.333,
-     1,
-     3,
-     0.05
-    ],
-    [
-     "Falkner",
-     16,
-     0.763,
-     2,
-     5,
-     0.04
-    ],
-    [
-     "Brock",
-     16,
-     0.836,
-     3,
-     6,
-     0
-    ],
-    [
-     "Archer",
-     23,
-     0.544,
-     1,
-     5,
-     0.02
-    ],
-    [
-     "Terry",
-     28,
-     -0.507,
-     1,
-     6,
-     null
-    ],
-    [
-     "Bugsy",
-     28,
-     0.494,
-     2.5,
-     6,
-     null
-    ],
-    [
-     "Misty",
-     28,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Whitney",
-     36,
-     1.401,
-     4,
-     6,
-     null
-    ],
-    [
-     "Lt. Surge",
-     36,
-     1.533,
-     4,
-     6,
-     null
-    ],
-    [
-     "Erika",
-     44,
-     -0.008,
-     2,
-     6,
-     null
-    ],
-    [
-     "Morty",
-     47,
-     1.32,
-     3,
-     6,
-     null
-    ],
-    [
-     "Giovanni",
-     47,
-     0.166,
-     2,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     56,
-     0.299,
-     2,
-     6,
-     null
-    ],
-    [
-     "Archer",
-     56,
-     1.667,
-     2,
-     3,
-     null
-    ],
-    [
-     "Giovanni",
-     57,
-     -0.327,
-     1,
-     6,
-     null
-    ],
-    [
-     "Chuck",
-     59,
-     0.459,
-     2,
-     6,
-     null
-    ],
-    [
-     "Sabrina",
-     59,
-     -0.424,
-     1,
-     6,
-     null
-    ],
-    [
-     "Brock",
-     68,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Misty",
-     68,
-     -0.385,
-     1,
-     6,
-     null
-    ],
-    [
-     "Lt. Surge",
-     68,
-     -0.008,
-     2,
-     6,
-     null
-    ],
-    [
-     "Koga",
-     68,
-     0.16,
-     2,
-     6,
-     null
-    ],
-    [
-     "Pryce",
-     73,
-     1.341,
-     3.7,
-     6,
-     null
-    ],
-    [
-     "Erika",
-     73,
-     3,
-     6,
-     6,
-     null
-    ],
-    [
-     "May",
-     73,
-     0.656,
-     3,
-     6,
-     null
-    ],
-    [
-     "Jasmine",
-     76,
-     1.404,
-     4,
-     6,
-     null
-    ],
-    [
-     "Blaine",
-     76,
-     -0.333,
-     1,
-     6,
-     null
-    ],
-    [
-     "Ariana",
-     79,
-     1,
-     2,
-     4,
-     null
-    ],
-    [
-     "Giovanni",
-     80,
-     0.53,
-     2,
-     6,
-     null
-    ],
-    [
-     "Clair",
-     81,
-     0.655,
-     3,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     82,
-     0.793,
-     3,
-     6,
-     null
-    ],
-    [
-     "Brendan",
-     82,
-     -0.249,
-     1,
-     6,
-     null
-    ],
-    [
-     "Lorelei",
-     85,
-     0.322,
-     2,
-     6,
-     null
-    ],
-    [
-     "Bruno",
-     85,
-     -0.42,
-     1,
-     6,
-     null
-    ],
-    [
-     "Agatha",
-     85,
-     -0.507,
-     1,
-     6,
-     null
-    ],
-    [
-     "Lance",
-     85,
-     0.439,
-     2,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     85,
-     -0.925,
-     0,
-     6,
-     null
-    ]
-   ],
-   "keyMoves": [
-    {
-     "id": 434,
-     "lv": 56
-    },
-    {
-     "id": 365,
-     "lv": 36
-    },
-    {
-     "id": 172,
-     "lv": 15
-    },
-    {
-     "id": 440,
-     "lv": 39
-    },
-    {
-     "id": 696,
-     "lv": 68
-    }
-   ],
-   "tier": "A",
-   "rank": 11
-  },
-  {
-   "s": 927,
-   "name": "Quaxly",
-   "gen": 9,
-   "ball": 2,
-   "type": "Water",
-   "rival": "Bulbasaur",
-   "stages": [
-    {
-     "s": 927,
-     "lv": 5
-    },
-    {
-     "s": 928,
-     "lv": 16
-    },
-    {
-     "s": 929,
-     "lv": 36
-    }
-   ],
-   "types": [
-    "Water",
-    "Fighting"
-   ],
-   "ability": "Torrent",
-   "hidden": "Moxie",
-   "bst": 530,
-   "nature": "Adamant",
-   "first": 0.782,
-   "early": -0.253,
-   "late": 0.192,
-   "overall": 0.316,
-   "best": [
-    {
-     "name": "Brock",
-     "cap": 16,
-     "handles": 4,
-     "size": 6
-    },
-    {
-     "name": "Brendan",
-     "cap": 82,
-     "handles": 4,
-     "size": 6
-    },
-    {
-     "name": "Terry",
-     "cap": 16,
-     "handles": 2,
-     "size": 3
-    }
-   ],
-   "worst": [
-    {
-     "name": "Misty",
-     "cap": 28,
-     "handles": 0,
-     "size": 6
-    },
-    {
-     "name": "Erika",
-     "cap": 44,
-     "handles": 0,
-     "size": 6
-    },
-    {
-     "name": "Bruno",
-     "cap": 85,
-     "handles": 0.5,
-     "size": 6
-    }
-   ],
-   "fights": [
-    [
-     "Terry",
-     16,
-     1.334,
-     2,
-     3,
-     0.075
-    ],
-    [
-     "Falkner",
-     16,
-     0.4,
-     2,
-     5,
-     0.2
-    ],
-    [
-     "Brock",
-     16,
-     1.944,
-     4,
-     6,
-     0
-    ],
-    [
-     "Archer",
-     23,
-     0.984,
-     2,
-     5,
-     0.255
-    ],
-    [
-     "Terry",
-     28,
-     -0.505,
-     1,
-     6,
-     null
-    ],
-    [
-     "Bugsy",
-     28,
-     0.264,
-     1.5,
-     6,
-     null
-    ],
-    [
-     "Misty",
-     28,
-     -0.995,
-     0,
-     6,
-     null
-    ],
-    [
-     "Whitney",
-     36,
-     0.475,
-     2,
-     6,
-     null
-    ],
-    [
-     "Lt. Surge",
-     36,
-     -0.506,
-     1,
-     6,
-     null
-    ],
-    [
-     "Erika",
-     44,
-     -0.702,
-     0,
-     6,
-     null
-    ],
-    [
-     "Morty",
-     47,
-     0.565,
-     2,
-     6,
-     null
-    ],
-    [
-     "Giovanni",
-     47,
-     0,
-     2,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     56,
-     -0.333,
-     1,
-     6,
-     null
-    ],
-    [
-     "Archer",
-     56,
-     0.919,
-     1,
-     3,
-     null
-    ],
-    [
-     "Giovanni",
-     57,
-     0.349,
-     2,
-     6,
-     null
-    ],
-    [
-     "Chuck",
-     59,
-     -0.007,
-     2,
-     6,
-     null
-    ],
-    [
-     "Sabrina",
-     59,
-     0.333,
-     2,
-     6,
-     null
-    ],
-    [
-     "Brock",
-     68,
-     0.617,
-     3,
-     6,
-     null
-    ],
-    [
-     "Misty",
-     68,
-     -0.424,
-     1,
-     6,
-     null
-    ],
-    [
-     "Lt. Surge",
-     68,
-     -0.507,
-     1,
-     6,
-     null
-    ],
-    [
-     "Koga",
-     68,
-     -0.017,
-     1,
-     6,
-     null
-    ],
-    [
-     "Pryce",
-     73,
-     1.013,
-     3,
-     6,
-     null
-    ],
-    [
-     "Erika",
-     73,
-     0.546,
-     2,
-     6,
-     null
-    ],
-    [
-     "May",
-     73,
-     1.151,
-     3,
-     6,
-     null
-    ],
-    [
-     "Jasmine",
-     76,
-     -0.01,
-     1,
-     6,
-     null
-    ],
-    [
-     "Blaine",
-     76,
-     -0.263,
-     1,
-     6,
-     null
-    ],
-    [
-     "Ariana",
-     79,
-     -0.26,
-     1,
-     4,
-     null
-    ],
-    [
-     "Giovanni",
-     80,
-     0.19,
-     2,
-     6,
-     null
-    ],
-    [
-     "Clair",
-     81,
-     -0.014,
-     1,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     82,
-     0.393,
-     2,
-     6,
-     null
-    ],
-    [
-     "Brendan",
-     82,
-     1.789,
-     4,
-     6,
-     null
-    ],
-    [
-     "Lorelei",
-     85,
-     0.528,
-     2,
-     6,
-     null
-    ],
-    [
-     "Bruno",
-     85,
-     -0.573,
-     0.5,
-     6,
-     null
-    ],
-    [
-     "Agatha",
-     85,
-     -0.493,
-     1,
-     6,
-     null
-    ],
-    [
-     "Lance",
-     85,
-     0.16,
-     2,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     85,
-     0.235,
-     2,
-     6,
-     null
-    ]
-   ],
-   "keyMoves": [
-    {
-     "id": 440,
-     "lv": 28
-    },
-    {
-     "id": 764,
-     "lv": 54
-    },
-    {
-     "id": 365,
-     "lv": 50
-    },
-    {
-     "id": 596,
-     "lv": 31
-    },
-    {
-     "id": 771,
-     "lv": 17
-    }
-   ],
-   "tier": "B",
-   "rank": 12
   },
   {
    "s": 1108,
@@ -4686,9 +3910,9 @@
    "bst": 530,
    "nature": "Modest",
    "first": 0.837,
-   "early": -0.035,
-   "late": -0.046,
-   "overall": 0.31,
+   "early": 0.065,
+   "late": -0.078,
+   "overall": 0.324,
    "best": [
     {
      "name": "Whitney",
@@ -4773,8 +3997,8 @@
     [
      "Bugsy",
      28,
-     -0.156,
-     1.5,
+     0.345,
+     2,
      6,
      null
     ],
@@ -4933,7 +4157,7 @@
     [
      "Blaine",
      76,
-     0.369,
+     -0.505,
      1,
      6,
      null
@@ -5042,71 +4266,71 @@
     }
    ],
    "tier": "B",
-   "rank": 13
+   "rank": 11
   },
   {
-   "s": 446,
-   "name": "Piplup",
-   "gen": 4,
-   "ball": 2,
-   "type": "Water",
-   "rival": "Bulbasaur",
+   "s": 924,
+   "name": "Fuecoco",
+   "gen": 9,
+   "ball": 3,
+   "type": "Fire",
+   "rival": "Squirtle",
    "stages": [
     {
-     "s": 446,
+     "s": 924,
      "lv": 5
     },
     {
-     "s": 447,
+     "s": 925,
      "lv": 16
     },
     {
-     "s": 448,
+     "s": 926,
      "lv": 36
     }
    ],
    "types": [
-    "Water",
-    "Steel"
+    "Fire",
+    "Ghost"
    ],
-   "ability": "Torrent",
-   "hidden": "Competitive",
+   "ability": "Blaze",
+   "hidden": "Unaware",
    "bst": 530,
    "nature": "Modest",
-   "first": 0.662,
-   "early": -0.086,
-   "late": 0.177,
-   "overall": 0.305,
+   "first": 0.369,
+   "early": 0.152,
+   "late": 0.357,
+   "overall": 0.311,
    "best": [
+    {
+     "name": "Erika",
+     "cap": 73,
+     "handles": 5,
+     "size": 6
+    },
     {
      "name": "Whitney",
      "cap": 36,
-     "handles": 6,
+     "handles": 5,
      "size": 6
     },
     {
-     "name": "Ariana",
-     "cap": 79,
-     "handles": 3,
-     "size": 4
-    },
-    {
-     "name": "Brock",
+     "name": "Falkner",
      "cap": 16,
      "handles": 4,
-     "size": 6
+     "size": 5
     }
    ],
    "worst": [
     {
-     "name": "Chuck",
-     "cap": 59,
+     "name": "Terry",
+     "cap": 85,
      "handles": 0,
      "size": 6
     },
     {
-     "name": "Terry",
-     "cap": 28,
+     "name": "Giovanni",
+     "cap": 57,
      "handles": 0,
      "size": 6
     },
@@ -5121,34 +4345,34 @@
     [
      "Terry",
      16,
-     1.328,
-     2,
+     0.333,
+     1,
      3,
      0.017
     ],
     [
      "Falkner",
      16,
-     0.6,
      2,
+     4,
      5,
-     0.175
+     0.185
     ],
     [
      "Brock",
      16,
-     1.5,
-     4,
+     1,
+     3,
      6,
-     0
+     0.004
     ],
     [
      "Archer",
      23,
-     0.6,
-     2,
+     -1,
+     0,
      5,
-     0.23
+     0
     ],
     [
      "Terry",
@@ -5161,15 +4385,15 @@
     [
      "Bugsy",
      28,
-     -0.348,
-     1,
+     -0.062,
+     1.5,
      6,
      null
     ],
     [
      "Misty",
      28,
-     -0.995,
+     -1,
      0,
      6,
      null
@@ -5177,47 +4401,47 @@
     [
      "Whitney",
      36,
-     2.833,
-     6,
+     2.162,
+     5,
      6,
      null
     ],
     [
      "Lt. Surge",
      36,
-     -0.918,
-     0,
+     0.66,
+     3,
      6,
      null
     ],
     [
      "Erika",
      44,
-     -0.242,
-     1,
+     0.911,
+     2,
      6,
      null
     ],
     [
      "Morty",
      47,
-     0.2,
-     1,
+     0.826,
+     3,
      6,
      null
     ],
     [
      "Giovanni",
      47,
-     -0.5,
-     1,
+     0.67,
+     3,
      6,
      null
     ],
     [
      "Terry",
      56,
-     0.525,
+     0.656,
      2,
      6,
      null
@@ -5225,7 +4449,7 @@
     [
      "Archer",
      56,
-     0.472,
+     0.626,
      1,
      3,
      null
@@ -5233,31 +4457,31 @@
     [
      "Giovanni",
      57,
-     0.166,
-     2,
-     6,
-     null
-    ],
-    [
-     "Chuck",
-     59,
      -1,
      0,
      6,
      null
     ],
     [
+     "Chuck",
+     59,
+     0.493,
+     3,
+     6,
+     null
+    ],
+    [
      "Sabrina",
      59,
-     -0.181,
-     1,
+     0.666,
+     3,
      6,
      null
     ],
     [
      "Brock",
      68,
-     0.086,
+     -0.503,
      1,
      6,
      null
@@ -5265,23 +4489,23 @@
     [
      "Misty",
      68,
-     -0.402,
-     1,
+     -0.909,
+     0,
      6,
      null
     ],
     [
      "Lt. Surge",
      68,
-     -0.333,
-     1,
+     0,
+     2,
      6,
      null
     ],
     [
      "Koga",
      68,
-     -0.882,
+     -0.68,
      0,
      6,
      null
@@ -5289,23 +4513,23 @@
     [
      "Pryce",
      73,
-     1.116,
-     3,
+     1.999,
+     4.7,
      6,
      null
     ],
     [
      "Erika",
      73,
-     0.469,
-     2,
+     2.644,
+     5,
      6,
      null
     ],
     [
      "May",
      73,
-     1.326,
+     1.301,
      4,
      6,
      null
@@ -5313,15 +4537,15 @@
     [
      "Jasmine",
      76,
-     0.16,
-     2,
+     1.696,
+     4,
      6,
      null
     ],
     [
      "Blaine",
      76,
-     -0.301,
+     -0.333,
      1,
      6,
      null
@@ -5329,31 +4553,31 @@
     [
      "Ariana",
      79,
-     1.75,
-     3,
+     1,
+     2,
      4,
      null
     ],
     [
      "Giovanni",
      80,
-     1.349,
-     4,
+     0.856,
+     3,
      6,
      null
     ],
     [
      "Clair",
      81,
-     -0.023,
-     1,
+     0.333,
+     2,
      6,
      null
     ],
     [
      "Terry",
      82,
-     0.618,
+     0.423,
      2,
      6,
      null
@@ -5361,47 +4585,47 @@
     [
      "Brendan",
      82,
-     0.659,
-     3,
+     -0.137,
+     1,
      6,
      null
     ],
     [
      "Lorelei",
      85,
-     0.257,
-     1.5,
+     -0.305,
+     1,
      6,
      null
     ],
     [
      "Bruno",
      85,
-     -0.333,
-     1,
+     0.42,
+     2.5,
      6,
      null
     ],
     [
      "Agatha",
      85,
-     -0.12,
-     1,
+     -0.915,
+     0,
      6,
      null
     ],
     [
      "Lance",
      85,
-     0.495,
-     2.5,
+     -0.088,
+     1,
      6,
      null
     ],
     [
      "Terry",
      85,
-     -0.541,
+     -1,
      0,
      6,
      null
@@ -5409,28 +4633,416 @@
    ],
    "keyMoves": [
     {
-     "id": 57,
-     "lv": 0
+     "id": 53,
+     "lv": 28
     },
     {
-     "id": 788,
-     "lv": 54
+     "id": 126,
+     "lv": 36
     },
     {
-     "id": 764,
-     "lv": 1
+     "id": 315,
+     "lv": 51
     },
     {
-     "id": 56,
-     "lv": 43
+     "id": 436,
+     "lv": 38
     },
     {
-     "id": 61,
-     "lv": 11
+     "id": 474,
+     "lv": 14
     }
    ],
    "tier": "B",
-   "rank": 14
+   "rank": 12
+  },
+  {
+   "s": 443,
+   "name": "Chimchar",
+   "gen": 4,
+   "ball": 3,
+   "type": "Fire",
+   "rival": "Squirtle",
+   "stages": [
+    {
+     "s": 443,
+     "lv": 5
+    },
+    {
+     "s": 444,
+     "lv": 16
+    },
+    {
+     "s": 445,
+     "lv": 36
+    }
+   ],
+   "types": [
+    "Fire",
+    "Fighting"
+   ],
+   "ability": "Blaze",
+   "hidden": "Iron Fist",
+   "bst": 551,
+   "nature": "Adamant",
+   "first": 0.351,
+   "early": 0.14,
+   "late": 0.332,
+   "overall": 0.292,
+   "best": [
+    {
+     "name": "Erika",
+     "cap": 73,
+     "handles": 6,
+     "size": 6
+    },
+    {
+     "name": "Archer",
+     "cap": 56,
+     "handles": 2,
+     "size": 3
+    },
+    {
+     "name": "Lt. Surge",
+     "cap": 36,
+     "handles": 4,
+     "size": 6
+    }
+   ],
+   "worst": [
+    {
+     "name": "Brock",
+     "cap": 68,
+     "handles": 0,
+     "size": 6
+    },
+    {
+     "name": "Misty",
+     "cap": 28,
+     "handles": 0,
+     "size": 6
+    },
+    {
+     "name": "Blaine",
+     "cap": 76,
+     "handles": 0,
+     "size": 6
+    }
+   ],
+   "fights": [
+    [
+     "Terry",
+     16,
+     0.333,
+     1,
+     3,
+     0.05
+    ],
+    [
+     "Falkner",
+     16,
+     0.763,
+     2,
+     5,
+     0.04
+    ],
+    [
+     "Brock",
+     16,
+     0.836,
+     3,
+     6,
+     0
+    ],
+    [
+     "Archer",
+     23,
+     0.544,
+     1,
+     5,
+     0.02
+    ],
+    [
+     "Terry",
+     28,
+     -0.507,
+     1,
+     6,
+     null
+    ],
+    [
+     "Bugsy",
+     28,
+     -0.727,
+     0.5,
+     6,
+     null
+    ],
+    [
+     "Misty",
+     28,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Whitney",
+     36,
+     1.401,
+     4,
+     6,
+     null
+    ],
+    [
+     "Lt. Surge",
+     36,
+     1.533,
+     4,
+     6,
+     null
+    ],
+    [
+     "Erika",
+     44,
+     -0.008,
+     2,
+     6,
+     null
+    ],
+    [
+     "Morty",
+     47,
+     1.32,
+     3,
+     6,
+     null
+    ],
+    [
+     "Giovanni",
+     47,
+     0.166,
+     2,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     56,
+     0.299,
+     2,
+     6,
+     null
+    ],
+    [
+     "Archer",
+     56,
+     1.667,
+     2,
+     3,
+     null
+    ],
+    [
+     "Giovanni",
+     57,
+     -0.327,
+     1,
+     6,
+     null
+    ],
+    [
+     "Chuck",
+     59,
+     0.459,
+     2,
+     6,
+     null
+    ],
+    [
+     "Sabrina",
+     59,
+     -0.424,
+     1,
+     6,
+     null
+    ],
+    [
+     "Brock",
+     68,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Misty",
+     68,
+     -0.385,
+     1,
+     6,
+     null
+    ],
+    [
+     "Lt. Surge",
+     68,
+     -0.008,
+     2,
+     6,
+     null
+    ],
+    [
+     "Koga",
+     68,
+     0.16,
+     2,
+     6,
+     null
+    ],
+    [
+     "Pryce",
+     73,
+     1.341,
+     3.7,
+     6,
+     null
+    ],
+    [
+     "Erika",
+     73,
+     3,
+     6,
+     6,
+     null
+    ],
+    [
+     "May",
+     73,
+     0.656,
+     3,
+     6,
+     null
+    ],
+    [
+     "Jasmine",
+     76,
+     1.404,
+     4,
+     6,
+     null
+    ],
+    [
+     "Blaine",
+     76,
+     -0.978,
+     0,
+     6,
+     null
+    ],
+    [
+     "Ariana",
+     79,
+     1,
+     2,
+     4,
+     null
+    ],
+    [
+     "Giovanni",
+     80,
+     0.53,
+     2,
+     6,
+     null
+    ],
+    [
+     "Clair",
+     81,
+     0.655,
+     3,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     82,
+     0.793,
+     3,
+     6,
+     null
+    ],
+    [
+     "Brendan",
+     82,
+     -0.249,
+     1,
+     6,
+     null
+    ],
+    [
+     "Lorelei",
+     85,
+     0.322,
+     2,
+     6,
+     null
+    ],
+    [
+     "Bruno",
+     85,
+     -0.42,
+     1,
+     6,
+     null
+    ],
+    [
+     "Agatha",
+     85,
+     -0.507,
+     1,
+     6,
+     null
+    ],
+    [
+     "Lance",
+     85,
+     0.439,
+     2,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     85,
+     -0.925,
+     0,
+     6,
+     null
+    ]
+   ],
+   "keyMoves": [
+    {
+     "id": 434,
+     "lv": 56
+    },
+    {
+     "id": 365,
+     "lv": 36
+    },
+    {
+     "id": 172,
+     "lv": 15
+    },
+    {
+     "id": 440,
+     "lv": 39
+    },
+    {
+     "id": 696,
+     "lv": 68
+    }
+   ],
+   "tier": "B",
+   "rank": 13
   },
   {
    "s": 939,
@@ -5463,8 +5075,8 @@
    "nature": "Adamant",
    "first": 0.475,
    "early": 0.319,
-   "late": 0.094,
-   "overall": 0.303,
+   "late": 0.057,
+   "overall": 0.29,
    "best": [
     {
      "name": "Whitney",
@@ -5709,8 +5321,8 @@
     [
      "Blaine",
      76,
-     0.653,
-     2,
+     -0.333,
+     1,
      6,
      null
     ],
@@ -5818,6 +5430,394 @@
     }
    ],
    "tier": "B",
+   "rank": 14
+  },
+  {
+   "s": 446,
+   "name": "Piplup",
+   "gen": 4,
+   "ball": 2,
+   "type": "Water",
+   "rival": "Bulbasaur",
+   "stages": [
+    {
+     "s": 446,
+     "lv": 5
+    },
+    {
+     "s": 447,
+     "lv": 16
+    },
+    {
+     "s": 448,
+     "lv": 36
+    }
+   ],
+   "types": [
+    "Water",
+    "Steel"
+   ],
+   "ability": "Torrent",
+   "hidden": "Competitive",
+   "bst": 530,
+   "nature": "Modest",
+   "first": 0.662,
+   "early": -0.14,
+   "late": 0.155,
+   "overall": 0.284,
+   "best": [
+    {
+     "name": "Whitney",
+     "cap": 36,
+     "handles": 6,
+     "size": 6
+    },
+    {
+     "name": "Ariana",
+     "cap": 79,
+     "handles": 3,
+     "size": 4
+    },
+    {
+     "name": "Brock",
+     "cap": 16,
+     "handles": 4,
+     "size": 6
+    }
+   ],
+   "worst": [
+    {
+     "name": "Chuck",
+     "cap": 59,
+     "handles": 0,
+     "size": 6
+    },
+    {
+     "name": "Terry",
+     "cap": 28,
+     "handles": 0,
+     "size": 6
+    },
+    {
+     "name": "Misty",
+     "cap": 28,
+     "handles": 0,
+     "size": 6
+    }
+   ],
+   "fights": [
+    [
+     "Terry",
+     16,
+     1.328,
+     2,
+     3,
+     0.017
+    ],
+    [
+     "Falkner",
+     16,
+     0.6,
+     2,
+     5,
+     0.175
+    ],
+    [
+     "Brock",
+     16,
+     1.5,
+     4,
+     6,
+     0
+    ],
+    [
+     "Archer",
+     23,
+     0.6,
+     2,
+     5,
+     0.23
+    ],
+    [
+     "Terry",
+     28,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Bugsy",
+     28,
+     -0.62,
+     0,
+     6,
+     null
+    ],
+    [
+     "Misty",
+     28,
+     -0.995,
+     0,
+     6,
+     null
+    ],
+    [
+     "Whitney",
+     36,
+     2.833,
+     6,
+     6,
+     null
+    ],
+    [
+     "Lt. Surge",
+     36,
+     -0.918,
+     0,
+     6,
+     null
+    ],
+    [
+     "Erika",
+     44,
+     -0.242,
+     1,
+     6,
+     null
+    ],
+    [
+     "Morty",
+     47,
+     0.2,
+     1,
+     6,
+     null
+    ],
+    [
+     "Giovanni",
+     47,
+     -0.5,
+     1,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     56,
+     0.525,
+     2,
+     6,
+     null
+    ],
+    [
+     "Archer",
+     56,
+     0.472,
+     1,
+     3,
+     null
+    ],
+    [
+     "Giovanni",
+     57,
+     0.166,
+     2,
+     6,
+     null
+    ],
+    [
+     "Chuck",
+     59,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Sabrina",
+     59,
+     -0.181,
+     1,
+     6,
+     null
+    ],
+    [
+     "Brock",
+     68,
+     0.086,
+     1,
+     6,
+     null
+    ],
+    [
+     "Misty",
+     68,
+     -0.402,
+     1,
+     6,
+     null
+    ],
+    [
+     "Lt. Surge",
+     68,
+     -0.333,
+     1,
+     6,
+     null
+    ],
+    [
+     "Koga",
+     68,
+     -0.882,
+     0,
+     6,
+     null
+    ],
+    [
+     "Pryce",
+     73,
+     1.116,
+     3,
+     6,
+     null
+    ],
+    [
+     "Erika",
+     73,
+     0.469,
+     2,
+     6,
+     null
+    ],
+    [
+     "May",
+     73,
+     1.326,
+     4,
+     6,
+     null
+    ],
+    [
+     "Jasmine",
+     76,
+     0.16,
+     2,
+     6,
+     null
+    ],
+    [
+     "Blaine",
+     76,
+     -0.906,
+     0,
+     6,
+     null
+    ],
+    [
+     "Ariana",
+     79,
+     1.75,
+     3,
+     4,
+     null
+    ],
+    [
+     "Giovanni",
+     80,
+     1.349,
+     4,
+     6,
+     null
+    ],
+    [
+     "Clair",
+     81,
+     -0.023,
+     1,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     82,
+     0.618,
+     2,
+     6,
+     null
+    ],
+    [
+     "Brendan",
+     82,
+     0.659,
+     3,
+     6,
+     null
+    ],
+    [
+     "Lorelei",
+     85,
+     0.257,
+     1.5,
+     6,
+     null
+    ],
+    [
+     "Bruno",
+     85,
+     -0.333,
+     1,
+     6,
+     null
+    ],
+    [
+     "Agatha",
+     85,
+     -0.12,
+     1,
+     6,
+     null
+    ],
+    [
+     "Lance",
+     85,
+     0.495,
+     2.5,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     85,
+     -0.541,
+     0,
+     6,
+     null
+    ]
+   ],
+   "keyMoves": [
+    {
+     "id": 57,
+     "lv": 0
+    },
+    {
+     "id": 788,
+     "lv": 54
+    },
+    {
+     "id": 764,
+     "lv": 1
+    },
+    {
+     "id": 56,
+     "lv": 43
+    },
+    {
+     "id": 61,
+     "lv": 11
+    }
+   ],
+   "tier": "B",
    "rank": 15
   },
   {
@@ -5851,8 +5851,8 @@
    "nature": "Adamant",
    "first": 0.443,
    "early": -0.086,
-   "late": 0.278,
-   "overall": 0.253,
+   "late": 0.266,
+   "overall": 0.249,
    "best": [
     {
      "name": "May",
@@ -6097,7 +6097,7 @@
     [
      "Blaine",
      76,
-     0.019,
+     -0.301,
      1,
      6,
      null
@@ -6238,9 +6238,9 @@
    "bst": 528,
    "nature": "Jolly",
    "first": 0.491,
-   "early": -0.19,
+   "early": -0.239,
    "late": 0.207,
-   "overall": 0.221,
+   "overall": 0.209,
    "best": [
     {
      "name": "Erika",
@@ -6325,8 +6325,8 @@
     [
      "Bugsy",
      28,
-     -0.387,
-     0.5,
+     -0.633,
+     0,
      6,
      null
     ],
@@ -7013,8 +7013,8 @@
    "bst": 543,
    "nature": "Adamant",
    "first": 0.663,
-   "early": -0.234,
-   "late": -0.053,
+   "early": -0.215,
+   "late": -0.066,
    "overall": 0.188,
    "best": [
     {
@@ -7100,7 +7100,7 @@
     [
      "Bugsy",
      28,
-     0,
+     0.094,
      1,
      6,
      null
@@ -7260,8 +7260,8 @@
     [
      "Blaine",
      76,
-     -0.333,
-     1,
+     -0.693,
+     0,
      6,
      null
     ],
@@ -7401,9 +7401,9 @@
    "bst": 525,
    "nature": "Modest",
    "first": 0.544,
-   "early": -0.054,
+   "early": -0.118,
    "late": -0.062,
-   "overall": 0.182,
+   "overall": 0.166,
    "best": [
     {
      "name": "Terry",
@@ -7488,7 +7488,7 @@
     [
      "Bugsy",
      28,
-     -0.513,
+     -0.831,
      0,
      6,
      null
@@ -7648,7 +7648,7 @@
     [
      "Blaine",
      76,
-     0.162,
+     0.16,
      2,
      6,
      null
@@ -7790,8 +7790,8 @@
    "nature": "Adamant",
    "first": 0.53,
    "early": -0.421,
-   "late": 0.154,
-   "overall": 0.16,
+   "late": 0.148,
+   "overall": 0.158,
    "best": [
     {
      "name": "Brock",
@@ -8036,7 +8036,7 @@
     [
      "Blaine",
      76,
-     -0.333,
+     -0.5,
      1,
      6,
      null
@@ -8178,8 +8178,8 @@
    "nature": "Modest",
    "first": 0.331,
    "early": -0.154,
-   "late": -0.15,
-   "overall": 0.041,
+   "late": -0.157,
+   "overall": 0.039,
    "best": [
     {
      "name": "Brock",
@@ -8424,7 +8424,7 @@
     [
      "Blaine",
      76,
-     0.333,
+     0.162,
      2,
      6,
      null
@@ -8534,6 +8534,394 @@
    ],
    "tier": "D",
    "rank": 22
+  },
+  {
+   "s": 764,
+   "name": "Froakie",
+   "gen": 6,
+   "ball": 2,
+   "type": "Water",
+   "rival": "Bulbasaur",
+   "stages": [
+    {
+     "s": 764,
+     "lv": 5
+    },
+    {
+     "s": 765,
+     "lv": 16
+    },
+    {
+     "s": 766,
+     "lv": 36
+    }
+   ],
+   "types": [
+    "Water",
+    "Dark"
+   ],
+   "ability": "Torrent",
+   "hidden": "Protean",
+   "bst": 530,
+   "nature": "Modest",
+   "first": 0.401,
+   "early": -0.177,
+   "late": -0.314,
+   "overall": 0.006,
+   "best": [
+    {
+     "name": "Brock",
+     "cap": 16,
+     "handles": 4,
+     "size": 6
+    },
+    {
+     "name": "Whitney",
+     "cap": 36,
+     "handles": 4,
+     "size": 6
+    },
+    {
+     "name": "Falkner",
+     "cap": 16,
+     "handles": 2,
+     "size": 5
+    }
+   ],
+   "worst": [
+    {
+     "name": "Bruno",
+     "cap": 85,
+     "handles": 0,
+     "size": 6
+    },
+    {
+     "name": "Chuck",
+     "cap": 59,
+     "handles": 0,
+     "size": 6
+    },
+    {
+     "name": "Erika",
+     "cap": 44,
+     "handles": 0,
+     "size": 6
+    }
+   ],
+   "fights": [
+    [
+     "Terry",
+     16,
+     -0.362,
+     0,
+     3,
+     0.042
+    ],
+    [
+     "Falkner",
+     16,
+     0.743,
+     2,
+     5,
+     0
+    ],
+    [
+     "Brock",
+     16,
+     1.667,
+     4,
+     6,
+     0
+    ],
+    [
+     "Archer",
+     23,
+     0.6,
+     2,
+     5,
+     0.145
+    ],
+    [
+     "Terry",
+     28,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Bugsy",
+     28,
+     0.113,
+     2,
+     6,
+     null
+    ],
+    [
+     "Misty",
+     28,
+     -0.999,
+     0,
+     6,
+     null
+    ],
+    [
+     "Whitney",
+     36,
+     1.5,
+     4,
+     6,
+     null
+    ],
+    [
+     "Lt. Surge",
+     36,
+     -0.499,
+     1,
+     6,
+     null
+    ],
+    [
+     "Erika",
+     44,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Morty",
+     47,
+     0.304,
+     1,
+     6,
+     null
+    ],
+    [
+     "Giovanni",
+     47,
+     -0.703,
+     0,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     56,
+     -0.684,
+     0,
+     6,
+     null
+    ],
+    [
+     "Archer",
+     56,
+     0.391,
+     1,
+     3,
+     null
+    ],
+    [
+     "Giovanni",
+     57,
+     0.487,
+     3,
+     6,
+     null
+    ],
+    [
+     "Chuck",
+     59,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Sabrina",
+     59,
+     -0.333,
+     1,
+     6,
+     null
+    ],
+    [
+     "Brock",
+     68,
+     0.628,
+     2,
+     6,
+     null
+    ],
+    [
+     "Misty",
+     68,
+     -0.963,
+     0,
+     6,
+     null
+    ],
+    [
+     "Lt. Surge",
+     68,
+     -0.898,
+     0,
+     6,
+     null
+    ],
+    [
+     "Koga",
+     68,
+     0.107,
+     1,
+     6,
+     null
+    ],
+    [
+     "Pryce",
+     73,
+     0.304,
+     2,
+     6,
+     null
+    ],
+    [
+     "Erika",
+     73,
+     -0.718,
+     0,
+     6,
+     null
+    ],
+    [
+     "May",
+     73,
+     -0.38,
+     0,
+     6,
+     null
+    ],
+    [
+     "Jasmine",
+     76,
+     0.352,
+     2,
+     6,
+     null
+    ],
+    [
+     "Blaine",
+     76,
+     -0.505,
+     1,
+     6,
+     null
+    ],
+    [
+     "Ariana",
+     79,
+     -0.154,
+     1,
+     4,
+     null
+    ],
+    [
+     "Giovanni",
+     80,
+     0.306,
+     2,
+     6,
+     null
+    ],
+    [
+     "Clair",
+     81,
+     -0.333,
+     1,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     82,
+     -0.201,
+     1,
+     6,
+     null
+    ],
+    [
+     "Brendan",
+     82,
+     0.164,
+     1,
+     6,
+     null
+    ],
+    [
+     "Lorelei",
+     85,
+     -0.931,
+     0,
+     6,
+     null
+    ],
+    [
+     "Bruno",
+     85,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Agatha",
+     85,
+     -0.21,
+     1,
+     6,
+     null
+    ],
+    [
+     "Lance",
+     85,
+     -0.507,
+     1,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     85,
+     -0.997,
+     0,
+     6,
+     null
+    ]
+   ],
+   "keyMoves": [
+    {
+     "id": 352,
+     "lv": 14
+    },
+    {
+     "id": 387,
+     "lv": 1
+    },
+    {
+     "id": 196,
+     "lv": 17
+    },
+    {
+     "id": 56,
+     "lv": 48
+    },
+    {
+     "id": 326,
+     "lv": 49
+    }
+   ],
+   "tier": "D",
+   "rank": 23
   },
   {
    "s": 921,
@@ -8921,7 +9309,7 @@
     }
    ],
    "tier": "D",
-   "rank": 23
+   "rank": 24
   },
   {
    "s": 277,
@@ -9309,7 +9697,394 @@
     }
    ],
    "tier": "D",
-   "rank": 24
+   "rank": 25
+  },
+  {
+   "s": 7,
+   "name": "Squirtle",
+   "gen": 1,
+   "ball": 2,
+   "type": "Water",
+   "rival": "Bulbasaur",
+   "stages": [
+    {
+     "s": 7,
+     "lv": 5
+    },
+    {
+     "s": 8,
+     "lv": 16
+    },
+    {
+     "s": 9,
+     "lv": 36
+    }
+   ],
+   "types": [
+    "Water"
+   ],
+   "ability": "Torrent",
+   "hidden": "Rain Dish",
+   "bst": 530,
+   "nature": "Modest",
+   "first": 0.415,
+   "early": -0.393,
+   "late": -0.284,
+   "overall": -0.032,
+   "best": [
+    {
+     "name": "Brock",
+     "cap": 16,
+     "handles": 4,
+     "size": 6
+    },
+    {
+     "name": "Whitney",
+     "cap": 36,
+     "handles": 4,
+     "size": 6
+    },
+    {
+     "name": "Brock",
+     "cap": 68,
+     "handles": 3,
+     "size": 6
+    }
+   ],
+   "worst": [
+    {
+     "name": "Lance",
+     "cap": 85,
+     "handles": 0,
+     "size": 6
+    },
+    {
+     "name": "Lt. Surge",
+     "cap": 68,
+     "handles": 0,
+     "size": 6
+    },
+    {
+     "name": "Chuck",
+     "cap": 59,
+     "handles": 0,
+     "size": 6
+    }
+   ],
+   "fights": [
+    [
+     "Terry",
+     16,
+     0,
+     1,
+     3,
+     0.008
+    ],
+    [
+     "Falkner",
+     16,
+     0.6,
+     2,
+     5,
+     0.17
+    ],
+    [
+     "Brock",
+     16,
+     1.667,
+     4,
+     6,
+     0
+    ],
+    [
+     "Archer",
+     23,
+     0.189,
+     1,
+     5,
+     0.11
+    ],
+    [
+     "Terry",
+     28,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Bugsy",
+     28,
+     -0.618,
+     0,
+     6,
+     null
+    ],
+    [
+     "Misty",
+     28,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Whitney",
+     36,
+     1.652,
+     4,
+     6,
+     null
+    ],
+    [
+     "Lt. Surge",
+     36,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Erika",
+     44,
+     0.099,
+     1,
+     6,
+     null
+    ],
+    [
+     "Morty",
+     47,
+     0.493,
+     3,
+     6,
+     null
+    ],
+    [
+     "Giovanni",
+     47,
+     -0.361,
+     1,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     56,
+     -0.991,
+     0,
+     6,
+     null
+    ],
+    [
+     "Archer",
+     56,
+     -0.002,
+     1,
+     3,
+     null
+    ],
+    [
+     "Giovanni",
+     57,
+     0.014,
+     1,
+     6,
+     null
+    ],
+    [
+     "Chuck",
+     59,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Sabrina",
+     59,
+     -0.333,
+     1,
+     6,
+     null
+    ],
+    [
+     "Brock",
+     68,
+     1.439,
+     3,
+     6,
+     null
+    ],
+    [
+     "Misty",
+     68,
+     -0.985,
+     0,
+     6,
+     null
+    ],
+    [
+     "Lt. Surge",
+     68,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Koga",
+     68,
+     -0.556,
+     0,
+     6,
+     null
+    ],
+    [
+     "Pryce",
+     73,
+     -0.245,
+     1.3,
+     6,
+     null
+    ],
+    [
+     "Erika",
+     73,
+     -0.18,
+     1,
+     6,
+     null
+    ],
+    [
+     "May",
+     73,
+     -0.022,
+     1,
+     6,
+     null
+    ],
+    [
+     "Jasmine",
+     76,
+     0.337,
+     2,
+     6,
+     null
+    ],
+    [
+     "Blaine",
+     76,
+     -0.925,
+     0,
+     6,
+     null
+    ],
+    [
+     "Ariana",
+     79,
+     0.148,
+     1,
+     4,
+     null
+    ],
+    [
+     "Giovanni",
+     80,
+     -0.059,
+     1,
+     6,
+     null
+    ],
+    [
+     "Clair",
+     81,
+     -0.333,
+     1,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     82,
+     -0.915,
+     0,
+     6,
+     null
+    ],
+    [
+     "Brendan",
+     82,
+     1.067,
+     3,
+     6,
+     null
+    ],
+    [
+     "Lorelei",
+     85,
+     -0.764,
+     0,
+     6,
+     null
+    ],
+    [
+     "Bruno",
+     85,
+     -0.51,
+     0,
+     6,
+     null
+    ],
+    [
+     "Agatha",
+     85,
+     -0.187,
+     1,
+     6,
+     null
+    ],
+    [
+     "Lance",
+     85,
+     -1,
+     0,
+     6,
+     null
+    ],
+    [
+     "Terry",
+     85,
+     -0.91,
+     0,
+     6,
+     null
+    ]
+   ],
+   "keyMoves": [
+    {
+     "id": 459,
+     "lv": 0
+    },
+    {
+     "id": 358,
+     "lv": 28
+    },
+    {
+     "id": 58,
+     "lv": 44
+    },
+    {
+     "id": 56,
+     "lv": 40
+    },
+    {
+     "id": 352,
+     "lv": 13
+    }
+   ],
+   "tier": "D",
+   "rank": 26
   },
   {
    "s": 548,
@@ -9693,781 +10468,6 @@
     {
      "id": 148,
      "lv": 10
-    }
-   ],
-   "tier": "D",
-   "rank": 25
-  },
-  {
-   "s": 7,
-   "name": "Squirtle",
-   "gen": 1,
-   "ball": 2,
-   "type": "Water",
-   "rival": "Bulbasaur",
-   "stages": [
-    {
-     "s": 7,
-     "lv": 5
-    },
-    {
-     "s": 8,
-     "lv": 16
-    },
-    {
-     "s": 9,
-     "lv": 36
-    }
-   ],
-   "types": [
-    "Water"
-   ],
-   "ability": "Torrent",
-   "hidden": "Rain Dish",
-   "bst": 530,
-   "nature": "Modest",
-   "first": 0.415,
-   "early": -0.468,
-   "late": -0.252,
-   "overall": -0.039,
-   "best": [
-    {
-     "name": "Brock",
-     "cap": 16,
-     "handles": 4,
-     "size": 6
-    },
-    {
-     "name": "Whitney",
-     "cap": 36,
-     "handles": 4,
-     "size": 6
-    },
-    {
-     "name": "Brock",
-     "cap": 68,
-     "handles": 3,
-     "size": 6
-    }
-   ],
-   "worst": [
-    {
-     "name": "Lance",
-     "cap": 85,
-     "handles": 0,
-     "size": 6
-    },
-    {
-     "name": "Lt. Surge",
-     "cap": 68,
-     "handles": 0,
-     "size": 6
-    },
-    {
-     "name": "Chuck",
-     "cap": 59,
-     "handles": 0,
-     "size": 6
-    }
-   ],
-   "fights": [
-    [
-     "Terry",
-     16,
-     0,
-     1,
-     3,
-     0.008
-    ],
-    [
-     "Falkner",
-     16,
-     0.6,
-     2,
-     5,
-     0.17
-    ],
-    [
-     "Brock",
-     16,
-     1.667,
-     4,
-     6,
-     0
-    ],
-    [
-     "Archer",
-     23,
-     0.189,
-     1,
-     5,
-     0.11
-    ],
-    [
-     "Terry",
-     28,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Bugsy",
-     28,
-     -0.992,
-     0,
-     6,
-     null
-    ],
-    [
-     "Misty",
-     28,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Whitney",
-     36,
-     1.652,
-     4,
-     6,
-     null
-    ],
-    [
-     "Lt. Surge",
-     36,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Erika",
-     44,
-     0.099,
-     1,
-     6,
-     null
-    ],
-    [
-     "Morty",
-     47,
-     0.493,
-     3,
-     6,
-     null
-    ],
-    [
-     "Giovanni",
-     47,
-     -0.361,
-     1,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     56,
-     -0.991,
-     0,
-     6,
-     null
-    ],
-    [
-     "Archer",
-     56,
-     -0.002,
-     1,
-     3,
-     null
-    ],
-    [
-     "Giovanni",
-     57,
-     0.014,
-     1,
-     6,
-     null
-    ],
-    [
-     "Chuck",
-     59,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Sabrina",
-     59,
-     -0.333,
-     1,
-     6,
-     null
-    ],
-    [
-     "Brock",
-     68,
-     1.439,
-     3,
-     6,
-     null
-    ],
-    [
-     "Misty",
-     68,
-     -0.985,
-     0,
-     6,
-     null
-    ],
-    [
-     "Lt. Surge",
-     68,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Koga",
-     68,
-     -0.556,
-     0,
-     6,
-     null
-    ],
-    [
-     "Pryce",
-     73,
-     -0.245,
-     1.3,
-     6,
-     null
-    ],
-    [
-     "Erika",
-     73,
-     -0.18,
-     1,
-     6,
-     null
-    ],
-    [
-     "May",
-     73,
-     -0.022,
-     1,
-     6,
-     null
-    ],
-    [
-     "Jasmine",
-     76,
-     0.337,
-     2,
-     6,
-     null
-    ],
-    [
-     "Blaine",
-     76,
-     -0.039,
-     1,
-     6,
-     null
-    ],
-    [
-     "Ariana",
-     79,
-     0.148,
-     1,
-     4,
-     null
-    ],
-    [
-     "Giovanni",
-     80,
-     -0.059,
-     1,
-     6,
-     null
-    ],
-    [
-     "Clair",
-     81,
-     -0.333,
-     1,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     82,
-     -0.915,
-     0,
-     6,
-     null
-    ],
-    [
-     "Brendan",
-     82,
-     1.067,
-     3,
-     6,
-     null
-    ],
-    [
-     "Lorelei",
-     85,
-     -0.764,
-     0,
-     6,
-     null
-    ],
-    [
-     "Bruno",
-     85,
-     -0.51,
-     0,
-     6,
-     null
-    ],
-    [
-     "Agatha",
-     85,
-     -0.187,
-     1,
-     6,
-     null
-    ],
-    [
-     "Lance",
-     85,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     85,
-     -0.91,
-     0,
-     6,
-     null
-    ]
-   ],
-   "keyMoves": [
-    {
-     "id": 459,
-     "lv": 0
-    },
-    {
-     "id": 358,
-     "lv": 28
-    },
-    {
-     "id": 58,
-     "lv": 44
-    },
-    {
-     "id": 56,
-     "lv": 40
-    },
-    {
-     "id": 352,
-     "lv": 13
-    }
-   ],
-   "tier": "D",
-   "rank": 26
-  },
-  {
-   "s": 764,
-   "name": "Froakie",
-   "gen": 6,
-   "ball": 2,
-   "type": "Water",
-   "rival": "Bulbasaur",
-   "stages": [
-    {
-     "s": 764,
-     "lv": 5
-    },
-    {
-     "s": 765,
-     "lv": 16
-    },
-    {
-     "s": 766,
-     "lv": 36
-    }
-   ],
-   "types": [
-    "Water",
-    "Dark"
-   ],
-   "ability": "Torrent",
-   "hidden": "Protean",
-   "bst": 530,
-   "nature": "Adamant",
-   "first": 0.477,
-   "early": -0.299,
-   "late": -0.49,
-   "overall": -0.055,
-   "best": [
-    {
-     "name": "Brock",
-     "cap": 16,
-     "handles": 4,
-     "size": 6
-    },
-    {
-     "name": "Whitney",
-     "cap": 36,
-     "handles": 3,
-     "size": 6
-    },
-    {
-     "name": "Morty",
-     "cap": 47,
-     "handles": 2,
-     "size": 6
-    }
-   ],
-   "worst": [
-    {
-     "name": "Bruno",
-     "cap": 85,
-     "handles": 0,
-     "size": 6
-    },
-    {
-     "name": "Chuck",
-     "cap": 59,
-     "handles": 0,
-     "size": 6
-    },
-    {
-     "name": "Giovanni",
-     "cap": 47,
-     "handles": 0,
-     "size": 6
-    }
-   ],
-   "fights": [
-    [
-     "Terry",
-     16,
-     0.628,
-     1,
-     3,
-     0.033
-    ],
-    [
-     "Falkner",
-     16,
-     0.6,
-     2,
-     5,
-     0
-    ],
-    [
-     "Brock",
-     16,
-     1.667,
-     4,
-     6,
-     0
-    ],
-    [
-     "Archer",
-     23,
-     0.6,
-     2,
-     5,
-     0.075
-    ],
-    [
-     "Terry",
-     28,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Bugsy",
-     28,
-     0,
-     2,
-     6,
-     null
-    ],
-    [
-     "Misty",
-     28,
-     -0.998,
-     0,
-     6,
-     null
-    ],
-    [
-     "Whitney",
-     36,
-     1.004,
-     3,
-     6,
-     null
-    ],
-    [
-     "Lt. Surge",
-     36,
-     -0.499,
-     1,
-     6,
-     null
-    ],
-    [
-     "Erika",
-     44,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Morty",
-     47,
-     0.71,
-     2,
-     6,
-     null
-    ],
-    [
-     "Giovanni",
-     47,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     56,
-     -0.684,
-     0,
-     6,
-     null
-    ],
-    [
-     "Archer",
-     56,
-     0.461,
-     1,
-     3,
-     null
-    ],
-    [
-     "Giovanni",
-     57,
-     -0.932,
-     0,
-     6,
-     null
-    ],
-    [
-     "Chuck",
-     59,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Sabrina",
-     59,
-     0.16,
-     2,
-     6,
-     null
-    ],
-    [
-     "Brock",
-     68,
-     0.047,
-     2,
-     6,
-     null
-    ],
-    [
-     "Misty",
-     68,
-     -0.985,
-     0,
-     6,
-     null
-    ],
-    [
-     "Lt. Surge",
-     68,
-     -0.898,
-     0,
-     6,
-     null
-    ],
-    [
-     "Koga",
-     68,
-     -0.579,
-     0,
-     6,
-     null
-    ],
-    [
-     "Pryce",
-     73,
-     -0.342,
-     0.3,
-     6,
-     null
-    ],
-    [
-     "Erika",
-     73,
-     -0.95,
-     0,
-     6,
-     null
-    ],
-    [
-     "May",
-     73,
-     -0.68,
-     0,
-     6,
-     null
-    ],
-    [
-     "Jasmine",
-     76,
-     0.338,
-     2,
-     6,
-     null
-    ],
-    [
-     "Blaine",
-     76,
-     -0.5,
-     1,
-     6,
-     null
-    ],
-    [
-     "Ariana",
-     79,
-     -0.154,
-     1,
-     4,
-     null
-    ],
-    [
-     "Giovanni",
-     80,
-     0.19,
-     2,
-     6,
-     null
-    ],
-    [
-     "Clair",
-     81,
-     -0.333,
-     1,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     82,
-     -0.987,
-     0,
-     6,
-     null
-    ],
-    [
-     "Brendan",
-     82,
-     0.113,
-     2,
-     6,
-     null
-    ],
-    [
-     "Lorelei",
-     85,
-     -0.942,
-     0,
-     6,
-     null
-    ],
-    [
-     "Bruno",
-     85,
-     -1,
-     0,
-     6,
-     null
-    ],
-    [
-     "Agatha",
-     85,
-     -0.401,
-     1,
-     6,
-     null
-    ],
-    [
-     "Lance",
-     85,
-     -0.898,
-     0,
-     6,
-     null
-    ],
-    [
-     "Terry",
-     85,
-     -0.994,
-     0,
-     6,
-     null
-    ]
-   ],
-   "keyMoves": [
-    {
-     "id": 387,
-     "lv": 1
-    },
-    {
-     "id": 352,
-     "lv": 14
-    },
-    {
-     "id": 56,
-     "lv": 48
-    },
-    {
-     "id": 332,
-     "lv": 12
-    },
-    {
-     "id": 196,
-     "lv": 17
     }
    ],
    "tier": "D",

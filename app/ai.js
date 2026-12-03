@@ -831,13 +831,29 @@
   function scoreMoves(c, explain) {
     const { me, st } = c;
     const list = usable(me, st);
+    const basic = basicAI(me);
     return list.map(id => {
       const why = explain ? [] : null;
       let v = 100 + negatives(c, id);
       if (why && v !== 100) why.push(`${v - 100} ${v <= 80 ? 'absorbed or immune' : 'would fail or backfire'}`);
-      v = positives(c, id, v, why);
+      v = basic ? tryToKill(c, id, v, why) : positives(c, id, v, why);
       return { id, score: v, why };
     });
+  }
+  /** The trainer's AI flags (gTrainers[id].aiFlags): 7 runs AIScript_Negatives, the semi-smart script and
+   *  AIScript_Positives; 1 only AIScript_Negatives. 56 of the bosses have 1 (Bugsy's second team, Cale, Ali, Ethan, the
+   *  Route 13, 16 and 18 trainers...). Unknown (the player's side, tests): the smart AI. */
+  const basicAI = m => !!(m && m.spec && m.spec.ai === 1);
+  /** AI flags 1 (ai_negatives.c, AI_TRY_TO_KILL_RATE 50): on half of the turns (gRandomTurnNumber) a damaging move that
+   *  knocks the foe out going first, with the best accuracy, gets +7, else its strongest move +2; on the other half every
+   *  move that isn't bad scores the same and it picks one at random. The expected dice take the knockout turn, its
+   *  likeliest pick (half the time, plus its share of the random half). */
+  function tryToKill(c, id, v, why) {
+    if (c.killTurn === undefined) c.killTurn = c.rng.expected ? true : c.rng() < 0.5;
+    if (!c.killTurn || meta(id).cat === 'X' || !(meta(id).power > 0)) return v;
+    if (koBestAccuracy(c, id, true)) { if (why) why.push('+7 knocks out first (half the turns)'); return v + 7; }
+    if (id === c.myStrongest) { if (why) why.push('+2 strongest move (half the turns)'); return v + 2; }
+    return v;
   }
 
   // ---------------- switching ----------------
@@ -1117,12 +1133,15 @@
         if (r && !(r.m.status === 'slp' && (r.m.sleep || 0) > 1) && wontDoTooMuch(c, r)) return { to: r.i, why: 'asleep' };
       }
     }
+    // the next three need the smart AI (aiFlags > AI_SCRIPT_CHECK_BAD_MOVE): a trainer with flags 1 never switches to
+    // shake off damage, to dodge a knockout or to save a sweeper
+    const smart = !basicAI(me);
     // taking heavy end-of-turn damage (bad poison, Leech Seed)
-    if (!cooldown && ((me.status === 'tox' && (me.toxic || 0) >= 2) || me.seeded) && me.hp > me.maxHp / 3) {
+    if (smart && !cooldown && ((me.status === 'tox' && (me.toxic || 0) >= 2) || me.seeded) && me.hp > me.maxHp / 3) {
       for (const r of ranked.slice(0, 2)) if (r.flags & (F.WALLS | F.RESIST_ALL) && wontDoTooMuch(c, r)) return { to: r.i, why: 'shake off end-of-turn damage' };
     }
     // would be knocked out before moving
-    if (!cooldown && !me.destinyBond && p && meta(p).cat !== 'X' && !(me.status === 'par' && me.hp < me.maxHp / 3 && !['Quick Feet', 'Natural Cure'].includes(me.ability))) {
+    if (smart && !cooldown && !me.destinyBond && p && meta(p).cat !== 'X' && !(me.status === 'par' && me.hp < me.maxHp / 3 && !['Quick Feet', 'Natural Cure'].includes(me.ability))) {
       const aiFirst = c.myStrongest && c.firstVs(me, foe, c.myStrongest, p);
       if (!aiFirst && c.foeKOsMe && hazardDamage(st, side, me) < me.maxHp / 3 && (me.hp > me.maxHp / 5 || ranked[0].score >= SW.MAX)) {
         for (const r of ranked) {
@@ -1147,7 +1166,7 @@
       }
     }
     // a damager that can't knock the foe out now: save it for later and bring in something better (ShouldSaveSweeperForLater)
-    const save = saveSweeper(c, ranked, cooldown);
+    const save = smart ? saveSweeper(c, ranked, cooldown) : null;
     if (save) return save;
     return null;
   }

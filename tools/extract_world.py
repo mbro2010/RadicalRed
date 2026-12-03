@@ -2,12 +2,13 @@
 
 - evolutions.json: every evolution (level, item, trade, friendship, Mega Evolution, ...) from the
   evolution table (16 entries per species, as in DPE)
-- maps.json: every map header with its region-map section and name
+- maps.json: every map header with its region-map section, name, map type and weather
 - encounters.json: wild Pokemon per area (region-map section), per map, per method (grass, surfing,
   Rock Smash, fishing) and per time of day. Radical Red switches tables by the clock: from 4:00 to 16:59
   one table, from 17:00 to 3:59 another; maps without a time split use the main table. Any method the
   time table leaves empty falls back to the main table (decoded from the code at 0x090C3550).
 - trainer_locations.json: which map each trainer stands on, from the map's NPC scripts (trainerbattle)
+- trainer_maps.json: the same as map keys (group.number), for the weather of each trainer's battle
 
 usage: python3 tools/extract_world.py data
 """
@@ -117,7 +118,9 @@ for g, base in enumerate(groups):
             break
         o = p - G
         sec = u8(o + 0x14)
-        maps[(g, n)] = {'group': g, 'num': n, 'header': p, 'events': u32(o + 4), 'mapsec': sec, 'name': mapsec_name(sec), 'type': u8(o + 0x17)}
+        # weather (+0x16): rain, sandstorm and drought also start a battle there with permanent rain, sandstorm or sun
+        maps[(g, n)] = {'group': g, 'num': n, 'header': p, 'events': u32(o + 4), 'mapsec': sec, 'name': mapsec_name(sec), 'type': u8(o + 0x17),
+                        'weather': u8(o + 0x16)}
         n += 1
 
 # ---------------- wild encounters ----------------
@@ -222,6 +225,7 @@ def trainers_in_script(off, depth=0, seen=None):
 
 
 trainer_maps = {}
+trainer_keys = {}     # trainer id -> the maps (group.number) whose people battle with it: its battle's weather
 for key, mp in maps.items():
     ev = mp['events'] - G
     count, objs = u8(ev), u32(ev + 4)
@@ -236,6 +240,9 @@ for key, mp in maps.items():
             places = trainer_maps.setdefault(tid, [])
             if mp['name'] and mp['name'] not in places:
                 places.append(mp['name'])
+            mks = trainer_keys.setdefault(tid, [])
+            if f'{key[0]}.{key[1]}' not in mks:
+                mks.append(f'{key[0]}.{key[1]}')
 
 with open(os.path.join(OUT, 'evolutions.json'), 'w') as f:
     json.dump(evolutions, f, indent=0)
@@ -245,5 +252,7 @@ with open(os.path.join(OUT, 'encounters.json'), 'w') as f:
     json.dump(areas, f, indent=0)
 with open(os.path.join(OUT, 'trainer_locations.json'), 'w') as f:
     json.dump(trainer_maps, f, indent=0)
+with open(os.path.join(OUT, 'trainer_maps.json'), 'w') as f:
+    json.dump(trainer_keys, f, indent=0)
 print(f'{len(evolutions)} species with evolutions, {len(maps)} maps in {len(groups)} groups, {len(areas)} areas with wild Pokemon, '
       f'{len(trainer_maps)} trainers placed on maps')
