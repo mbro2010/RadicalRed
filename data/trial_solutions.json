@@ -447,10 +447,10 @@
      "Phanpy"
     ],
     "lead": "Buneary",
-    "odds": 0.975,
-    "guaranteed": true,
+    "odds": 0.83,
+    "guaranteed": false,
     "turns": 12,
-    "branches": 44,
+    "branches": 12,
     "play": {
      "turns": [
       {
@@ -497,150 +497,6 @@
       },
       {
        "you": "Phanpy: Earthquake; if it faints, send in Fletchling",
-       "log": [
-        "Boss Gastly uses Shadow Ball",
-        "Phanpy loses 4% (0% left)",
-        "Phanpy faints (Gastly's Shadow Ball)",
-        "Gastly loses 5% (Life Orb)",
-        "You send out Fletchling"
-       ]
-      },
-      {
-       "you": "Fletchling: Brave Bird",
-       "log": [
-        "Your Fletchling uses Brave Bird",
-        "Gastly loses 95% (0% left)",
-        "Gastly faints (Fletchling's Brave Bird)",
-        "Fletchling loses 5% (Life Orb)",
-        "Fletchling loses 32% (recoil)",
-        "Boss sends out Skorupi"
-       ]
-      },
-      {
-       "you": "Fletchling: Brave Bird",
-       "log": [
-        "Your Fletchling uses Brave Bird",
-        "Skorupi loses 100% (0% left)",
-        "It's super effective!",
-        "Skorupi faints (Fletchling's Brave Bird)",
-        "Fletchling loses 5% (Life Orb)",
-        "Fletchling loses 32% (recoil)",
-        "Boss sends out Timburr"
-       ]
-      },
-      {
-       "you": "Fletchling: switch to Buneary",
-       "log": [
-        "You send out Buneary",
-        "Boss Timburr uses Ice Punch",
-        "Buneary loses 43% (57% left)"
-       ]
-      },
-      {
-       "you": "Buneary: Fake Out",
-       "log": [
-        "Your Buneary uses Fake Out",
-        "Timburr loses 33% (67% left)",
-        "Timburr flinched and couldn't move!"
-       ]
-      },
-      {
-       "you": "Buneary: Healing Wish",
-       "log": [
-        "Boss Timburr uses Ice Punch",
-        "Buneary loses 43% (14% left)",
-        "Your Buneary uses Healing Wish",
-        "Buneary faints (Healing Wish)",
-        "You send out Fletchling",
-        "The healing wish came true for Fletchling"
-       ]
-      },
-      {
-       "you": "Fletchling: Brave Bird",
-       "log": [
-        "Your Fletchling uses Brave Bird",
-        "Timburr loses 67% (0% left)",
-        "It's super effective!",
-        "Timburr faints (Fletchling's Brave Bird)",
-        "Fletchling loses 5% (Life Orb)",
-        "Fletchling loses 26% (recoil)",
-        "Boss sends out Larvesta"
-       ]
-      },
-      {
-       "you": "Fletchling: Brave Bird",
-       "log": [
-        "Your Fletchling uses Brave Bird",
-        "Larvesta loses 100% (0% left)",
-        "It's super effective!",
-        "Larvesta faints (Fletchling's Brave Bird)",
-        "Fletchling loses 16% (Rocky Helmet)",
-        "Fletchling loses 5% (Life Orb)",
-        "Fletchling loses 37% (recoil)"
-       ]
-      }
-     ],
-     "winner": "p",
-     "draw": false
-    }
-   },
-   {
-    "lineup": [
-     "Buneary",
-     "Phanpy",
-     "Fletchling"
-    ],
-    "lead": "Buneary",
-    "odds": 0.975,
-    "guaranteed": true,
-    "turns": 12,
-    "branches": 44,
-    "play": {
-     "turns": [
-      {
-       "you": "Buneary: Fake Out",
-       "log": [
-        "Your Buneary uses Fake Out",
-        "Aron loses 5% (95% left)",
-        "It's not very effective…",
-        "Aron flinched and couldn't move!"
-       ]
-      },
-      {
-       "you": "Buneary: Drain Punch",
-       "log": [
-        "Your Buneary uses Drain Punch",
-        "Aron loses 95% (0% left)",
-        "It's super effective!",
-        "Aron faints (Buneary's Drain Punch)",
-        "Boss sends out Pikachu (Electric/Ice)"
-       ]
-      },
-      {
-       "you": "Buneary: switch to Phanpy",
-       "log": [
-        "You send out Phanpy",
-        "Boss Pikachu (Electric/Ice) uses Volt Tackle",
-        "It doesn't affect Phanpy"
-       ]
-      },
-      {
-       "you": "Phanpy: Earthquake",
-       "log": [
-        "Boss Pikachu (Electric/Ice) uses Freezy Frost",
-        "Phanpy hangs on with its Focus Sash",
-        "Phanpy loses 96% (4% left)",
-        "It's super effective!",
-        "All stat changes were eliminated",
-        "Your Phanpy uses Earthquake",
-        "Pikachu (Electric/Ice) loses 100% (0% left)",
-        "It's super effective!",
-        "Pikachu (Electric/Ice) faints (Phanpy's Earthquake)",
-        "Boss sends out Gastly"
-       ]
-      },
-      {
-       "you": "Phanpy: Return; if it faints, send in Fletchling",
        "log": [
         "Boss Gastly uses Shadow Ball",
         "Phanpy loses 4% (0% left)",

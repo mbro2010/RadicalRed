@@ -276,6 +276,29 @@ function odds(team, opp, runs, depth, budget, root) {
   return wins / runs;
 }
 
+/** A line followed as written, with real dice: each turn its action (a move the Pokemon out doesn't know: the Coach's
+ *  planner plays that turn), after a faint the one it names, else the first still standing; past its end the planner.
+ *  The share of wins: what you can expect playing it. */
+function lineOdds(team, opp, hint, runs) {
+  let wins = 0;
+  const planner = SIM.plannerPolicy();
+  for (let r = 0; r < runs; r++) {
+    const rng = SIM.mulberry32(5000 + r * 7919);
+    const st = SIM.newBattle(team, opp, { lead: 0 });
+    st.policies = { p: you(null), a: AI };
+    SIM.begin(st, rng);
+    while (!st.over && st.turn < 40) {
+      const h = hint[st.turn];
+      const me = SIM.act(st, 'p');
+      const ok = h && (h.type === 'switch' ? !st.p.team[h.to].fainted && !st.p.slots.includes(h.to) : SIM.usable(me, st).includes(h.id));
+      st.policies = { p: ok ? you(h.type === 'switch' ? { type: 'switch', to: h.to } : { type: 'move', id: h.id }, h.rep) : planner, a: AI };
+      SIM.playTurn(st, rng);
+    }
+    if (st.winner === 'p') wins++;
+  }
+  return wins / runs;
+}
+
 const out = [];
 const only = process.env.TRIAL ? +process.env.TRIAL : null;
 for (const t of TRIALS) {
@@ -328,7 +351,7 @@ for (const t of TRIALS) {
     found.push({ lineup, team, strat: planOf(hint), line: hint.map(h => Object.assign({}, h, h.rep == null ? {} : { rep: h.rep })), nodes: 0, hint, guaranteed: false });
     process.stderr.write(`  ${team.map(m => m.label).join('/')}: no sure line; replaying the known one\n`);
   }
-  const scored = found.map(f => { HINT = f.hint; return Object.assign(f, { odds: odds(f.team, opp, +(process.env.RUNS || 40), 10, 20000, f.strat) }); });
+  const scored = found.map(f => { HINT = f.hint; return Object.assign(f, { odds: f.guaranteed === false ? lineOdds(f.team, opp, f.hint, +(process.env.LINE_RUNS || 200)) : odds(f.team, opp, +(process.env.RUNS || 40), 10, 20000, f.strat) }); });
   HINT = null;
   scored.sort((x, y) => y.odds - x.odds || x.line.length - y.line.length);
   out.push({
