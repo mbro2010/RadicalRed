@@ -7,7 +7,8 @@ walls on one side of a tile, doors and stairs (warps), and the seams between map
 rock the Marsh Badge and HM06, a Strength boulder the Rainbow Badge and HM04 (Radical Red's own scripts at
 0x904DDC8, 0x904DE08 and 0x904DE58, and its field-move badge table at 0x9148738: no Pokemon has to know the move).
 
-People stand in the way unless the flag that hides them is set; triggers (coord events) run while their variable has
+People stand where the map's load script puts them (Cerulean's policeman blocks the burgled house until you have
+the S.S. Ticket) and in the way unless the flag that hides them is set; triggers (coord events) run while their variable has
 their value; a trigger that walks you back stays in the way until something changes its variable. Every script you
 can reach (people you can talk to, triggers you step on, item balls, hidden items, the map's own on-load and
 on-frame scripts) is run by a small interpreter: flags, variables, items, trainer wins, objects removed, tiles
@@ -140,6 +141,8 @@ class Out:
         self.money = 0
         self.found = False           # picked up an item ball (callstd 1)
         self.disp = (0, 0)           # where the script walks the player (applymovement), from where it starts
+        self.objxy = {}              # people a map's load script moves (setobjectxyperm): local id -> (x, y)
+        self.objmt = {}              # and the way it turns them (setobjectmovementtype): local id -> movement type
 
     def copy(self):
         o = Out()
@@ -151,6 +154,7 @@ class Out:
         o.found = self.found
         o.disp = self.disp
         o.tvars = dict(self.tvars)
+        o.objxy, o.objmt = dict(self.objxy), dict(self.objmt)
         return o
 
 
@@ -304,6 +308,10 @@ def merge(outs):
         m.disp = m.disp if m.disp != (0, 0) else o.disp
         for k, v in o.tvars.items():
             m.tvars[k] = max(m.tvars.get(k, 0), v)
+        for k, v in o.objxy.items():
+            m.objxy.setdefault(k, v)
+        for k, v in o.objmt.items():
+            m.objmt.setdefault(k, v)
     m.clear = (clear or set()) - m.set
     m.moved_player = all(o.moved_player for o in done)
     m.stop = done[0].stop
@@ -502,6 +510,12 @@ def _path(o, ctx, S, mapkey, fight, max_steps, budget, todo):
             out.warps.append(((rom[o + 1], rom[o + 2]), rom[o + 3], u16(o + 4), u16(o + 6)))
         elif op == 0xA2:
             out.tiles.append((mapkey, u16(o + 1), u16(o + 3), u16(o + 5), u16(o + 7)))
+        elif op == 0x63:
+            # setobjectxyperm: where a person stands once the map loads (Cerulean puts its policeman in front of the
+            # burgled house, and two people in front of the Cut tree, until you have the S.S. Ticket)
+            out.objxy[val(a1)] = (val(a2), val(u16(o + 5)))
+        elif op == 0x65:
+            out.objmt[val(a1)] = rom[o + 3]                     # setobjectmovementtype: the way they face
         elif op == 0x60:
             r = 1 if a1 in beaten else 0
         elif op == 0x61:
@@ -656,10 +670,18 @@ def objects_view(mk, S):
     (x, y) -> object (they hold no tile; you talk to them where they roam), for this state."""
     m = MAP(mk)
     block, sight, roam = {}, {}, {}
+    # the map's on-load and on-transition scripts can move people and turn them before they appear
+    moved, turned = {}, {}
+    for sc in m['mapscripts']:
+        if sc['type'] in (1, 3) and isptr(sc['script']):
+            out = run(sc['script'], S, mk)
+            moved.update(out.objxy)
+            turned.update(out.objmt)
     for ob in m['objects']:
         if ob['flag'] and ob['flag'] in S.flags:
             continue
-        x, y = ob['x'], ob['y']
+        x, y = moved.get(ob['id'], (ob['x'], ob['y']))
+        mv = turned.get(ob['id'], ob['move'])
         if not (0 <= x < m['w'] and 0 <= y < m['h']):
             continue
         g = ob['gfx']
@@ -669,7 +691,7 @@ def objects_view(mk, S):
             continue
         if g == BOULDER and S.can('strength'):
             continue
-        if ob['move'] not in WANDERS:
+        if mv not in WANDERS:
             block[(x, y)] = ob
         else:
             roam[(x, y)] = ob
@@ -677,7 +699,7 @@ def objects_view(mk, S):
         if tid is not None and tid in BOSS_IDS:
             WHERE.setdefault(tid, set()).add((ob['script'], mk))
         if tid is not None and tid in BOSS_IDS and tid not in S.beaten and ob['sight']:
-            for d in FACING.get(ob['move'], 'NSWE' if ob['move'] in (1, 0x17, 0x18) else ''):
+            for d in FACING.get(mv, 'NSWE' if mv in (1, 0x17, 0x18) else ''):
                 dx, dy = DIRS[d]
                 for k in range(1, min(ob['sight'], 8) + 1):
                     tx, ty = x + dx * k, y + dy * k

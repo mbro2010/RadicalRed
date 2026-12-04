@@ -124,6 +124,17 @@ test('data: the world walk reaches the post-game: the Sevii Islands, the Pokémo
   for (const id of ['follower', 'lucario-fan', 'yamper-fan', 'sharpedo-stone', 'mudkip-fan']) assert(ids.has(id), 'follower quest ' + id);
   assert(D.side.rematches.some(r => r.tr === 35 && r.needs.includes('Z-Power Ring') && r.gives.some(g => /Cosmog/.test(g))), "Gian's Z-Power Ring battle gives a Cosmog");
 });
+test("data: people a map's load script moves: Cerulean's policeman blocks the burgled house until Bill's S.S. Ticket, a Rocket guards Silph Co. until Mr. Fuji", () => {
+  if (!D.world || !D.world.hardcore) return;
+  for (const mode of ['hardcore', 'normal']) {
+    const w = D.world[mode];
+    // Cerulean's on-transition script (0x8166477) moves the policeman to the house's door while flag 0x234 (the S.S. Ticket) is clear
+    assert(w.seen[355] === 356, `${mode}: the Dig Grunt is first reached after the Nugget Bridge Rocket (Bill is past him), not on arrival: ${w.seen[355]}`);
+    assert(w.maps['7.1'] === 356, `${mode}: the burgled house opens with Bill: ${w.maps['7.1']}`);
+    // Saffron's (0x8167365) puts a Rocket at Silph Co.'s door while flag 0x23C (Mr. Fuji rescued) is clear
+    assert(w.maps['1.47'] === 371, `${mode}: Silph Co. after the Pokémon Tower's last Rocket: ${w.maps['1.47']}`);
+  }
+});
 test('data: evolutions you make happen: stones and items (Radical Red turns every trade into an item), and the branches', () => {
   const id = n => D.species.find(s => s.n === n).i, nm = sid => E.sp(sid).n;
   const ways = n => E.evoWays(id(n)).map(w => `${nm(w.to)}:${w.how}`);
