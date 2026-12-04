@@ -112,8 +112,17 @@
     return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   }
   /** "Most likely" dice for the main script: middle roll, no crit, no secondary chance, likely hits connect. */
-  function expectedDice() {
-    const d = () => 0.5; d.expected = true; return d;
+  /** Dice with no luck: every move hits, no critical hits, chance effects only from 50% up, the middle damage roll.
+   *  rollAt picks the damage roll instead (0 is the lowest of 16, 15 the highest): one number for both sides, or
+   *  { p, a } for each side's attacks. */
+  function expectedDice(rollAt) {
+    const d = () => 0.5; d.expected = true; if (rollAt != null) d.rollAt = rollAt; return d;
+  }
+  /** Which of the damage rolls an attack by this side gets. */
+  function rollIndex(rng, side, n) {
+    const r = rng.rollAt;
+    if (r != null) { const k = typeof r === 'object' ? r[side] : r; if (k != null) return Math.max(0, Math.min(k, n - 1)); }
+    return rng.expected ? Math.min(7, n - 1) : Math.floor(rng() * n);
   }
 
   // ---------------- battle state ----------------
@@ -954,7 +963,7 @@
     if (target.movedThisTurn) atkSpec.movesLast = true; else atkSpec.movesFirst = true;
     const rr = E.rawRolls(atkSpec, specNow(target), moveId, Object.assign({ crit, hits, z: !!zk, bp: ctx.bp || 0 }, fo));
     const rolls = rr.rolls;
-    let dmg = rolls[rng.expected ? 7 : Math.floor(rng() * rolls.length)] || 0;
+    let dmg = rolls[rollIndex(rng, user.side, rolls.length)] || 0;
     if (spread < 1) dmg = Math.floor(dmg * spread);
     if (invulnMul > 1) dmg *= invulnMul;
     if (target.minimized && ROM_MINIMIZE.has(moveId)) dmg *= 2;
@@ -1556,7 +1565,7 @@
     log(st, `${t.name} took the ${meta(f.move).name} attack`, 'future', t);
     const rr = E.rawRolls(spec, specNow(t), f.move, Object.assign({}, fieldOpts(st, t.side)));
     const rolls = (rr && rr.rolls) || [];
-    let dmg = rolls.length ? rolls[rng.expected ? 7 : Math.floor(rng() * rolls.length)] : 0;
+    let dmg = rolls.length ? rolls[rollIndex(rng, f.side, rolls.length)] : 0;
     if (!dmg) { log(st, `It doesn't affect ${t.name}`); return; }
     if (t.hp === t.maxHp && dmg >= t.hp && (t.ability === 'Sturdy' || itemName(t) === 'Focus Sash')) {
       dmg = t.hp - 1;

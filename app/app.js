@@ -10,7 +10,7 @@
   const main = $('#main');
   const sheet = $('#sheet');
 
-  let D = null, E = null, SIM = null, ADV = null, SR = null, FLOW = null, STR = null;
+  let D = null, E = null, SIM = null, ADV = null, SR = null, FLOW = null, STR = null, RP = null;
   /** A fresh run's state: beaten bosses, skipped fights, areas moved past, the team picked in fights with versions. */
   function newRun(no, keep) {
     keep = keep || {};
@@ -4834,6 +4834,20 @@
       const pre = el.querySelector('pre'), d = Array.isArray(S.fightLogs) ? S.fightLogs.find(x => x.key === el.dataset.fl) : null;
       if (el.open && pre && d && !pre.textContent) pre.textContent = fightText(d);
     }));
+    // replay a log through the simulator: the AI's picks, damage ranges, who moved first (replay.js)
+    main.querySelectorAll('[data-flcheck]').forEach(b => b.onclick = () => {
+      const d = Array.isArray(S.fightLogs) ? S.fightLogs.find(x => x.key === b.dataset.flcheck) : null;
+      const out = b.closest('details').querySelector('.fl-check'); if (!d || !out || !RP) return;
+      b.disabled = true; out.hidden = false; out.textContent = 'Replaying…';
+      setTimeout(() => {
+        let r = null;
+        try { r = RP.check(d); } catch (e) { out.textContent = 'Couldn’t replay it: ' + (e && e.message ? e.message : e); b.disabled = false; return; }
+        const lines = RP.details(r);
+        out.innerHTML = `<p style="margin:4px 0">${esc(RP.summary(r))}</p>${lines.length ? `<ul style="margin:4px 0;padding-left:18px">${lines.slice(0, 30).map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:4px 0">Everything matched.</p>'}
+          <p class="note" style="margin:4px 0">Each turn is replayed from where the battle stood, as you reported it. "Its first pick" is what the boss AI as ported now does most often there; a damage range covers every damage roll, without critical hits you didn't report.</p>`;
+        b.disabled = false;
+      }, 30);
+    });
     wireTiers();
     main.querySelectorAll('[data-delhist]').forEach(b => b.onclick = () => {
       if (b.dataset.armed) { const id = b.dataset.delhist; S.history = S.history.filter(h => h.id !== id); renderRuns(); store.deleteHist(id); return; }
@@ -4849,7 +4863,7 @@
     else if (F === 'loading') body = '<p class="small muted" style="margin:0">Loading…</p>';
     else if (F.error) body = `<p class="small" style="margin:0">Couldn’t load them (${esc(F.error)}).</p>`;
     else if (!F.length) body = '<p class="small muted" style="margin:0">No battle logs yet. Play a fight live in the Coach and every turn you report is saved here.</p>';
-    else body = F.map(d => `<details data-fl="${esc(d.key)}"><summary class="small"><b>${esc(d.fight || '?')}</b> · run #${esc(d.run || '?')} · ${fmtDate(d.started)} · ${(d.turns || []).length} turn${(d.turns || []).length === 1 ? '' : 's'} · ${esc(FIGHT_RESULT[d.result] || d.result || '')}</summary><pre class="fightlog"></pre></details>`).join('');
+    else body = F.map(d => `<details data-fl="${esc(d.key)}"><summary class="small"><b>${esc(d.fight || '?')}</b> · run #${esc(d.run || '?')} · ${fmtDate(d.started)} · ${(d.turns || []).length} turn${(d.turns || []).length === 1 ? '' : 's'} · ${esc(FIGHT_RESULT[d.result] || d.result || '')}</summary>${RP ? `<div class="row"><button class="btn small" data-flcheck="${esc(d.key)}">Check against the simulator</button></div><div class="small fl-check" hidden></div>` : ''}<pre class="fightlog"></pre></details>`).join('');
     return `<section class="section"><div class="head"><h2>Battle logs</h2>${Array.isArray(F) && F.length ? `<span class="muted small">${F.length} saved</span>` : ''}</div><div class="card">${body}</div></section>`;
   }
   function wireTiers() {
@@ -4940,6 +4954,7 @@
     SIM = window.createSim(E);
     ADV = window.createAdvice(E, SIM);
     STR = window.createStrategy ? window.createStrategy(E, SIM) : null;
+    RP = window.createReplay ? window.createReplay(E, SIM) : null;
     SR = window.createSaveReader ? window.createSaveReader(D) : null;
     FLOW = window.createFlow(D);
     addRouteTrainers();
