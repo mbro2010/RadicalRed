@@ -34,13 +34,14 @@ test('engine: a one-on-one matchup is played with the attack that wins it, not j
   assert(m.risk <= onlyJet.risk + 1e-9, `adding moves never makes a matchup worse (${m.risk} vs ${onlyJet.risk})`);
   assert(m.best && m.best.moveName === 'Aqua Jet' && m.meFirst, 'picks Aqua Jet and moves first: ' + (m.best && m.best.moveName));
 });
-test('advice: level-up move prompt (learn Bite over Scratch, keep Leer; skip a move that adds nothing)', () => {
+test('advice: level-up move prompt (learn Bite over Scratch or Rage, keep Leer; skip a move that adds nothing)', () => {
   const { ADV } = require('./lib');
   const rival = D.bosses.findIndex(b => b.n === 'Terry');
   const toto = mon('Totodile', 13, { ability: 'Sheer Force', moves: ['Scratch', 'Leer', 'Aqua Jet', 'Rage'] });
   const a = ADV.learnAdvice(toto, mid('Bite'), rival, 2);
-  // Scratch only repeats what Bite does; Leer first (their Defense down) makes Brock's Lunatone and Varoom safer
-  assert(a.learn && a.forget === mid('Scratch'), 'learn Bite, forget Scratch: ' + JSON.stringify(a));
+  // Scratch and Rage only repeat what Bite does (Rage weaker still); Leer first (their Defense down) makes Brock's
+  // Lunatone and Varoom safer, Aqua Jet moves first
+  assert(a.learn && [mid('Scratch'), mid('Rage')].includes(a.forget), 'learn Bite, forget Scratch or Rage: ' + JSON.stringify(a));
   const full = Object.assign({}, toto, { mv: [mid('Bite'), mid('Ice Fang'), mid('Aqua Jet'), mid('Crunch')] });
   // Scary Face (their Speed -2) lets it move first against Yanma and Lunatone; Bite only repeats Crunch
   const b = ADV.learnAdvice(full, mid('Scary Face'), rival, 2);
@@ -131,4 +132,51 @@ test('engine: crit odds count items and abilities (the Leek Stick), accuracy cou
   // Normal Mode's regular-table trainers get the species' ability and a neutral nature
   const any = D.bosses.findIndex(b => (b.np || []).some(x => x.ab == null));
   if (any >= 0) { const b = D.bosses[any], saved = b.party; b.party = b.np; const t = E.bossTeam(any, 20); b.party = saved; assert(t.every(x => x.ab && x.nat != null), 'abilities and natures filled in'); }
+});
+
+test('advice: a move that does nothing always makes way (Splash on Gyarados), and one is never learned', () => {
+  const { ADV } = require('./lib');
+  const bugsy = D.bosses.findIndex(b => b.n === 'Bugsy');
+  const gy = mon('Gyarados', 22, { moves: ['Splash', 'Tackle', 'Bite', 'Leer'], ability: 'Intimidate' });
+  for (const nw of ['Twister', 'Ice Fang']) {
+    const a = ADV.learnAdvice(gy, mid(nw), bugsy, { relearner: true });
+    assert(a.learn && a.forget === mid('Splash'), `${nw} replaces Splash: ` + JSON.stringify(a));
+    assert(/Splash does nothing/.test(a.reason) && /Move Relearner/.test(a.reason), 'says why, and that it can be relearned: ' + a.reason);
+  }
+  const sp = ADV.learnAdvice(Object.assign({}, gy, { mv: [mid('Tackle'), mid('Bite'), mid('Leer'), mid('Thrash')] }), mid('Splash'), bugsy);
+  assert(!sp.learn, 'never learn Splash: ' + JSON.stringify(sp));
+  assert(ADV.deadMove(mid('Splash')) && ADV.deadMove(mid('Celebrate')) && ADV.deadMove(mid('Helping Hand')) && !ADV.deadMove(mid('Helping Hand'), true), 'dead moves (Helping Hand only alone)');
+  // the move plan never keeps Splash when anything else is there
+  const mp = ADV.movePlan(gy, bugsy, [], 2);
+  assert(mp.steps.every(st => !st.set.some(x => x.id === mid('Splash'))), 'the plan drops Splash: ' + mp.steps.map(st => st.set.map(x => E.mv(x.id).f).join('/')).join(' | '));
+  assert(mp.steps[0].dead.includes(mid('Splash')), 'and says it does nothing');
+});
+
+test('advice: the big fights ahead count each fight once (the rival\'s three teams are one fight)', () => {
+  const { ADV } = require('./lib');
+  const bugsy = D.bosses.findIndex(b => b.n === 'Bugsy');
+  const next = ADV.upcomingMajor(bugsy, 6).map(i => D.bosses[i].n);
+  assert(next[0] === 'Bugsy' && next[1] !== 'Bugsy', 'Bugsy once: ' + next);
+  const H = ADV.horizon(mon('Gyarados', 22), bugsy, 3);
+  assert(H.filter(h => h.near).length === 3 && H.some(h => !h.near), 'three fights now, the rest of the run later: ' + H.length);
+  assert(Math.abs(H.filter(h => !h.near).reduce((s, h) => s + h.w, 0) - 1.5) < 1e-9, 'the rest of the run weighs like one and a half fights');
+});
+
+test('advice: the plan picks moves too (Thunder Punch from a TM you have; Splash goes), then items and natures', () => {
+  const { ADV, bossSpecs } = require('./lib');
+  const bugsy = D.bosses.findIndex(b => b.n === 'Bugsy');
+  const team = bossSpecs(D.bosses[bugsy].id);
+  const six = [mon('Gyarados', 28, { moves: ['Splash', 'Tackle', 'Bite', 'Leer'], ability: 'Intimidate', key: 'gy' }),
+    mon('Pikachu', 28, { moves: ['Thunder Shock', 'Growl', 'Quick Attack', 'Tail Whip'], key: 'pk' })];
+  const tpunch = D.tms.indexOf(mid('Thunder Punch'));
+  const moves = {};
+  for (const sp of six) moves[sp.key] = ADV.available(sp, sp.lv, [tpunch]);
+  const r = ADV.planSetup(six, team, [], { moves });
+  const gy = r.info.find(x => x.key === 'gy'), pk = r.info.find(x => x.key === 'pk');
+  assert(!gy.mv.includes(mid('Splash')) && gy.teach.some(t => t.forget === mid('Splash')), 'Splash goes: ' + JSON.stringify(gy));
+  assert(pk.mv.includes(mid('Thunder Punch')) && pk.teach.some(t => t.tm === tpunch), 'teaches Thunder Punch with the TM: ' + JSON.stringify(pk));
+  assert(r.changed && r.specs.find(x => x.key === 'pk').mv.includes(mid('Thunder Punch')), 'the plan fights with them');
+  // without move pools, moves stay
+  const r2 = ADV.planSetup(six, team, [], {});
+  assert(r2.info.every(x => x.mv.join() === x.mvFrom.join()), 'no pools: moves stay');
 });

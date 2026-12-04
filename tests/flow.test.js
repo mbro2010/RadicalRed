@@ -244,10 +244,11 @@ test('advice: the big fights ahead follow the run\'s order (with the Dig Grunt b
   const { run } = atBugsy(F0);
   const F = createFlow(D, 'hardcore', F0.withSuggestion([], F0.suggest(run)));
   const gruntBi = F.groupOfTrainer(355).first;
-  ADV.setOrder(F.steps.filter(s => s.kind === 'fight').flatMap(s => s.g.members));
+  ADV.setOrder(F.steps.filter(s => s.kind === 'fight').map(s => ({ m: s.g.members, post: !!s.post })));
   try {
-    const next = [...new Set(ADV.upcomingMajor(gruntBi, 4).map(i => D.bosses[i].n))];   // a fight's versions each count
+    const next = ADV.upcomingMajor(gruntBi, 4).map(i => D.bosses[i].n);   // one per fight, not each of its versions
     assert(next[0] === 'Bugsy' && next[1] === 'Misty', `Bugsy then Misty, not ${next}`);
+    assert(new Set(next).size === next.length, 'each fight once: ' + next);
   } finally { ADV.setOrder(null); }
 });
 test('flow: what each optional fight is needed for (the walk without it): nothing needs Bugsy; the Dig Grunt, Jeff and the S.S. Anne are needed before Lt. Surge', () => {
@@ -260,4 +261,20 @@ test('flow: what each optional fight is needed for (the walk without it): nothin
     for (const t of [355, 146, 126]) assert(F.neededFor(t).includes(surge), `${mode}: #${t} is needed before Lt. Surge`);
     assert(!F.neededFor(355).includes(D.bosses.find(b => b.ms === 'Cascade Badge' && !b.route).id), `${mode}: but not before Misty`);
   }
+});
+
+test('flow: TMs come with exact timing (Rock Tomb after Brock, Volt Switch after Lt. Surge, shops once reached)', () => {
+  if (!D.world || !D.world.hardcore || !D.world.hardcore.tms) return;
+  const FH = createFlow(D, 'hardcore', []);
+  const tm = n => D.tms.findIndex(id => (D.moves[id - 1] || {}).f === n);
+  const brock = msStep(FH, 'Brock'), surge = msStep(FH, 'Lt. Surge'), bugsy = FH.steps.findIndex(s => s.kind === 'fight' && D.bosses[s.g.first].n === 'Bugsy');
+  assert(!FH.tmsBefore(brock, {}).has(tm('Rock Tomb')), 'no Rock Tomb before Brock');
+  const after = FH.tmsBefore(brock + 1, {}).get(tm('Rock Tomb'));
+  assert(after && after.how === 'gift' && after.via == null, 'Brock hands it over: ' + JSON.stringify(after));
+  assert(!FH.tmsBefore(surge, {}).has(tm('Volt Switch')) && FH.tmsBefore(surge + 1, {}).has(tm('Volt Switch')), 'Volt Switch with the Thunder Badge');
+  const atBug = FH.tmsBefore(bugsy, {});
+  const ap = atBug.get(tm('Aerial Ace'));
+  assert(ap && ap.how === 'shop' && ap.area === 'Cerulean City', 'Aerial Ace is sold in Cerulean before Bugsy: ' + JSON.stringify(ap));
+  const bb = atBug.get(tm('Brick Break'));
+  assert(bb && bb.via != null, 'Brick Break needs an optional fight first: ' + JSON.stringify(bb));
 });

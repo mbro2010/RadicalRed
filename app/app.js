@@ -16,7 +16,7 @@
     keep = keep || {};
     return { beaten: [], tms: [], enc: {}, dupes: keep.dupes !== false, checks: [], tutors: !!keep.tutors, no, started: null, starter: null,
       aiChecks: keep.aiChecks || null, bag: [], skipped: [], passed: [], variants: {}, postgame: false, care: !!keep.care, tr: {}, at: null,
-      mode: keep.mode === 'normal' ? 'normal' : 'hardcore', prep: keep.prep != null ? keep.prep : null, route: [], sugOff: null };
+      mode: keep.mode === 'normal' ? 'normal' : 'hardcore', prep: keep.prep != null ? keep.prep : null, route: [], sugOff: null, tmNo: [] };
   }
   let SPR = null;   // sprite index (sprites/index.json); without it the page simply shows no sprites
   const S = {
@@ -79,6 +79,7 @@
     if (Array.isArray(m.iv) && m.iv.length === 6) o.iv = m.iv.slice();
     if (Array.isArray(m.ev) && m.ev.length === 6 && m.ev.some(Boolean)) o.ev = m.ev.slice();
     if (m.statsAt) o.exact = true;
+    if (m.noEvo) o.noEvo = true;
     return Object.assign(o, extra || {});
   }
   function alive() { return S.roster.filter(m => m.box !== 'dead'); }
@@ -102,7 +103,7 @@
     const caps = D.caps[mode];
     for (const b of D.bosses) if (!b.route) b.cap = caps[b.mi];
     for (const st of FLOW.steps) if (st.kind === 'fight' && !st.g.ms && !st.post) { const c = FLOW.chapters[st.ch]; if (c) for (const i of st.g.members) D.bosses[i].cap = c.cap; }
-    ADV.setOrder(FLOW.steps.filter(st => st.kind === 'fight').flatMap(st => st.g.members));
+    ADV.setOrder(FLOW.steps.filter(st => st.kind === 'fight').map(st => ({ m: st.g.members, post: !!st.post, g: st.g })), e => fightOf(e.g));
     // matchups and catch advice worked out for fights at other caps or in another order
     ANSWERS.clear(); CANDS.clear(); CATCH.clear(); PREPV.clear(); planCache = { key: '', plan: null };
   }
@@ -140,6 +141,15 @@
     const b = D.bosses.find(b => !b.route && !beaten.has(b.i) && !(FLOW && skipped.has((FLOW.groupOf(b.i) || {}).first)));
     return b ? b.i : D.routeStart - 1;
   }
+  /** The Move Relearner in your party menu (won for good in the Cerulean trial): true once the run has passed the trainer
+   *  that opens the trial's house, false before, null when the world data can't tell. */
+  function hasRelearner() {
+    if (!FLOW || !FLOW.sideList) return null;
+    const t = (FLOW.sideList().trials || []).find(x => x.tr === 6);
+    if (!t || !t.open) return null;
+    if (t.open.after === 'start') return true;
+    return S.run.beaten.some(i => D.bosses[i].id === t.open.after);
+  }
   /** Versions of one fight (the rival's three teams, a leader's alternates); separate Grunts stay separate (flow.js). */
   function variantsOf(i) { return FLOW ? FLOW.variantsOf(i) : [i]; }
   function bossLabel(b) { return `${b.n} (${b.cls})${b.v ? ' · has ' + b.v : ''}${b.dbl ? ' · double' : ''}`; }
@@ -155,7 +165,7 @@
   /** Database snapshots are frozen: the app only ever keeps its own plain copies. */
   const plain = v => (v == null ? v : JSON.parse(JSON.stringify(v)));
   function runFromDoc(run, histLen) {
-    return { beaten: Array.isArray(run.beaten) ? run.beaten.slice() : [], tms: Array.isArray(run.tms) ? run.tms.slice() : [],
+    return { beaten: Array.isArray(run.beaten) ? run.beaten.slice() : [], tms: Array.isArray(run.tms) ? run.tms.slice() : [], tmNo: Array.isArray(run.tmNo) ? run.tmNo.slice() : [],
       enc: run.enc && typeof run.enc === 'object' ? Object.assign({}, run.enc) : {}, dupes: run.dupes !== false, checks: Array.isArray(run.checks) ? run.checks.slice(-50) : [], tutors: !!run.tutors,
       no: run.no || (histLen + 1), started: run.started || null, starter: run.starter || null, aiChecks: run.aiChecks || null, bag: Array.isArray(run.bag) ? run.bag.slice() : [],
       skipped: Array.isArray(run.skipped) ? run.skipped.slice() : [], passed: Array.isArray(run.passed) ? run.passed.slice() : [],
@@ -296,7 +306,7 @@
       if (this.mode === 'db') { try { await this.put('run', plain({ beaten: S.run.beaten, tms: S.run.tms || [], enc: S.run.enc || {}, dupes: S.run.dupes !== false, checks: (S.run.checks || []).slice(-50), tutors: !!S.run.tutors, aiChecks: S.run.aiChecks || null, bag: S.run.bag || [],
         no: S.run.no || 1, started: S.run.started || null, starter: S.run.starter || null,
         skipped: S.run.skipped || [], passed: S.run.passed || [], variants: S.run.variants || {}, postgame: !!S.run.postgame, care: !!S.run.care, tr: S.run.tr || {}, at: S.run.at || null, mode: modeNow(),
-        prep: S.run.prep != null ? S.run.prep : null, route: S.run.route || [], sugOff: S.run.sugOff || null })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
+        prep: S.run.prep != null ? S.run.prep : null, route: S.run.route || [], sugOff: S.run.sugOff || null, tmNo: S.run.tmNo || [] })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
       else this.saveLocal();
     },
   };
@@ -549,17 +559,74 @@
       <span class="pm-hpn">${hp}/${hp}</span>
     </button>`;
   }
+  // ---------------- TMs: the ones in your case, and the ones you pick up on the way ----------------
+  // Radical Red's TMs are reusable (Brock: "A TM is good for multiple uses"): once you have one, every Pokemon that can
+  // learn it can. Where and when each can first be had comes from the game's scripts and the world walk (flow.tmsBefore).
+  let TMMEMO = { key: '', at: new Map() };
+  function tmSources(stepK) {
+    const key = JSON.stringify([modeNow(), S.run.beaten, S.run.route || [], S.run.skipped || []]);
+    if (TMMEMO.key !== key) TMMEMO = { key, at: new Map() };
+    if (!TMMEMO.at.has(stepK)) TMMEMO.at.set(stepK, FLOW && FLOW.tmsBefore ? FLOW.tmsBefore(stepK, S.run) : new Map());
+    return TMMEMO.at.get(stepK);
+  }
+  /** TMs picked up or handed over at places you've been (shops aren't: you buy those), less any you unticked. */
+  let HAVEMEMO = { key: '', have: null, auto: null, by: new Map() };
+  function tmMemo() {
+    const key = JSON.stringify([modeNow(), S.run.beaten, S.run.passed || [], S.run.skipped || [], S.run.route || [], S.run.at || null, S.run.tms || [], S.run.tmNo || [], Object.keys(S.run.enc || {}).length]);
+    if (HAVEMEMO.key !== key) HAVEMEMO = { key, have: null, auto: null, by: new Map() };
+    return HAVEMEMO;
+  }
+  function tmsAuto() {
+    const M = tmMemo();
+    if (M.auto) return new Set(M.auto);
+    const no = new Set(S.run.tmNo || []), out = new Set();
+    if (FLOW) for (const [t, x] of tmSources(runProgress().current)) if (x.via == null && x.how !== 'shop' && !no.has(t)) out.add(t);
+    M.auto = out;
+    return new Set(out);
+  }
+  /** The TMs you have now: the ones you ticked or a save gave, and the ones picked up on the way. */
+  function tmsHave() {
+    const M = tmMemo();
+    if (!M.have) { const out = tmsAuto(); for (const t of S.run.tms || []) out.add(t); M.have = [...out].sort((a, b) => a - b); }
+    return M.have.slice();
+  }
+  /** The TMs you can have by a fight (boss index): yours, and every one on your way there, shops included. */
+  function tmsByFight(bi) {
+    const M = tmMemo();
+    if (!M.by.has(bi)) {
+      const out = new Set(tmsHave());
+      const g = FLOW && FLOW.groupOf(bi), st = g && FLOW.steps.find(s => s.kind === 'fight' && s.g === g);
+      if (st) for (const [t, x] of tmSources(st.k)) if (x.via == null) out.add(t);
+      M.by.set(bi, [...out].sort((a, b) => a - b));
+    }
+    return M.by.get(bi).slice();
+  }
+  /** Where a TM you don't have yet is on your way: "on Route 9", "a gift in Pewter City", "sold in Celadon City". */
+  function tmOnWay(t, bi) {
+    const g = FLOW && FLOW.groupOf(bi), st = g && FLOW.steps.find(s => s.kind === 'fight' && s.g === g);
+    const x = st ? tmSources(st.k).get(t) : null;
+    if (!x) return '';
+    const area = x.area || '';
+    return x.how === 'shop' ? `buy it${area ? ' in ' + area : ''}` : x.how === 'gift' ? `a gift${area ? ' in ' + area : ''}` : `pick it up${area ? ' in ' + area : ''}`;
+  }
+  /** Tick or untick a TM: an automatic one you untick is remembered as missed. */
+  function setTM(t, on) {
+    const set = new Set(S.run.tms || []), no = new Set(S.run.tmNo || []);
+    if (on) { set.add(t); no.delete(t); } else { set.delete(t); if (tmsAuto().has(t) || tmSources(runProgress().current).has(t)) no.add(t); }
+    S.run.tms = [...set].sort((a, b) => a - b); S.run.tmNo = [...no].sort((a, b) => a - b);
+  }
   // ---------------- TM case: which TMs you own (move advice only uses these) ----------------
   function tmCaseHTML() {
-    const owned = new Set(S.run.tms || []);
+    const auto = tmsAuto();
+    const owned = new Set(tmsHave());
     return `<details class="more" id="tmcase" ${S.tmOpen ? 'open' : ''}><summary>TMs you have (${owned.size})</summary>
-      <p class="note">Tick each TM when you get it. Move advice only suggests TMs you have, so it never recommends a move you can't teach yet.</p>
+      <p class="note">TMs lying around or handed over where you've been are ticked for you (from the game's own scripts); untick any you missed, tick the ones you buy. Radical Red's TMs are reusable: one TM teaches every Pokémon that can learn it.</p>
       <label class="row small" style="flex-wrap:nowrap;gap:6px"><input type="checkbox" id="tutors" ${S.run.tutors ? 'checked' : ''}> <span>Also suggest move tutor moves (${'126'} tutors, read from the ROM; you still have to reach the tutor)</span></label>
       <input class="search" id="tm-filter" placeholder="Filter by move or number" style="margin:6px 0;width:100%">
       <div class="tmgrid">${D.tms.map((id, i) => {
         const m = E.mv(id); if (!m) return '';
         const label = i < 120 ? `TM${String(i + 1).padStart(2, '0')}` : `HM${String(i - 119).padStart(2, '0')}`;
-        return `<label class="tm" data-q="${esc((label + ' ' + m.f).toLowerCase())}"><input type="checkbox" data-tm="${i}" ${owned.has(i) ? 'checked' : ''}><span class="num">${label}</span> <span>${esc(m.f)}${tmWhere(i) ? `<span class="note" style="display:block">${esc(tmWhere(i))}</span>` : ''}</span>${E.isBanned(id, '') ? ' <span class="tag ban">banned</span>' : ''}</label>`;
+        return `<label class="tm" data-q="${esc((label + ' ' + m.f).toLowerCase())}"><input type="checkbox" data-tm="${i}" ${owned.has(i) ? 'checked' : ''}><span class="num">${label}</span> <span>${esc(m.f)}${tmWhere(i) ? `<span class="note" style="display:block">${esc(tmWhere(i))}${auto.has(i) && !(S.run.tms || []).includes(i) ? ' · picked up on your way' : ''}</span>` : ''}</span>${E.isBanned(id, '') ? ' <span class="tag ban">banned</span>' : ''}</label>`;
       }).join('')}</div></details>`;
   }
   function wireTMCase() {
@@ -570,10 +637,8 @@
     f.addEventListener('input', () => { const q = f.value.trim().toLowerCase(); box.querySelectorAll('.tm').forEach(el => { el.hidden = q && !el.dataset.q.includes(q); }); });
     let t = null;
     box.querySelectorAll('[data-tm]').forEach(cb => cb.addEventListener('change', () => {
-      const i = +cb.dataset.tm; const set = new Set(S.run.tms || []);
-      if (cb.checked) set.add(i); else set.delete(i);
-      S.run.tms = [...set].sort((a, b) => a - b);
-      box.querySelector('summary').textContent = `TMs you have (${S.run.tms.length})`;
+      setTM(+cb.dataset.tm, cb.checked);
+      box.querySelector('summary').textContent = `TMs you have (${tmsHave().length})`;
       clearTimeout(t); t = setTimeout(() => store.saveRun(), 600);
     }));
   }
@@ -622,9 +687,9 @@
     setTimeout(() => {
       const spec = specOf(m);
       const from = nextBoss();
-      const tms = S.run.tms || [];
+      const tms = tmsHave();
       const na = ADV.natureAdvice(spec, from, tms, 3);
-      const mp = ADV.movePlan(spec, from, tms, 3);
+      const mp = ADV.movePlan(spec, from, bi => tmsByFight(bi), 3);
       const best = na.best, cur = na.current;
       const nat = i => natureText(i);
       const bossList = na.bosses.map(i => `${D.bosses[i].n} (cap ${D.bosses[i].cap})`).join(', ');
@@ -643,19 +708,35 @@
         });
         html += `<div class="card"><div class="lbl">Evolution</div><div class="small">${evo.map(esc).join('<br>')}</div>${when.length ? `<p class="note" style="margin:0">Next: ${esc(when.join('; '))}. Evolving changes its stats and moves, so check this page again afterwards.</p>` : ''}</div>`;
       }
+      const rl = hasRelearner();
+      const howTxt = (x, bi) => {
+        if (x.tm != null) { const w = tms.includes(x.tm) ? '' : tmOnWay(x.tm, bi); return `with ${esc(x.how)}${tms.includes(x.tm) ? '' : w ? ` (${esc(w)})` : ' (not in your TM case yet)'}`; }
+        if (x.lv != null && x.lv <= m.lv) return `(from the Move Relearner${rl ? ', in your party menu' : ', once you win his trial in Cerulean'}: ${x.lv ? `a Lv ${x.lv} move` : 'an evolution move'})`;
+        if (x.lv != null) return `when it reaches Lv ${x.lv}`;
+        if (x.tutor) return 'from a move tutor';
+        return '(it knows it)';
+      };
       html += `<section class="section"><h2>When to learn what</h2>${mp.steps.map(st => {
         const b = D.bosses[st.boss];
-        const adds = st.add.filter(x => !E.mv(x.id) || true);
-        return `<div class="card"><div class="mon-head"><span class="mon-name">Before ${esc(b.n)}</span><span class="pill cap">cap ${st.cap}</span></div>
+        const evolved = st.as !== m.s ? ` <span class="small muted">as ${esc(E.sp(st.as).n)}</span>` : '';
+        return `<div class="card"><div class="mon-head"><span class="mon-name">Before ${esc(b.n)}${evolved}</span><span class="pill cap">cap ${st.cap}</span></div>
           <div class="moves">${st.set.map(x => moveChip(x.id, esc(x.how))).join('') || '<span class="muted small">No damaging moves available.</span>'}</div>
-          ${adds.length ? `<div class="small">${adds.map(x => `Learn <b>${esc(E.mv(x.id).f)}</b> ${x.how.startsWith('Lv') ? (x.alreadyPassed ? `(it learned this at ${esc(x.how)}: ask the Move Maniac, 2 Tiny Mushrooms or 1 Big Mushroom)` : `when it reaches ${esc(x.how)}`) : x.how === 'on evolution' ? '(learned on evolution or from the Move Maniac)' : x.how === 'Move Tutor' ? 'from a move tutor' : `with ${esc(x.how)}`}`).join('<br>')}</div>` : '<div class="small muted">No change needed.</div>'}
-          ${st.drop.length ? `<div class="small muted">Replace: ${st.drop.map(id => esc(E.mv(id).f)).join(', ')}</div>` : ''}</div>`;
-      }).join('')}</section>`;
+          ${st.add.length ? `<div class="small">${st.add.map(x => `Learn <b>${esc(E.mv(x.id).f)}</b> ${howTxt(x, st.boss)}`).join('<br>')}</div>` : '<div class="small muted">No change needed.</div>'}
+          ${st.drop.length ? `<div class="small muted">Replace: ${st.drop.map(id => esc(E.mv(id).f) + (st.dead.includes(id) ? ' (does nothing in battle)' : '')).join(', ')}</div>` : ''}</div>`;
+      }).join('')}
+        <p class="note" style="margin:0">The best four for each fight from what it knows, every level-up move it has by then (${rl ? 'the Move Relearner is free and teaches any of them again' : 'the Move Relearner, won in the Cerulean trial, teaches old ones again for free'}) and your TMs, which you keep after teaching (Radical Red's TMs can be used again and again). A move that does nothing, like Splash, always goes.</p></section>`;
+      const RM = ADV.runMoves(spec, from, () => tms, 3);
+      if (RM.snaps.length) {
+        html += `<section class="section"><h2>For the whole run</h2><div class="card">${RM.snaps.map(sn => `<div class="lbl">${esc(D.bosses[sn.boss].n)} (cap ${sn.cap})${sn.as !== m.s ? ` as ${esc(E.sp(sn.as).n)}` : ''}</div><div class="moves">${sn.set.map(x => moveChip(x.id, esc(x.how))).join('')}</div>`).join('')}
+          ${RM.core.length ? `<p class="small" style="margin:0">Moves that keep coming back: <b>${RM.core.map(id => esc(E.mv(id).f)).join(', ')}</b>. They carry ${esc(s.n)} through the run, so keep them when you can.</p>` : ''}
+          <p class="note" style="margin:0">Its best four at later big fights, from the moves it learns by then and your TMs.</p></div></section>`;
+      }
       html += `<section class="section"><h2>Level-up moves still to come</h2><div class="card"><div class="moves">${mp.upcoming.length ? mp.upcoming.map(u => moveChip(u.id, `Lv ${u.lv}${u.banned ? ' · banned in Hardcore' : ''}`)).join('') : '<span class="muted small">None left.</span>'}</div>
-        <p class="note" style="margin:0">When a level-up move is offered, decide then: skipping it means paying the Move Maniac later. If ${esc(s.n)} evolves, its move list changes, so check again after evolving.</p></div></section>`;
+        <p class="note" style="margin:0">When a level-up move is offered, the Coach says whether to take it. ${rl ? 'Skipping one costs nothing: the Move Relearner teaches it later.' : 'Skipping one isn\'t for good: the Move Relearner (the trial in Cerulean) teaches it later.'} If ${esc(s.n)} evolves, its move list changes, so check again after evolving.</p></div></section>`;
       const allTM = ADV.movePlan(spec, from, D.tms.map((_, i) => i), 3);
+      const allRun = ADV.runMoves(spec, from, () => D.tms.map((_, i) => i), 3);
       const wanted = new Map();
-      for (const stp of allTM.steps) for (const x of stp.set) if (x.tm != null && !tms.includes(x.tm) && !wanted.has(x.tm)) wanted.set(x.tm, { id: x.id, boss: D.bosses[stp.boss].n });
+      for (const stp of allTM.steps.concat(allRun.snaps)) for (const x of stp.set) if (x.tm != null && !tms.includes(x.tm) && !wanted.has(x.tm)) wanted.set(x.tm, { id: x.id, boss: D.bosses[stp.boss].n });
       if (wanted.size) html += `<section class="section"><h2>TMs worth getting</h2><div class="card">${[...wanted.entries()].map(([t, x]) => `<div class="small"><b>${tmName(t)} ${esc(E.mv(x.id).f)}</b> would make its best set for ${esc(x.boss)}${tmWhere(t) ? ` · <span class="muted">${esc(tmWhere(t))}</span>` : ' · <span class="muted">location not found in the map scripts</span>'}</div>`).join('')}
         <p class="note" style="margin:0">Where each TM is, read from the maps' scripts: items on the ground, hidden items, gifts and shops.</p></div></section>`;
       html += `<p class="note">Move advice uses ${tms.length} TM${tms.length === 1 ? '' : 's'} from your TM case. Tick TMs under Pokémon as you get them.</p></div>`;
@@ -824,7 +905,7 @@
     if (E.isBanned(id, sp.g)) return;   // Hardcore won't let your Pokemon learn it
     const nm = m.nick || sp.n;
     if ((m.mv || []).length < 4) { m.mv = (m.mv || []).concat(id); flash(`${nm} learned ${mv.f}!`); return; }
-    const adv = ADV.learnAdvice(specOf(m), id, nextBoss(), 2);
+    const adv = ADV.learnAdvice(specOf(m), id, nextBoss(), { relearner: hasRelearner() });
     const answer = await ask(`<div class="cele-kicker">${esc(nm)} wants to learn ${esc(mv.f)}</div>
       <div class="moves" style="width:100%">${moveChip(id, when)}</div>
       <p class="small" style="margin:0;text-align:left"><b>${adv.learn ? `Coach: learn it and forget ${esc(E.mv(adv.forget).f)}.` : 'Coach: skip it.'}</b> ${esc(adv.reason)}</p>
@@ -1031,7 +1112,7 @@
       setTimeout(() => {
         if (!mine()) return;
         const f = fightForm(m, capNow()), fn = formNote(m, f);
-        const na = ADV.natureAdvice(specOf(f), nextBoss(), S.run.tms || [], 3);
+        const na = ADV.natureAdvice(specOf(f), nextBoss(), tmsHave(), 3);
         const best = na.best;
         natureHTML = best.nat === m.nat
           ? `<p class="small" style="margin:0"><b>${esc(D.natures[m.nat].n)} is already the best</b> for ${esc(na.bosses.map(i => D.bosses[i].n).join(', '))}.</p>`
@@ -1306,7 +1387,7 @@
   function planKey() {
     if (S.planBoss == null) return '';
     const mons = alive().slice().sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    return JSON.stringify([modeNow(), S.planBoss, E.bossTeam(S.planBoss, planTop()).map(t => t.lv), mons.map(r => [r.key, r.s, r.lv, r.ab, r.mv, r.iv, r.ev])]);
+    return JSON.stringify([modeNow(), S.planBoss, E.bossTeam(S.planBoss, planTop()).map(t => t.lv), mons.map(r => [r.key, r.s, r.lv, r.ab, r.iv, r.ev])]);
   }
   /** Your team exactly as it is, natures, items and who's in the party included: the one-on-one numbers and watched battles. */
   function teamKey() { return JSON.stringify([modeNow(), S.planBoss, alive().map(r => [r.key, r.s, r.lv, r.nat, r.ab, r.it, r.mv, r.box, r.iv, r.ev])]); }
@@ -1396,6 +1477,25 @@
     const team = E.bossTeam(S.planBoss, top).map((t, i) => Object.assign({ key: 'b' + i, label: E.sp(t.s).n }, t));
     return { roster, specs: roster.map(r => specOf(r, { label: monName(r), keepItem: keepsItem(r) || undefined })), team, top };
   }
+  /** The moves each Pokemon can have for the fight you're planning: what it knows, the level-up moves it has passed
+   *  (from the Move Relearner, once you've won it in Cerulean), the TMs you'll have by then (in your case or on your
+   *  way) and move tutors if you asked for them. { key: [{ id, how, lv, tm, tutor, have, where }] } */
+  function movePools(roster) {
+    const tms = tmsByFight(S.planBoss), have = new Set(tmsHave()), rl = hasRelearner() !== false, out = {};
+    for (const m of roster) {
+      const known = new Set(m.mv || []);
+      out[m.key] = ADV.available(specOf(m), m.lv, tms).filter(x => known.has(x.id) || x.tm != null || x.tutor || (x.lv != null && rl))
+        .map(x => (x.tm != null ? Object.assign({}, x, { have: have.has(x.tm), where: have.has(x.tm) ? '' : tmOnWay(x.tm, S.planBoss) }) : Object.assign({}, x)));
+    }
+    return out;
+  }
+  /** Where a move the plan teaches comes from, in words. */
+  function teachHow(x) {
+    if (x.tm != null) return `${tmName(x.tm)}${x.have ? ', in your case' : x.where ? ', ' + x.where : ''}`;
+    if (x.lv != null) return hasRelearner() === false ? 'the Move Relearner, once you win his trial in Cerulean' : 'Move Relearner, in your party menu';
+    if (x.tutor) return 'a move tutor';
+    return '';
+  }
   /** Held items the plan must leave alone: an Everstone on a Pokemon you've stopped evolving. */
   function keepsItem(m) { return !!(m.noEvo && m.it && /^Everstone$/.test(E.itemName(m.it) || '')); }
   /** The held items the plan may hand out, as [id, count]: the care package so far, your bag, what your Pokemon hold. */
@@ -1409,7 +1509,9 @@
       const k = res.roster[i].key, m = live.get(k);
       if (!m) return false;
       const was = res.before[k] || {}, set = (res.setupBy || {})[k] || was, it = m.it || null;
-      return (m.nat === was.nat || m.nat === set.nat) && (it === (was.it || null) || it === (set.it || null) || it === null);
+      const mvKey = l => (l || []).slice().sort((a, b) => a - b).join('.');
+      const mvOK = !was.mv || mvKey(m.mv) === mvKey(was.mv) || (set.mv && mvKey(m.mv) === mvKey(set.mv));
+      return mvOK && (m.nat === was.nat || m.nat === set.nat) && (it === (was.it || null) || it === (set.it || null) || it === null);
     });
   }
   /** The plan for the fight you're on, if it still fits your team. */
@@ -1448,7 +1550,8 @@
   function partyMatches(res) {
     const order = planOrder(res), p = party(), set = res.setupBy || {};
     if (p.length !== order.length || p.some((m, j) => m.key !== order[j])) return false;
-    return p.every(m => { const x = set[m.key]; return !x || (m.nat === x.nat && (m.it || null) === (x.it || null)); });
+    const mvKey = l => (l || []).slice().sort((a, b) => a - b).join('.');
+    return p.every(m => { const x = set[m.key]; return !x || (m.nat === x.nat && (m.it || null) === (x.it || null) && (!x.mv || mvKey(m.mv) === mvKey(x.mv))); });
   }
   function riskBadge(r) { return verdictBadge({ verdict: r <= 1e-9 ? 'safe' : r <= 0.05 ? 'ok' : r <= 0.35 ? 'risky' : 'lose', risk: r }); }
   const listAnd = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
@@ -1473,17 +1576,24 @@
       if (x.nat === x.natFrom) nat = `<span>Nature: keep <b>${esc(D.natures[m.nat].n)}</b></span>`;
       else if (m.nat === x.nat) nat = `<span>Nature: <b>${esc(D.natures[x.nat].n)}</b> <span class="done">✓</span></span>`;
       else nat = `<span>Nature: <b>${esc(D.natures[x.nat].n)}</b> <span class="muted">(${esc(natureText(x.nat).replace(/^\S+ \((.*)\)$/, '$1'))}; now ${esc(D.natures[m.nat].n)})</span></span><button class="btn small" data-bpnat="${esc(k)}" data-v="${x.nat}">Changed it</button>`;
+      let moves = '';
+      const tch = (x.teach || []).filter(t => !(m.mv || []).includes(t.id) || (t.forget != null && (m.mv || []).includes(t.forget)));
+      if (x.mv && x.mvFrom && x.mv.join('.') !== x.mvFrom.join('.')) {
+        const done2 = (m.mv || []).slice().sort((a, b) => a - b).join('.') === x.mv.slice().sort((a, b) => a - b).join('.');
+        moves = done2 ? `<span>Moves: ${x.mv.map(id => esc((E.mv(id) || {}).f || '?')).join(', ')} <span class="done">✓</span></span>`
+          : `<span>${tch.map(t => `Teach <b>${esc(E.mv(t.id).f)}</b> <span class="muted">(${esc(teachHow(t))})</span>${t.forget != null ? ` replacing <b>${esc((E.mv(t.forget) || {}).f || '?')}</b>${ADV.deadMove(t.forget) ? ' <span class="muted">(does nothing)</span>' : ''}` : ''}`).join('<br>')}</span><button class="btn small" data-bpmv="${esc(k)}">Taught it</button>`;
+      }
       const tags = (isLead ? `<span class="tag lead">${res.doubles ? 'Leads' : 'Lead'}</span>` : f.length ? '' : '<span class="tag">Reserve</span>')
         + (m.box === 'party' ? '' : '<span class="tag">in your box</span>') + (m.lv < cap ? `<span class="tag warn">under the cap (${cap})</span>` : '');
       return `<li class="lu-row${isLead ? ' lead' : ''}" data-lu="${esc(k)}"><span class="lu-n" aria-hidden="true">${j + 1}</span>${icon(m.s)}<div class="lu-body">
         <div class="lu-top"><b>${esc(monName(m))}</b><span class="small muted">Lv ${m.lv}</span>${tags}</div>
-        <div class="small">${job}</div><div class="lu-line small">${item}</div><div class="lu-line small">${nat}</div></div></li>`;
+        <div class="small">${job}</div>${moves ? `<div class="lu-line small">${moves}</div>` : ''}<div class="lu-line small">${item}</div><div class="lu-line small">${nat}</div></div></li>`;
     }).join('');
     const done = partyMatches(res);
     return `<div class="card lineup-card"><div class="lbl">Bring ${order.length === 6 ? 'these six' : 'these'}, in this order</div><ol class="lu">${rows}</ol>
       ${done ? '<p class="small" style="margin:0"><span class="done">✓</span> Your party is set up like this.</p>' : '<div class="row"><button class="btn primary" id="bp-setup">Set up my party like this</button></div>'}
       <p class="note" style="margin:0">${res.doubles ? 'Your first two lead.' : 'The lead goes first in your party.'} After a faint you pick who comes in: this is the order of the most likely battle, and the Battle step re-plans every turn if it goes another way.${done ? '' : ' The button sets this up here in the Coach (the rest go to your box); do the same in the game.'}</p>
-      <p class="note" style="margin:0">Natures change only where it matters for this fight (Radical Red's Nature Change service is free). Items come from what you have${S.run.care ? ', care package so far included' : ''}: tick yours under Menu → Pokémon → Bag.</p></div>`;
+      <p class="note" style="margin:0">Moves change only where it helps this fight, and a move that does nothing (Splash) always goes: old moves come back free from the Move Relearner, and TMs are reusable. Natures change only where it matters (Radical Red's Nature Change service is free). Items come from what you have${S.run.care ? ', care package so far included' : ''}: tick yours under Menu → Pokémon → Bag.</p></div>`;
   }
   function battlePlanHTML(key, bare) {
     const stored = S.plans[key];
@@ -1491,8 +1601,8 @@
     const running = S.planning && S.planning.key === key;
     let h = `<section class="section" id="bp">${bare ? '' : '<div class="head"><h2>Battle plan</h2><span class="muted small">Simulated with your Pokémon</span></div>'}`;
     if (!res) {
-      h += `<div class="card">${stored ? '<p class="small" style="margin:0"><b>A nature or held item changed since this plan.</b> Plan again to check the fight with them.</p>' : ''}
-        <p class="small" style="margin:0">The Coach picks your six from your party and box and the order to send them in, then the held item and nature for each from what you have. It plays the fight hundreds of times against the boss's exact team and AI, and writes the turn-by-turn plan: what to click, when to switch, and any sacrifice the plan needs. Takes about 10–40 seconds on a phone.</p>
+      h += `<div class="card">${stored ? '<p class="small" style="margin:0"><b>A move, nature or held item changed since this plan.</b> Plan again to check the fight with them.</p>' : ''}
+        <p class="small" style="margin:0">The Coach picks your six from your party and box and the order to send them in, then the moves, held item and nature for each from what you have (old moves from the Move Relearner, your TMs and the ones on your way). It plays the fight hundreds of times against the boss's exact team and AI, and writes the turn-by-turn plan: what to click, when to switch, and any sacrifice the plan needs. Takes about 10–40 seconds on a phone.</p>
         ${running ? `<div class="progress"><span style="width:${Math.round(100 * S.planning.frac)}%"></span></div><div class="note" id="bp-status">${esc(S.planning.text || 'Starting…')}</div>` : '<div class="row"><button class="btn primary" id="bp-go">Plan this fight</button></div>'}</div></section>`;
       return h;
     }
@@ -1506,7 +1616,7 @@
         <div><span class="big">${Math.round(100 * o.pWin)}%</span><span class="lbl">win</span></div>
         <div><span class="big">${o.expLosses.toFixed(1)}</span><span class="lbl">Pokémon lost on average</span></div></div>
       <p class="small" style="margin:0">${esc(verdict)}</p>
-      ${b0 ? `<p class="small" style="margin:0">That's with the held items and natures below. As they are now: ${Math.round(100 * b0.pNoLoss)}% win with no losses, ${Math.round(100 * b0.pWin)}% win.</p>` : ''}
+      ${b0 ? `<p class="small" style="margin:0">That's with the moves, held items and natures below. As they are now: ${Math.round(100 * b0.pNoLoss)}% win with no losses, ${Math.round(100 * b0.pWin)}% win.</p>` : ''}
       <p class="note" style="margin:0">From ${o.runs} simulated battles against the boss AI ported from Radical Red's engine: the same move scores, fighting styles, targeting and switching rules.</p>
       <div class="row"><button class="btn small" id="bp-redo">Plan again</button></div></div>`;
     h += lineupHTML(res);
@@ -1529,7 +1639,7 @@
   let planWorker = null, workerBroken = false, workerSeq = 0;
   function planInBackground(specs, team, opts) {
     const { onProgress, ...rest } = opts || {};
-    const onPage = () => SIM.planFight(specs, team, Object.assign({}, opts, { setup: opts && opts.pool ? six => ADV.planSetup(six, team, opts.pool) : null }));
+    const onPage = () => SIM.planFight(specs, team, Object.assign({}, opts, { setup: opts && (opts.pool || opts.moves) ? six => ADV.planSetup(six, team, opts.pool || [], { moves: opts.moves || null, doubles: !!opts.doubles }) : null }));
     if (workerBroken || typeof Worker === 'undefined') return onPage();
     return new Promise(resolve => {
       try { if (!planWorker) planWorker = new Worker('worker.js'); } catch (e) { workerBroken = true; resolve(onPage()); return; }
@@ -1562,6 +1672,10 @@
       const m = S.roster.find(x => x.key === b.dataset.bpnat); if (!m) return;
       m.nat = +b.dataset.v; flash(`${monShort(m)} is now ${D.natures[m.nat].n}.`); render(); await store.saveMon(m);
     });
+    main.querySelectorAll('[data-bpmv]').forEach(b => b.onclick = async () => {
+      const m = S.roster.find(x => x.key === b.dataset.bpmv), x = (res.setupBy || {})[b.dataset.bpmv]; if (!m || !x || !x.mv) return;
+      m.mv = x.mv.slice(); flash(`${monShort(m)} now knows ${m.mv.map(id => E.mv(id).f).join(', ')}.`); render(); await store.saveMon(m);
+    });
     const su = $('#bp-setup'); if (su) su.onclick = () => applyPlanSetup(res);
   }
   /** One of the plan's six gets its item (or takes its item off); whoever the item came from gives it up. */
@@ -1585,7 +1699,7 @@
     const first = Math.min(0, ...S.roster.map(x => x.ord || 0)) - order.length - 1;
     order.forEach((k, j) => {
       const m = find(k); if (!m) return;
-      const x = set[k]; if (x) { m.nat = x.nat; m.it = x.it || null; }
+      const x = set[k]; if (x) { m.nat = x.nat; m.it = x.it || null; if (x.mv && x.mv.length) m.mv = x.mv.slice(); }
       m.box = 'party'; m.ord = first + j; touched.add(m);
     });
     for (const m of alive()) if (m.box === 'party' && !order.includes(m.key)) { m.box = 'box'; touched.add(m); }
@@ -1605,7 +1719,7 @@
     const doubles = !!D.bosses[S.planBoss].dbl;
     if (res && res.lineup) {
       const set = res.setupBy || {};
-      const six = res.lineup.map(i => { const k = res.roster[i].key, sp = specs.find(x => x.key === k), x = set[k]; return sp && x ? Object.assign({}, sp, { nat: x.nat, it: x.it || null }) : sp; });
+      const six = res.lineup.map(i => { const k = res.roster[i].key, sp = specs.find(x => x.key === k), x = set[k]; return sp && x ? Object.assign({}, sp, { nat: x.nat, it: x.it || null }, x.mv && x.mv.length ? { mv: x.mv.slice() } : {}) : sp; });
       return { key: 'plan:' + key, res, team, doubles, planned: true, specs: six.filter(Boolean),
         lead: doubles ? [].concat(res.lead).map(l => res.lineup.indexOf(l)) : res.lineup.indexOf(res.lead) };
     }
@@ -1721,13 +1835,13 @@
     S.planning = { key, frac: 0, text: 'Starting…' };
     render();
     try {
-      const res = await planInBackground(specs, team, { doubles: !!D.bosses[S.planBoss].dbl, pool: setupPool(), onProgress: (frac, text) => {
+      const res = await planInBackground(specs, team, { doubles: !!D.bosses[S.planBoss].dbl, pool: setupPool(), moves: movePools(roster), onProgress: (frac, text) => {
         S.planning.frac = frac; S.planning.text = text;
         const bar = document.querySelector('#bp .progress span'); if (bar) bar.style.width = Math.round(100 * frac) + '%';
         const st = $('#bp-status'); if (st) st.textContent = text;
       } });
       const before = {}, setupBy = {};
-      for (const r of roster) before[r.key] = { nat: r.nat, it: r.it || null };
+      for (const r of roster) before[r.key] = { nat: r.nat, it: r.it || null, mv: (r.mv || []).slice() };
       for (const x of res.setup || []) setupBy[x.key] = x;
       Object.assign(res, { roster, before, setupBy });
       Object.assign(res, setupSources(res));
@@ -1742,15 +1856,16 @@
   }
   function movesetSection(P) {
     const p = party(); if (!p.length) return '';
-    return `<details class="more"><summary>Moveset ideas for this fight</summary><div class="section" style="margin-top:8px">${p.map(m => {
-      const now = E.suggestMoves(specOf(m), S.planBoss, P.top, false);
-      const tm = E.suggestMoves(specOf(m), S.planBoss, P.top, true);
-      const list = sug => sug.picked.length ? sug.picked.map(x => moveChip(x.id, x.how)).join('') : '<span class="muted small">No damaging moves found.</span>';
-      const tmOnly = tm.picked.filter(x => /^[TH]M/.test(x.how));
+    const pools = movePools(p), dbl = !!D.bosses[S.planBoss].dbl;
+    const label = x => (x.tm != null ? teachHow(x) : x.lv != null ? `${x.how}, Move Relearner` : x.tutor ? 'Move Tutor' : x.how);
+    return `<details class="more"><summary>Best moves for this fight</summary><div class="section" style="margin-top:8px">${p.map(m => {
+      const known = (m.mv || []).filter(id => E.mv(id));
+      const set = ADV.fourFor(specOf(m), P.team, pools[m.key] || [], known, dbl);
+      const add = set.filter(x => !known.includes(x.id)), drop = known.filter(id => !set.some(x => x.id === id));
       return `<div class="card"><div class="mon-head"><span class="mon-name">${esc(monName(m))}</span><span class="lv">Lv ${m.lv}</span></div>
-        <div class="lbl">Best from level-up moves (Move Relearner)</div><div class="moves">${list(now)}</div>
-        ${tmOnly.length ? `<div class="lbl">If you have the TM</div><div class="moves">${tmOnly.map(x => { const t = /^TM(\d+)/.test(x.how) ? +x.how.slice(2) - 1 : /^HM(\d+)/.test(x.how) ? 119 + +x.how.slice(2) : null; return moveChip(x.id, x.how + (t != null && tmWhere(t, 2) ? ' · ' + tmWhere(t, 2) : '')); }).join('')}</div>` : ''}</div>`;
-    }).join('')}<p class="note">Picked to cover the most of this boss team with guaranteed damage, accuracy included.${modeNow() === 'hardcore' ? ' Hardcore-banned moves are left out.' : ''}</p></div></details>`;
+        <div class="moves">${set.length ? set.map(x => moveChip(x.id, known.includes(x.id) ? 'knows it' : label(x))).join('') : '<span class="muted small">No damaging moves found.</span>'}</div>
+        ${add.length ? `<div class="small">${add.map((x, j) => `Teach <b>${esc(E.mv(x.id).f)}</b> <span class="muted">(${esc(label(x))})</span>${drop[j] != null ? ` replacing <b>${esc(E.mv(drop[j]).f)}</b>${ADV.deadMove(drop[j], dbl) ? ' <span class="muted">(does nothing)</span>' : ''}` : ''}`).join('<br>')}</div>` : '<div class="small muted">Its moves are already the best four for this fight.</div>'}</div>`;
+    }).join('')}<p class="note">Its best four against this team from what it knows, its old level-up moves (Move Relearner), the TMs you'll have by this fight (yours are reusable) ${S.run.tutors ? 'and move tutors' : ''}: coverage first, then status and stat moves where they turn a matchup.${modeNow() === 'hardcore' ? ' Hardcore-banned moves are left out.' : ''} The battle plan above makes the same kind of choice for the six it brings, checked in simulated battles.</p></div></details>`;
   }
   function claudeSection() {
     return `<section class="section" id="claude-sec" hidden><div class="head"><h2>Game plan from Claude</h2></div>
@@ -3077,7 +3192,7 @@
       for (const bi of majors) {
         const b = D.bosses[bi], lv = Math.max(m.lv, b.cap);
         const as = o.stay && m.noEvo ? m.s : evolvedBy(o.to, lv), spA = E.sp(as);
-        const f = ADV.fightScore(specOf(Object.assign({}, m, { s: as, lv, ab: spA.a[slot >= 0 ? slot : 0] || spA.a[0] })), bi, S.run.tms || []);
+        const f = ADV.fightScore(specOf(Object.assign({}, m, { s: as, lv, ab: spA.a[slot >= 0 ? slot : 0] || spA.a[0] })), bi, tmsByFight(bi));
         const base = teamAnswers(bi, m.key);
         f.per.forEach((x, k) => {
           const v = VSV[x.verdict] - x.risk, have = base[k] ? base[k].best : 0;
@@ -3201,11 +3316,12 @@
         const KIND = { g: 'gift', s: 'one-time encounter', e: 'egg' };
         if (gifts.length) body += `<div class="lbl">Gifts and one-time encounters</div><div class="enc">${gifts.slice(0, 20).map(([k, sid, lv]) => `<div class="enc-row">${icon(sid)}<div><div class="nm">${esc(E.sp(sid).n)} ${typesHTML(E.sp(sid).t)}</div><div class="meta">${KIND[k] || k}${lv ? ' · Lv ' + lv : ''}</div></div>
             <button class="btn small" data-gift="${sid}" data-lv="${lv || 5}" data-area="${esc(a.n)}">Add</button></div>`).join('')}</div>`;
-        const owned = new Set(S.run.tms || []);
-        const tmsHere = [...new Set(fd.i.map(([id]) => tmOfItem(id)).filter(t => t != null))];
+        const owned = new Set(tmsHave());
+        const tmsHere = [...new Set(fd.i.map(([id]) => tmOfItem(id)).concat((fd.sh || []).flat().map(id => tmOfItem(id))).filter(t => t != null))];
         const notable = [...new Set(fd.i.filter(([id]) => tmOfItem(id) == null && NOTABLE_ITEM.test(E.itemName(id) || '')).map(([id]) => E.itemName(id)))];
         const rest = fd.i.filter(([id]) => tmOfItem(id) == null && !NOTABLE_ITEM.test(E.itemName(id) || ''));
         if (tmsHere.length || notable.length || rest.length) body += `<div class="lbl">Items here</div><div class="chips">${tmsHere.map(t => `<button class="chipbtn" data-tmown="${t}" aria-pressed="${owned.has(t)}" title="Tap when you have it">${tmName(t)} ${esc(E.mv(D.tms[t]) ? E.mv(D.tms[t]).f : '')}</button>`).join('')}${notable.map(n => `<span class="tag">${esc(n)}</span>`).join(' ')}</div>
+          ${tmsHere.length && party().length ? `<div class="small tm-wants" data-tmwants="${esc(tmsHere.join(','))}">${tmWantsLine(tmsHere)}</div>` : ''}
           ${rest.length ? `<details><summary class="small muted">${rest.length} other item${rest.length > 1 ? 's' : ''}</summary><div class="small muted">${[...new Set(rest.map(([id]) => E.itemName(id)))].map(esc).join(', ')}</div></details>` : ''}
           ${tmsHere.length ? '<div class="note">Tap a TM once you have it: it goes into your TM case and move advice starts using it.</div>' : ''}`;
         const shopTMs = [...new Set(fd.sh.flat().map(id => tmOfItem(id)).filter(t => t != null))];
@@ -3265,9 +3381,8 @@
     main.querySelectorAll('[data-best]').forEach(b => b.onclick = () => bestCatch(D.areas.find(a => a.n === b.dataset.best)));
     main.querySelectorAll('[data-gift]').forEach(b => b.onclick = () => openEditor(null, { s: +b.dataset.gift, lv: +b.dataset.lv, met: `${b.dataset.area} (gift)`, onSave: m => celebrateCatch(m.s, 'gift') }));
     main.querySelectorAll('[data-tmown]').forEach(b => b.onclick = () => {
-      const t = +b.dataset.tmown; const set = new Set(S.run.tms || []);
-      if (set.has(t)) set.delete(t); else set.add(t);
-      S.run.tms = [...set].sort((x, y) => x - y); b.setAttribute('aria-pressed', set.has(t));
+      const t = +b.dataset.tmown, on = !tmsHave().includes(t);
+      setTM(t, on); b.setAttribute('aria-pressed', on);
       store.saveRun();
     });
   }
@@ -3306,12 +3421,12 @@
   const CANDS = new Map();
   function candidateValue(sid, bi) {
     const b = D.bosses[bi];
-    const key = sid + '|' + bi + '|' + (S.run.tms || []).length;
+    const key = sid + '|' + bi + '|' + tmsByFight(bi).join(',');
     let f = CANDS.get(key);
     if (!f) {
       const as = evolvedBy(sid, b.cap), sp = E.sp(as);
       const spec = { key: 'cand', s: as, lv: b.cap, nat: 0, ab: E.hardcoreAbility(sp.a[0], as), it: null, mv: [] };
-      f = Object.assign({ as }, ADV.fightScore(spec, bi, S.run.tms || []));
+      f = Object.assign({ as }, ADV.fightScore(spec, bi, tmsByFight(bi)));
       if (CANDS.size > 600) CANDS.clear();
       CANDS.set(key, f);
     }
@@ -3429,9 +3544,45 @@
     return `<b>${TIME_TEXT[C.time]}: catch now${how}.</b> Hoping for ${esc(h.join(' or '))}.${small}`;
   }
   const CATCH = new Map();
-  function catchKey(a) { return a.n + '|' + JSON.stringify([modeNow(), alive().map(m => [m.s, m.lv, m.mv]), S.run.beaten, Object.keys(S.run.enc || {}), (S.run.tms || []).length, S.run.dupes !== false]); }
+  function catchKey(a) { return a.n + '|' + JSON.stringify([modeNow(), alive().map(m => [m.s, m.lv, m.mv]), S.run.beaten, Object.keys(S.run.enc || {}), tmsHave().length, S.run.dupes !== false]); }
   function catchFor(a) { const k = catchKey(a); if (!CATCH.has(k)) { if (CATCH.size > 200) CATCH.clear(); CATCH.set(k, catchAdvice(a)); } return CATCH.get(k); }
   /** Fill in the verdicts on the page, one route at a time, so it stays responsive. */
+  // ---------------- TMs worth picking up: the ones your party's best moves use ----------------
+  let WANTS = { key: '', map: null, busy: false };
+  const wantsKey = () => JSON.stringify([modeNow(), nextBoss(), party().map(m => [m.s, m.lv, m.mv, m.nat, m.ab, !!m.noEvo]), S.run.tutors]);
+  /** For each of your party: the TMs in its best four for the next big fights and later in the run (any TM, had or not).
+   *  Map(TM index -> [{ key, name, boss }]). */
+  function tmWants() {
+    const key = wantsKey();
+    if (WANTS.key === key && WANTS.map) return WANTS.map;
+    const all = D.tms.map((_, i) => i), from = nextBoss(), out = new Map();
+    for (const m of party()) {
+      const spec = specOf(m);
+      const mp = ADV.movePlan(spec, from, all, 2), rm = ADV.runMoves(spec, from, () => all, 2);
+      for (const st of mp.steps.concat(rm.snaps)) for (const x of st.set) if (x.tm != null) {
+        const l = out.get(x.tm) || [];
+        if (!l.some(y => y.key === m.key)) l.push({ key: m.key, name: monShort(m), boss: D.bosses[st.boss].n });
+        out.set(x.tm, l);
+      }
+    }
+    WANTS = { key, map: out, busy: false };
+    return out;
+  }
+  /** "Worth picking up: TM77 Thunder Punch (Gyarados for Misty)", or a placeholder filled in after the page shows. */
+  function tmWantsLine(list) {
+    if (WANTS.key !== wantsKey() || !WANTS.map) { setTimeout(fillWants, 30); return '<span class="muted">Checking which of these TMs your team would use…</span>'; }
+    const have = new Set(tmsHave());
+    const rows = list.filter(t => WANTS.map.has(t)).map(t => `<b>${tmName(t)} ${esc((E.mv(D.tms[t]) || {}).f || '')}</b>${have.has(t) ? ' (you have it)' : ''}: ${WANTS.map.get(t).slice(0, 3).map(w => `${esc(w.name)} for ${esc(w.boss)}`).join(', ')}`);
+    return rows.length ? `Worth picking up: ${rows.join('; ')}.` : '<span class="muted">None of these TMs would make your party\'s best moves for the fights ahead.</span>';
+  }
+  function fillWants() {
+    if (WANTS.busy || !main.querySelector('[data-tmwants]')) return;
+    WANTS.busy = true;
+    setTimeout(() => {
+      try { tmWants(); } catch (e) { WANTS = { key: wantsKey(), map: new Map(), busy: false }; }
+      main.querySelectorAll('[data-tmwants]').forEach(el => { el.innerHTML = tmWantsLine(el.dataset.tmwants.split(',').map(Number)); });
+    }, 20);
+  }
   function fillCatch() {
     const el = main.querySelector('[data-adv][data-pending="1"]');
     if (!el) return;
@@ -3489,7 +3640,7 @@
     const k = stepOfFight(bi);
     if (k < 0) return null;
     const src = FLOW.sourcesBefore(k, S.run);
-    const jk = [modeNow(), bi, (S.run.tms || []).join(','), [...src.items].sort((a, b) => a - b).join(',')].join('|');
+    const jk = [modeNow(), bi, tmsByFight(bi).join(','), [...src.items].sort((a, b) => a - b).join(',')].join('|');
     let job = PREPV.get(jk);
     if (!job) { job = { vals: new Map(), running: false, wait: [] }; PREPV.set(jk, job); if (PREPV.size > 8) PREPV.delete(PREPV.keys().next().value); }
     return { bi, src, job, todo: [...src.species.keys()].filter(sid => !job.vals.has(sid)) };
@@ -3501,7 +3652,7 @@
     if (done) P.job.wait.push(done);
     if (P.job.running) return;
     P.job.running = true;
-    const total = P.src.species.size, opts = { items: P.src.items, tms: S.run.tms || [] };
+    const total = P.src.species.size, opts = { items: P.src.items, tms: tmsByFight(bi) };
     const slice = () => {
       const t = performance.now();
       while (P.todo.length && performance.now() - t < 35) {
@@ -3566,7 +3717,7 @@
     const team = E.bossTeam(bi, b.cap);
     const vers = g && g.members.length > 1 ? `<div class="chips" role="group" aria-label="Which team">${g.members.map(i => `<button class="chipbtn" data-prepver="${i}" data-g="${g.first}" aria-pressed="${i === bi}">${esc(variantLabel(g, i))} (${E.bossTeam(i, D.bosses[i].cap).length})</button>`).join('')}</div>` : '';
     const wx = b.wx ? { Rain: ', in the rain', Sun: ', in harsh sun', Sand: ', in the sandstorm' }[b.wx] || '' : '';
-    const intro = `<p class="small" style="margin:0">Everything you can still get before ${esc(b.n)} (wild Pokémon on the routes before ${esc(b.n)} and those you can reach early, gifts and eggs), ranked by what each would add to ${alive().length ? 'your team' : 'a team'} here: one on one against each of ${esc(b.n)}’s Pokémon at the level cap (Lv ${b.cap})${wx}, evolved as far as it gets by then, with its own level-up moves${(S.run.tms || []).length ? ' and your TMs' : ''}.</p>`;
+    const intro = `<p class="small" style="margin:0">Everything you can still get before ${esc(b.n)} (wild Pokémon on the routes before ${esc(b.n)} and those you can reach early, gifts and eggs), ranked by what each would add to ${alive().length ? 'your team' : 'a team'} here: one on one against each of ${esc(b.n)}’s Pokémon at the level cap (Lv ${b.cap})${wx}, evolved as far as it gets by then, with its own level-up moves${tmsByFight(bi).length ? ' and the TMs you can have by then' : ''}.</p>`;
     if (!R) return vers + intro + `<p class="note" data-prep-progress="${bi}" style="margin:0">Scoring every Pokémon you can get…</p>`;
     const shown = S.prepAll ? R.rows : R.rows.slice(0, 12);
     const tagOn = S.run.prep === (g ? g.first : bi);
@@ -4465,7 +4616,10 @@
         // anything else still marked as in the party goes to the box, so the party matches the game
         for (const r of S.roster) if (r.box === 'party' && !changed.includes(r)) r.box = 'box';
         if ($('#im-bag') && $('#im-bag').checked && p.bag) {
-          S.run.tms = [...new Set((S.run.tms || []).concat(p.bag.map(x => tmOfItem(x.id)).filter(t => t != null)))].sort((x, y) => x - y);
+          const inCase = new Set(p.bag.map(x => tmOfItem(x.id)).filter(t => t != null));
+          S.run.tms = [...new Set((S.run.tms || []).concat([...inCase]))].sort((x, y) => x - y);
+          // the save's TM case is the truth: TMs the Coach thought you'd picked up but your case doesn't have, you missed
+          if (inCase.size) S.run.tmNo = [...tmsAuto()].filter(t => !inCase.has(t)).concat(S.run.tmNo || []).filter((t, k, a) => a.indexOf(t) === k).sort((x, y) => x - y);
           S.run.bag = [...new Set((S.run.bag || []).concat(p.bag.filter(x => tmOfItem(x.id) == null && (D.items[x.id] || {}).c).map(x => x.id)))];
         }
         if ($('#im-badges').checked) for (const k of p.badges) { const b = D.bosses.find(x => x.ms === BADGES[k]); if (b && !S.run.beaten.includes(b.i)) S.run.beaten.push(b.i); }

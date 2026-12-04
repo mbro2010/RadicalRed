@@ -551,6 +551,24 @@
     const m = missing(reqsOf(t, needs), w);
     return !!m && !m.some(isMs);
   }
+  /** The TMs you can have before a step of the run (Radical Red's TMs are reusable: once you have one, any of your
+   *  Pokemon can learn it). Map(TM index -> { after, map, area, how: 'found' | 'hidden' | 'gift' | 'shop', via }), the
+   *  earliest way on your path (via null), else one an optional fight you can reach opens (via: its trainer id). */
+  function tmsBefore(uptoStep, run) {
+    const out = new Map();
+    if (!WORLD || !WORLD.tms) return out;
+    const won = wonBy(uptoStep, run || {});
+    for (const [t, list] of Object.entries(WORLD.tms)) {
+      for (const [after, map, how, area] of list) {
+        const m = after === 'start' ? [] : missing(reqsOf(after, (WORLD.mapNeed || {})[map]), won);
+        if (!m || m.some(isMs)) continue;
+        const via = m.length ? m[m.length - 1] : null;
+        const cur = out.get(+t);
+        if (!cur || (cur.via != null && via == null) || (cur.how === 'shop' && how !== 'shop' && (via == null) === (cur.via == null))) out.set(+t, { after, map, area: area || null, how, via });
+      }
+    }
+    return out;
+  }
   /** Every Pokémon you can get before a step of the run, and where: wild ones in the areas on the path before it and in
    *  those that open earlier (grass, caves and Rock Smash; fishing once that rod is in reach; surfing only after the Soul
    *  Badge), and the gifts and eggs the world data reaches by then (tools/world_logic.py). An area's chance for a species
@@ -613,6 +631,6 @@
   }
 
   return { steps, chapters, groups, champ, PLACES, postAreas, variantsOf, groupOf: i => groupOf.get(i) || null, isWild, waterOnly, needOf, placeOf: n => place.get(n) || null,
-    chapterTitle, chosenFight, progress, stillOpen, RIVAL_POS, WORLD, openEarly, areaOpensAfter, mapOpens, sideList, stepAfter, sourcesBefore, gateOpen,
+    chapterTitle, chosenFight, progress, stillOpen, RIVAL_POS, WORLD, openEarly, areaOpensAfter, mapOpens, sideList, stepAfter, sourcesBefore, tmsBefore, gateOpen,
     route, options, suggest, withSuggestion, postpone, wonEarly, storyOrder, neededFor, moveBefore, anchorAt, topLevelAt, missingFight, missingArea, missingMap, wonBy, groupOfTrainer: t => groupOfTrainer.get(t) || null };
 });

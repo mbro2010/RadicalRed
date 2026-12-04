@@ -30,8 +30,9 @@ def header(g, n):
     return u32(u32(MAP_GROUPS + 4 * g) - G + 4 * n) - G
 
 
-def walk(start, found, depth=0, seen=None, vars_=None):
-    """Follow a script, collecting gifts, statics, eggs, item finds and shops."""
+def walk(start, found, depth=0, seen=None, vars_=None, tr=None):
+    """Follow a script, collecting gifts, statics, eggs, item finds and shops. tr: the trainer whose win led here (a
+    leader's TM after the battle)."""
     seen = seen if seen is not None else set()
     vars_ = vars_ if vars_ is not None else {}
     o = start
@@ -44,7 +45,7 @@ def walk(start, found, depth=0, seen=None, vars_=None):
         if op == 0x5C:                                  # trainerbattle: follow the script that runs after the win (gym TMs)
             cont = {1: 14, 2: 14, 6: 18, 8: 18}.get(rom[o + 1])
             if cont and depth < 6 and isptr(u32(o + cont)):
-                walk(u32(o + cont) - G, found, depth + 1, seen, dict(vars_))
+                walk(u32(o + cont) - G, found, depth + 1, seen, dict(vars_), u16(o + 2))
             o += 2 + BATTLE_LEN.get(rom[o + 1], 12)
             continue
         if op not in L:
@@ -54,11 +55,11 @@ def walk(start, found, depth=0, seen=None, vars_=None):
         elif op == 0x09 and rom[o + 1] in (0, 1):       # callstd: obtain (0) or find (1) the item in 0x8000
             it, qty = vars_.get(0x8000), vars_.get(0x8001, 1)
             if it and str(it) in items:
-                found.append({'kind': 'item', 'item': it, 'qty': qty if qty and qty < 100 else 1, 'how': 'found' if rom[o + 1] == 1 else 'given'})
+                found.append({'kind': 'item', 'item': it, 'qty': qty if qty and qty < 100 else 1, 'how': 'found' if rom[o + 1] == 1 else 'given', 'tr': tr})
         elif op == 0x44:                                # additem
             it = val(u16(o + 1))
             if it and str(it) in items:
-                found.append({'kind': 'item', 'item': it, 'qty': max(1, min(99, val(u16(o + 3)) or 1)), 'how': 'given'})
+                found.append({'kind': 'item', 'item': it, 'qty': max(1, min(99, val(u16(o + 3)) or 1)), 'how': 'given', 'tr': tr})
         elif op == 0x79:                                # givemon species, level, item
             s, lv = val(u16(o + 1)), rom[o + 3]
             if s in species and 0 < lv <= 100:
@@ -79,11 +80,11 @@ def walk(start, found, depth=0, seen=None, vars_=None):
                     lst.append(u16(q)); q += 2
                 found.append({'kind': 'shop', 'items': [i for i in lst if str(i) in items]})
         if op in (0x04, 0x05) and depth < 6 and isptr(u32(o + 1)):
-            walk(u32(o + 1) - G, found, depth + 1, seen, dict(vars_))
+            walk(u32(o + 1) - G, found, depth + 1, seen, dict(vars_), tr)
             if op == 0x05:
                 return
         if op in (0x06, 0x07) and depth < 6 and isptr(u32(o + 2)):
-            walk(u32(o + 2) - G, found, depth + 1, seen, dict(vars_))
+            walk(u32(o + 2) - G, found, depth + 1, seen, dict(vars_), tr)
         if op in (0x02, 0x03, 0x08):
             return
         o += 1 + L[op]
@@ -125,6 +126,7 @@ for mp in maps:
             elif kind < 5 and isptr(data):
                 scan(data)
     for f in found:
+        f['map'] = f"{mp['group']}.{mp['num']}"
         raw.append((name, f))
 
 vendor_area = {}
@@ -142,6 +144,29 @@ for name, f in raw:
     if f['kind'] == 'item' and f['how'] == 'given':
         vendor.setdefault(f['origin'], set()).add(f['item'])
 VENDORS = {o for o, its in vendor.items() if len(its) >= 6}
+# where each TM and HM comes from, map by map, for when it can first be had (tools/build_app_data.js times these with
+# the world walk): picked up ('found', 'hidden'), handed over ('given', with the trainer whose win gives it), or sold
+tm_sources = {}
+def is_tm(i):
+    return (items.get(str(i)) or '').startswith(('TM', 'HM'))
+for name, f in raw:
+    if len(origin_areas[f['origin']]) >= SHARED:
+        continue
+    if f['kind'] == 'item' and is_tm(f['item']):
+        how = 'shop' if f['origin'] in VENDORS else f['how']
+        e = {'map': f['map'], 'how': how}
+        if f.get('tr') is not None and how == 'given':
+            e['tr'] = f['tr']
+        lst = tm_sources.setdefault(str(f['item']), [])
+        if e not in lst:
+            lst.append(e)
+    elif f['kind'] == 'shop':
+        for i in f['items']:
+            if is_tm(i):
+                e = {'map': f['map'], 'how': 'shop'}
+                lst = tm_sources.setdefault(str(i), [])
+                if e not in lst:
+                    lst.append(e)
 for name, f in list(raw):
     if f['origin'] in VENDORS and f['kind'] == 'item' and f['how'] == 'given':
         raw.remove((name, f))
@@ -182,6 +207,8 @@ for a in areas.values():
 areas = {k: v for k, v in areas.items() if v['items'] or v['gifts'] or v['shops']}
 with open(os.path.join(OUT, 'finds.json'), 'w') as fh:
     json.dump({'areas': areas, 'mart': sorted(mart)}, fh, indent=0)
+with open(os.path.join(OUT, 'tm_sources.json'), 'w') as fh:
+    json.dump(tm_sources, fh, indent=0, sort_keys=True)
 n_items = sum(len(a['items']) for a in areas.values())
 n_gifts = sum(len(a['gifts']) for a in areas.values())
 tms = sum(1 for a in areas.values() for i in a['items'] if (items.get(str(i[0])) or '').startswith(('TM', 'HM')))

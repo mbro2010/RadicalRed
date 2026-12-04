@@ -331,6 +331,7 @@ for (const [id, name] of Object.entries(items)) {
   if (m) tmIndexOfItem[id] = m[1] === 'TM' ? +m[2] - 1 : 119 + +m[2];
 }
 const outFinds = {}, tmWhere = {};
+const tmSources = fs.existsSync(path.join(D, 'tm_sources.json')) ? read('tm_sources.json') : {};
 const addTM = (id, area, how) => { const t = tmIndexOfItem[id]; if (t == null) return; const list = tmWhere[t] = tmWhere[t] || []; if (!list.some(x => x[0] === area)) list.push([area, how]); };
 for (const [area, a] of Object.entries(finds.areas)) {
   outFinds[area] = {
@@ -405,12 +406,31 @@ function worldFor(mode) {
     }
     if (ways.length && w.needs) spots[a.n] = ways.sort((x, y) => rank.get(x[0]) - rank.get(y[0]));
   }
+  // when each TM can first be had, every way: [the fight after which, its map, how]. The walk's own pickups and gifts are
+  // timed exactly; tools/extract_finds.py adds what the walk didn't time: a leader's TM (after the win), what people hand
+  // over and what shops sell (once the map is reached)
+  const tms = {};
+  const addT = (t, after, map, how) => {
+    if (t == null || after == null) return;
+    const l = tms[t] = tms[t] || [];
+    if (!l.some(x => x[0] === after && x[1] === map)) l.push([after, map, how, mapName[map] || null]);
+  };
+  for (const r of w.rewards) if (r.kind === 'item' && tmIndexOfItem[r.what] != null) addT(tmIndexOfItem[r.what], r.after, r.map.join('.'), 'found');
+  for (const [id, list] of Object.entries(tmSources)) {
+    const t = tmIndexOfItem[id];
+    if (t == null) continue;
+    for (const e of list) {
+      if (e.how !== 'shop' && e.tr == null && (tms[t] || []).some(x => x[1] === e.map)) continue;   // the walk timed it
+      addT(t, e.tr != null ? e.tr : w.firstReached[e.map], e.map, e.how === 'shop' ? 'shop' : e.how === 'given' ? 'gift' : e.how);
+    }
+  }
+  for (const l of Object.values(tms)) l.sort((a, b) => (rank.has(a[0]) ? rank.get(a[0]) : 1e9) - (rank.has(b[0]) ? rank.get(b[0]) : 1e9));
   const opens = {};
   for (const st of w.steps) {
     const names = [...new Set(st.opens.map(([g, n]) => mapName[g + '.' + n]).filter(Boolean))];
     if (names.length) opens[st.after] = names;
   }
-  return { areas, maps: w.firstReached, seen: w.seenAfter, taken: w.taken, opens, ...(w.needs ? { need, mapNeed, spots } : {}),
+  return { areas, maps: w.firstReached, seen: w.seenAfter, taken: w.taken, opens, tms, ...(w.needs ? { need, mapNeed, spots } : {}),
     rewards: w.rewards.filter(r => r.kind !== 'item' || (outItems[r.what] && /HM|Ring|Rod|Bike|Pass|Ticket|Key|Scope|Flute|Card/.test(outItems[r.what].n)))
       .map(r => ({ k: r.kind, w: r.what, m: r.map.join('.'), a: r.after })) };
 }
