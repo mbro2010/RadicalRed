@@ -1045,6 +1045,27 @@ def pick_next(pending, seen):
     return met[0]
 
 
+def take(S, g, log, seen, first, methods):
+    """Win fight g (its versions) and walk again. Returns what's reached now and the maps first reached now."""
+    for t in g:
+        if t in seen:
+            beat(S, t)
+        else:
+            S.beaten.add(t)
+    if BOSSES.get(g[0], {}).get('cls') == 'Champion':
+        S.flags.add(0x82C)       # the Hall of Fame sets FLAG_SYS_GAME_CLEAR (in code, after the credits)
+    CUR[0] = g[0]
+    reached, _ = settle(S, log, seen)
+    new = sorted(mk for mk in reached if mk not in first)
+    for mk in new:
+        first[mk] = g[0]
+    note_methods(S, reached, methods, g[0])
+    return reached, new
+
+
+ON_PICK = None    # called before each fight is taken (tools/world_needs.py keeps the state there)
+
+
 def solve(order):
     """order: the run's fights, each a list of trainer ids (versions of one fight). Returns the steps taken and when
     each map was first reached. With WL_CKPT set, the work so far is saved after every fight and picked up again
@@ -1076,22 +1097,12 @@ def solve(order):
         k = pick_next(pending, seen)
         if k is None:
             break
+        if ON_PICK:
+            ON_PICK(len(steps), S, seen, first, methods, pending)
         g = pending.pop(k)
-        for t in g:
-            if t in seen:
-                beat(S, t)
-            else:
-                S.beaten.add(t)
-        if BOSSES.get(g[0], {}).get('cls') == 'Champion':
-            S.flags.add(0x82C)       # the Hall of Fame sets FLAG_SYS_GAME_CLEAR (in code, after the credits)
         before = len(log)
-        CUR[0] = g[0]
-        reached, _ = settle(S, log, seen)
+        reached, new = take(S, g, log, seen, first, methods)
         print(f'  [{len(steps)}] beat {g} -> {len(reached)} maps', file=sys.stderr, flush=True)
-        new = sorted(mk for mk in reached if mk not in first)
-        for mk in new:
-            first[mk] = g[0]
-        note_methods(S, reached, methods, g[0])
         steps.append((g[0], new, log[before:]))
         done_now += 1
         if ckpt:
@@ -1101,6 +1112,81 @@ def solve(order):
             os.replace(ckpt + '.tmp', ckpt)
     SOLVED['methods'] = methods
     return S, steps, first, pending, seen
+
+
+# ---------------- what each optional fight is needed for (WL_NEEDS=1) ----------------
+# The walk above says when each boss, map and way of meeting wild Pokemon is first reached, in one order of fights.
+# That can't tell a place behind two optional fights from one behind the last of them: Lt. Surge's gym is behind
+# Misty's Cut tree and behind Jeff on Route 6, and the walk, which beat Jeff before Misty, says only "after Misty".
+# So for every fight before the Champion that is no milestone, the walk is done again from just before it won that
+# fight, with that fight never fought, up to the Champion: whatever is then never reached needs it. Milestones come in
+# story order, so they need no such check. WL_JOBS processes share the work (default 3).
+SNAPS = {}
+
+
+def keep_snapshot(n, S, seen, first, methods, pending):
+    SNAPS[n] = (S.copy(), dict(seen), dict(first), dict(methods), [list(g) for g in pending], dict(PUZZLES_SEEN))
+
+
+def without(n, skip, stop):
+    """The walk again from before the n-th fight, never fighting `skip` (a fight's first trainer), up to `stop`."""
+    S0, seen0, first0, methods0, pending0, puzzles0 = SNAPS[n]
+    S, seen, first, methods = S0.copy(), dict(seen0), dict(first0), dict(methods0)
+    pending = [list(g) for g in pending0 if g[0] != skip]
+    PUZZLES_SEEN.clear()
+    PUZZLES_SEEN.update(puzzles0)
+    log = []
+    while pending:
+        pending = [g for g in pending if not all(t in PUZZLES_SEEN for t in g)]
+        k = pick_next(pending, seen)
+        if k is None:
+            break
+        g = pending.pop(k)
+        take(S, g, log, seen, first, methods)
+        if g[0] == stop:
+            break
+    return set(seen), set(first), set(methods)
+
+
+_FULL = {}
+
+
+def _needs_job(job):
+    n, t = job
+    import time
+    t0 = time.time()
+    seen, first, methods = without(n, t, _FULL['champ'])
+    out = (t, sorted(_FULL['bosses'] - seen - {t}), sorted(_FULL['maps'] - first), sorted(_FULL['methods'] - methods))
+    print(f'  without {t}: {len(out[1])} bosses, {len(out[2])} maps, {len(out[3])} wild spots ({time.time() - t0:.0f}s)', file=sys.stderr, flush=True)
+    return out
+
+
+def needs(steps, seen_full, first_full, methods_full):
+    """{bosses: tid -> [fights], maps: 'g.n' -> [fights], methods: 'g.n|kind' -> [fights]}: the optional fights each needs."""
+    import multiprocessing
+    taken = [t for t, _, _ in steps]
+    champ = next((t for t in taken if BOSSES.get(t, {}).get('cls') == 'Champion'), None)
+    upto = taken.index(champ) if champ in taken else len(taken)
+    pos = {t: i for i, t in enumerate(taken)}
+    early = lambda when: when == 'start' or pos.get(when, 10 ** 9) < upto
+    _FULL.update(champ=champ, bosses={b for b in seen_full if early(SEEN_AT.get(b))},
+                 maps={mk for mk, w in first_full.items() if early(w)}, methods={k for k, w in methods_full.items() if early(w)})
+    jobs = [(n, t) for n, t in enumerate(taken[:upto]) if n in SNAPS and t != 'start' and not BOSSES.get(t, {}).get('ms')]
+    only = os.environ.get('WL_NEEDS_ONLY')     # a few fights only, to look at them (comma-separated trainer ids)
+    if only:
+        jobs = [j for j in jobs if str(j[1]) in only.split(',')]
+    print(f'  {len(jobs)} optional fights to check', file=sys.stderr, flush=True)
+    with multiprocessing.get_context('fork').Pool(int(os.environ.get('WL_JOBS', '3'))) as pool:
+        res = pool.map(_needs_job, jobs, chunksize=1)
+    out = {'bosses': defaultdict(list), 'maps': defaultdict(list), 'methods': defaultdict(list)}
+    for t, bosses, maps, meths in res:
+        for b in bosses:
+            out['bosses'][str(b)].append(t)
+        for mk in maps:
+            out['maps'][f'{mk[0]}.{mk[1]}'].append(t)
+        for mk, kind in meths:
+            out['methods'][f'{mk[0]}.{mk[1]}|{kind}'].append(t)
+    return {k: dict(v) for k, v in out.items()}
 
 
 SOLVED = {}
@@ -1155,6 +1241,8 @@ def label_of(tid, BOSS):
 
 if __name__ == '__main__':
     order = json.load(open(sys.argv[4])) if len(sys.argv) > 4 else []
+    if os.environ.get('WL_NEEDS') == '1':
+        ON_PICK = keep_snapshot
     S, steps, first, pending, seen = solve(order)
     BOSS = {b['id']: b for b in APP['bosses']}
     by_step = defaultdict(list)
@@ -1190,4 +1278,10 @@ if __name__ == '__main__':
             'puzzlesMet': {str(t): [list(w[0]), w[1]] for t, w in PUZZLES_SEEN.items()},
             'neverReached': pending,
         }
+        if os.environ.get('WL_NEEDS') == '1':
+            res['needs'] = needs(steps, seen, first, SOLVED['methods'])
+        elif os.path.exists(sys.argv[5]):
+            old = json.load(open(sys.argv[5]))
+            if 'needs' in old:
+                res['needs'] = old['needs']      # kept from the last run with WL_NEEDS=1
         json.dump(res, open(sys.argv[5], 'w'), indent=0)

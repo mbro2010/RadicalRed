@@ -9,11 +9,15 @@
  * surfing come up once you'd have a rod (Radical Red hands out the Old Rod in Viridian City) or Surf. Nothing here
  * locks you in: an area can be logged from any step, and fights can be taken in another order.
  *
+ * A run can change the order (run.route): a move puts an optional fight, or an area, right before another fight. The
+ * Coach suggests such moves from the world data (what each optional fight opens, and what each place needs: tools/
+ * world_logic.py), so the path follows the order you actually play (the south of Cerulean before Bugsy and Misty).
+ *
  * Pure functions over the game data and a run's state, so the page and the tests share them. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory;
   else root.createFlow = factory;
-})(typeof self !== 'undefined' ? self : this, function createFlow(D, mode) {
+})(typeof self !== 'undefined' ? self : this, function createFlow(D, mode, routeIn) {
   'use strict';
   const ROD = 'rod', SURF = 'surf';
   // [area, the fight it comes before (trainer, level cap, which of that name at that cap), what you need there]
@@ -52,7 +56,8 @@
     if (b.route) continue;
     const g = groups[groups.length - 1];
     const last = g ? D.bosses[g.members[g.members.length - 1]] : null;
-    if (g && !LONE.test(b.n) && last.n === b.n && last.cls === b.cls && last.cap === b.cap && last.i === b.i - 1) g.members.push(b.i);
+    const same = (x, y) => (x.mi != null && y.mi != null ? x.mi === y.mi : x.cap === y.cap);   // the same point of the run
+    if (g && !LONE.test(b.n) && last.n === b.n && last.cls === b.cls && same(last, b) && last.i === b.i - 1) g.members.push(b.i);
     else groups.push({ first: b.i, members: [b.i] });
   }
   const groupOf = new Map();
@@ -129,19 +134,72 @@
     return p && p.need === SURF ? 'Needs Surf to reach' : '';
   }
 
+  // ---- the run's own order (run.route): each move puts an optional fight (by a boss of it) or an area right before
+  // another fight, after that fight's own areas; moves to one fight keep their order, and a later move of the same fight
+  // or area replaces an earlier one. Milestones stay where the story has them, and nothing crosses the Champion.
+  // [{ f: boss index, at: boss index } | { a: area name, at: boss index }] ----
+  const firstOf = i => { const g = groupOf.get(+i); return g ? g.first : null; };
+  const beyond = i => !!(champ && i > champ.first);        // the post-game
+  const movedF = new Map(), movedA = new Map();             // fight (first boss) or area -> the fight it goes before
+  for (const m of Array.isArray(routeIn) ? routeIn : []) {
+    const at = m && m.at != null ? firstOf(m.at) : null;
+    if (at == null) continue;
+    if (m.f != null) {
+      const f = firstOf(m.f), g = f != null ? groupOf.get(f) : null;
+      if (!g || f === at || g.ms || g === champ || beyond(f) !== beyond(at)) continue;
+      let a = at, loop = false;
+      for (let n = 0; movedF.has(a) && n < groups.length; n++) { a = movedF.get(a); if (a === f) { loop = true; break; } }
+      if (loop) continue;
+      movedF.delete(f); movedF.set(f, at);
+    } else if (m.a != null && place.has(m.a) && beyond(place.get(m.a).before) === beyond(at)) { movedA.delete(m.a); movedA.set(m.a, at); }
+  }
+  const route = [...movedF].map(([f, at]) => ({ f, at })).concat([...movedA].map(([a, at]) => ({ a, at })));
+  const atAnchor = new Map();
+  for (const m of Array.isArray(routeIn) ? routeIn : []) {
+    const f = m && m.f != null ? firstOf(m.f) : null;
+    const it = f != null && movedF.has(f) ? { f, at: movedF.get(f) } : m && m.a != null && movedA.has(m.a) ? { a: m.a, at: movedA.get(m.a) } : null;
+    if (!it) continue;
+    const l = atAnchor.get(it.at) || [];
+    if (!l.some(x => (it.f != null ? x.f === it.f : x.a === it.a))) l.push(it);
+    atAnchor.set(it.at, l);
+  }
+  // keep each item once, at its last move
+  for (const l of atAnchor.values()) for (let k = l.length - 1; k >= 0; k--) { const it = l[k]; if ((it.f != null ? movedF.get(it.f) : movedA.get(it.a)) !== it.at) l.splice(k, 1); }
+  for (const [at, l] of atAnchor) atAnchor.set(at, l.filter((it, k) => l.findIndex(x => (it.f != null ? x.f === it.f : x.a === it.a)) === k));
+
   // ---- the path ----
   const steps = [{ id: 'start', kind: 'start', ch: 0 }, { id: 'starter', kind: 'starter', ch: 0 }];
   let ch = 0;
+  const areasAt = first => PLACES.map(p => p[0]).filter(n => place.has(n) && place.get(n).before === first && !movedA.has(n));
+  // a fight brought forward takes what comes right before it along (Route 5 and 6 with Jeff); a fight put off leaves it
+  // where it was (Route 24 and 25, and the south you went to first, stay before Misty when Bugsy waits)
+  const storyPos = new Map(groups.map((g, k) => [g.first, k]));
+  const putOff = f => movedF.has(f) && storyPos.get(movedF.get(f)) > storyPos.get(f);
+  function emitBefore(g) {
+    const post = beyond(g.first);
+    const here = areasAt(g.first);
+    if (here.length) steps.push({ id: 'areas@' + g.first, kind: 'areas', areas: here, ch, post });
+    let run = null;      // moved areas next to each other share a step
+    for (const it of atAnchor.get(g.first) || []) {
+      if (it.a != null) {
+        if (run) run.areas.push(it.a);
+        else { run = { id: 'areas@' + g.first + ':' + it.a, kind: 'areas', areas: [it.a], ch, post, moved: true }; steps.push(run); }
+      } else { run = null; emit(groupOf.get(it.f)); }
+    }
+  }
+  function emit(g) {
+    if (!putOff(g.first)) emitBefore(g);
+    steps.push({ id: 'fight@' + g.first, kind: 'fight', g, ch, post: beyond(g.first), moved: movedF.has(g.first) });
+    if (g.ms) ch++;
+  }
   for (const g of groups) {
     if (champ && g.first > champ.first && !steps.some(s => s.kind === 'champion')) {
       steps.push({ id: 'champion', kind: 'champion', ch });
       ch++;
       if (postAreas.length) steps.push({ id: 'areas@post', kind: 'areas', areas: postAreas, ch, post: true });
     }
-    const here = PLACES.map(p => p[0]).filter(n => place.has(n) && place.get(n).before === g.first);
-    if (here.length) steps.push({ id: 'areas@' + g.first, kind: 'areas', areas: here, ch });
-    steps.push({ id: 'fight@' + g.first, kind: 'fight', g, ch, post: !!(champ && g.first > champ.first) });
-    if (g.ms) ch++;
+    if (!movedF.has(g.first)) emit(g);
+    else if (putOff(g.first)) emitBefore(g);
   }
   if (!steps.some(s => s.kind === 'champion')) steps.push({ id: 'champion', kind: 'champion', ch });
   steps.forEach((s, k) => { s.k = k; if (s.post == null) s.post = false; });
@@ -192,9 +250,14 @@
       } else if (s.kind === 'champion') st.done = !!run.postgame;
       return st;
     });
-    // anything before the last fight you've finished is behind you
-    let last = -1;
-    out.forEach((st, k) => { if (st.step.kind === 'fight' && st.done) last = k; });
+    // anything before the last fight you've finished is behind you, as long as every milestone before that fight is
+    // done too: an optional fight won early (the Dig Grunt before Misty) doesn't put Misty behind you
+    let last = -1, msOk = true;
+    out.forEach((st, k) => {
+      if (st.step.kind !== 'fight') return;
+      if (st.done && msOk) last = k;
+      if (st.step.g.ms && !st.done) msOk = false;
+    });
     out.forEach((st, k) => { if (k < last && !st.done) st.passed = true; });
     let current = out.findIndex(st => !st.done && !st.passed);
     if (current < 0) current = out.length;
@@ -231,26 +294,85 @@
     for (const i of run.beaten || []) won.add(D.bosses[i] ? D.bosses[i].id : i);
     return won;
   }
-  /** Areas the story order puts later that you can already reach with an encounter, or reach once you win an optional
-   *  fight you can reach now (the Dig Grunt in Cerulean, once Bill is helped, opens Route 5 and Vermilion before Misty).
-   *  [{ area, via: null | trainer id of the fight that opens it }] */
+  // ---- what you can reach with the fights you've won. The walk says after which fight it first found each boss, map and
+  // way of meeting wild Pokemon (its gate); leaving each optional fight out showed what else each needs (WORLD.need,
+  // mapNeed, spots: tools/world_logic.py with WL_NEEDS=1). Milestones come in story order: a place needs every
+  // milestone the walk had won by its gate. ----
+  const taken = (WORLD && WORLD.taken) || [];
+  const rank = new Map(taken.map((t, k) => [t, k]));
+  const rankOf = t => (rank.has(t) ? rank.get(t) : 1e9);
+  const isMs = t => { const g = groupOfTrainer.get(t); return !!(g && g.ms); };
+  const msTaken = taken.filter(isMs);
+  const reqMemo = new Map(), spotMemo = new Map();
+  /** Every fight (trainer id) you must win to reach a place first found after `gate` that needs `needs`. */
+  function reqsOf(gate, needs) {
+    if (gate == null) return null;
+    const key = gate + '|' + (needs || []).join(',');
+    if (spotMemo.has(key)) return spotMemo.get(key);
+    const out = new Set();
+    const add = r => {
+      if (r == null || r === 'start' || out.has(r)) return;
+      out.add(r);
+      const rr = reqsOfFight(r);
+      if (rr) rr.forEach(x => out.add(x));
+    };
+    add(gate);
+    const k = rank.get(gate);
+    if (k != null) for (const m of msTaken) if (rank.get(m) <= k) add(m);
+    for (const r of needs || []) add(r);
+    spotMemo.set(key, out);
+    return out;
+  }
+  /** Every fight you must win to reach a boss's battle (null: the world data doesn't say). */
+  function reqsOfFight(t) {
+    if (reqMemo.has(t)) return reqMemo.get(t);
+    reqMemo.set(t, new Set());          // a loop stops here
+    const gate = WORLD && WORLD.seen ? WORLD.seen[t] : null;
+    const r = gate == null ? null : reqsOf(gate, ((WORLD.need || {})[t]));
+    reqMemo.set(t, r);
+    return r;
+  }
+  const missing = (req, won) => (req == null ? null : [...req].filter(t => !won.has(t)).sort((a, b) => rankOf(a) - rankOf(b)));
+  /** What you still have to win to reach a fight (any of its versions), an area's wild Pokemon, or a map: trainer ids in
+   *  the order the walk won them; [] = you can now; null = the world data doesn't say. */
+  function missingFight(g, won) {
+    let best = null;
+    for (const i of g.members) { const m = missing(reqsOfFight(D.bosses[i].id), won); if (m && (!best || m.length < best.length)) best = m; }
+    return best;
+  }
+  function missingArea(n, won) {
+    const sp = WORLD && WORLD.spots ? WORLD.spots[n] : null;
+    if (!sp) { const t = areaOpensAfter(n); return t == null ? null : missing(reqsOf(t, null), won); }
+    let best = null;
+    for (const [gate, needs] of sp) { const m = missing(reqsOf(gate, needs), won); if (m && (!best || m.length < best.length)) best = m; }
+    return best;
+  }
+  function missingMap(key, won) { return !WORLD || WORLD.maps[key] == null ? null : missing(reqsOf(WORLD.maps[key], (WORLD.mapNeed || {})[key]), won); }
+  /** The fights you'll have won by a step of the path: the ones you have, and every fight on the path before it. */
+  function wonBy(uptoStep, run) {
+    const won = wonTrainers(run || {});
+    for (const s of steps) {
+      if (s.k >= uptoStep) break;
+      if (s.kind === 'fight') for (const i of s.g.members) won.add(D.bosses[i].id);
+    }
+    return won;
+  }
+  /** Areas the story order puts later that you can already reach with an encounter by a step of the path, or reach once
+   *  you win optional fights you can reach by then (the Dig Grunt in Cerulean, once Bill is helped, opens Route 5; then
+   *  Jeff on Route 6 opens Vermilion City and Route 11, all before Misty).
+   *  [{ area, via: null | trainer id of the last fight it needs, chain: the optional fights it needs, in order }] */
   function openEarly(run, uptoStep) {
     if (!WORLD) return [];
     const enc = run.enc || {};
-    const won = wonTrainers(run);
-    const reachable = t => t === 'start' || won.has(t) || (stepAfter(t) != null && stepAfter(t) < uptoStep);
+    const won = wonBy(uptoStep, run);
     const out = [];
     for (const s of steps) {
       if (s.kind !== 'areas' || s.k <= uptoStep || (s.post && !run.postgame)) continue;
       for (const n of s.areas) {
         if (!isWild(n) || enc[n] || out.some(x => x.area === n)) continue;
-        const t = areaOpensAfter(n);
-        if (t == null) continue;
-        if (reachable(t)) { out.push({ area: n, via: null }); continue; }
-        // a fight you can reach now (it was reached before it was won) that opens it
-        const seen = WORLD.seen && WORLD.seen[t];
-        const g = groupOfTrainer.get(t);
-        if (seen != null && reachable(seen) && g && !D.bosses[g.first].ms) out.push({ area: n, via: t });
+        const m = missingArea(n, won);
+        if (m == null || m.some(isMs)) continue;
+        out.push({ area: n, via: m.length ? m[m.length - 1] : null, chain: m });
       }
     }
     return out;
@@ -272,16 +394,137 @@
     };
   }
 
+  // ---- where to go from here: the order is yours to choose ----
+  const fightStepOf = g => steps.find(s => s.kind === 'fight' && s.g === g);
+  const trainerOf = g => D.bosses[g.first].id;
+  /** The fight a move goes before: the fight you're at, or the next one after the areas you're at. */
+  function anchorAt(P) {
+    for (let k = Math.min(P.current, P.steps.length - 1); k < P.steps.length; k++) if (P.steps[k].step.kind === 'fight' && !P.steps[k].done) return P.steps[k].step;
+    return null;
+  }
+  /** What you can do now, and what each optional fight opens. { at: the step you're at, next: the next milestone's step,
+   *  fights: [{ g, step, missing: optional fights to win first, ahead: later on the path than you are, beyond: after the
+   *  next milestone, opens: { areas, fights, gifts } }], areas: [{ area, step }]: areas the path puts after the next
+   *  milestone that you can already reach } */
+  function options(run) {
+    const P = progress(run);
+    const won = wonTrainers(run);
+    const at = anchorAt(P);
+    const stepState = new Map(P.steps.map(st => [st.step, st]));
+    const next = P.steps.find(st => st.step.kind === 'fight' && st.step.g.ms && !st.done);
+    const cs = steps.find(s => s.kind === 'champion');
+    const lim = next ? next.step.k : cs ? cs.k : steps.length;   // what's before this is already on your way
+    const post = !!run.postgame, enc = run.enc || {};
+    const side = s => !s.post || post;
+    const fights = [];
+    for (const g of groups) {
+      const s = fightStepOf(g), st = s && stepState.get(s);
+      if (!s || g.ms || g === champ || !side(s) || st.done) continue;
+      const m = missingFight(g, won);
+      if (m == null || m.some(isMs)) continue;
+      fights.push({ g, step: s, missing: m, ahead: s.k > P.current, beyond: s.k > lim });
+    }
+    // what winning each opens (with the optional fights it needs first): areas, other fights, gifts
+    const areaList = [];
+    for (const s of steps) if (s.kind === 'areas' && side(s)) for (const n of s.areas) if (isWild(n) && !enc[n] && !areaList.some(x => x.n === n)) areaList.push({ n, s });
+    const giftList = ((WORLD && WORLD.rewards) || []).filter(r => r.k === 'mon' || r.k === 'puzzle');
+    const reach = w => ({
+      areas: new Set(areaList.filter(x => { const m = missingArea(x.n, w); return m && !m.length; }).map(x => x.n)),
+      fights: new Set(fights.filter(x => { const m = missingFight(x.g, w); return m && !m.length; }).map(x => x.g)),
+      gifts: new Set(giftList.filter(r => { const m = missing(reqsOf(r.a, (WORLD.mapNeed || {})[r.m]), w); return m && !m.length; })),
+    });
+    const now = reach(won);
+    for (const f of fights) {
+      const w = new Set(won);
+      for (const t of f.missing) w.add(t);
+      const before = f.missing.length ? reach(w) : now;
+      for (const i of f.g.members) w.add(D.bosses[i].id);
+      const after = reach(w);
+      f.opens = {
+        areas: [...after.areas].filter(n => !before.areas.has(n)),
+        fights: [...after.fights].filter(g => !before.fights.has(g) && g !== f.g),
+        gifts: [...after.gifts].filter(r => !before.gifts.has(r)),
+      };
+    }
+    const areas = areaList.filter(x => x.s.k > lim && now.areas.has(x.n)).map(x => ({ area: x.n, step: x.s }));
+    return { P, at, next: next ? next.step : null, fights, areas };
+  }
+  /** The Coach's pick of what to do before the next milestone: the optional fights that open somewhere new to catch
+   *  (or a Pokemon gift) in the order you can do them, each followed by the areas it opens, and the areas you can already
+   *  reach. Only what the path puts later. { at: the fight this all goes before, items: [{ f } | { a }], fights: [{ g, opens }],
+   *  areas, gifts } or null when there's nothing to bring forward. */
+  function suggest(run, O) {
+    O = O || options(run);
+    if (!O.at) return null;
+    const enc = run.enc || {};
+    const lim = O.next ? O.next.k : Infinity;
+    const useful = f => f.opens.areas.some(n => !enc[n] && isWild(n)) || f.opens.gifts.length;
+    // optional fights the path puts after the next milestone that open somewhere new, with the fights they need first
+    // that aren't already on your way before this fight
+    const pick = new Set();
+    for (const f of O.fights) if (f.beyond && useful(f)) { pick.add(f.g); for (const t of f.missing) { const g = groupOfTrainer.get(t); if (g) pick.add(g); } }
+    const chosen = O.fights.filter(f => pick.has(f.g) && f.ahead && f.step.k > O.at.k).sort((a, b) => rankOf(trainerOf(a.g)) - rankOf(trainerOf(b.g)));
+    if (!chosen.some(f => f.beyond)) chosen.length = 0;
+    const items = [], areas = [], gifts = [];
+    const ahead = n => { const s = steps.find(x => x.kind === 'areas' && x.areas.includes(n)); return !!s && s.k > lim; };
+    // an area the story already puts right before a fight that comes later in this route stays there (Route 5 and 6
+    // before Jeff, in the map's order); the rest go right after the fight that opens them
+    const later = (n, k) => { const p = place.get(n); return !!p && chosen.slice(k + 1).some(f => f.g.first === p.before); };
+    for (const x of O.areas) if (!areas.includes(x.area)) { items.push({ a: x.area }); areas.push(x.area); }
+    chosen.forEach((f, k) => {
+      items.push({ f: f.g.first });
+      for (const n of f.opens.areas) {
+        if (areas.includes(n) || !ahead(n) || enc[n]) continue;
+        areas.push(n);
+        if (!later(n, k)) items.push({ a: n });
+      }
+      for (const r of f.opens.gifts) if (!gifts.includes(r)) gifts.push(r);
+    });
+    if (!chosen.length && !areas.length) return null;
+    return { at: O.at, items, fights: chosen.map(f => ({ g: f.g, opens: f.opens })), areas, gifts };
+  }
+  /** The run's route with the suggestion added (each item right before the fight it goes before). */
+  function withSuggestion(route, sug) {
+    return (route || []).concat(sug.items.map(it => Object.assign({ at: sug.at.g.first }, it)));
+  }
+  /** Put an optional fight off: right before the milestone after the next one (a chapter later: more Pokemon by then). */
+  function postpone(route, g) {
+    const s = fightStepOf(g); if (!s || g.ms) return null;
+    const ms = steps.filter(x => x.kind === 'fight' && x.g.ms && x.k > s.k && x.post === s.post);
+    const to = ms[1] || ms[0];
+    return to ? (route || []).concat([{ f: g.first, at: to.g.first }]) : null;
+  }
+  /** A fight won out of the path's order (an optional one further on): the route that puts it before where you are. */
+  function wonEarly(route, run, g) {
+    const s = fightStepOf(g); if (!s || g.ms) return null;
+    const at = anchorAt(progress(run));
+    if (!at || at.k >= s.k || at.g === g) return null;
+    return (route || []).concat([{ f: g.first, at: at.g.first }]);
+  }
+  /** Back to the story's order. */
+  const storyOrder = () => [];
+  /** The milestones (badges, story fights) a fight must be won before, in the walk's order: [] when nothing needs it
+   *  (Bugsy), null without the world data. */
+  function neededFor(t) {
+    if (!WORLD || !WORLD.seen) return null;
+    return msTaken.filter(m => m !== t && (reqsOfFight(m) || new Set()).has(t));
+  }
+  /** Put a fight right before another one (fight it now: before the fight you're at). */
+  function moveBefore(route, g, at) {
+    const s = fightStepOf(g); if (!s || g.ms || !at || at === g) return null;
+    return (route || []).concat([{ f: g.first, at: at.first }]);
+  }
+
   // ---- everything you can get before a fight ----
   const speciesIds = new Set(D.species.map(s => s.i));
-  /** Is a fight's gate behind you by a step: from the start, a fight before it, or an optional fight you can reach by
-   *  then (reached before it is won, and not a milestone: the Dig Grunt). */
-  function gateOpen(t, uptoStep, won) {
-    if (t === 'start' || (won && won.has(t))) return true;
-    const at = stepAfter(t);
-    if (at != null && at < uptoStep) return true;
-    const seen = WORLD && WORLD.seen ? WORLD.seen[t] : null, g = groupOfTrainer.get(t);
-    return seen != null && (seen === 'start' || (stepAfter(seen) != null && stepAfter(seen) < uptoStep)) && !!g && !D.bosses[g.first].ms;
+  /** Is a place found after fight t (that needs `needs`) open by a step: everything it needs is on the path before that
+   *  step or won, or is an optional fight you can win by then (the Dig Grunt). */
+  function gateOpen(t, uptoStep, won, needs) {
+    if (t === 'start') return true;
+    const w = wonBy(uptoStep, { beaten: [] });
+    if (won) won.forEach(x => w.add(x));
+    const m = missing(reqsOf(t, needs), w);
+    return !!m && !m.some(isMs);
   }
   /** Every Pokémon you can get before a step of the run, and where: wild ones in the areas on the path before it and in
    *  those that open earlier (grass, caves and Rock Smash; fishing once that rod is in reach; surfing only after the Soul
@@ -330,12 +573,13 @@
     }
     // gifts and eggs the world walk reaches by then; the area is where the ROM's scripts hand that species out
     for (const r of (WORLD && WORLD.rewards) || []) {
-      if (r.k !== 'mon' || !gateOpen(r.a, uptoStep, won)) continue;
+      if (r.k !== 'mon' || !gateOpen(r.a, uptoStep, won, (WORLD.mapNeed || {})[r.m])) continue;
       const [sid, lv, kind] = r.w;
       const fk = kind === 'egg' ? 'e' : 'g';
       let area = null;
       for (const [n, f] of Object.entries(D.finds || {})) if ((f.g || []).some(([k2, s2, l2]) => k2 === fk && s2 === sid && (fk === 'e' || l2 === lv))) { area = n; break; }
-      add(sid, { area: area || 'a gift', how: kind === 'egg' ? 'egg' : 'gift', pct: 100, lv: lv || 1, via: r.a === 'start' || stepAfter(r.a) != null && stepAfter(r.a) < uptoStep ? null : r.a });
+      const m = missing(reqsOf(r.a, (WORLD.mapNeed || {})[r.m]), wonBy(uptoStep, run)) || [];
+      add(sid, { area: area || 'a gift', how: kind === 'egg' ? 'egg' : 'gift', pct: 100, lv: lv || 1, via: m.length ? m[m.length - 1] : null });
     }
     // items lying around (or sold) where you'll have been: what an item evolution can use
     const items = new Set();
@@ -344,5 +588,6 @@
   }
 
   return { steps, chapters, groups, champ, PLACES, postAreas, variantsOf, groupOf: i => groupOf.get(i) || null, isWild, waterOnly, needOf, placeOf: n => place.get(n) || null,
-    chapterTitle, chosenFight, progress, stillOpen, RIVAL_POS, WORLD, openEarly, areaOpensAfter, mapOpens, sideList, stepAfter, sourcesBefore, gateOpen };
+    chapterTitle, chosenFight, progress, stillOpen, RIVAL_POS, WORLD, openEarly, areaOpensAfter, mapOpens, sideList, stepAfter, sourcesBefore, gateOpen,
+    route, options, suggest, withSuggestion, postpone, wonEarly, storyOrder, neededFor, moveBefore, anchorAt, missingFight, missingArea, missingMap, wonBy, groupOfTrainer: t => groupOfTrainer.get(t) || null };
 });

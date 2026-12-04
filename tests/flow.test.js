@@ -162,3 +162,91 @@ test('advice: a catch is scored at the fight\'s cap, evolved as far as it gets (
   const two = ADV.prepValue(id('Wattrel'), bugsy, {});
   assert(two.abilities.length === 2, 'both of Kilowattrel\'s abilities are played: ' + two.abilities.map(a => a.ab));
 });
+
+// ---- the run's own order: what you can do before the next badge, and the Coach's pick ----
+const createFlow = require('../app/flow.js');
+/** A run standing at Bugsy: everything before him won or walked past. */
+function atBugsy(F0) {
+  const bugsy = F0.steps.find(s => s.kind === 'fight' && D.bosses[s.g.first].n === 'Bugsy');
+  const beaten = [];
+  for (const s of F0.steps) { if (s.k >= bugsy.k) break; if (s.kind === 'fight') beaten.push(...s.g.members); }
+  return { bugsy, run: { beaten, passed: F0.steps.filter(s => s.kind === 'areas' && s.k < bugsy.k).map(s => s.id), enc: {}, started: 1, starter: 1 } };
+}
+const stepOf = (F, t) => F.steps.findIndex(s => s.kind === 'fight' && s.g.members.some(i => D.bosses[i].id === t));
+const msStep = (F, name) => F.steps.findIndex(s => s.kind === 'fight' && s.g.ms && !s.post && D.bosses[s.g.first].n === name);
+const areaStep = (F, n) => F.steps.findIndex(s => s.kind === 'areas' && s.areas.includes(n));
+test('flow: at Bugsy the Coach suggests the south first: the Dig Grunt, Routes 5 and 6, Jeff, then Vermilion and Route 11, all before Misty (both modes)', () => {
+  if (!D.world || !D.world.hardcore || !D.world.normal) return;
+  for (const mode of ['hardcore', 'normal']) {
+    const F0 = createFlow(D, mode, []);
+    const { bugsy, run } = atBugsy(F0);
+    const sug = F0.suggest(run);
+    assert(sug && sug.at === bugsy, `${mode}: a suggestion before Bugsy`);
+    assert(sug.gifts.some(r => r.k === 'mon' && r.w[0] === 133), `${mode}: the Day Care Eevee is on the way`);
+    const F = createFlow(D, mode, F0.withSuggestion([], sug));
+    const grunt = stepOf(F, 355), jeff = stepOf(F, 146), b = F.steps.findIndex(s => s.kind === 'fight' && s.g.first === bugsy.g.first), misty = msStep(F, 'Misty');
+    const order = [grunt, areaStep(F, 'Route 5'), areaStep(F, 'Route 6'), jeff, areaStep(F, 'Vermilion City'), areaStep(F, 'Route 11'), b, misty];
+    assert(order.every((k, i) => k >= 0 && (i === 0 || k >= order[i - 1])) && grunt < jeff && jeff < b, `${mode}: in order, ${order.join(' ≤ ')}`);
+    assert(F.steps[grunt].ch === F.steps[misty].ch && F.steps[jeff].ch === F.steps[misty].ch, `${mode}: fought in Misty's chapter, at her cap`);
+    const P = F.progress(run);
+    assert(P.current === grunt, `${mode}: next, the Dig Grunt`);
+    assert(!F.suggest(run), `${mode}: nothing more to bring forward`);
+  }
+});
+test('flow: putting Bugsy off moves only him, to just before the badge after Misty; what you did before him stays where it was', () => {
+  if (!D.world || !D.world.hardcore) return;
+  for (const mode of ['hardcore', 'normal']) {
+    const F0 = createFlow(D, mode, []);
+    const { bugsy, run } = atBugsy(F0);
+    const route = F0.withSuggestion([], F0.suggest(run));
+    const F1 = createFlow(D, mode, route);
+    const later = F1.postpone(route, F1.groupOf(bugsy.g.first));
+    const F = createFlow(D, mode, later);
+    const b = F.steps.findIndex(s => s.kind === 'fight' && s.g.first === bugsy.g.first), misty = msStep(F, 'Misty');
+    const next = F.steps.find(s => s.kind === 'fight' && s.g.ms && s.k > misty);
+    assert(b > misty && b < next.k && F.steps[b].ch === next.ch, `${mode}: Bugsy now comes just before ${D.bosses[next.g.first].n}`);
+    for (const n of ['Route 24', 'Route 25', 'Route 5', 'Vermilion City', 'Route 11']) assert(areaStep(F, n) >= 0 && areaStep(F, n) < misty, `${mode}: ${n} stays before Misty`);
+    assert(stepOf(F, 355) < misty && stepOf(F, 146) < misty, `${mode}: so do the Dig Grunt and Jeff`);
+    // and you're at the next thing on your way: the Dig Grunt
+    assert(F.progress(run).current === stepOf(F, 355), `${mode}: next, the Dig Grunt`);
+  }
+});
+test('flow: an optional fight won out of order: Misty is still ahead of you, and your path puts the fight where you won it', () => {
+  if (!D.world || !D.world.hardcore) return;
+  const F0 = createFlow(D, 'hardcore', []);
+  const { bugsy, run } = atBugsy(F0);
+  const grunt = F0.groupOfTrainer(355);
+  const route = F0.wonEarly([], run, grunt);
+  run.beaten = run.beaten.concat(grunt.members);
+  const P0 = F0.progress(run);
+  assert(P0.current === bugsy.k, 'in the story order you are still at Bugsy: Misty and everything before her is not behind you');
+  assert(route && route.length === 1 && route[0].at === bugsy.g.first, 'the Dig Grunt goes before Bugsy');
+  const F = createFlow(D, 'hardcore', route);
+  const P = F.progress(run);
+  assert(stepOf(F, 355) < P.current && P.steps[stepOf(F, 355)].done, 'won, and behind you');
+  assert(P.steps[P.current].step.kind === 'fight' && P.steps[P.current].step.g.first === bugsy.g.first, 'next, Bugsy');
+});
+test("flow: a route never moves a milestone, never crosses the Champion, and a loop is ignored", () => {
+  const F0 = createFlow(D, 'hardcore', []);
+  const misty = F0.steps[msStep(F0, 'Misty')].g, bugsy = F0.steps.find(s => s.kind === 'fight' && D.bosses[s.g.first].n === 'Bugsy').g;
+  const post = F0.steps.find(s => s.kind === 'fight' && s.post && !s.g.ms);
+  const jeff = F0.groupOfTrainer(146);
+  assert(!createFlow(D, 'hardcore', [{ f: misty.first, at: bugsy.first }]).route.length, 'a badge stays where the story has it');
+  if (post) assert(!createFlow(D, 'hardcore', [{ f: post.g.first, at: bugsy.first }]).route.length, 'a post-game fight stays after the Champion');
+  const loop = createFlow(D, 'hardcore', [{ f: jeff.first, at: bugsy.first }, { f: bugsy.first, at: jeff.first }]);
+  assert(loop.route.length === 1 && loop.route[0].f === jeff.first, 'the move that would loop is dropped');
+  assert(loop.steps.filter(s => s.kind === 'fight').length === F0.steps.filter(s => s.kind === 'fight').length, 'every fight still once');
+});
+test('advice: the big fights ahead follow the run\'s order (with the Dig Grunt brought before Bugsy, Bugsy and Misty come next)', () => {
+  const { ADV } = require('./lib');
+  if (!D.world || !D.world.hardcore) return;
+  const F0 = createFlow(D, 'hardcore', []);
+  const { run } = atBugsy(F0);
+  const F = createFlow(D, 'hardcore', F0.withSuggestion([], F0.suggest(run)));
+  const gruntBi = F.groupOfTrainer(355).first;
+  ADV.setOrder(F.steps.filter(s => s.kind === 'fight').flatMap(s => s.g.members));
+  try {
+    const next = [...new Set(ADV.upcomingMajor(gruntBi, 4).map(i => D.bosses[i].n))];   // a fight's versions each count
+    assert(next[0] === 'Bugsy' && next[1] === 'Misty', `Bugsy then Misty, not ${next}`);
+  } finally { ADV.setOrder(null); }
+});

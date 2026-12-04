@@ -12,9 +12,17 @@
   const CANDIDATE_NATURES = ['Adamant', 'Jolly', 'Modest', 'Timid', 'Bold', 'Impish', 'Calm', 'Careful', 'Brave', 'Quiet', 'Hasty', 'Naive', 'Hardy']
     .map(n => D.natures.findIndex(x => x.n === n)).filter(i => i >= 0);
 
+  // the fights in the order the run takes them (flow.js: the story's order, or the run's own), when it isn't the table's
+  let ORDER = null;
+  function setOrder(list) { ORDER = Array.isArray(list) && list.length ? list.slice() : null; }
   /** Boss fights ahead that move the level cap (gyms, rival, admins, Elite Four), starting at fromIndex. */
   function upcomingMajor(fromIndex, count) {
     const out = [];
+    const k = ORDER ? ORDER.indexOf(fromIndex) : -1;
+    if (k >= 0) {
+      for (let j = k; j < ORDER.length && out.length < count; j++) { const b = D.bosses[ORDER[j]]; if (b.ms || b.cat === 'gym' || b.cat === 'e4') out.push(ORDER[j]); }
+      return out;
+    }
     for (let i = Math.max(0, fromIndex); i < D.bosses.length && out.length < count; i++) {
       const b = D.bosses[i];
       if (b.ms || b.cat === 'gym' || b.cat === 'e4') out.push(i);
@@ -396,5 +404,5 @@
     return { changed, info, specs: specs.map((sp, k) => Object.assign({}, sp, { nat: info[k].nat, it: info[k].it })) };
   }
 
-  return { natureAdvice, movePlan, learnAdvice, available, bestSet, upcomingMajor, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue };
+  return { natureAdvice, movePlan, learnAdvice, available, bestSet, upcomingMajor, setOrder, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue };
 });

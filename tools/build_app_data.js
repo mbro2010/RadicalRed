@@ -362,30 +362,55 @@ function worldFor(mode) {
   const w = read(path.basename(f));
   const rank = new Map([['start', -1]].concat(w.taken.map((t, i) => [t, i])));
   const earliest = list => list.filter(x => rank.has(x)).sort((a, b) => rank.get(a) - rank.get(b))[0];
+  // what leaving each optional fight out showed a place needs (world_logic.py with WL_NEEDS=1), less what a milestone
+  // it needs already needs: milestones come in story order
+  const ms = new Set(bosses.filter(b => b.ms).map(b => b.id));
+  const msNeeds = new Map();
+  for (const t of w.taken) if (ms.has(t)) msNeeds.set(t, new Set(((w.needs || {}).bosses || {})[t] || []));
+  const needOf = (gate, list) => {
+    if (!list || !list.length) return [];
+    const k = rank.has(gate) ? rank.get(gate) : 1e9;
+    const covered = new Set();
+    for (const [t, n] of msNeeds) if (rank.get(t) <= k) n.forEach(x => covered.add(x));
+    return list.filter(x => !covered.has(x)).sort((a, b) => rank.get(a) - rank.get(b));
+  };
+  const need = {}, mapNeed = {}, spots = {};
+  for (const [t, list] of Object.entries((w.needs || {}).bosses || {})) { const n = needOf(w.seenAfter[t], list); if (n.length) need[t] = n; }
+  for (const [m, list] of Object.entries((w.needs || {}).maps || {})) { const n = needOf(w.firstReached[m], list); if (n.length) mapNeed[m] = n; }
   const areas = {};
   for (const a of outAreas) {
     if (a.fo) continue;
-    const when = [];
+    const when = [], keys = [];
     for (const p of a.parts) {
       const key = p.g + '.' + p.m;
       for (const [kind, rows] of Object.entries(p.k)) {
         const all = Object.values(rows).flat();
         if (!all.length) continue;
-        if (kind === 'land') when.push(w.methods[key + '|land']);
-        else if (kind === 'water') when.push(w.methods[key + '|surf']);
-        else if (kind === 'rock') when.push(w.methods[key + '|rock']);
-        else if (kind === 'fish') for (const rod of new Set(all.map(r => r[4]))) when.push(w.methods[key + '|fish:' + rod]);
+        if (kind === 'land') keys.push(key + '|land');
+        else if (kind === 'water') keys.push(key + '|surf');
+        else if (kind === 'rock') keys.push(key + '|rock');
+        else if (kind === 'fish') for (const rod of new Set(all.map(r => r[4]))) keys.push(key + '|fish:' + rod);
       }
     }
+    for (const k of keys) when.push(w.methods[k]);
     const e = earliest(when.filter(x => x != null));
     if (e != null) areas[a.n] = e;
+    // each way in: [the fight after which the walk first found it, the optional fights it needs]
+    const ways = [];
+    for (const k of keys) {
+      const g = w.methods[k];
+      if (g == null) continue;
+      const n = needOf(g, ((w.needs || {}).methods || {})[k]);
+      if (!ways.some(([g2, n2]) => g2 === g && n2.join() === n.join())) ways.push([g, n]);
+    }
+    if (ways.length && w.needs) spots[a.n] = ways.sort((x, y) => rank.get(x[0]) - rank.get(y[0]));
   }
   const opens = {};
   for (const st of w.steps) {
     const names = [...new Set(st.opens.map(([g, n]) => mapName[g + '.' + n]).filter(Boolean))];
     if (names.length) opens[st.after] = names;
   }
-  return { areas, maps: w.firstReached, seen: w.seenAfter, taken: w.taken, opens,
+  return { areas, maps: w.firstReached, seen: w.seenAfter, taken: w.taken, opens, ...(w.needs ? { need, mapNeed, spots } : {}),
     rewards: w.rewards.filter(r => r.kind !== 'item' || (outItems[r.what] && /HM|Ring|Rod|Bike|Pass|Ticket|Key|Scope|Flute|Card/.test(outItems[r.what].n)))
       .map(r => ({ k: r.kind, w: r.what, m: r.map.join('.'), a: r.after })) };
 }

@@ -16,7 +16,7 @@
     keep = keep || {};
     return { beaten: [], tms: [], enc: {}, dupes: keep.dupes !== false, checks: [], tutors: !!keep.tutors, no, started: null, starter: null,
       aiChecks: keep.aiChecks || null, bag: [], skipped: [], passed: [], variants: {}, postgame: false, care: !!keep.care, tr: {}, at: null,
-      mode: keep.mode === 'normal' ? 'normal' : 'hardcore', prep: keep.prep != null ? keep.prep : null };
+      mode: keep.mode === 'normal' ? 'normal' : 'hardcore', prep: keep.prep != null ? keep.prep : null, route: [], sugOff: null };
   }
   let SPR = null;   // sprite index (sprites/index.json); without it the page simply shows no sprites
   const S = {
@@ -88,12 +88,25 @@
   // ---------------- difficulty: Hardcore Mode, or Normal Mode with Minimal Grinding (nuzlocke rules either way) ----------------
   const modeNow = () => (S.run && S.run.mode === 'normal' ? 'normal' : 'hardcore');
   const MODE_NAME = { hardcore: 'Hardcore', normal: 'Normal · Minimal Grinding' };
-  let appliedMode = null;
+  let appliedMode = null, appliedRoute = null;
   /** Put the difficulty's boss teams, level caps and rules in place: Normal Mode builds its bosses from the regular
    *  trainer table (b.np), Hardcore from its own table (b.party as loaded); caps by milestone (b.mi). */
   function syncMode() {
     const mode = modeNow(), key = mode + (S.run && S.run.postgame ? '+' : '');
-    if (!D || appliedMode === key) return;
+    const rkey = JSON.stringify((S.run && S.run.route) || []);
+    if (!D || (appliedMode === key && appliedRoute === rkey)) return;
+    if (appliedMode !== key) syncDifficulty(mode, key);
+    // the run's own order (run.route): a fight it moves is fought at the cap of the chapter it moves to
+    appliedRoute = rkey;
+    FLOW = window.createFlow(D, mode, (S.run && S.run.route) || []);
+    const caps = D.caps[mode];
+    for (const b of D.bosses) if (!b.route) b.cap = caps[b.mi];
+    for (const st of FLOW.steps) if (st.kind === 'fight' && !st.g.ms && !st.post) { const c = FLOW.chapters[st.ch]; if (c) for (const i of st.g.members) D.bosses[i].cap = c.cap; }
+    ADV.setOrder(FLOW.steps.filter(st => st.kind === 'fight').flatMap(st => st.g.members));
+    // matchups and catch advice worked out for fights at other caps or in another order
+    ANSWERS.clear(); CANDS.clear(); CATCH.clear(); PREPV.clear(); planCache = { key: '', plan: null };
+  }
+  function syncDifficulty(mode, key) {
     if (appliedMode && appliedMode.replace('+', '') !== mode && S.live) dropLive('ended');   // a battle set up for the other difficulty
     appliedMode = key;
     E.setMode(mode, !!(S.run && S.run.postgame));
@@ -113,15 +126,18 @@
       b.cap = caps[b.mi];
       if (b.ms) b.capAfter = caps[b.mi + 1];
     }
-    FLOW = window.createFlow(D, mode);
     // everything worked out for the other difficulty
     CATCH.clear(); CANDS.clear(); CARE = null; planCache = { key: '', plan: null }; S.plans = {};
     TIERS = null; tiersLoading = null;
   }
-  /** The next fight on the path: the first boss you haven't beaten or skipped. */
+  /** The next fight on the path (in the run's order): the first you haven't beaten or skipped. */
   function nextBoss() {
-    const skipped = new Set(S.run.skipped || []);
-    const b = D.bosses.find(b => !b.route && !S.run.beaten.includes(b.i) && !(FLOW && skipped.has((FLOW.groupOf(b.i) || {}).first)));
+    const skipped = new Set(S.run.skipped || []), beaten = new Set(S.run.beaten);
+    if (FLOW) {
+      const st = FLOW.steps.find(s => s.kind === 'fight' && !s.g.members.some(i => beaten.has(i)) && !skipped.has(s.g.first));
+      if (st) return st.g.members.find(i => !beaten.has(i));
+    }
+    const b = D.bosses.find(b => !b.route && !beaten.has(b.i) && !(FLOW && skipped.has((FLOW.groupOf(b.i) || {}).first)));
     return b ? b.i : D.routeStart - 1;
   }
   /** Versions of one fight (the rival's three teams, a leader's alternates); separate Grunts stay separate (flow.js). */
@@ -145,7 +161,9 @@
       skipped: Array.isArray(run.skipped) ? run.skipped.slice() : [], passed: Array.isArray(run.passed) ? run.passed.slice() : [],
       variants: run.variants && typeof run.variants === 'object' ? Object.assign({}, run.variants) : {}, postgame: !!run.postgame, care: run.care != null ? !!run.care : run.anyItems !== false,
       tr: run.tr && typeof run.tr === 'object' ? Object.assign({}, run.tr) : {}, at: run.at || null, mode: run.mode === 'normal' ? 'normal' : 'hardcore',
-      prep: Number.isInteger(run.prep) ? run.prep : null };
+      prep: Number.isInteger(run.prep) ? run.prep : null,
+      route: Array.isArray(run.route) ? run.route.filter(m => m && typeof m === 'object' && m.at != null).map(m => Object.assign({}, m)) : [],
+      sugOff: typeof run.sugOff === 'string' ? run.sugOff : null };
   }
   const store = {
     mode: 'loading', ready: false, col: null, unsub: null, timer: null, note: '',
@@ -278,7 +296,7 @@
       if (this.mode === 'db') { try { await this.put('run', plain({ beaten: S.run.beaten, tms: S.run.tms || [], enc: S.run.enc || {}, dupes: S.run.dupes !== false, checks: (S.run.checks || []).slice(-50), tutors: !!S.run.tutors, aiChecks: S.run.aiChecks || null, bag: S.run.bag || [],
         no: S.run.no || 1, started: S.run.started || null, starter: S.run.starter || null,
         skipped: S.run.skipped || [], passed: S.run.passed || [], variants: S.run.variants || {}, postgame: !!S.run.postgame, care: !!S.run.care, tr: S.run.tr || {}, at: S.run.at || null, mode: modeNow(),
-        prep: S.run.prep != null ? S.run.prep : null })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
+        prep: S.run.prep != null ? S.run.prep : null, route: S.run.route || [], sugOff: S.run.sugOff || null })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
       else this.saveLocal();
     },
   };
@@ -3319,8 +3337,9 @@
   }
   /** The two big fights after a point on the run path. */
   function majorsFrom(stepIndex) {
-    const st = FLOW.steps.slice(stepIndex).find(s => s.kind === 'fight');
-    return ADV.upcomingMajor(st ? Math.max(nextBoss(), st.g.first) : nextBoss(), 2);
+    const beaten = new Set(S.run.beaten), skipped = new Set(S.run.skipped || []);
+    const st = FLOW.steps.slice(Math.max(stepIndex, runProgress().current)).find(s => s.kind === 'fight' && !s.g.members.some(i => beaten.has(i)) && !skipped.has(s.g.first));
+    return ADV.upcomingMajor(st ? st.g.first : nextBoss(), 2);
   }
   /** Both time tables of a method merged: one row per species, with its chance by day and by night. */
   function mergedRows(t) {
@@ -3745,6 +3764,7 @@
     const card = (n, pin) => areaCard(D.areas.find(x => x.n === n), FLOW.needOf(n), pin);
     const first = s.areas.find(n => FLOW.isWild(n)) === a.n;
     let h = `<p class="small muted" style="margin:0">${wild ? 'Only your first encounter here counts: tap <b>Caught</b> on what you got, or <b>✕</b> if it fainted or fled. Not here yet, or waiting for a rod or Surf? Tap Next: it stays open for later.' : 'No wild Pokémon here: just items, gifts and one-time encounters.'}</p>`;
+    if (first && pg.k === P.current) h += whereNextHTML(pg.st, false);
     h += card(a.n, true);
     if (wild && !s.post) h += `<details class="more small"><summary>What your team still needs</summary>${gapsHTML()}</details>`;
     if (older.length && first) h += `<details class="more" id="older" ${S.olderOpen ? 'open' : ''}><summary>Still open from earlier (${older.length})</summary><div class="section" style="margin-top:8px">${older.map(n => card(n)).join('')}</div></details>`;
@@ -3757,16 +3777,96 @@
     const here = s.areas || [];
     const early = FLOW.openEarly(S.run, s.k).filter(x => !here.includes(x.area) && !older.includes(x.area));
     if (!early.length) return '';
-    const fightName = t => { const b = D.bosses.find(x => x.id === t); return b ? `${b.cls} ${b.n}${b.loc && b.loc.length ? ` (${b.loc[0]})` : ''}` : 'a fight'; };
-    const via = [...new Set(early.filter(x => x.via != null).map(x => x.via))];
-    const open = early.filter(x => x.via == null);
+    const chains = [...new Set(early.filter(x => x.chain.length).map(x => x.chain.join(',')))];
+    const open = early.filter(x => !x.chain.length);
     let body = '';
     if (open.length) body += `<p class="small" style="margin:0">You can already walk there and meet wild Pokémon, though the story takes you later:</p>${open.map(x => areaCard(D.areas.find(a => a.n === x.area), FLOW.needOf(x.area))).join('')}`;
-    for (const t of via) {
-      const list = early.filter(x => x.via === t).map(x => x.area);
-      body += `<p class="small" style="margin:8px 0 0">Win the optional fight with <b>${esc(fightName(t))}</b> (you can reach it now) and these open: ${list.map(esc).join(', ')}.</p>${list.map(n => areaCard(D.areas.find(a => a.n === n), FLOW.needOf(n))).join('')}`;
+    for (const c of chains) {
+      const ts = c.split(',').map(Number), list = early.filter(x => x.chain.join(',') === c).map(x => x.area);
+      const who = ts.map(t => `<b>${esc(trainerName(t))}</b>`).join(', then ');
+      body += `<p class="small" style="margin:8px 0 0">Win the optional fight${ts.length > 1 ? 's' : ''} with ${who} and these open: ${list.map(esc).join(', ')}.</p>${list.map(n => areaCard(D.areas.find(a => a.n === n), FLOW.needOf(n))).join('')}`;
     }
     return `<details class="more" id="early" ${S.earlyOpen ? 'open' : ''}><summary>Open early (${early.length}): you don't have to go in order</summary><div class="section" style="margin-top:8px">${body}</div></details>`;
+  }
+  /** "Rocket Grunt (Cerulean City)": a fight by its trainer id. */
+  function trainerName(t) { const b = D.bosses.find(x => x.id === t); return b ? `${b.cls} ${b.n}${b.loc && b.loc.length ? ` (${b.loc[0]})` : ''}` : 'a fight'; }
+  /** A gift the world data reaches: the Pokemon, and where the ROM's scripts hand it out. */
+  function giftText(r) {
+    if (r.k === 'puzzle') return TRIAL_NAMES[r.w] || 'a puzzle battle';
+    const [sid, lv, kind] = r.w, sp = E.sp(sid);
+    const fk = kind === 'egg' ? 'e' : 'g';
+    let area = null;
+    for (const [n, f] of Object.entries(D.finds || {})) if ((f.g || []).some(([k2, s2, l2]) => k2 === fk && s2 === sid && (fk === 'e' || l2 === lv))) { area = n; break; }
+    return `${kind === 'egg' ? `${sp ? sp.n : '?'} egg` : `${sp ? sp.n : '?'}${lv ? ` Lv ${lv}` : ''}`}${area ? ` (${area})` : ''}`;
+  }
+  /** Gifts worth listing: Pokemon, and trials that aren't the same gift again. */
+  function giftsShown(list) {
+    const mons = list.filter(r => r.k === 'mon');
+    return mons.concat(list.filter(r => r.k === 'puzzle' && !mons.some(m => m.m === r.m)));
+  }
+  function teamLevels(bi) {
+    const t = E.bossTeam(bi, topLevel()).map(m => m.lv);
+    const lo = Math.min(...t), hi = Math.max(...t);
+    return `${t.length} Pokémon, Lv ${lo}${hi > lo ? '–' + hi : ''}`;
+  }
+  /** Where to next: the story's order isn't the only one. What you can reach before the next milestone that the story puts
+   *  later (the Coach's pick: optional fights that open somewhere new to catch or a gift, in the order you can do them),
+   *  and for an optional fight at hand, whether it can wait (Bugsy: nothing needs him). onFight: the fight page. */
+  function whereNextHTML(st, onFight) {
+    if (!FLOW.WORLD || st.step.post) return '';
+    let O = null, sug = null;
+    try { O = FLOW.options(S.run); sug = FLOW.suggest(S.run, O); } catch (e) { return ''; }
+    if (!O || !O.at) return '';
+    const nextB = O.next ? D.bosses[fightOf(O.next.g)] : null;
+    const nextName = nextB ? `${nextB.n}${nextB.ms && /Badge/.test(nextB.ms) ? ` (${nextB.ms})` : ''}` : 'the next badge';
+    let h = '';
+    // the Coach's pick
+    if (sug) {
+      const key = JSON.stringify(sug.items);
+      const off = S.run.sugOff === key;
+      const gifts = giftsShown(sug.gifts);
+      const fightLine = f => {
+        const bi = fightOf(f.g), b = D.bosses[bi];
+        const opens = f.opens.areas.filter(n => FLOW.isWild(n) && !(S.run.enc || {})[n]);
+        const gs = giftsShown(f.opens.gifts);
+        return `<li><b>${esc(b.cls)} ${esc(b.n)}</b>${b.loc && b.loc.length ? ` <span class="muted">· ${esc(b.loc[0])}</span>` : ''} <span class="muted small">· ${esc(teamLevels(bi))}</span>
+          ${opens.length || gs.length ? `<div class="small">Opens ${opens.map(esc).join(', ')}${opens.length && gs.length ? '; ' : ''}${gs.length ? gs.map(r => `<span style="white-space:nowrap">${r.k === 'mon' ? icon(r.w[0]) : ''}<b>${esc(giftText(r))}</b></span>`).join(', ') : ''}</div>` : ''}</li>`;
+      };
+      const list = [];
+      for (const it of sug.items) {
+        if (it.f != null) { const f = sug.fights.find(x => x.g.first === it.f); if (f) list.push(fightLine(f)); }
+        else list.push(`<li>${esc(it.a)} <span class="muted small">· catch here</span></li>`);
+      }
+      const nAreas = sug.areas.filter(n => FLOW.isWild(n)).length;
+      const sum = `Before ${esc(nextName)}, you can already reach ${nAreas} new area${nAreas === 1 ? '' : 's'}${gifts.length ? ` and ${gifts.map(r => esc(r.k === 'mon' ? E.sp(r.w[0]).n : TRIAL_NAMES[r.w] || 'a trial')).join(', ')}` : ''}`;
+      h += `<details class="more card rec" id="where-next" ${off ? '' : 'open'}><summary><b>Where to next:</b> ${sum}</summary>
+        <p class="small" style="margin:8px 0 0">The story's order isn't the only one. Your Coach's pick: do these before ${esc(D.bosses[fightOf(sug.at.g)].n)}, in this order${sug.fights.length ? ' (each fight opens the next places)' : ''}:</p>
+        <ol class="small" style="margin:6px 0 0;padding-left:20px">${list.join('')}</ol>
+        <div class="row" style="margin-top:8px"><button class="btn primary small" data-route="take">Take this route</button>${off ? '' : '<button class="btn small ghost" data-route="off">Not now</button>'}</div></details>`;
+    }
+    // an optional fight at hand: can it wait?
+    const g = onFight && !st.step.moved ? st.step.g : null;   // not one your route just brought here
+    if (g && !g.ms && g === O.at.g) {
+      const bi = fightOf(g), b = D.bosses[bi];
+      const t = D.bosses[g.first].id;
+      const need = FLOW.neededFor(t);
+      const blocks = need && O.next && need.includes(D.bosses[O.next.g.first].id);
+      const fixed = b.party.every(m => m.lv != null);
+      const lines = [];
+      if (need && !need.length) lines.push('Nothing later needs this fight: you can come back for it any time.');
+      else if (need && need.length) lines.push(`You need it before ${esc(trainerName(need[0]))}.`);
+      if (fixed) lines.push(`Their team is fixed (${esc(teamLevels(bi))})${nextB && nextB.capAfter ? `: after ${esc(nextB.n)} your cap goes up to ${nextB.capAfter}, so it only gets easier` : ''}.`);
+      else lines.push(`Their levels follow yours (${esc(teamLevels(bi))} now): waiting won't lower them, but you'll have more Pokémon, moves and TMs.`);
+      if (alive().length) {
+        const ans = teamAnswers(bi), good = ans.filter(a => a.best >= VSV.ok - 0.05).length;
+        lines.push(`Right now you have a good answer to ${good} of their ${ans.length}.`);
+      }
+      const later = blocks ? null : FLOW.postpone(S.run.route, g);
+      h += `<div class="card" id="can-wait"><div class="lbl">Optional fight</div>${lines.map(l => `<p class="small" style="margin:4px 0 0">${l}</p>`).join('')}
+        ${later ? `<div class="row" style="margin-top:8px"><button class="btn small" data-later="${g.first}">Fight ${esc(b.n)} later</button><span class="note">moves it to just before the badge after ${esc(nextB ? nextB.n : 'the next one')}</span></div>` : ''}</div>`;
+    }
+    if ((S.run.route || []).length) h += `<div class="row small"><span class="grow muted">Your run follows your own order.</span><button class="linkbtn" data-route="story">Back to the story's order</button></div>`;
+    return h;
   }
   /** Side quests, services and trials whose place opens around here (and nothing you've already passed). */
   function sideNowHTML(s) {
@@ -4084,7 +4184,7 @@
     const pathB = D.bosses[fightOf(st.step.g)];
     if (g !== st.step.g) return `<div class="row small"><span class="muted grow">Out of order: ${esc(pathB.n)} is next on the path.</span><button class="linkbtn" id="focus-clear">Back to ${esc(pathB.n)}</button></div>`;
     const beaten = new Set(S.run.beaten), skipped = new Set(S.run.skipped || []);
-    const later = FLOW.groups.filter(x => x.first > g.first && !x.members.some(i => beaten.has(i)) && !skipped.has(x.first) && !(FLOW.champ && x.first > FLOW.champ.first)).slice(0, 30);
+    const later = FLOW.steps.filter(x => x.kind === 'fight' && x.k > st.step.k && !x.post && !x.g.members.some(i => beaten.has(i)) && !skipped.has(x.g.first)).map(x => x.g).slice(0, 30);
     if (!later.length) return '';
     return `<details class="more small"><summary>Fighting someone else first?</summary><select id="focus-fight" class="inline" style="margin-top:6px"><option value="">Pick the fight…</option>${later.map(x => { const b = D.bosses[fightOf(x)]; return `<option value="${x.first}">${esc(b.n)} (${esc(b.cls)}${b.loc ? ', ' + esc(b.loc[0]) : ''}, cap ${b.cap})</option>`; }).join('')}</select></details>`;
   }
@@ -4144,6 +4244,7 @@
       ${weatherHTML(bi)}
       ${focusHTML(st, g)}
     </div>`;
+    if (g === st.step.g && !st.done) h += whereNextHTML(st, true);
     const tab = fightTab(g.first, bi);
     h += fightTabsHTML(g.first, tab);
     h += fightPanelHTML(g.first, tab, bi, cap, resultHTML(g, bi));
@@ -4177,9 +4278,15 @@
     const slot = from ? from.a.indexOf(m.ab) : 0;
     m.s = to; m.ab = (into.a[slot >= 0 ? slot : 0]) || into.a[0];
   }
+  /** You won a fight further on in your path (an optional one): your path now has it where you are. */
+  function routeWon(g) {
+    const r = FLOW.wonEarly(S.run.route, S.run, g);
+    if (r) S.run.route = r;
+  }
   async function logWin(g, bi, fainted) {
     const b = D.bosses[bi];
     const capBefore = capNow();
+    routeWon(g);
     S.run.beaten = [...new Set(S.run.beaten.concat(g.members))];
     const dead = [];
     for (const key of fainted) { const m = S.roster.find(x => x.key === key); if (m && m.box !== 'dead') { m.box = 'dead'; m.died = Object.assign({ at: Date.now(), before: b.n, fight: g.first }, liveCause(key) || {}); dead.push(m); } }
@@ -4208,7 +4315,28 @@
       S.run.skipped = (S.run.skipped || []).filter(i => i !== g.first);
       S.openStep = null; render(); store.saveRun();
     });
-    main.querySelectorAll('[data-markwon]').forEach(b => b.onclick = () => { const g = FLOW.groupOf(+b.dataset.markwon); S.run.beaten = [...new Set(S.run.beaten.concat(g.members))]; S.openStep = null; render(); store.saveRun(); });
+    main.querySelectorAll('[data-markwon]').forEach(b => b.onclick = () => { const g = FLOW.groupOf(+b.dataset.markwon); routeWon(g); S.run.beaten = [...new Set(S.run.beaten.concat(g.members))]; S.openStep = null; render(); store.saveRun(); });
+    main.querySelectorAll('[data-route]').forEach(b => b.onclick = () => {
+      const how = b.dataset.route;
+      if (how === 'off') { const O = FLOW.options(S.run), sug = FLOW.suggest(S.run, O); S.run.sugOff = sug ? JSON.stringify(sug.items) : null; render(); store.saveRun(); return; }
+      if (how === 'story') { S.run.route = FLOW.storyOrder(); S.run.at = null; S.view = null; flash('Back to the story’s order.'); render(); keepInView($('#pager')); store.saveRun(); return; }
+      const sug = FLOW.suggest(S.run);
+      if (!sug) return;
+      S.run.route = FLOW.withSuggestion(S.run.route, sug); S.run.sugOff = null; S.run.at = null; S.view = null; S.focus = null;
+      render();
+      const nb = D.bosses[nextBoss()];
+      flash(`Your route is set: next, ${nb.n}${nb.loc && nb.loc.length ? ' in ' + nb.loc[0] : ''}.`);
+      keepInView($('#pager')); store.saveRun();
+    });
+    main.querySelectorAll('[data-later]').forEach(b => b.onclick = () => {
+      const g = FLOW.groupOf(+b.dataset.later), r = g && FLOW.postpone(S.run.route, g);
+      if (!r) return;
+      S.run.route = r; S.run.at = null; S.view = null; S.focus = null; S.resultForm = null;
+      render();
+      const s = FLOW.steps.find(x => x.kind === 'fight' && x.g === g), after = s && FLOW.steps.slice(s.k + 1).find(x => x.kind === 'fight' && x.g.ms);
+      flash(`${D.bosses[fightOf(g)].n} can wait: it's now just before ${after ? D.bosses[fightOf(after.g)].n : 'the next badge'} (cap ${D.bosses[g.first].cap}).`);
+      keepInView($('#pager')); store.saveRun();
+    });
     main.querySelectorAll('[data-markskip]').forEach(b => b.onclick = () => { S.run.skipped = [...new Set((S.run.skipped || []).concat(+b.dataset.markskip))]; S.openStep = null; render(); store.saveRun(); });
     on('#wipe-end', () => openEndRun('wipe'));
     on('#win-save', () => openEndRun('win', D.bosses[FLOW.champ.first]));
