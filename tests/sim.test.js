@@ -118,7 +118,7 @@ test('sim: options the battles can\'t tell apart come back as toss-ups', async (
   const c = r.close.find(x => x.kind === 'lead');
   assert(c && c.d.mean === 0 && c.odds.pWin === c.vs.pWin, 'a toss-up between the twins: ' + JSON.stringify(r.close.map(x => x.kind)));
 });
-// ---- moves that lock you in, trap you or lock a move out (what cost run 5 its Geodude against Falkner)
+// ---- moves that lock you in, trap you or lock a move out (what can cost a Geodude its life against Falkner)
 function duel(mine, theirs, o) {
   const st = SIM.newBattle(mine, theirs, Object.assign({ record: true }, o || {}));
   SIM.begin(st, SIM.expectedDice());
@@ -212,7 +212,7 @@ test('sim: Disable and Torment lock moves out; Truant loafs every other turn; Fr
   const b0 = SIM.act(fz, 'a').hp; play(fz, mid('Freeze Shock'), mid('Splash'));
   assert(SIM.act(fz, 'a').hp === b0 && SIM.act(fz, 'p').charging, 'Freeze Shock charges on the first turn');
 });
-test('sim: the planner sees a Rollout lock coming (run 5: Geodude against Flittle\'s Calm Mind)', () => {
+test('sim: the planner sees a Rollout lock coming (Geodude against Flittle\'s Calm Mind)', () => {
   E.setMode('normal', false);
   try {
     const fi = D.bosses.findIndex(b => b.n === 'Falkner');

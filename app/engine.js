@@ -85,7 +85,7 @@
     return [spec.s, spec.lv, spec.nat, spec.ab, spec.it || 0, spec.iv ? spec.iv.join('.') : '', spec.ev ? spec.ev.join('.') : '', b.atk || 0, b.def || 0, b.spa || 0, b.spd || 0, b.spe || 0,
       spec.status || (spec.st ? STATUS_CODE[spec.st] : ''), spec.firstTurn ? 1 : 0, spec.entry === false ? 0 : 1, spec.movesFirst ? 1 : 0, spec.movesLast ? 1 : 0,
       hpRelevant ? hpPart(spec, hpRelevant) : '', spec.fr == null ? '' : spec.fr, spec.types ? spec.types.join('/') : '', spec.grounded ? 'g' : '', spec.floating ? 'f' : '',
-      spec.charged ? 'c' : '', spec.faintedAllies || ''].join(',');
+      spec.charged ? 'c' : '', spec.faintedAllies || '', spec.status === 'tox' && spec.toxic ? 't' + spec.toxic : ''].join(',');
   }
   const HP_TYPES = ['Fighting', 'Flying', 'Poison', 'Ground', 'Rock', 'Bug', 'Ghost', 'Steel', 'Fire', 'Water', 'Grass', 'Electric', 'Psychic', 'Ice', 'Dragon', 'Dark'];
   /** Hidden Power's type from IVs (order hp, atk, def, spa, spd, spe). Perfect IVs give Dark. */
@@ -550,6 +550,7 @@
       o.weather === undefined ? 'auto:' + (mine.fieldWx || theirs.fieldWx || '') : (o.weather || ''), o.entry === false ? 0 : 1].join('|');
     return memo(key, () => matchupRaw(mine, theirs, o));
   }
+  const NO_REST = Object.freeze(new Array(41).fill(0));
   function matchupRaw(mine, theirs, { weather: forced, entry = true } = {}) {
     // Intimidate: theirs arrives after a KO (set mode) and lowers my Attack; mine lowers theirs when I switch in
     const me = Object.assign({}, mine, { boosts: Object.assign({}, mine.boosts) });
@@ -567,31 +568,56 @@
     const threat = theirHits.slice().sort((a, b) => (b.max - a.max))[0] || null;
     const myHP = maxHP(me) * (me.hpPct != null ? me.hpPct / 100 : 1);
     const theirMax = threat ? threat.max : 0;
-    let toKOme = theirMax > 0 ? Math.ceil(myHP / theirMax) : Infinity;
+    // what a status takes at the end of each turn of the race: rest[k] is the total after k turns (poison 1/8, bad
+    // poison 1/16 more each turn from where its count is, burn and frostbite 1/16; none with Magic Guard or Poison Heal)
+    const restOf = x => {
+      const s = x.status || '';
+      if (!s || s === 'par' || s === 'slp') return NO_REST;
+      const out = [0], mx = maxHP(x);
+      const per = k => (x.ab === 'Magic Guard' || ((s === 'psn' || s === 'tox') && x.ab === 'Poison Heal')) ? 0
+        : s === 'psn' ? Math.max(1, Math.floor(mx / 8)) : s === 'tox' ? Math.max(1, Math.floor(mx * Math.min(15, (x.toxic || 0) + k) / 16))
+        : (s === 'brn' || s === 'frz') ? Math.max(1, Math.floor(mx / 16)) : 0;
+      for (let k = 1; k <= 40; k++) out.push(out[k - 1] + per(k));
+      return out;
+    };
+    const myRest = restOf(me), theirRest = restOf(them);
+    const restAt = (arr, k) => arr[Math.max(0, Math.min(arr.length - 1, k))];
+    // the hits it takes to knock out hp when the target also loses rest[k] by the end of turn k (hit t lands after t-1 turn ends)
+    const hitsFor = (per, hp, rest) => {
+      if (!(per > 0)) return Infinity;
+      if (!rest[rest.length - 1]) return Math.ceil(hp / per);
+      let t = 1;
+      while (t < 60 && t * per + restAt(rest, t - 1) < hp) t++;
+      return t;
+    };
+    let toKOme = theirMax > 0 ? hitsFor(theirMax, myHP, myRest) : Infinity;
     const hpInt = Math.max(1, Math.round(myHP));
     let dist = null;
     // each of my attacks played out: how many hits it needs, who moves first (priority, then Speed), and the chance of
-    // losing my Pokemon before it wins (their best move every turn, all rolls, hit counts, crits, my accuracy)
+    // losing my Pokemon before it wins (their best move every turn, all rolls, hit counts, crits, my accuracy, and what
+    // a status takes from either of us at the end of each turn)
     const outcome = h => {
-      let toKO = h.min > 0 ? Math.ceil(h.cur / h.min) : Infinity;
+      let toKO = h.min > 0 ? hitsFor(h.min, h.cur, theirRest) : Infinity;
       if (h.seq && h.min > 0) {   // Rollout and friends: add up the growing hits (after five, Rollout starts over)
         let sum = 0, k = 0;
-        while (sum < h.cur && k < 20) { sum += h.seq[k % h.seq.length]; k++; }
+        while (sum + restAt(theirRest, k - 1) < h.cur && k < 20) { sum += h.seq[k % h.seq.length]; k++; }
         toKO = Math.min(toKO, k);
       }
       if (h.sashed && toKO === 1) toKO = 2;
       const first = threat ? (h.priority > threat.priority || (h.priority === threat.priority && mySpeed > theirSpeed)) : mySpeed > theirSpeed;
       const taken = !isFinite(toKO) ? Infinity : (first ? toKO - 1 : toKO);
+      // my HP less what my status takes by the end of a turn (the turn I knock them out ends too, so it counts)
+      const hpBy = turns => Math.max(0, hpInt - restAt(myRest, turns));
       let r = 1;
       if (isFinite(toKO) && threat) {
         if (!dist) dist = damageDist(them, me, threat.move.i, weather, hpInt);
-        r = faintChance(dist, hpInt, taken);
+        r = hpBy(toKO) <= 0 ? 1 : faintChance(dist, hpBy(toKO), taken);
         const myAcc = h.acc === 0 ? 1 : Math.min(1, h.acc / 100);
-        if (myAcc < 1) {                                  // one miss gives them one more attack
+        if (myAcc < 1) {                                  // one miss gives them one more attack (and my status one more turn)
           const pMiss = 1 - Math.pow(myAcc, toKO);
-          r = r + pMiss * (faintChance(dist, hpInt, taken + 1) - r);
+          r = r + pMiss * ((hpBy(toKO + 1) <= 0 ? 1 : faintChance(dist, hpBy(toKO + 1), taken + 1)) - r);
         }
-      } else if (isFinite(toKO) && !threat) r = 0;
+      } else if (isFinite(toKO) && !threat) r = hpBy(toKO) <= 0 ? 1 : 0;
       return { h, toKO, first, taken, r };
     };
     // the attack a player would pick here: least risk, then fewest hits, then most damage (a weaker priority move can win
@@ -602,8 +628,10 @@
     const meFirst = pick ? pick.first : mySpeed > theirSpeed;
     const win = meFirst ? toKOthem <= toKOme : toKOthem < toKOme;
     const hitsTaken = pick ? pick.taken : Infinity;
-    const dmgTaken = hitsTaken === Infinity ? Infinity : hitsTaken * theirMax;
-    const critTaken = hitsTaken === Infinity ? Infinity : (hitsTaken > 0 && threat ? threat.critMax + (hitsTaken - 1) * theirMax : 0);
+    // what my status takes over the race, the turn of the knockout included
+    const restTaken = isFinite(toKOthem) ? restAt(myRest, toKOthem) : 0;
+    const dmgTaken = hitsTaken === Infinity ? Infinity : hitsTaken * theirMax + restTaken;
+    const critTaken = hitsTaken === Infinity ? Infinity : (hitsTaken > 0 && threat ? threat.critMax + (hitsTaken - 1) * theirMax : 0) + restTaken;
     const risk = pick ? pick.r : 1;
     let verdict;
     if (!best || !isFinite(toKOthem)) verdict = 'lose';

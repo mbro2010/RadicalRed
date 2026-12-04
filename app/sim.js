@@ -219,7 +219,7 @@
   function specNow(m) {
     const out = Object.assign({}, m.spec, {
       it: m.item, boosts: { atk: m.boosts.atk, def: m.boosts.def, spa: m.boosts.spa, spd: m.boosts.spd, spe: m.boosts.spe },
-      status: m.status, hpPct: 100 * m.hp / m.maxHp, entry: false, firstTurn: m.firstTurn && m.ability === 'Bull Rush',
+      status: m.status, toxic: m.status === 'tox' ? m.toxic || 0 : 0, hpPct: 100 * m.hp / m.maxHp, entry: false, firstTurn: m.firstTurn && m.ability === 'Bull Rush',
     });
     // what the battle changed: its ability, types (Soak, Burn Up...), grounded (Smack Down, Ingrain, Gravity), Magnet Rise, Charge
     out.ab = m.ability || null;
@@ -325,6 +325,25 @@
     else if (CURE_BERRY[it] && (m.status === CURE_BERRY[it] || (CURE_BERRY[it] === 'psn' && m.status === 'tox'))) { m.status = ''; m.sleep = 0; }
     else if (it === 'Persim Berry') m.confused = 0;
   }
+  /** The poison Toxic Spikes give m as it comes in ('' for none): bad poison from two layers; not through Heavy-Duty
+   *  Boots, Safeguard, Misty Terrain, Immunity or Pastel Veil, nor to Steel types (a grounded Poison type soaks them up). */
+  function toxicSpikesStatus(st, side, m, layers) {
+    const n = layers != null ? layers : st[side].hazards.tspikes;
+    if (!n || !grounded(m) || hasType(m, 'Poison') || itemName(m) === 'Heavy-Duty Boots' || st[side].safeguard) return '';
+    const ps = n >= 2 ? 'tox' : 'psn';
+    return canStatus(st, m, ps, '', null) ? ps : '';
+  }
+  /** What its side's hazards do to m as it comes in, as onEntry plays them: HP lost to Stealth Rock and Spikes, the poison
+   *  from Toxic Spikes, and whether it soaks the Toxic Spikes up. */
+  function entryHazards(st, side, m) {
+    const hz = st[side].hazards;
+    let dmg = 0;
+    if (itemName(m) !== 'Heavy-Duty Boots' && m.ability !== 'Magic Guard') {
+      if (hz.sr) { const eff = E.typeEff('Rock', m.types); if (eff > 0) dmg += Math.max(1, Math.floor(m.maxHp * 0.125 * eff)); }
+      if (hz.spikes && grounded(m)) dmg += Math.max(1, Math.floor(m.maxHp * [0, 1 / 8, 1 / 6, 1 / 4][hz.spikes]));
+    }
+    return { dmg, status: m.status ? '' : toxicSpikesStatus(st, side, m), absorbs: !!(hz.tspikes && grounded(m) && hasType(m, 'Poison')) };
+  }
   function onEntry(st, side, rng, slot) {
     const m = act(st, side, slot || 0);
     m.firstTurn = true; m.enteredTurn = st.turn; m.lock = null; m.charging = null; m.invuln = false; m.rampage = 0; m.protectStreak = 0; m.toxic = m.status === 'tox' ? 0 : m.toxic;
@@ -350,7 +369,7 @@
     if (m.fainted) return;
     if (hz.tspikes && grounded(m)) {
       if (hasType(m, 'Poison')) { hz.tspikes = 0; log(st, `${m.name} absorbs the Toxic Spikes`); }
-      else if (!m.status && !hasType(m, 'Steel') && itemName(m) !== 'Heavy-Duty Boots') { m.status = hz.tspikes >= 2 ? 'tox' : 'psn'; log(st, `${m.name} is poisoned by Toxic Spikes`); }
+      else { const ps = toxicSpikesStatus(st, side, m); if (ps) inflict(st, m, ps, rng, 'Toxic Spikes'); }
     }
     if (hz.web && grounded(m) && itemName(m) !== 'Heavy-Duty Boots') applyBoosts(st, m, { spe: -1 }, 'foe');
     abilityOnEntry(st, side, m);
@@ -1941,7 +1960,7 @@
     return mu;
   }
   function plannerPolicy(opts) {
-    const o = Object.assign({ hpWeight: 0.15, hpLost: true, again: 0.1 }, opts || {});
+    const o = Object.assign({ hpWeight: 0.15, hpLost: true, again: 0.1, tspikes: [0, 0.05, 0.08] }, opts || {});
     const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : 1);
     // what a line costs in HP: what this Pokemon loses from where it is now. (Counting the HP it ends with instead
     // makes a switch to a healthy bench Pokemon look better than finishing a weakened foe, and the team bleeds HP
@@ -1950,6 +1969,31 @@
     // it came in by a switch you chose last turn and hasn't moved yet: switching again hands the boss another free turn
     const justSwitched = (st, side, m) => !!(m.firstTurn && st.switchedTurn && st.switchedTurn[side] === m.enteredTurn);
     const hpCost = (m, endPct) => o.hpWeight * (lost * 100 * m.hp / m.maxHp + (1 - lost) * 100 - endPct) / 100;
+    // Toxic Spikes (`layers` of them) on my side: what the bench Pokemon they'd poison pay for it when they come in
+    // later (o.tspikes: per Pokemon, for poison and for bad poison), counting no more of them than they have Pokemon left
+    const tspikesCost = (st, side, layers, except) => {
+      if (!layers || !o.tspikes) return 0;
+      let n = 0;
+      for (const b of bench(st, side)) if (b !== except && !b.status && toxicSpikesStatus(st, side, b, layers)) n++;
+      return Math.min(n, st[other(side)].team.filter(m => !m.fainted).length) * (o.tspikes[Math.min(2, layers)] || 0);
+    };
+    // a physical hit on a Toxic Debris foe scatters a layer on my side
+    const debrisCost = (st, side, foe, id) => {
+      const layers = st[side].hazards.tspikes;
+      if (!id || foe.ability !== 'Toxic Debris' || layers >= 2 || meta(id).cat !== 'P') return 0;
+      return tspikesCost(st, side, layers + 1) - tspikesCost(st, side, layers);
+    };
+    // ...and any line that finishes it with a physical hit pays the same (a status move first only puts it off)
+    const debrisOfDuel = (st, side, foe, mu) => (mu && mu.best && mu.best.move ? debrisCost(st, side, foe, mu.best.move.i) : 0);
+    // a Pokemon coming in, as it'll be once its side's hazards have hit it (Stealth Rock, Spikes, Toxic Spikes' poison;
+    // bad poison counts up again from the switch)
+    const enteringSpec = (st, side, b, hpLeft) => {
+      const hz = entryHazards(st, side, b);
+      const out = Object.assign(specNow(b), { hpPct: Math.max(1, 100 * ((hpLeft != null ? hpLeft : b.hp) - hz.dmg) / b.maxHp), entry: true });
+      if (hz.status) out.status = hz.status;
+      if (out.status === 'tox') out.toxic = 0;
+      return { spec: out, hz };
+    };
     const memoDecisions = new Map();
     function sig(st, side) {
       const parts = [st.weather || '', st.terrain || '', st.trickRoom ? 1 : 0];
@@ -1969,9 +2013,9 @@
       for (const b of bench(st, side)) {
         if (b === exclude) continue;
         const fs = Object.assign(specNow(foe), { hpPct: foePct, mv: usable(foe, st), entry: false });
-        const bs = Object.assign(specNow(b), { entry: true });
+        const bs = enteringSpec(st, side, b).spec;
         const mu = E.matchup(bs, fs, { weather: st.weather, entry: true });
-        best = Math.min(best, mu.risk * value(b) + hpCost(b, mu.hpLeftPct));
+        best = Math.min(best, mu.risk * value(b) + hpCost(b, mu.hpLeftPct) + debrisOfDuel(st, side, foe, mu));
       }
       return best === Infinity ? 3 : best;   // nobody left: very bad
     }
@@ -2021,7 +2065,7 @@
         if (!(me.rampage && me.lock) && LOCKS_IN(mm)) {   // it locks me in: see what the boss does meanwhile
           const L = lockLine(st, side, id);
           if (L) {
-            const cost = L.risk * (value(me) + cleanup(st, side, foe, L.foePct, me)) + hpCost(me, L.hpLeftPct);
+            const cost = L.risk * (value(me) + cleanup(st, side, foe, L.foePct, me)) + hpCost(me, L.hpLeftPct) + debrisCost(st, side, foe, id);
             options.push({ type: 'move', id, cost, risk: L.risk, mu: L.mu, label: `Use ${mm.name}`, lock: L });
             continue;
           }
@@ -2029,7 +2073,7 @@
         const mu = duelRisk(st, me, foe, id);
         const d = myDmg.find(x => x.id === id);
         const foeAfterPct = Math.max(1, 100 * (foe.hp - (d ? d.mean * Math.max(0, mu.hitsTaken) : 0)) / foe.maxHp);
-        const cost = mu.risk * (value(me) + cleanup(st, side, foe, foeAfterPct, me)) + hpCost(me, mu.hpLeftPct);
+        const cost = mu.risk * (value(me) + cleanup(st, side, foe, foeAfterPct, me)) + hpCost(me, mu.hpLeftPct) + (d && d.mean > 0 ? debrisCost(st, side, foe, id) : 0);
         options.push({ type: 'move', id, cost, risk: mu.risk, mu, label: `Use ${mm.name}` });
       }
       // your Z-Move (once per battle): one big hit now, then the duel goes on with its normal moves
@@ -2046,7 +2090,7 @@
         const after = Math.max(1, 100 * (foe.hp - mean) / foe.maxHp);
         const rest = koP >= 0.999 ? null : duelRisk(st, me, foe, null, null, after);
         const risk = diesFirst + (1 - diesFirst) * (1 - koP) * (rest ? rest.risk : 0);
-        const cost = risk * (value(me) + cleanup(st, side, foe, after, me)) + hpCost(me, rest ? rest.hpLeftPct : 100 * (me.hp - (meFirst ? 0 : foeBest.mean)) / me.maxHp) - 0.0005;
+        const cost = risk * (value(me) + cleanup(st, side, foe, after, me)) + hpCost(me, rest ? rest.hpLeftPct : 100 * (me.hp - (meFirst ? 0 : foeBest.mean)) / me.maxHp) - 0.0005 + debrisCost(st, side, foe, id);
         options.push({ type: 'move', id, z: true, cost, risk, mu: rest, label: `Use Z-${meta(id).name} (your Z-Move)` });
       }
       // status and healing moves the player might have
@@ -2061,13 +2105,13 @@
           const hit = foeDmg.reduce((a, b) => (b.mean > a.mean ? b : a), { mean: 0, ko: 0 });
           const pFaint = hit.ko;
           const afterPct = Math.max(1, 100 * (me.hp - hit.mean) / me.maxHp);
-          const saved = foe.status; foe.status = stt;
+          const saved = foe.status, savedTox = foe.toxic; foe.status = stt; foe.toxic = 0;
           const mu = duelRisk(st, me, foe, null, afterPct);
-          foe.status = saved;
+          foe.status = saved; foe.toxic = savedTox;
           if (!mu.best || !isFinite(mu.toKOthem)) continue;   // still can't knock it out: no point
           let r = pFaint + (1 - pFaint) * statusRisk(mu, stt);
           r = r * (mm.acc ? mm.acc / 100 : 1) + (1 - (mm.acc ? mm.acc / 100 : 1)) * Math.min(1, pFaint * 2);
-          options.push({ type: 'move', id, cost: r * (value(me) + cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me)) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)), risk: r, label: `Use ${mm.name}` });
+          options.push({ type: 'move', id, cost: r * (value(me) + cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me)) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)) + debrisOfDuel(st, side, foe, mu), risk: r, label: `Use ${mm.name}` });
         }
         const fx = statusEffect(id);
         if (fx && !stt && (fx.self || fx.foe || fx.conf)) {
@@ -2091,7 +2135,7 @@
             let r = pFaint + (1 - pFaint) * statusRisk(mu, conf ? 'conf' : '');
             r = r * fx.acc + (1 - fx.acc) * Math.min(1, pFaint * 2);
             // a turn spent: it has to be worth it (attacking wins a tie)
-            options.push({ type: 'move', id, cost: r * (value(me) + cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me)) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)) + 0.01, risk: r, label: `Use ${mm.name}` });
+            options.push({ type: 'move', id, cost: r * (value(me) + cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me)) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)) + 0.01 + debrisOfDuel(st, side, foe, mu), risk: r, label: `Use ${mm.name}` });
           }
         }
         if ((mm.eff === HEAL_HALF || mm.eff === HEAL_WEATHER) && me.hp < me.maxHp * 0.6) {
@@ -2101,17 +2145,15 @@
             const afterPct = Math.min(100, 100 * (me.hp + me.maxHp / 2 - hit.mean) / me.maxHp);
             const mu = duelRisk(st, me, foe, null, afterPct);
             const r = hit.ko + (1 - hit.ko) * mu.risk;
-            options.push({ type: 'move', id, cost: r * value(me) + hpCost(me, afterPct) + 0.02, risk: r, label: `Use ${mm.name}` });
+            options.push({ type: 'move', id, cost: r * value(me) + hpCost(me, afterPct) + 0.02 + debrisOfDuel(st, side, foe, mu), risk: r, label: `Use ${mm.name}` });
           }
         }
       }
       // switch: the boss already chose its move against `me`; the newcomer takes it
       const aiMove = st.policies[other(side)].choose(st, other(side), expectedDice(), false, true);
       for (const b of canSwitch(st, me) ? bench(st, side) : []) {
-        let entryDmg = 0, pEntry = 0;
-        const hz = st[side].hazards;
-        if (hz.sr && itemName(b) !== 'Heavy-Duty Boots') entryDmg += Math.max(1, Math.floor(b.maxHp * 0.125 * E.typeEff('Rock', b.types)));
-        if (hz.spikes && grounded(b) && itemName(b) !== 'Heavy-Duty Boots') entryDmg += Math.max(1, Math.floor(b.maxHp * [0, 1 / 8, 1 / 6, 1 / 4][hz.spikes]));
+        const hzIn = entryHazards(st, side, b);
+        let entryDmg = hzIn.dmg, pEntry = 0;
         if (aiMove.type === 'move' && meta(aiMove.id).cat !== 'X') {
           const fo = fieldOpts(st, side);
           const rr = E.rawRolls(specNow(foe), Object.assign(specNow(b), { hpPct: 100 }), aiMove.id, Object.assign({ hits: meta(aiMove.id).multihit ? 3 : 0 }, fo));
@@ -2121,12 +2163,15 @@
         }
         const afterPct = Math.max(1, 100 * (b.hp - entryDmg) / b.maxHp);
         const bs = Object.assign(specNow(b), { hpPct: afterPct, entry: true });
+        if (hzIn.status) bs.status = hzIn.status;
+        if (bs.status === 'tox') bs.toxic = 0;
         const fs = Object.assign(specNow(foe), { mv: usable(foe, st), entry: false });
         const mu = E.matchup(bs, fs, { weather: st.weather, entry: true });
         const risk = pEntry + (1 - pEntry) * mu.risk;
         const dealt = mu.best ? (mu.best.min + mu.best.max) / 2 * Math.max(0, mu.hitsTaken) : 0;
         const foeAfter = Math.max(1, 100 * (foe.hp - dealt) / foe.maxHp);
-        const cost = risk * (value(b) + cleanup(st, side, foe, foeAfter, b)) + hpCost(b, Math.min(afterPct, mu.hpLeftPct)) + 0.03;
+        const cost = risk * (value(b) + cleanup(st, side, foe, foeAfter, b)) + hpCost(b, Math.min(afterPct, mu.hpLeftPct)) + 0.03
+          - (hzIn.absorbs ? tspikesCost(st, side, st[side].hazards.tspikes, b) : 0) + (hzIn.absorbs ? 0 : debrisOfDuel(st, side, foe, mu));
         const bounce = (st[side].lastOut === b.key && st.turn - (st[side].lastOutTurn || 0) <= 2 ? 0.25 : 0) + (justSwitched(st, side, me) ? o.again || 0 : 0);
         options.push({ type: 'switch', to: st[side].team.indexOf(b), cost: cost + bounce, risk, mu, label: `Switch to ${b.name}`, entryPct: 100 - afterPct });
       }

@@ -38,7 +38,7 @@ test('ai: Route 22 rival, Snubbull vs Totodile: Power-Up Punch and Thunder Wave 
   const got = ['Power-Up Punch', 'Thunder Wave', 'Covet', 'Fire Fang'].map(n => score(n).score).join(' ');
   assert(got === '105 105 102 100', 'the game scores them 105 105 102 100, the Coach ' + got);
   assert(score('Power-Up Punch').why.some(w => /raises Attack/.test(w)), 'Power-Up Punch gets the setup bonus: ' + JSON.stringify(score('Power-Up Punch').why));
-  // a tie is a coin flip: run 2's Thunder Wave was one side of it
+  // a tie is a coin flip: a logged Thunder Wave was one side of it
   const picks = new Set();
   for (let seed = 1; seed <= 30; seed++) { const x = st.policies.a.choose(st, 'a', SIM.mulberry32(seed), false, true); if (x.type === 'move') picks.add(E.mv(x.id).f); }
   assert(picks.has('Power-Up Punch') && picks.has('Thunder Wave'), 'either one: ' + [...picks]);
@@ -54,7 +54,7 @@ test('ai: replacements on equal scores are a coin flip unless one would faint (C
   for (let seed = 1; seed < 40; seed++) picked.add(SIM.bossPolicy().replace(st, 'a', SIM.mulberry32(seed), 'faint', 0));
   assert(picked.has(1) && picked.has(2), 'a coin flip picks either: ' + [...picked].join(','));
 });
-test('ai: switches out when only bad moves are left (Snubbull to Squirtle against a paralyzed Tentacool, as in run 2)', () => {
+test('ai: switches out when only bad moves are left (Snubbull to Squirtle against a paralyzed Tentacool, as in a logged battle)', () => {
   const rival = D.bosses.findIndex(b => b.n === 'Terry' && b.party.some(m => E.sp(m.s).n === 'Squirtle'));
   const team = E.bossTeam(rival, 16).map((t, i) => Object.assign({ key: 'b' + i, label: E.sp(t.s).n }, t));
   const st = battle([mon('Tentacool', 16, { moves: ['Acid', 'Water Gun', 'Wrap', 'Supersonic'] }), mon('Charmeleon', 16)], team);
@@ -76,13 +76,13 @@ test('ai: the switching cooldown (2 after a chosen switch, 1 after a replacement
   SIM.switchIn(st, 'a', 2, SIM.expectedDice(), 'replace', 0);
   assert(SIM.actives(st, 'a')[0].swCooldown === 1, 'a replacement after a faint sets 1');
 });
-// Normal Mode Bugsy (run 6): Lokix, Ledian, Scyther, Scizor
+// Normal Mode Bugsy: Lokix, Ledian, Scyther, Scizor
 function normalBugsy(top) {
   const bi = D.bosses.findIndex(b => b.n === 'Bugsy' && b.id === 47), b = D.bosses[bi], saved = b.party;
   b.party = b.np.map(m => Object.assign({}, m, { nat: m.nat != null ? m.nat : 0, ab: m.ab || E.sp(m.s).a[0], iv: m.iv || [31, 31, 31, 31, 31, 31], mv: (m.mv || []).filter(id => E.mv(id)) }));
   try { return E.bossTeam(bi, top).map((m, i) => Object.assign({ key: 'b' + i, label: E.sp(m.s).n }, m)); } finally { b.party = saved; }
 }
-test('ai: a damager that can\'t knock out U-turns to a teammate that resists everything, half the time (ShouldSaveSweeperForLater; run 6, Bugsy)', () => {
+test('ai: a damager that can\'t knock out U-turns to a teammate that resists everything, half the time (ShouldSaveSweeperForLater; Bugsy)', () => {
   E.setMode('normal', false);
   try {
     const boss = normalBugsy(27);
@@ -124,13 +124,13 @@ test('ai: no second Wish while one is coming; Future Sight not while one is on i
   const after = scores();
   assert(after('Wish') === 90 && after('Future Sight') === before('Future Sight') - 10, 'both lose 10: Wish ' + after('Wish') + ', Future Sight ' + before('Future Sight') + ' -> ' + after('Future Sight'));
 });
-// Run 7's two positions, under the smart AI that every trainer runs (the game ignores the trainer table's AI flags)
+// Two logged positions, under the smart AI that every trainer runs (the game ignores the trainer table's AI flags)
 function normalMon(bossId, name, lv) {
   const b = D.bosses.find(x => x.id === bossId);
   const m = b.np.find(x => E.sp(x.s).n === name);
   return Object.assign({ key: 'b-' + name, label: name }, m, { lv, nat: m.nat != null ? m.nat : 0, ab: m.ab || E.sp(m.s).a[0], iv: m.iv || [31, 31, 31, 31, 31, 31] });
 }
-test('ai: run 7, Reli\'s Togetic vs Raticate: Thunder Wave 106, Air Slash 102, the rest 100, as in the game', () => {
+test('ai: Reli\'s Togetic vs Raticate: Thunder Wave 106, Air Slash 102, the rest 100, as in the game', () => {
   E.setMode('normal', false);
   try {
     const st = battle([mon('Raticate', 27)], [normalMon(122, 'Togetic', 25)]);
@@ -140,7 +140,7 @@ test('ai: run 7, Reli\'s Togetic vs Raticate: Thunder Wave 106, Air Slash 102, t
     assert(r.type === 'move' && E.mv(r.id).f === 'Thunder Wave', 'it opens with Thunder Wave');
   } finally { E.setMode('hardcore'); }
 });
-test('ai: run 7, Bugsy\'s Lokix vs Glameow: U-turn to Scizor 103 over First Impression 102, as in the game', () => {
+test('ai: Bugsy\'s Lokix vs Glameow: U-turn to Scizor 103 over First Impression 102, as in the game', () => {
   E.setMode('normal', false);
   try {
     const st = battle([mon('Glameow', 27)], [normalMon(47, 'Lokix (Bug/Dark)', 25), normalMon(47, 'Scizor', 25)]);
