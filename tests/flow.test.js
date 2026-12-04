@@ -250,3 +250,14 @@ test('advice: the big fights ahead follow the run\'s order (with the Dig Grunt b
     assert(next[0] === 'Bugsy' && next[1] === 'Misty', `Bugsy then Misty, not ${next}`);
   } finally { ADV.setOrder(null); }
 });
+test('flow: what each optional fight is needed for (the walk without it): nothing needs Bugsy; the Dig Grunt, Jeff and the S.S. Anne are needed before Lt. Surge', () => {
+  for (const mode of ['hardcore', 'normal']) {
+    if (!D.world || !D.world[mode] || !D.world[mode].need) return;
+    const F = createFlow(D, mode, []);
+    const surge = D.bosses.find(b => b.ms === 'Thunder Badge' && !b.route).id;
+    const bugsy = D.bosses.find(b => b.n === 'Bugsy' && !b.route).id;
+    assert(F.neededFor(bugsy).length === 0, `${mode}: nothing needs Bugsy`);
+    for (const t of [355, 146, 126]) assert(F.neededFor(t).includes(surge), `${mode}: #${t} is needed before Lt. Surge`);
+    assert(!F.neededFor(355).includes(D.bosses.find(b => b.ms === 'Cascade Badge' && !b.route).id), `${mode}: but not before Misty`);
+  }
+});
