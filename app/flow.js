@@ -449,22 +449,46 @@
     const areas = areaList.filter(x => x.s.k > lim && now.areas.has(x.n)).map(x => ({ area: x.n, step: x.s }));
     return { P, at, next: next ? next.step : null, fights, areas };
   }
-  /** The Coach's pick of what to do before the next milestone: the optional fights that open somewhere new to catch
-   *  (or a Pokemon gift) in the order you can do them, each followed by the areas it opens, and the areas you can already
-   *  reach. Only what the path puts later. { at: the fight this all goes before, items: [{ f } | { a }], fights: [{ g, opens }],
-   *  areas, gifts } or null when there's nothing to bring forward. */
+  // a boss team's top level when you fight it at a cap (its levels are fixed, or follow yours: you at the cap)
+  const REL = mode === 'normal' ? -2 : 0;
+  const partyOf = b => (mode === 'normal' && b.np && b.np.length ? b.np : b.hp || b.party || []);
+  function topLevelAt(g, cap) {
+    let top = 0;
+    for (const i of g.members) for (const m of partyOf(D.bosses[i])) top = Math.max(top, m.lv != null ? m.lv : cap + (m.rel || 0) + REL);
+    return top;
+  }
+  /** The Coach's pick of what to do before the next milestone: the optional fights the path puts after it that open
+   *  somewhere new to catch (or a Pokemon gift), with the fights they need first, in the order you can do them, each
+   *  followed by the areas it opens; and the areas you can already reach. Fights whose team would be over the level cap
+   *  you'd have then are left for later (Normal Mode's Aidan, Lv 37, before Lt. Surge's cap of 34). They go right
+   *  before the fight you're at, or after what they need that's already on your way (the Nugget Bridge before the Dig
+   *  Grunt). { at: the fight they go before, after: the fights on your way they need first, items: [{ f } | { a }],
+   *  fights: [{ g, opens }], areas, gifts } or null. */
   function suggest(run, O) {
     O = O || options(run);
     if (!O.at) return null;
     const enc = run.enc || {};
     const lim = O.next ? O.next.k : Infinity;
+    const byG = new Map(O.fights.map(f => [f.g, f]));
     const useful = f => f.opens.areas.some(n => !enc[n] && isWild(n)) || f.opens.gifts.length;
-    // optional fights the path puts after the next milestone that open somewhere new, with the fights they need first
-    // that aren't already on your way before this fight
-    const pick = new Set();
-    for (const f of O.fights) if (f.beyond && useful(f)) { pick.add(f.g); for (const t of f.missing) { const g = groupOfTrainer.get(t); if (g) pick.add(g); } }
-    const chosen = O.fights.filter(f => pick.has(f.g) && f.ahead && f.step.k > O.at.k).sort((a, b) => rankOf(trainerOf(a.g)) - rankOf(trainerOf(b.g)));
-    if (!chosen.some(f => f.beyond)) chosen.length = 0;
+    const needs = f => f.missing.map(t => byG.get(groupOfTrainer.get(t))).filter(Boolean);
+    // the fights you'd bring forward, and what they need that's already on your way
+    const move = new Set(), stay = new Set();
+    for (const f of O.fights) {
+      if (!f.beyond || !useful(f) || move.has(f)) continue;
+      const pre = needs(f), mv = [f].concat(pre.filter(x => x.beyond));
+      const cap = (chapters[O.at.ch] || {}).cap;
+      if (cap != null && mv.some(x => topLevelAt(x.g, cap) > cap)) continue;
+      mv.forEach(x => move.add(x));
+      pre.filter(x => !x.beyond).forEach(x => stay.add(x));
+    }
+    // right before the fight you're at, or the first fight after what they need that's already on your way
+    let k0 = O.at.k;
+    for (const x of stay) if (x.step.k >= k0) k0 = x.step.k + 1;
+    const doneAt = new Set(O.P.steps.filter(st => st.done).map(st => st.step));
+    const at = k0 === O.at.k ? O.at : steps.find(s => s.kind === 'fight' && s.k >= k0 && !doneAt.has(s));
+    if (!at || at.k > lim) return null;
+    const chosen = [...move].sort((a, b) => rankOf(trainerOf(a.g)) - rankOf(trainerOf(b.g)));
     const items = [], areas = [], gifts = [];
     const ahead = n => { const s = steps.find(x => x.kind === 'areas' && x.areas.includes(n)); return !!s && s.k > lim; };
     // an area the story already puts right before a fight that comes later in this route stays there (Route 5 and 6
@@ -481,7 +505,8 @@
       for (const r of f.opens.gifts) if (!gifts.includes(r)) gifts.push(r);
     });
     if (!chosen.length && !areas.length) return null;
-    return { at: O.at, items, fights: chosen.map(f => ({ g: f.g, opens: f.opens })), areas, gifts };
+    const after = [...stay].filter(x => x.step.k < at.k).sort((a, b) => a.step.k - b.step.k).map(x => x.g);
+    return { at, after, items, fights: chosen.map(f => ({ g: f.g, opens: f.opens })), areas, gifts };
   }
   /** The run's route with the suggestion added (each item right before the fight it goes before). */
   function withSuggestion(route, sug) {
@@ -589,5 +614,5 @@
 
   return { steps, chapters, groups, champ, PLACES, postAreas, variantsOf, groupOf: i => groupOf.get(i) || null, isWild, waterOnly, needOf, placeOf: n => place.get(n) || null,
     chapterTitle, chosenFight, progress, stillOpen, RIVAL_POS, WORLD, openEarly, areaOpensAfter, mapOpens, sideList, stepAfter, sourcesBefore, gateOpen,
-    route, options, suggest, withSuggestion, postpone, wonEarly, storyOrder, neededFor, moveBefore, anchorAt, missingFight, missingArea, missingMap, wonBy, groupOfTrainer: t => groupOfTrainer.get(t) || null };
+    route, options, suggest, withSuggestion, postpone, wonEarly, storyOrder, neededFor, moveBefore, anchorAt, topLevelAt, missingFight, missingArea, missingMap, wonBy, groupOfTrainer: t => groupOfTrainer.get(t) || null };
 });

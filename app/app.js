@@ -3840,7 +3840,7 @@
       const nAreas = sug.areas.filter(n => FLOW.isWild(n)).length;
       const sum = `Before ${esc(nextName)}, you can already reach ${nAreas} new area${nAreas === 1 ? '' : 's'}${gifts.length ? ` and ${gifts.map(r => esc(r.k === 'mon' ? E.sp(r.w[0]).n : TRIAL_NAMES[r.w] || 'a trial')).join(', ')}` : ''}`;
       h += `<details class="more card rec" id="where-next" ${off ? '' : 'open'}><summary><b>Where to next:</b> ${sum}</summary>
-        <p class="small" style="margin:8px 0 0">The story's order isn't the only one. Your Coach's pick: do these before ${esc(D.bosses[fightOf(sug.at.g)].n)}, in this order${sug.fights.length ? ' (each fight opens the next places)' : ''}:</p>
+        <p class="small" style="margin:8px 0 0">The story's order isn't the only one. Your Coach's pick: ${sug.after.length ? `after ${sug.after.length > 1 ? `the ${sug.after.length} fights on your way up to ` : ''}${esc(trainerName(D.bosses[sug.after[sug.after.length - 1].first].id))}, ` : ''}do these before ${esc(D.bosses[fightOf(sug.at.g)].n)}, in this order${sug.fights.length ? ' (each fight opens the next places)' : ''}:</p>
         <ol class="small" style="margin:6px 0 0;padding-left:20px">${list.join('')}</ol>
         <div class="row" style="margin-top:8px"><button class="btn primary small" data-route="take">Take this route</button>${off ? '' : '<button class="btn small ghost" data-route="off">Not now</button>'}</div></details>`;
     }
