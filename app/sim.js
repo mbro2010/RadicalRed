@@ -2410,6 +2410,158 @@
     return finishRes(total);
   }
 
+  // ---- a six and a lead from the one-on-one matchups alone (no battles) ----
+  const VSP = { safe: 3, ok: 2, risky: 1, lose: 0 };
+  /** Greedy cover of their team: each pick is the Pokemon that adds the most where the six so far is weakest.
+   *  grid[i][j]: E.matchup of your Pokemon i against their Pokemon j. Indices into grid. */
+  function coverSix(grid) {
+    const chosen = [], nFoes = grid.length ? grid[0].length : 0;
+    const covered = new Array(nFoes).fill(0);
+    while (chosen.length < Math.min(6, grid.length)) {
+      let bi = -1, bg = -1;
+      grid.forEach((row, i) => {
+        if (chosen.includes(i)) return;
+        const g = row.reduce((s, m, j) => s + Math.max(0, VSP[m.verdict] - covered[j]) * 10 + (1 - m.risk), 0);
+        if (g > bg) { bg = g; bi = i; }
+      });
+      chosen.push(bi);
+      for (let j = 0; j < nFoes; j++) covered[j] = Math.max(covered[j], VSP[grid[bi][j].verdict]);
+    }
+    return chosen;
+  }
+  /** The best leads by the matchups against their lead (two in doubles: pairs from the four best). row(i): i's row. */
+  function bestLeads(idxs, row, count, doubles) {
+    if (!doubles) return idxs.slice().sort((a, b) => (row(a)[0].risk - row(b)[0].risk) || (row(b)[0].hpLeftPct - row(a)[0].hpLeftPct)).slice(0, count);
+    const vs = i => [0, 1].filter(j => row(i)[j]).reduce((sum, j) => sum + VSP[row(i)[j].verdict] - row(i)[j].risk, 0);
+    const top = idxs.slice().sort((a, b) => vs(b) - vs(a)).slice(0, 4);
+    const pairs = [];
+    for (let x = 0; x < top.length; x++) for (let y = x + 1; y < top.length; y++) pairs.push([top[x], top[y]]);
+    const out = pairs.sort((p1, p2) => (vs(p2[0]) + vs(p2[1])) - (vs(p1[0]) + vs(p1[1]))).slice(0, count);
+    return out.length ? out : [top.slice(0, 2)];
+  }
+  /** Six and a lead from the matchups: everyone when there are six or fewer, else the greedy cover; the lead with the
+   *  lowest risk against theirs. { idxs, lead } (lead: an index into grid, two in doubles) or null with nobody. */
+  function quickPick(grid, doubles) {
+    if (!grid.length) return null;
+    const idxs = grid.length <= 6 ? grid.map((_, i) => i) : coverSix(grid);
+    return { idxs, lead: bestLeads(idxs, i => grid[i], 1, doubles)[0] };
+  }
+
+  /** How the way you go changes the odds in the next big fight. Every option meets the same luck: battle k of the next
+   *  big fight gets the same dice whichever way you went, and so does battle k of each fight on the way and the catch
+   *  drawn in each area. So options are compared on the same battles (common random numbers).
+   *  input: {
+   *    now: [spec]: your Pokemon as they are (each with a key); the fights on the way are fought with these,
+   *    fights: [{ team, doubles, ban: [keys that can't take part] }]: fights on the way, their levels as they'd be now,
+   *    big: { team, doubles, ban },
+   *    options: [{ mine: [spec], the same Pokemon as they'd be at the big fight (same keys, same order as now),
+   *      steps: [{ fight: j } | { pool: id, rows: [{ spec, p, fam }] } | { gift: spec }] }]
+   *  }
+   *  A fight on the way that's lost ends the run, and whoever faints in one is gone. A catch is one draw from its
+   *  table (a family already caught on this run doesn't count: the dupes clause); catches and gifts join for the big
+   *  fight. Who goes in: the six and lead from the matchups (quickPick), worked out again for whoever is left.
+   *  Returns { fights: [odds of each fight on the way with all of yours as they are now], options: [{ runs, pWin,
+   *  pNoLoss (no losses in the big fight), pClean (won it and lost nobody on the way either), expLosses, way: { pLoss: lost one or more on the way, pEnd: the run ended on the way, lost: average lost
+   *  there }, u, w }] } where u is each battle's utilityOf (everyone lost on the way counts) and w a win of the big
+   *  fight. opts: { runs, seed, onProgress(frac, text), stop() true to give up (throws 'stopped') }. */
+  async function routeOdds(input, opts) {
+    const o = Object.assign({ runs: 120, seed: 23, chunk: 4 }, opts || {});
+    const progress = o.onProgress || (() => {}), stop = o.stop || (() => false);
+    const N = o.runs, now = input.now || [], fights = input.fights || [], big = input.big;
+    const sig = sp => JSON.stringify([sp.key, sp.s, sp.lv, sp.nat, sp.ab, sp.it || 0, sp.mv, sp.iv || 0, sp.ev || 0]);
+    // each fight: its team, matchup rows worked out once per Pokemon, a six and a lead per group of Pokemon
+    const arenas = fights.map((f, j) => ({ id: 'w' + j, team: f.team, doubles: !!f.doubles, ban: new Set(f.ban || []), seed: seedAt(o.seed, 7001 + j) }));
+    const bigArena = { id: 'big', team: big.team, doubles: !!big.doubles, ban: new Set(big.ban || []), seed: seedAt(o.seed, 7000) };
+    const rowMemo = new Map(), pickMemo = new Map(), battleMemo = new Map();
+    const rowFor = (ar, sp) => {
+      const k = ar.id + '|' + sig(sp);
+      let r = rowMemo.get(k);
+      if (!r) { r = ar.team.map(b => E.matchup(Object.assign({}, sp, { entry: true }), Object.assign({}, b, { entry: true }))); rowMemo.set(k, r); }
+      return r;
+    };
+    const pickFor = (ar, specs) => {
+      const k = ar.id + '|' + specs.map(sig).join('/');
+      let p = pickMemo.get(k);
+      if (!p) {
+        const ok = specs.filter(sp => !ar.ban.has(sp.key));
+        const q = quickPick(ok.map(sp => rowFor(ar, sp)), ar.doubles);
+        p = q ? { six: q.idxs.map(i => ok[i]), lead: ar.doubles ? [].concat(q.lead).map(l => q.idxs.indexOf(l)) : q.idxs.indexOf(q.lead),
+          player: ar.doubles ? doublesPlanner() : plannerPolicy() } : null;
+        pickMemo.set(k, p);
+      }
+      return p;
+    };
+    let played = 0, last = 0;
+    const total = N * (fights.length + (input.options || []).length);
+    /** Battle k of a fight with these Pokemon: { won, lost: keys of those who fainted }. */
+    async function battle(ar, specs, k) {
+      const key = ar.id + '|' + specs.map(sig).join('/') + '|' + k;
+      if (battleMemo.has(key)) return battleMemo.get(key);
+      const p = pickFor(ar, specs);
+      let out;
+      if (!p) out = { won: false, lost: [] };
+      else {
+        const st = runBattle(p.six, ar.team, { seed: seedAt(ar.seed, k), lead: p.lead, doubles: ar.doubles, player: p.player });
+        out = { won: st.winner === 'p', lost: st.events.filter(e => e.type === 'faint' && e.side === 'p').map(e => e.key) };
+      }
+      battleMemo.set(key, out);
+      if (++played - last >= o.chunk) { last = played; progress(Math.min(0.99, played / total), `${played} battles simulated`); await tick(); if (stop()) throw new Error('stopped'); }
+      return out;
+    }
+    // each fight on the way with all of yours as they are now
+    const fightOdds = [];
+    for (const ar of arenas) {
+      const r = emptyRes();
+      for (let k = 0; k < N; k++) {
+        const b = await battle(ar, now, k);
+        r.runs++; if (b.won) r.wins++; if (b.won && !b.lost.length) r.noLoss++; r.losses += b.lost.length;
+        r.u.push(utilityOf(b.won, b.lost.length)); r.w.push(b.won ? 1 : 0); r.l.push(b.lost.length);
+      }
+      fightOdds.push(finishRes(r));
+    }
+    // each option, battle by battle
+    const outs = [];
+    for (const op of input.options || []) {
+      const byKey = new Map((op.mine || now).map(sp => [sp.key, sp]));
+      const r = Object.assign(emptyRes(), { clean: 0, way: { pLoss: 0, pEnd: 0, lost: 0 } });
+      for (let k = 0; k < N; k++) {
+        let alive = now.slice(), lostWay = 0, ended = false;
+        const extra = [], fams = new Set();
+        for (const s of op.steps || []) {
+          if (s.fight != null) {
+            const b = await battle(arenas[s.fight], alive, k);
+            lostWay += b.lost.length;
+            if (b.lost.length) alive = alive.filter(sp => !b.lost.includes(sp.key));
+            if (!b.won || !alive.length) { ended = true; break; }
+          } else if (s.pool != null) {
+            const rows = s.rows.filter(x => !fams.has(x.fam));
+            const sum = rows.reduce((a, x) => a + x.p, 0);
+            if (!sum) continue;
+            let u = mulberry32(seedAt(seedAt(o.seed, 9001 + s.pool), k))() * sum;
+            const x = rows.find(y => (u -= y.p) < 0) || rows[rows.length - 1];
+            fams.add(x.fam); extra.push(x.spec);
+          } else if (s.gift) extra.push(s.gift);
+        }
+        r.runs++;
+        if (lostWay) r.way.pLoss++;
+        r.way.lost += lostWay;
+        if (ended) { r.way.pEnd++; r.u.push(-1); r.w.push(0); r.l.push(lostWay); continue; }
+        const b = await battle(bigArena, alive.map(sp => byKey.get(sp.key) || sp).concat(extra), k);
+        if (b.won) r.wins++;
+        if (b.won && !b.lost.length) r.noLoss++;
+        if (b.won && !b.lost.length && !lostWay) r.clean++;
+        r.losses += b.lost.length;
+        r.u.push(utilityOf(b.won, lostWay + b.lost.length)); r.w.push(b.won ? 1 : 0); r.l.push(lostWay + b.lost.length);
+      }
+      finishRes(r);
+      r.pClean = r.clean / N;
+      r.way = { pLoss: r.way.pLoss / N, pEnd: r.way.pEnd / N, lost: r.way.lost / N };
+      outs.push(r);
+    }
+    progress(1, `${played} battles simulated`);
+    return { runs: N, fights: fightOdds, options: outs, battles: played };
+  }
+
   /** Pick six, their moves, held items and natures, and a lead for one boss, then simulate the plan.
    *  Every option is played on the same dice (battle k of each meets the same luck). Options that are clearly worse
    *  drop out early, close ones get more battles, and the ones still too close to call come back as toss-ups.
@@ -2423,7 +2575,6 @@
     if (o.closeRuns == null) o.closeRuns = Math.round(1.5 * o.finalRuns);
     const progress = o.onProgress || (() => {});
     const plannerOpts = o.plannerOpts, doubles = !!o.doubles;
-    const VSP = { safe: 3, ok: 2, risky: 1, lose: 0 };
     const rowOf = r => bossSpecs.map(b => E.matchup(Object.assign({}, r, { entry: true }), Object.assign({}, b, { entry: true })));
     // analytic pre-ranking: how each Pokemon fares against each boss Pokemon
     const grid = roster.map(rowOf);
@@ -2432,18 +2583,7 @@
     if (roster.length <= 6) candidates = [roster.map((_, i) => i)];
     else {
       // greedy cover of the boss team, then single swaps with the strongest bench Pokemon
-      const chosen = [];
-      const covered = bossSpecs.map(() => 0);
-      while (chosen.length < 6) {
-        let bi = -1, bg = -1;
-        roster.forEach((r, i) => {
-          if (chosen.includes(i)) return;
-          const g = grid[i].reduce((s, m, j) => s + Math.max(0, VSP[m.verdict] - covered[j]) * 10 + (1 - m.risk), 0);
-          if (g > bg) { bg = g; bi = i; }
-        });
-        chosen.push(bi);
-        bossSpecs.forEach((b, j) => { covered[j] = Math.max(covered[j], VSP[grid[bi][j].verdict]); });
-      }
+      const chosen = coverSix(grid);
       const rest = roster.map((_, i) => i).filter(i => !chosen.includes(i)).sort((a, b) => score(b) - score(a)).slice(0, 2);
       candidates = [chosen.slice()];
       for (const r of rest) for (let k = 0; k < 6; k++) { const c = chosen.slice(); c[k] = r; candidates.push(c); }
@@ -2452,16 +2592,7 @@
     const sameSpec = (a, b) => a === b || (a.nat === b.nat && (a.it || null) === (b.it || null) && (a.mv || []).join('.') === (b.mv || []).join('.'));
     const rowsFor = (idxs, specs) => { const m = new Map(); idxs.forEach((i, k) => m.set(i, sameSpec(specs[k], roster[i]) ? grid[i] : rowOf(specs[k]))); return m; };
     // the best leads by the analytic matchups against their lead (two in doubles: pairs from the four best)
-    function leadsOf(idxs, rows, count) {
-      const row = i => rows.get(i);
-      if (!doubles) return idxs.slice().sort((a, b) => (row(a)[0].risk - row(b)[0].risk) || (row(b)[0].hpLeftPct - row(a)[0].hpLeftPct)).slice(0, count);
-      const vs = i => [0, 1].filter(j => row(i)[j]).reduce((sum, j) => sum + VSP[row(i)[j].verdict] - row(i)[j].risk, 0);
-      const top = idxs.slice().sort((a, b) => vs(b) - vs(a)).slice(0, 4);
-      const pairs = [];
-      for (let x = 0; x < top.length; x++) for (let y = x + 1; y < top.length; y++) pairs.push([top[x], top[y]]);
-      const out = pairs.sort((p1, p2) => (vs(p2[0]) + vs(p2[1])) - (vs(p1[0]) + vs(p1[1]))).slice(0, count);
-      return out.length ? out : [top.slice(0, 2)];
-    }
+    const leadsOf = (idxs, rows, count) => bestLeads(idxs, i => rows.get(i), count, doubles);
     const sameLead = (a, b) => [].concat(a).join(',') === [].concat(b).join(',');
 
     // ---- progress: each stage fills its share of the bar
@@ -2657,5 +2788,5 @@
     return { winner: st.winner, turns, faints, totalTurns: st.turn, order, faces };
   }
 
-  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, LOCK_WORDS };
+  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, routeOdds, quickPick, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, LOCK_WORDS };
 });
