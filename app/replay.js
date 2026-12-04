@@ -70,16 +70,21 @@
   }
   const keyOf = a => (!a ? '-' : a.type === 'switch' ? 's:' + a.to : (a.z ? 'z:' : 'm:') + a.id);
   const labelOf = (st, side, a) => (!a ? '—' : a.type === 'switch' ? 'switch to ' + short((st[side].team[a.to] || {}).name || '?') : (a.z ? 'Z-' : '') + ((E.mv(a.id) || {}).f || '?'));
-  /** How often the boss AI picks each action here (its own luck: ties, random bonuses). */
+  /** How often the boss AI picks each action here (its own luck: ties, random bonuses). Moves tied for the top score
+   *  in a try share that try equally (the engine picks one of them at random), so a four-way tie reads as a quarter
+   *  each, not as however the coin flips fell in a few tries. */
   function aiOdds(st, n) {
     const tally = new Map();
+    const add = (a, p) => { const k = keyOf(a); const cur = tally.get(k) || { p: 0, a }; cur.p += p; tally.set(k, cur); };
     for (let i = 0; i < n; i++) {
       const probe = SIM.cloneState(st);
       probe.policies = st.policies;
-      const a = st.policies.a.choose(probe, 'a', SIM.mulberry32(7919 * (st.turn + 1) + i), false, true);
-      const k = keyOf(a);
-      const cur = tally.get(k) || { p: 0, a };
-      cur.p += 1 / n; tally.set(k, cur);
+      const a = st.policies.a.choose(probe, 'a', SIM.mulberry32(7919 * (st.turn + 1) + i), true, true);
+      const sc = a && a.type === 'move' && Array.isArray(a.scores) ? a.scores.filter(x => x && x.id) : [];
+      const top = sc.length ? Math.max(...sc.map(x => x.score)) : null;
+      const tied = sc.filter(x => x.score === top);
+      if (tied.length > 1 && tied.some(x => x.id === a.id)) for (const x of tied) add(x.id === a.id ? a : { type: 'move', id: x.id, z: false }, 1 / n / tied.length);
+      else add(a, 1 / n);
     }
     return tally;
   }
@@ -254,5 +259,5 @@
     for (const x of r.drift) out.push(`Turn ${x.t}: ${x.side === 'p' ? 'your' : 'their'} ${x.mon} expected at ${x.now}% now, ${x.then}% during the battle.`);
     return out;
   }
-  return { check, summary, details, parseAct, outcomesOf, specOf };
+  return { check, summary, details, parseAct, outcomesOf, specOf, aiOdds };
 });

@@ -1,5 +1,5 @@
-/* Runs the fight planner (and the route odds) off the page's main thread, so the page stays responsive while it simulates
-   hundreds of battles. */
+/* Runs the fight planner (and the route odds, and the live battle's play-it-out check) off the page's main thread, so the
+   page stays responsive while it simulates hundreds of battles. */
 // the calculator's bundles attach themselves to window.calc
 self.window = self;
 self.importScripts(
@@ -22,6 +22,12 @@ self.onmessage = async ev => {
     // Where to next: how each way you could go changes the odds in the next big fight
     if (kind === 'route') {
       const res = await SIM.routeOdds(input, Object.assign({}, opts, { onProgress: (frac, text) => self.postMessage({ id, progress: frac, text }), stop: () => stopped.has(id) }));
+      self.postMessage({ id, result: res });
+      return;
+    }
+    // the live battle: each of the Coach's best few actions played out from the battle as it stands
+    if (kind === 'live') {
+      const res = await SIM.checkActions(SIM.cloneState(input.st), input.cands, Object.assign({}, opts, { onProgress: frac => self.postMessage({ id, progress: frac, text: '' }), stop: () => stopped.has(id) }));
       self.postMessage({ id, result: res });
       return;
     }

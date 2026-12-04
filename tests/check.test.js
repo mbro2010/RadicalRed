@@ -1,0 +1,121 @@
+// Choosing the next action in a battle: the planner's scoring (HP lost, not HP left; a second switch in a row costs a
+// free turn), switches a policy chooses start the switching cooldown, the live check that plays each action out to the
+// end of the battle, and the replay counting moves tied for the AI's top score as its pick.
+const { SIM, E, D, test, assert, mon, mid } = require('./lib');
+const R = require('../app/replay.js')(E, SIM);
+
+// Normal Mode Bugsy at the cap (rain on Route 25): Lokix, Ledian, Scyther, Scizor
+function normalBugsy(top) {
+  const bi = D.bosses.findIndex(b => b.n === 'Bugsy' && b.id === 47), b = D.bosses[bi], saved = b.party;
+  b.party = b.np.map(m => Object.assign({}, m, { nat: m.nat != null ? m.nat : 0, ab: m.ab || E.sp(m.s).a[0], iv: m.iv || [31, 31, 31, 31, 31, 31], mv: (m.mv || []).filter(id => E.mv(id)) }));
+  try { return E.bossTeam(bi, top).map((m, i) => Object.assign({ key: 'b' + i, label: E.sp(m.s).n }, m)); } finally { b.party = saved; }
+}
+const label = (st, o) => (o.type === 'switch' ? 'switch:' + st.p.team[o.to].name : E.mv(o.id).f);
+
+test('planner: finishes a weakened foe rather than switching to a healthy bench Pokemon (it counts HP lost, not HP left)', () => {
+  E.setMode('normal', false);
+  try {
+    const six = ['Azumarill', 'Ariados', 'Staravia', 'Quagsire', 'Raticate', 'Pignite'].map(n => mon(n, 27));
+    const st = SIM.newBattle(six, normalBugsy(27), { lead: 0 });
+    st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
+    SIM.begin(st, SIM.expectedDice());
+    st.turn = 1;
+    const me = SIM.act(st, 'p'), foe = SIM.act(st, 'a');
+    assert(/Lokix/.test(foe.name), 'Lokix leads: ' + foe.name);
+    // after turn 1: First Impression took Azumarill to 62%, Play Rough left Lokix at 29% with -1 Attack
+    me.hp = Math.round(0.62 * me.maxHp); foe.hp = Math.round(0.29 * foe.maxHp); foe.boosts.atk = -1; foe.firstTurn = false; me.firstTurn = false;
+    const opts = st.policies.p.evaluate(st, 'p');
+    assert(opts[0].type === 'move', 'attack, not ' + opts.slice(0, 3).map(o => label(st, o) + ' ' + o.cost.toFixed(3)).join(', '));
+    // the old way (HP left) sends in the full-HP Raticate: it ends the duel with more HP, having lost more
+    const old = SIM.plannerPolicy({ hpLost: false, again: 0 }).evaluate(st, 'p');
+    assert(old[0].type === 'switch', 'counting HP left switches: ' + label(st, old[0]));
+  } finally { E.setMode('hardcore', false); }
+});
+
+test('planner: switching again right after a switch costs more (another free turn for the boss); moves cost the same', () => {
+  const st = SIM.newBattle([mon('Wartortle', 20), mon('Pidgeotto', 20), mon('Mankey', 20)], [mon('Geodude', 18), mon('Zubat', 18)], { lead: 0 });
+  const plan = SIM.plannerPolicy();
+  st.policies = { p: { choose: () => ({ type: 'switch', to: 1, why: 'plan' }), replace: plan.replace }, a: SIM.bossPolicy() };
+  SIM.begin(st, SIM.expectedDice());
+  SIM.playTurn(st, SIM.expectedDice());
+  assert(SIM.act(st, 'p').name === 'Pidgeotto' && st.switchedTurn && st.switchedTurn.p === st.turn, 'switched to Pidgeotto by choice');
+  st.policies.p = plan;
+  const a = SIM.plannerPolicy({ again: 0 }).evaluate(st, 'p'), b = SIM.plannerPolicy({ again: 0.25 }).evaluate(st, 'p');
+  const key = o => (o.type === 'switch' ? 's' + o.to : 'm' + o.id + (o.z ? 'z' : ''));
+  const costA = new Map(a.map(o => [key(o), o.cost]));
+  for (const o of b) {
+    const d = o.cost - costA.get(key(o));
+    if (o.type === 'switch') assert(Math.abs(d - 0.25) < 1e-9, 'a switch costs 0.25 more: ' + d);
+    else assert(Math.abs(d) < 1e-9, 'a move costs the same: ' + d);
+  }
+  // a turn later it's no longer "just switched"
+  SIM.playTurn(st, SIM.expectedDice());
+  if (!st.over && SIM.act(st, 'p').name === 'Pidgeotto') {
+    const c = SIM.plannerPolicy({ again: 0 }).evaluate(st, 'p'), d = SIM.plannerPolicy({ again: 0.25 }).evaluate(st, 'p');
+    const cc = new Map(c.map(o => [key(o), o.cost]));
+    assert(d.every(o => Math.abs(o.cost - cc.get(key(o))) < 1e-9), 'no extra cost a turn later');
+  }
+});
+
+test('sim: a switch a policy chooses starts the switching cooldown, whatever reason it gives', () => {
+  const st = SIM.newBattle([mon('Wartortle', 20, { moves: ['Water Gun'] })], [mon('Geodude', 18, { moves: ['Rock Throw'] }), mon('Zubat', 18)], { lead: 0 });
+  st.policies = { p: SIM.plannerPolicy(), a: { choose: () => ({ type: 'switch', to: 1, why: 'Geodude would lose: its own words' }), replace: () => null } };
+  SIM.begin(st, SIM.expectedDice());
+  SIM.playTurn(st, SIM.expectedDice());
+  const z = SIM.act(st, 'a');
+  assert(z.name === 'Zubat' && st.switchedTurn && st.switchedTurn.a === st.turn, 'the boss switched by choice');
+  assert(z.swCooldown === 1, 'cooldown 2, one turn passed: ' + z.swCooldown);
+});
+
+test('check: playing each action out picks the one that wins more, on the same dice every time', () => {
+  // Pikachu at 10% moves first; Thunder Shock knocks Pidgey out, Growl lets Pidgey knock Pikachu out
+  const make = () => {
+    const st = SIM.newBattle([mon('Pikachu', 15, { moves: ['Growl', 'Thunder Shock'] }), mon('Onix', 20, { moves: ['Rock Throw', 'Tackle'] })], [mon('Pidgey', 10, { moves: ['Gust', 'Tackle'] })], { lead: 0 });
+    st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
+    SIM.begin(st, SIM.expectedDice());
+    st.p.team[0].hp = Math.ceil(st.p.team[0].maxHp * 0.1); st.a.team[0].hp = Math.ceil(st.a.team[0].maxHp * 0.2);
+    return st;
+  };
+  const st = make();
+  const cands = [{ type: 'move', id: mid('Growl'), label: 'Use Growl', key: 'm:' + mid('Growl') }, { type: 'move', id: mid('Thunder Shock'), label: 'Use Thunder Shock', key: 'm:' + mid('Thunder Shock') }];
+  const r1 = SIM.checkActionsSync(st, cands, { rounds: [8, 8, 16] });
+  assert(r1.pick.label === 'Use Thunder Shock', 'Thunder Shock over the planner\'s (here: Growl) pick: ' + r1.pick.label);
+  const ts = r1.list.find(x => x.label === 'Use Thunder Shock'), gr = r1.list.find(x => x.label === 'Use Growl');
+  assert(ts.pWin === 1 && ts.expLosses === 0 && gr.expLosses > 0.5, JSON.stringify(r1.list));
+  assert(SIM.act(st, 'p').hp === Math.ceil(st.p.team[0].maxHp * 0.1) && !st.over, 'the battle it checked is untouched');
+  const r2 = SIM.checkActionsSync(make(), cands, { rounds: [8, 8, 16] });
+  assert(JSON.stringify(r1.list) === JSON.stringify(r2.list), 'same seed, same answer');
+  // the planner already picks Thunder Shock, so the check keeps it; nothing to check in doubles or when the move is forced
+  const auto = SIM.candidateActions(make(), 'p');
+  assert(auto.length >= 2 && auto[0].label === 'Use Thunder Shock', 'the planner\'s own pick first: ' + auto.map(c => c.label).join(', '));
+  assert(SIM.checkActionsSync(make(), auto, { rounds: [8, 8, 16] }).pick.key === auto[0].key, 'keeps the planner\'s pick');
+  const dbl = SIM.newBattle([mon('Pikachu', 15), mon('Onix', 20)], [mon('Pidgey', 10), mon('Rattata', 10)], { doubles: true });
+  assert(SIM.candidateActions(dbl, 'p').length === 0, 'none in doubles');
+});
+
+test('check: an action clearly behind gets no more battles; the last round is the best against the planner\'s pick', () => {
+  E.setMode('normal', false);
+  try {
+    const six = ['Azumarill', 'Ariados', 'Staravia', 'Quagsire', 'Raticate', 'Pignite'].map(n => mon(n, 27));
+    const st = SIM.newBattle(six, normalBugsy(27), { lead: 0 });
+    st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
+    SIM.begin(st, SIM.expectedDice());
+    const cands = SIM.candidateActions(st, 'p');
+    assert(cands.length >= 3, 'a few to check: ' + cands.map(c => c.label).join(', '));
+    const res = SIM.checkActionsSync(st, cands, { rounds: [6, 6, 12] });
+    const ns = res.list.map(x => x.n);
+    assert(Math.max(...ns) === 24 && res.list.filter(x => x.n === 24).length <= 2, 'at most two get the last round: ' + ns.join(','));
+    assert(res.list.every(x => x.pWin >= 0 && x.pWin <= 1 && x.pNoLoss <= x.pWin + 1e-9 && x.expLosses >= 0), 'odds are odds');
+    assert(res.battles === ns.reduce((a, b) => a + b, 0), 'battles counted: ' + res.battles);
+  } finally { E.setMode('hardcore', false); }
+});
+
+test('replay: moves tied for the AI\'s top score share each try (a three-way tie is a third each)', () => {
+  const st = SIM.newBattle([mon('Caterpie', 5, { moves: ['Tackle'] }), mon('Onix', 20)], [mon('Rattata', 20, { moves: ['Tackle', 'Scratch', 'Pound'] })], {});
+  st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
+  SIM.begin(st, SIM.expectedDice());
+  st.p.team[0].hp = 1;   // anything knocks it out: all three score the same
+  const odds = R.aiOdds(st, 24);
+  const ps = [...odds.values()].map(x => x.p);
+  assert(odds.size === 3 && ps.every(p => Math.abs(p - 1 / 3) < 1e-9), 'a third each: ' + JSON.stringify([...odds.entries()].map(([k, v]) => [k, v.p])));
+});

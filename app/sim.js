@@ -443,7 +443,10 @@
     // the engine's AI switching cooldown (gNewBS->ai.switchingCooldown): 2 after a chosen switch, unless the other side
     // switched this turn too (SetSwitchingBankSwitchingCooldownTo2); 1 after replacing a fainted Pokemon (it can't switch
     // again until an end of turn has passed); and whenever the player's Pokemon comes in, the boss's resets to 0
-    if (why === 'switch') { st.switchedTurn = Object.assign({}, st.switchedTurn, { [side]: st.turn }); m.swCooldown = (st.switchedTurn[other(side)] === st.turn) ? 0 : 2; }
+    // a chosen switch: whatever reason the policy gave ('plan', the AI's own words), not a pivot, a forced switch or a
+    // replacement
+    const chosen = !['pivot', 'forced out', 'replace'].includes(why || 'switch');
+    if (chosen) { st.switchedTurn = Object.assign({}, st.switchedTurn, { [side]: st.turn }); m.swCooldown = (st.switchedTurn[other(side)] === st.turn) ? 0 : 2; }
     else m.swCooldown = why === 'replace' ? 1 : 0;
     if (side === 'p') for (const x of actives(st, 'a')) x.swCooldown = 0;
     st.events.push({ turn: st.turn, type: 'switch', side, to: m.key, why: why || '', slot });
@@ -1938,14 +1941,24 @@
     return mu;
   }
   function plannerPolicy(opts) {
-    const o = Object.assign({ hpWeight: 0.15 }, opts || {});
+    const o = Object.assign({ hpWeight: 0.15, hpLost: true, again: 0.1 }, opts || {});
     const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : 1);
+    // what a line costs in HP: what this Pokemon loses from where it is now. (Counting the HP it ends with instead
+    // makes a switch to a healthy bench Pokemon look better than finishing a weakened foe, and the team bleeds HP
+    // switching back and forth; hpLost: false keeps that old way for comparison.)
+    const lost = o.hpLost === true ? 1 : +o.hpLost || 0;
+    // it came in by a switch you chose last turn and hasn't moved yet: switching again hands the boss another free turn
+    const justSwitched = (st, side, m) => !!(m.firstTurn && st.switchedTurn && st.switchedTurn[side] === m.enteredTurn);
+    const hpCost = (m, endPct) => o.hpWeight * (lost * 100 * m.hp / m.maxHp + (1 - lost) * 100 - endPct) / 100;
     const memoDecisions = new Map();
     function sig(st, side) {
       const parts = [st.weather || '', st.terrain || '', st.trickRoom ? 1 : 0];
       for (const s of ['p', 'a']) {
         const t = st[s];
         parts.push(t.active, JSON.stringify(t.hazards), t.screens.reflect ? 1 : 0, t.screens.light ? 1 : 0);
+        // who just left (a switch straight back costs more), and whether the one out came in by a switch last turn
+        const cur = t.team[t.active];
+        parts.push((t.lastOut && st.turn - (t.lastOutTurn || 0) <= 2 ? t.lastOut : '') + (cur && justSwitched(st, s, cur) ? '!' : ''));
         for (const m of t.team) parts.push(m.fainted ? 'x' : [Math.round(20 * m.hp / m.maxHp), m.status, STATS5.map(k => m.boosts[k]).join(''), m.item || 0, m.charging || 0, m.lock || 0].join(':'));
       }
       return side + parts.join('|');
@@ -1958,7 +1971,7 @@
         const fs = Object.assign(specNow(foe), { hpPct: foePct, mv: usable(foe, st), entry: false });
         const bs = Object.assign(specNow(b), { entry: true });
         const mu = E.matchup(bs, fs, { weather: st.weather, entry: true });
-        best = Math.min(best, mu.risk * value(b) + o.hpWeight * (1 - mu.hpLeftPct / 100));
+        best = Math.min(best, mu.risk * value(b) + hpCost(b, mu.hpLeftPct));
       }
       return best === Infinity ? 3 : best;   // nobody left: very bad
     }
@@ -2008,7 +2021,7 @@
         if (!(me.rampage && me.lock) && LOCKS_IN(mm)) {   // it locks me in: see what the boss does meanwhile
           const L = lockLine(st, side, id);
           if (L) {
-            const cost = L.risk * (value(me) + cleanup(st, side, foe, L.foePct, me)) + o.hpWeight * (1 - L.hpLeftPct / 100);
+            const cost = L.risk * (value(me) + cleanup(st, side, foe, L.foePct, me)) + hpCost(me, L.hpLeftPct);
             options.push({ type: 'move', id, cost, risk: L.risk, mu: L.mu, label: `Use ${mm.name}`, lock: L });
             continue;
           }
@@ -2016,7 +2029,7 @@
         const mu = duelRisk(st, me, foe, id);
         const d = myDmg.find(x => x.id === id);
         const foeAfterPct = Math.max(1, 100 * (foe.hp - (d ? d.mean * Math.max(0, mu.hitsTaken) : 0)) / foe.maxHp);
-        const cost = mu.risk * (value(me) + cleanup(st, side, foe, foeAfterPct, me)) + o.hpWeight * (1 - mu.hpLeftPct / 100);
+        const cost = mu.risk * (value(me) + cleanup(st, side, foe, foeAfterPct, me)) + hpCost(me, mu.hpLeftPct);
         options.push({ type: 'move', id, cost, risk: mu.risk, mu, label: `Use ${mm.name}` });
       }
       // your Z-Move (once per battle): one big hit now, then the duel goes on with its normal moves
@@ -2033,7 +2046,7 @@
         const after = Math.max(1, 100 * (foe.hp - mean) / foe.maxHp);
         const rest = koP >= 0.999 ? null : duelRisk(st, me, foe, null, null, after);
         const risk = diesFirst + (1 - diesFirst) * (1 - koP) * (rest ? rest.risk : 0);
-        const cost = risk * (value(me) + cleanup(st, side, foe, after, me)) + o.hpWeight * (1 - (rest ? rest.hpLeftPct : 100 * (me.hp - (meFirst ? 0 : foeBest.mean)) / me.maxHp) / 100) - 0.0005;
+        const cost = risk * (value(me) + cleanup(st, side, foe, after, me)) + hpCost(me, rest ? rest.hpLeftPct : 100 * (me.hp - (meFirst ? 0 : foeBest.mean)) / me.maxHp) - 0.0005;
         options.push({ type: 'move', id, z: true, cost, risk, mu: rest, label: `Use Z-${meta(id).name} (your Z-Move)` });
       }
       // status and healing moves the player might have
@@ -2054,7 +2067,7 @@
           if (!mu.best || !isFinite(mu.toKOthem)) continue;   // still can't knock it out: no point
           let r = pFaint + (1 - pFaint) * statusRisk(mu, stt);
           r = r * (mm.acc ? mm.acc / 100 : 1) + (1 - (mm.acc ? mm.acc / 100 : 1)) * Math.min(1, pFaint * 2);
-          options.push({ type: 'move', id, cost: r * (value(me) + cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me)) + o.hpWeight * (1 - Math.min(afterPct, mu.hpLeftPct) / 100), risk: r, label: `Use ${mm.name}` });
+          options.push({ type: 'move', id, cost: r * (value(me) + cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me)) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)), risk: r, label: `Use ${mm.name}` });
         }
         const fx = statusEffect(id);
         if (fx && !stt && (fx.self || fx.foe || fx.conf)) {
@@ -2078,7 +2091,7 @@
             let r = pFaint + (1 - pFaint) * statusRisk(mu, conf ? 'conf' : '');
             r = r * fx.acc + (1 - fx.acc) * Math.min(1, pFaint * 2);
             // a turn spent: it has to be worth it (attacking wins a tie)
-            options.push({ type: 'move', id, cost: r * (value(me) + cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me)) + o.hpWeight * (1 - Math.min(afterPct, mu.hpLeftPct) / 100) + 0.01, risk: r, label: `Use ${mm.name}` });
+            options.push({ type: 'move', id, cost: r * (value(me) + cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me)) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)) + 0.01, risk: r, label: `Use ${mm.name}` });
           }
         }
         if ((mm.eff === HEAL_HALF || mm.eff === HEAL_WEATHER) && me.hp < me.maxHp * 0.6) {
@@ -2088,7 +2101,7 @@
             const afterPct = Math.min(100, 100 * (me.hp + me.maxHp / 2 - hit.mean) / me.maxHp);
             const mu = duelRisk(st, me, foe, null, afterPct);
             const r = hit.ko + (1 - hit.ko) * mu.risk;
-            options.push({ type: 'move', id, cost: r * value(me) + o.hpWeight * (1 - afterPct / 100) + 0.02, risk: r, label: `Use ${mm.name}` });
+            options.push({ type: 'move', id, cost: r * value(me) + hpCost(me, afterPct) + 0.02, risk: r, label: `Use ${mm.name}` });
           }
         }
       }
@@ -2113,8 +2126,8 @@
         const risk = pEntry + (1 - pEntry) * mu.risk;
         const dealt = mu.best ? (mu.best.min + mu.best.max) / 2 * Math.max(0, mu.hitsTaken) : 0;
         const foeAfter = Math.max(1, 100 * (foe.hp - dealt) / foe.maxHp);
-        const cost = risk * (value(b) + cleanup(st, side, foe, foeAfter, b)) + o.hpWeight * (1 - Math.min(afterPct, mu.hpLeftPct) / 100) + 0.03;
-        const bounce = st[side].lastOut === b.key && st.turn - (st[side].lastOutTurn || 0) <= 2 ? 0.25 : 0;
+        const cost = risk * (value(b) + cleanup(st, side, foe, foeAfter, b)) + hpCost(b, Math.min(afterPct, mu.hpLeftPct)) + 0.03;
+        const bounce = (st[side].lastOut === b.key && st.turn - (st[side].lastOutTurn || 0) <= 2 ? 0.25 : 0) + (justSwitched(st, side, me) ? o.again || 0 : 0);
         options.push({ type: 'switch', to: st[side].team.indexOf(b), cost: cost + bounce, risk, mu, label: `Switch to ${b.name}`, entryPct: 100 - afterPct });
       }
       // equal costs: prefer the faster knockout, then more damage
@@ -2144,7 +2157,7 @@
           const bs = Object.assign(specNow(b), { entry: true });
           const fs = Object.assign(specNow(foe), { mv: usable(foe, st), entry: false });
           const mu = E.matchup(bs, fs, { weather: st.weather, entry: true });
-          const c = mu.risk * value(b) + o.hpWeight * (1 - mu.hpLeftPct / 100);
+          const c = mu.risk * value(b) + hpCost(b, mu.hpLeftPct);
           if (c < bestC) { bestC = c; bestI = i; }
         });
         return bestI;
@@ -2408,6 +2421,108 @@
       await tick();
     }
     return finishRes(total);
+  }
+
+  // ---- the next action, checked by playing the battle out from here (singles) ----
+  const actionKey = a => (a.type === 'switch' ? 's:' + a.to : (a.z ? 'z:' : 'm:') + a.id);
+  /** The actions worth checking now: the planner's best few, plus its best attack and its best switch when they aren't
+   *  among them. Each is { type, id, z } or { type, to } with the planner's key, label, risk and cost. None when the
+   *  move is forced (a lock, a charge, a recharge) or in doubles. */
+  function candidateActions(st, side, opts) {
+    const o = Object.assign({ top: 4 }, opts || {});
+    side = side || 'p';
+    const me = act(st, side);
+    if (st.size > 1 || !me || me.fainted || me.charging || (me.rampage && me.lock) || me.recharge) return [];
+    const list = o.options || (o.player || plannerPolicy(o.plannerOpts)).evaluate(st, side);
+    const out = [];
+    const add = x => {
+      if (!x) return;
+      const a = x.type === 'switch' ? { type: 'switch', to: x.to } : { type: 'move', id: x.id, z: !!x.z };
+      const key = actionKey(a);
+      if (!out.some(c => c.key === key)) out.push(Object.assign(a, { key, label: x.label, risk: x.risk, cost: x.cost }));
+    };
+    list.slice(0, o.top).forEach(add);
+    add(list.find(x => x.type !== 'switch'));
+    add(list.find(x => x.type === 'switch'));
+    return out;
+  }
+  /** Each action played out from this battle to its end, many times: the boss AI with its real coin flips and real
+   *  dice, the planner for you after the first turn. Battle k of every action gets the same dice (seed k), so they're
+   *  compared on the same luck. In rounds: an action clearly behind the best so far (by more than z standard errors of
+   *  the paired difference) gets no more battles; the last round only goes to the best and the planner's own pick.
+   *  Yields the share done between battles; returns { n, pick, best, list } where list has, for each action,
+   *  { key, label, n, pWin, pNoLoss, expLosses, u, vs: { mean, se } (against the best) }; losses count only Pokemon
+   *  that faint from here on. pick is the planner's own pick unless the best beats it by more than zPick standard errors
+   *  (and 0.02). */
+  function* checkGen(st0, cands, opts) {
+    const o = Object.assign({ rounds: [16, 16, 32], seed: 101, z: 2, zPick: 1.5, maxTurns: 60 }, opts || {});
+    const before = st0.p.team.filter(m => m.fainted).length;
+    const pl = o.player || plannerPolicy(o.plannerOpts);
+    const ai = o.ai || bossPolicy();
+    const rows = cands.map((c, i) => ({ c, i, u: [], w: [], l: [], clean: [] }));
+    if (rows.length < 2) return { n: 0, pick: cands[0] || null, best: cands[0] || null, list: [] };
+    const total = o.rounds.reduce((sum, n, r) => sum + n * (r === o.rounds.length - 1 ? 2 : rows.length), 0);
+    let done = 0;
+    const play = (c, k) => {
+      const s = cloneState(st0);
+      const first = s.turn + 1;
+      const a = c.type === 'switch' ? { type: 'switch', to: c.to } : { type: 'move', id: c.id, z: !!c.z };
+      s.policies = { p: { choose: (s2, sd, rng, e, pk, slot) => (s2.turn === first ? a : pl.choose(s2, sd, rng, e, pk, slot)), replace: (...x) => pl.replace(...x), evaluate: pl.evaluate }, a: ai };
+      const rng = mulberry32(seedAt(o.seed, k));
+      while (!s.over && s.turn < first - 1 + o.maxTurns) playTurn(s, rng);
+      return { won: s.winner === 'p', lost: s.p.team.filter(m => m.fainted).length - before };
+    };
+    const mean = row => meanOf(row.u, row.u.length);
+    const bestOf = list => list.reduce((x, y) => (mean(y) > mean(x) + 1e-9 || (Math.abs(mean(y) - mean(x)) <= 1e-9 && y.i < x.i) ? y : x));
+    let alive = rows.slice();
+    for (let r = 0; r < o.rounds.length && alive.length > 1; r++) {
+      if (r === o.rounds.length - 1) {   // the last round: the best so far and the planner's own pick (or the runner-up)
+        const best = bestOf(alive), mine = alive.find(x => x.i === 0);
+        const next = mine && mine !== best ? mine : bestOf(alive.filter(x => x !== best));
+        alive = [best, next];
+      }
+      for (const row of alive) {
+        const from = row.u.length;
+        for (let k = from; k < from + o.rounds[r]; k++) {
+          const x = play(row.c, k);
+          row.u.push(utilityOf(x.won, x.lost)); row.w.push(x.won ? 1 : 0); row.l.push(x.lost); row.clean.push(x.won && !x.lost ? 1 : 0);
+          done++;
+          yield Math.min(0.99, done / total);
+        }
+      }
+      const best = bestOf(alive);
+      alive = alive.filter(row => { if (row === best) return true; const d = paired(best.u, row.u); return !(d.mean > o.z * d.se && d.mean > 0.02); });
+    }
+    const n = Math.max(...rows.map(x => x.u.length));
+    const best = bestOf(rows.filter(x => x.u.length === n));
+    const list = rows.map(row => ({ key: row.c.key || actionKey(row.c), label: row.c.label, n: row.u.length, pWin: meanOf(row.w, row.w.length), pNoLoss: meanOf(row.clean, row.clean.length),
+      expLosses: meanOf(row.l, row.l.length), u: mean(row), vs: row === best ? { mean: 0, se: 0, n: row.u.length } : paired(row.u, best.u) })).sort((x, y) => (y.n - x.n) || (y.u - x.u));
+    const mine = rows[0], gain = paired(best.u, mine.u);
+    const pick = best !== mine && gain.mean > o.zPick * gain.se && gain.mean > 0.02 ? best.c : mine.c;
+    return { n, pick, best: best.c, list, battles: done };
+  }
+  function checkActionsSync(st0, cands, opts) { const g = checkGen(st0, cands, opts); let r; while (!(r = g.next()).done); return r.value; }
+  async function checkActions(st0, cands, opts) {
+    const o = opts || {}, progress = o.onProgress || (() => {}), stop = o.stop || (() => false);
+    const g = checkGen(st0, cands, o);
+    let r, k = 0;
+    while (!(r = g.next()).done) if (++k % (o.chunk || 4) === 0) { progress(r.value); await tick(); if (stop()) throw new Error('stopped'); }
+    return r.value;
+  }
+  /** A singles player that checks its choice each turn by playing the battle out (checkActions); for testing how much
+   *  the check helps. */
+  function checkedPolicy(opts) {
+    const o = opts || {};
+    const pl = plannerPolicy(o.plannerOpts);
+    return {
+      evaluate: pl.evaluate, replace: (...x) => pl.replace(...x),
+      choose(st, side, rng, e, pk, slot) {
+        const cands = side === 'p' && !pk ? candidateActions(st, side, { player: pl, top: o.top }) : [];
+        if (cands.length < 2) return pl.choose(st, side, rng, e, pk, slot);
+        const res = checkActionsSync(st, cands, Object.assign({}, o.check, { player: plannerPolicy(o.plannerOpts), seed: (o.seed || 101) + 7 * st.turn }));
+        return { type: res.pick.type, id: res.pick.id, z: !!res.pick.z, to: res.pick.to };
+      },
+    };
   }
 
   // ---- a six and a lead from the one-on-one matchups alone (no battles) ----
@@ -2788,5 +2903,5 @@
     return { winner: st.winner, turns, faints, totalTurns: st.turn, order, faces };
   }
 
-  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, routeOdds, quickPick, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, LOCK_WORDS };
+  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, routeOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, LOCK_WORDS };
 });

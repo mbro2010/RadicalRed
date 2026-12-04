@@ -2091,6 +2091,7 @@
   /** Leave the live battle, saving its log first. why: how it ended when the battle itself didn't say (won, ended). */
   function dropLive(why) {
     const L = S.live; S.live = null;
+    if (L && L.check && L.check.ctl && L.check.ctl.cancel) L.check.ctl.cancel();
     saveFightLog(L, why);
   }
   /** A saved battle as plain text, turn by turn. */
@@ -2231,6 +2232,9 @@
       } else {
         opts = st.policies.p.evaluate(st, 'p');
         recs = opts[0] ? [opts[0].type === 'switch' ? { type: 'switch', to: opts[0].to } : { type: 'move', id: opts[0].id, z: !!opts[0].z }] : [];
+        // the check below may have changed the pick after playing the battle out
+        const ck = liveCheck(L, opts);
+        if (ck && ck.state === 'done' && ck.pick) recs = [ck.pick];
         pred = [st.policies.a.choose(st, 'a', SIM.expectedDice(), true, true)];
         L.predOdds = sampleBoss(st);
         alts = opts.slice(1, 3).map(x => `<div class="small muted">or: ${esc(x.label)} ${riskBadge(x.risk)}</div>`).join('');
@@ -2248,6 +2252,66 @@
     const n = L.checks.length, ok = L.checks.filter(c => c.ok).length, fl = L.checks.filter(c => c.flagged).length;
     if (n) html += `<p class="note">AI check this fight: ${ok} of ${n} boss moves predicted${fl ? `, and ${fl} more were a coin flip the Coach flagged` : ''}.${L.checks.filter(c => !c.ok && !c.flagged).slice(-2).map(c => ` Turn ${c.turn}: ${esc(c.mon)} used ${esc(c.actual)}, not ${esc(c.predicted)}.`).join('')}</p>`;
     return html;
+  }
+  // ---------------- the Coach's pick, checked by playing the battle out from here ----------------
+  /** The planner picks by looking at each one-on-one; the check plays each of its best few actions out to the end of
+   *  the battle, many times on the same dice (the boss AI with its real coin flips, the planner after that), and keeps
+   *  the planner's pick unless another one clearly wins more. In the worker when there is one. */
+  const liveSig = st => [st.turn, ...['p', 'a'].map(sd => st[sd].slots.join('.') + ':' + st[sd].team.map(m => (m.fainted ? 'x' : m.hp + (m.status || ''))).join(','))].join('|');
+  function liveCheck(L, opts) {
+    const st = L.st;
+    if (L.doubles || st.over || !opts || opts.length < 2) return null;
+    const sig = liveSig(st);
+    if (L.check && L.check.sig === sig) return L.check;
+    if (L.check && L.check.ctl && L.check.ctl.cancel) L.check.ctl.cancel();
+    const cands = SIM.candidateActions(st, 'p', { options: opts });
+    if (cands.length < 2) { L.check = null; return null; }
+    const job = L.check = { sig, turn: st.turn, state: 'running', frac: 0, res: null, pick: null, ctl: {}, cands };
+    const plain = SIM.cloneState(st); plain.policies = null; plain.log = []; plain.events = [];
+    const input = { st: plain, cands: cands.map(c => ({ type: c.type, id: c.id, z: !!c.z, to: c.to, key: c.key, label: c.label })) };
+    const o = { rounds: [16, 16, 32], seed: 101 + st.turn };
+    const onProgress = frac => { if (L.check !== job) return; job.frac = frac || 0; paintCheck(false); };
+    setTimeout(() => {
+      if (L.check !== job || S.live !== L) return;
+      inWorker({ kind: 'live', input, opts: Object.assign({ mode: modeNow(), cleared: !!S.run.postgame }, o) }, onProgress,
+        () => SIM.checkActions(input.st, input.cands, Object.assign({}, o, { onProgress, stop: () => L.check !== job || S.live !== L })), job.ctl)
+        .then(res => {
+          if (L.check !== job || S.live !== L) return;
+          job.res = res; job.state = 'done';
+          const rec = (L.recs || [])[0], p = res.pick;
+          if (p && rec && actKey(rec) !== p.key) {
+            const a = p.type === 'switch' ? { type: 'switch', to: p.to } : { type: 'move', id: p.id, z: !!p.z };
+            job.pick = a; job.from = rec;
+            // you haven't picked anything else yet: the new pick becomes the answer to step 1
+            if (L.acts && L.actsTurn === st.turn && actKey(L.acts.p[0]) === actKey(rec)) { L.acts.p[0] = a; L.prev = null; }
+            L.recs = [a];
+          }
+          paintCheck(true);
+        })
+        .catch(e => { if (L.check !== job) return; job.state = /stopped/.test(String(e && e.message)) ? 'stopped' : 'failed'; paintCheck(false); });
+    }, 30);
+    return job;
+  }
+  function paintCheck(done) {
+    const L = S.live; if (!L) return;
+    if (done && L.step === 'choose' && (L.wiz || 'you') === 'you') { renderReport(); return; }
+    const el = document.getElementById('lv-check'); if (el) el.innerHTML = checkHTML(L);
+  }
+  /** What the check found, in a line: the pick's odds from here, and the others it tried. */
+  function checkHTML(L) {
+    const j = L.check;
+    if (!j || j.sig !== liveSig(L.st)) return '';
+    if (j.state === 'running') return `<span class="muted">🎲 Playing the battle out from here to check this… ${Math.round(100 * j.frac)}%</span>`;
+    if (j.state !== 'done' || !j.res || !j.res.list.length) return '';
+    const res = j.res, pc = p => (p >= 0.995 ? '100%' : p > 0 && p < 0.01 ? '<1%' : Math.round(100 * p) + '%');
+    const row = k => res.list.find(x => x.key === k);
+    const top = row(res.pick.key) || res.list[0];
+    const more = x => (x.expLosses < 0.05 ? 'no more losses' : `${x.expLosses.toFixed(1)} more fainted on average`);
+    const was = j.from ? row(actKey(j.from)) : null;
+    const s = was ? `Changed after playing the rest of the battle out ${top.n} times: with ${esc(top.label.replace(/^Use /, ''))} you win ${pc(top.pWin)} (${more(top)}); with ${esc(was.label.replace(/^Use /, ''))} only ${pc(was.pWin)}.`
+      : `The rest of the battle, played out ${top.n} times from here: you win ${pc(top.pWin)} (${more(top)}).`;
+    const others = res.list.filter(x => x !== top && (!j.from || x.key !== actKey(j.from))).slice(0, 3).map(x => `${esc(x.label)} ${pc(x.pWin)}`).join(' · ');
+    return `🎲 ${s}${others ? ` <span class="muted">Others: ${others}.</span>` : ''}`;
   }
   // ---------------- the turn report: what happened, in taps or in words; the Coach re-plans from it ----------------
   const STATUS_OPTS = [['', 'OK'], ['par', 'PAR'], ['brn', 'BRN'], ['psn', 'PSN'], ['tox', 'TOX'], ['slp', 'SLP'], ['frz', 'FRB']];   // FRB: frostbite, Radical Red's freeze
@@ -2279,9 +2343,13 @@
   function sampleBoss(st) {
     const tally = {}, n = 24, pivots = {};
     for (let i = 0; i < n; i++) {
-      const a = st.policies.a.choose(st, 'a', SIM.mulberry32(7919 * (st.turn + 1) + i), false, true);
+      const a = st.policies.a.choose(st, 'a', SIM.mulberry32(7919 * (st.turn + 1) + i), true, true);
       const k = actKey(a);
-      tally[k] = (tally[k] || 0) + 1 / n;
+      // moves tied for its top score share the try: the engine picks one of them at random
+      const sc = a.type === 'move' && Array.isArray(a.scores) ? a.scores.filter(x => x && x.id) : [];
+      const top = sc.length ? Math.max(...sc.map(x => x.score)) : null, tied = sc.filter(x => x.score === top);
+      if (tied.length > 1 && tied.some(x => x.id === a.id)) for (const x of tied) { const kk = x.id === a.id ? k : actKey({ type: 'move', id: x.id }); tally[kk] = (tally[kk] || 0) + 1 / n / tied.length; }
+      else tally[k] = (tally[k] || 0) + 1 / n;
       if (a.pivotTo != null) pivots[k] = a.pivotTo;   // who it U-turns (Volt Switches...) to when it picks that
     }
     S.live.predPivot = pivots;
@@ -2445,9 +2513,10 @@
       const opts = L.opts || [], rec = (L.recs || [])[0];
       const riskOf = v => { const [kind, x] = v.split(':'); const o = opts.find(q => (kind === 's' ? q.type === 'switch' && q.to === +x : q.type !== 'switch' && q.id === +x && !!q.z === (kind === 'z'))); return o ? riskText(o.risk) : ''; };
       const recKey = actKey(rec);
-      const recOpt = opts[0];
+      const recOpt = opts.find(q => actKey(q.type === 'switch' ? { type: 'switch', to: q.to } : { type: 'move', id: q.id, z: !!q.z }) === recKey) || opts[0];
       body = `<div class="wiz-q">What did you do with <b>${esc(shortName(me.name))}</b>?</div>
         ${rec ? `<p class="small wiz-tip">Coach: <b>${esc(actionLabel(st, 'p', rec))}</b>${recOpt ? ' ' + riskBadge(recOpt.risk) : ''}</p>` : ''}
+        ${L.check && L.check.sig === liveSig(st) ? `<p class="small" id="lv-check" style="margin:0">${checkHTML(L)}</p>` : ''}
         ${rec && rec.type === 'move' && !SIM.lockInfo(me) && lockWarn(me, rec.id) ? `<p class="small lock-note" style="margin:0">⚠ ${lockWarn(me, rec.id)}</p>` : ''}
         ${actButtonsHTML(st, 'p', me, 0, L.acts.p[0], recKey ? { [recKey]: 'Coach pick' } : {}, { pick: recKey, meta: riskOf })}
         <p class="small muted" style="margin:0">${esc(shortName(foe.name))} will most likely use ${predictionHTML(st, foe, (L.pred || [])[0]).replace(/^<b>[^:]*: /, '<b>')}.</p>
