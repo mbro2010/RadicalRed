@@ -2321,19 +2321,56 @@
     return { script: null, seed, tries };
   }
 
-  /** Many simulated battles of one lineup: odds and the most common losses. */
+  /** Battle k of every option meets the same dice: its seed depends only on the plan's seed and k. Options are
+   *  compared on the same luck (common random numbers), and more battles can be added to an option later. */
+  const seedAt = (base, k) => ((Math.imul((base >>> 0) || 1, 7919) + Math.imul(k, 104729) + 1) >>> 0) || 1;
+  /** What one battle is worth in a nuzlocke: a win without losses is 1, each Pokemon lost costs 0.2, and losing the
+   *  fight (the end of the run) is -1. Options are ranked by the average, so a sure win with one loss beats a coin
+   *  flip between a clean win and the end of the run. */
+  const utilityOf = (won, lost) => (won ? 1 - 0.2 * lost : -1);
+  const emptyRes = () => ({ runs: 0, wins: 0, noLoss: 0, losses: 0, lossBy: {}, causes: {}, turns: 0, faced: {}, u: [], w: [], l: [] });
+  function finishRes(res) {
+    const n = res.runs || 1;
+    res.pWin = res.wins / n; res.pNoLoss = res.noLoss / n; res.expLosses = res.losses / n; res.avgTurns = res.turns / n;
+    return res;
+  }
+  function mergeRes(total, r) {
+    total.runs += r.runs; total.wins += r.wins; total.noLoss += r.noLoss; total.losses += r.losses; total.turns += r.turns;
+    for (const k in r.lossBy) total.lossBy[k] = (total.lossBy[k] || 0) + r.lossBy[k];
+    for (const k in r.causes) total.causes[k] = (total.causes[k] || 0) + r.causes[k];
+    for (const a in r.faced) { const f = total.faced[a] || (total.faced[a] = {}); for (const k in r.faced[a]) f[k] = (f[k] || 0) + r.faced[a][k]; }
+    for (const key of ['u', 'w', 'l']) for (const x of r[key] || []) total[key].push(x);
+    return finishRes(total);
+  }
+  /** The odds without the per-battle lists (what the page shows). */
+  const oddsOnly = r => { if (!r) return r; const { u, w, l, ...rest } = r; return rest; };
+  /** The average and standard error of a[k] - b[k] over their first n battles (the same dice for both). */
+  function paired(a, b, n) {
+    n = Math.min(n == null ? Infinity : n, a.length, b.length);
+    if (!n) return { mean: 0, se: 0, n: 0 };
+    let s = 0, s2 = 0;
+    for (let k = 0; k < n; k++) { const d = a[k] - b[k]; s += d; s2 += d * d; }
+    const mean = s / n, v = n > 1 ? Math.max(0, (s2 - n * mean * mean) / (n - 1)) : 0;
+    return { mean, se: Math.sqrt(v / n), n };
+  }
+  /** Every one of the first n battles went the same way. */
+  const flat = (u, n) => { n = Math.min(n, u.length); for (let k = 1; k < n; k++) if (u[k] !== u[0]) return false; return true; };
+  const meanOf = (u, n) => { n = Math.min(n, u.length); let s = 0; for (let k = 0; k < n; k++) s += u[k]; return n ? s / n : 0; };
+
+  /** Many simulated battles of one lineup: odds and the most common losses. Battle i gets the dice of battle from + i. */
   function simulate(playerSpecs, bossSpecs, opts) {
-    const o = Object.assign({ runs: 200, seed: 7 }, opts || {});
-    const player = o.doubles ? doublesPlanner(o.plannerOpts) : plannerPolicy(o.plannerOpts);
-    const res = { runs: 0, wins: 0, noLoss: 0, losses: 0, lossBy: {}, causes: {}, turns: 0, faced: {} };
-    const pl = o.player || player;
+    const o = Object.assign({ runs: 200, seed: 7, from: 0 }, opts || {});
+    const pl = o.player || (o.doubles ? doublesPlanner(o.plannerOpts) : plannerPolicy(o.plannerOpts));
+    const res = emptyRes();
     for (let i = 0; i < o.runs; i++) {
-      const st = runBattle(playerSpecs, bossSpecs, Object.assign({}, o, { seed: o.seed * 7919 + i * 104729, player: pl }));
+      const st = runBattle(playerSpecs, bossSpecs, Object.assign({}, o, { seed: seedAt(o.seed, o.from + i), player: pl }));
       res.runs++; res.turns += st.turn;
-      if (st.winner === 'p') res.wins++;
+      const won = st.winner === 'p';
+      if (won) res.wins++;
       const lost = st.events.filter(e => e.type === 'faint' && e.side === 'p');
-      if (!lost.length && st.winner === 'p') res.noLoss++;
+      if (!lost.length && won) res.noLoss++;
       res.losses += lost.length;
+      res.u.push(utilityOf(won, lost.length)); res.w.push(won ? 1 : 0); res.l.push(lost.length);
       for (const e of st.events) {
         if (e.type !== 'decide' || !e.p) continue;
         const f = res.faced[e.am] || (res.faced[e.am] = {});
@@ -2346,40 +2383,37 @@
         res.causes[k] = (res.causes[k] || 0) + 1;
       }
     }
-    res.pWin = res.wins / res.runs; res.pNoLoss = res.noLoss / res.runs; res.expLosses = res.losses / res.runs; res.avgTurns = res.turns / res.runs;
-    return res;
+    return finishRes(res);
   }
 
   const tick = () => new Promise(r => setTimeout(r, 0));
   /** Same as simulate(), but yields to the page every few battles and reports progress. */
   async function simulateAsync(playerSpecs, bossSpecs, opts, onBattle) {
-    const o = Object.assign({ runs: 200, seed: 7, chunk: 6 }, opts || {});
-    const total = { runs: 0, wins: 0, noLoss: 0, losses: 0, lossBy: {}, causes: {}, turns: 0, faced: {} };
-    const player = o.doubles ? doublesPlanner(o.plannerOpts) : plannerPolicy(o.plannerOpts);
+    const o = Object.assign({ runs: 200, seed: 7, chunk: 6, from: 0 }, opts || {});
+    const total = emptyRes();
+    const player = o.player || (o.doubles ? doublesPlanner(o.plannerOpts) : plannerPolicy(o.plannerOpts));
     for (let i = 0; i < o.runs; i += o.chunk) {
       const n = Math.min(o.chunk, o.runs - i);
-      const r = simulate(playerSpecs, bossSpecs, Object.assign({}, o, { runs: n, seed: o.seed + i * 31, player }));
-      total.runs += r.runs; total.wins += r.wins; total.noLoss += r.noLoss; total.losses += r.losses; total.turns += r.turns;
-      for (const k in r.lossBy) total.lossBy[k] = (total.lossBy[k] || 0) + r.lossBy[k];
-      for (const k in r.causes) total.causes[k] = (total.causes[k] || 0) + r.causes[k];
-      for (const a in r.faced) { const f = total.faced[a] || (total.faced[a] = {}); for (const k in r.faced[a]) f[k] = (f[k] || 0) + r.faced[a][k]; }
+      mergeRes(total, simulate(playerSpecs, bossSpecs, Object.assign({}, o, { runs: n, from: o.from + i, player })));
       if (onBattle) onBattle(n);
       await tick();
     }
-    total.pWin = total.wins / total.runs; total.pNoLoss = total.noLoss / total.runs; total.expLosses = total.losses / total.runs; total.avgTurns = total.turns / total.runs;
-    return total;
+    return finishRes(total);
   }
-  const better = (x, y) => (x.pNoLoss - y.pNoLoss) || (y.expLosses - x.expLosses) || (x.pWin - y.pWin);
 
-  /** Pick six and a lead for one boss, then simulate the plan.
+  /** Pick six, their moves, held items and natures, and a lead for one boss, then simulate the plan.
+   *  Every option is played on the same dice (battle k of each meets the same luck). Options that are clearly worse
+   *  drop out early, close ones get more battles, and the ones still too close to call come back as toss-ups.
    *  roster: player specs (alive Pokemon, each with key and label). bossSpecs: boss specs in party order.
    *  onProgress(fraction, text) is called as work proceeds.
-   *  setup(specsOfSix): optional; once the six are picked it may hand back their held items and natures for this fight
-   *  ({ specs, info, changed }): the lead, the odds and the script then use them, and baseOdds keeps the six as they were. */
+   *  setup(specsOfSix): optional; hands back moves, held items and natures for these six ({ specs, info, changed }).
+   *  They're tried whole and in parts (moves only; items and natures only) against the six as they are, and only
+   *  what does better on the same battles is kept. baseOdds: the six as they are, with the same lead, same battles. */
   async function planFight(roster, bossSpecs, opts) {
-    const o = Object.assign({ screenRuns: 16, leadRuns: 30, finalRuns: 200, seed: 11 }, opts || {});
+    const o = Object.assign({ screenRuns: 8, leadRuns: 16, finalRuns: 200, seed: 11, z: 2 }, opts || {});
+    if (o.closeRuns == null) o.closeRuns = Math.round(1.5 * o.finalRuns);
     const progress = o.onProgress || (() => {});
-    const plannerOpts = o.plannerOpts;
+    const plannerOpts = o.plannerOpts, doubles = !!o.doubles;
     const VSP = { safe: 3, ok: 2, risky: 1, lose: 0 };
     const rowOf = r => bossSpecs.map(b => E.matchup(Object.assign({}, r, { entry: true }), Object.assign({}, b, { entry: true })));
     // analytic pre-ranking: how each Pokemon fares against each boss Pokemon
@@ -2405,77 +2439,161 @@
       candidates = [chosen.slice()];
       for (const r of rest) for (let k = 0; k < 6; k++) { const c = chosen.slice(); c[k] = r; candidates.push(c); }
     }
-    const doubles = !!o.doubles;
-    // the six's specs and matchups: as they are, or with the setup once it's chosen
-    let specOfIdx = i => roster[i], rowIdx = i => grid[i];
-    // how well each Pokemon does against the boss's lead (two leads in doubles)
-    const vsLeads = i => (doubles ? [0, 1] : [0]).filter(j => rowIdx(i)[j]).reduce((sum, j) => sum + VSP[rowIdx(i)[j].verdict] - rowIdx(i)[j].risk, 0);
-    const byLead = (a, b) => (rowIdx(a)[0].risk - rowIdx(b)[0].risk) || (rowIdx(b)[0].hpLeftPct - rowIdx(a)[0].hpLeftPct);
-    const leadGuess = idxs => {
-      const ranked = idxs.slice().sort((a, b) => doubles ? vsLeads(b) - vsLeads(a) : byLead(a, b));
-      return doubles ? ranked.slice(0, 2) : ranked[0];
-    };
-    const screening = candidates.length > 1 ? candidates.length * o.screenRuns : 0;
-    let total = screening + 3 * o.leadRuns + o.finalRuns * (o.setup ? 2 : 1);
-    let done = 0, phase = 'Picking your six';
-    const evalLineup = async (idxs, lead, runs, specFn) => {
-      const specs = idxs.map(specFn || specOfIdx);
-      return simulateAsync(specs, bossSpecs, { runs, seed: o.seed, lead: doubles ? lead.map(l => idxs.indexOf(l)) : idxs.indexOf(lead), plannerOpts, doubles },
-        n => { done += n; progress(Math.min(1, done / total), `${phase}: ${done} of ${total} battles simulated`); });
-    };
-    // 1) screen lineups (nothing to screen when there's only one)
-    let best = { idxs: candidates[0], res: null };
-    if (candidates.length > 1) {
-      best = null;
-      for (const c of candidates) {
-        const r = await evalLineup(c, leadGuess(c), o.screenRuns);
-        if (!best || better(r, best.res) > 0) best = { idxs: c, res: r };
-      }
-    }
-    // 2) held items and natures for these six, if the caller works them out
-    let setup = null;
-    if (o.setup) {
-      phase = 'Choosing held items and natures';
-      progress(Math.min(1, done / total), phase + '…');
-      const r = await o.setup(best.idxs.map(i => roster[i]));
-      if (r && r.changed && r.specs && r.specs.length === best.idxs.length) {
-        const bySix = new Map(best.idxs.map((i, k) => [i, r.specs[k]]));
-        const rows = new Map(best.idxs.map((i, k) => [i, rowOf(r.specs[k])]));
-        specOfIdx = i => bySix.get(i) || roster[i];
-        rowIdx = i => rows.get(i) || grid[i];
-        setup = r.info || null;
-      } else {
-        if (r) setup = r.info || null;
-        total -= o.finalRuns;   // no second check needed
-      }
-    }
-    const changed = best.idxs.some(i => specOfIdx(i) !== roster[i]);
-    // 3) choose the lead among the three best analytic leads
-    phase = 'Choosing your lead';
-    let leads = best.idxs.slice().sort(byLead).slice(0, 3);
-    if (doubles) {
-      // lead pairs from the four best against their leads
-      const top = best.idxs.slice().sort((a, b) => vsLeads(b) - vsLeads(a)).slice(0, 4);
+    // a six's matchup rows with the specs they'd go in with (changed ones are worked out again)
+    const sameSpec = (a, b) => a === b || (a.nat === b.nat && (a.it || null) === (b.it || null) && (a.mv || []).join('.') === (b.mv || []).join('.'));
+    const rowsFor = (idxs, specs) => { const m = new Map(); idxs.forEach((i, k) => m.set(i, sameSpec(specs[k], roster[i]) ? grid[i] : rowOf(specs[k]))); return m; };
+    // the best leads by the analytic matchups against their lead (two in doubles: pairs from the four best)
+    function leadsOf(idxs, rows, count) {
+      const row = i => rows.get(i);
+      if (!doubles) return idxs.slice().sort((a, b) => (row(a)[0].risk - row(b)[0].risk) || (row(b)[0].hpLeftPct - row(a)[0].hpLeftPct)).slice(0, count);
+      const vs = i => [0, 1].filter(j => row(i)[j]).reduce((sum, j) => sum + VSP[row(i)[j].verdict] - row(i)[j].risk, 0);
+      const top = idxs.slice().sort((a, b) => vs(b) - vs(a)).slice(0, 4);
       const pairs = [];
       for (let x = 0; x < top.length; x++) for (let y = x + 1; y < top.length; y++) pairs.push([top[x], top[y]]);
-      leads = pairs.sort((p1, p2) => (vsLeads(p2[0]) + vsLeads(p2[1])) - (vsLeads(p1[0]) + vsLeads(p1[1]))).slice(0, 3);
-      if (!leads.length) leads = [top.slice(0, 2)];
+      const out = pairs.sort((p1, p2) => (vs(p2[0]) + vs(p2[1])) - (vs(p1[0]) + vs(p1[1]))).slice(0, count);
+      return out.length ? out : [top.slice(0, 2)];
     }
-    let bestLead = null;
-    for (const l of leads) {
-      const r = await evalLineup(best.idxs, l, o.leadRuns);
-      if (!bestLead || better(r, bestLead.res) > 0) bestLead = { lead: l, res: r };
+    const sameLead = (a, b) => [].concat(a).join(',') === [].concat(b).join(',');
+
+    // ---- progress: each stage fills its share of the bar
+    let done = 0, phase = '', span = [0, 1], spanDone = 0, spanMax = 1;
+    const tell = () => progress(Math.min(0.99, span[0] + (span[1] - span[0]) * Math.min(1, spanDone / spanMax)), `${phase}: ${done} battles simulated`);
+    const stage = (name, from, to, max) => { phase = name; span = [from, to]; spanDone = 0; spanMax = Math.max(1, max); tell(); };
+
+    // ---- an option: a six, the specs they go in with, a lead; battles are added to it as needed, on the shared dice
+    const opt = (idxs, specs, lead, use, info) => ({ idxs, specs, lead, use, info: info || null, res: emptyRes() });
+    const leadAt = x => (doubles ? [].concat(x.lead).map(l => x.idxs.indexOf(l)) : x.idxs.indexOf(x.lead));
+    async function extend(x, n) {
+      const have = x.res.runs; if (have >= n) return;
+      const r = await simulateAsync(x.specs, bossSpecs, { runs: n - have, from: have, seed: o.seed, lead: leadAt(x), plannerOpts, doubles },
+        k => { done += k; spanDone += k; tell(); });
+      mergeRes(x.res, r);
     }
-    // 4) final odds with more battles; with a setup, the same battles with the six as they were too
-    phase = 'Final odds';
-    const final = await evalLineup(best.idxs, bestLead.lead, o.finalRuns);
-    let baseOdds = null;
-    if (changed) { phase = 'Comparing with your Pokémon as they are'; baseOdds = await evalLineup(best.idxs, bestLead.lead, o.finalRuns, i => roster[i]); }
-    // 5) the most likely run, turn by turn
-    const specs = best.idxs.map(specOfIdx);
-    const scriptState = runBattle(specs, bossSpecs, { expected: true, record: true, lead: doubles ? bestLead.lead.map(l => best.idxs.indexOf(l)) : best.idxs.indexOf(bestLead.lead), plannerOpts, maxTurns: 60, doubles });
+    /** Play the options on the same battles. One drops out when the best so far is ahead of it by more than z standard
+     *  errors of their paired difference; keep (when set) also trims to the best few each round. Battles are added
+     *  while more than one is left, up to max each. */
+    async function race(list, first, step, max, keep) {
+      let alive = list.slice(), n = Math.min(first, max);
+      for (;;) {
+        for (const x of alive) await extend(x, n);
+        alive.sort((a, b) => meanOf(b.res.u, n) - meanOf(a.res.u, n));
+        const top = alive[0];
+        alive = alive.filter(x => { if (x === top) return true; const d = paired(top.res.u, x.res.u, n); return !(d.mean > 0 && d.mean > o.z * d.se); });
+        if (keep) alive = alive.slice(0, Math.max(keep, Math.ceil(alive.length / 2)));
+        // every battle went the same way for all of them (a fight none of them wins, or all win cleanly): more won't
+        // tell them apart
+        const same = n >= 2 * first && flat(top.res.u, n) && alive.every(x => x === top || x.res.u.slice(0, n).join() === top.res.u.slice(0, n).join());
+        if (alive.length === 1 || n >= max || same) return { best: alive[0], close: alive.slice(1), n };
+        n = Math.min(max, n + step);
+      }
+    }
+    const asIs = idxs => idxs.map(i => roster[i]);
+    const many = candidates.length > 1;
+    const at = many ? [0, 0.25, 0.35, 0.55, 0.65] : [0, 0, 0.15, 0.4, 0.5];
+
+    // 1) the six (nothing to pick when there's only one way): by battles with the Pokemon as they are
+    let sixes;
+    if (many) {
+      stage('Picking your six', at[0], at[1], candidates.length * o.screenRuns * 2);
+      const list = candidates.map(c => opt(c, asIs(c), leadsOf(c, rowsFor(c, asIs(c)), 1)[0], 'none'));
+      const r = await race(list, o.screenRuns, o.screenRuns, 4 * o.screenRuns, 3);
+      sixes = [r.best].concat(r.close).slice(0, 2);   // the runner-up too when it's a close call
+    } else {
+      const c = candidates[0];
+      sixes = [opt(c, asIs(c), leadsOf(c, rowsFor(c, asIs(c)), 1)[0], 'none')];
+    }
+    // 2) the best lead for that six as they are
+    const leadRace = async (x, from, to) => {
+      const list = leadsOf(x.idxs, rowsFor(x.idxs, x.specs), 3).map(l => sameLead(l, x.lead) ? x : opt(x.idxs, x.specs, l, x.use, x.info));
+      if (!list.includes(x)) list.unshift(x);
+      stage('Choosing your lead', from, to, list.length * 3 * o.leadRuns);
+      return list.length > 1 ? race(list, o.leadRuns, o.leadRuns, 3 * o.leadRuns) : { best: x, close: [], n: 0 };
+    };
+    const plainRace = await leadRace(sixes[0], at[1], at[2]);
+    const plain = plainRace.best;
+    // 3) moves, held items and natures: tried whole and in parts against the six as they are, with the same lead
+    // (and the runner-up six, as it is and with its changes)
+    const options = [plain];
+    stage('Trying moves, held items and natures', at[2], at[3], 6 * 3 * o.leadRuns);
+    for (const [rank, six] of sixes.entries()) {
+      if (rank > 0) options.push(six);
+      if (!o.setup) continue;
+      const r = await o.setup(asIs(six.idxs));
+      if (!r || !r.specs || r.specs.length !== six.idxs.length) continue;
+      const base = asIs(six.idxs);
+      const anyMv = r.specs.some((s, k) => (s.mv || []).join('.') !== (base[k].mv || []).join('.'));
+      const anyGear = r.specs.some((s, k) => s.nat !== base[k].nat || (s.it || null) !== (base[k].it || null));
+      if (!r.changed || (!anyMv && !anyGear)) continue;
+      const vars = [['all', r.specs]];
+      if (anyMv && anyGear && rank === 0) {
+        vars.push(['moves', base.map((b, k) => Object.assign({}, b, { mv: (r.specs[k].mv || []).slice() }))]);
+        vars.push(['gear', r.specs.map((s, k) => Object.assign({}, s, { mv: (base[k].mv || []).slice() }))]);
+      }
+      for (const [use, specs] of vars) options.push(opt(six.idxs, specs, rank === 0 ? plain.lead : leadsOf(six.idxs, rowsFor(six.idxs, specs), 1)[0], use, r.info));
+    }
+    const setupRace = options.length > 1 ? await race(options, o.leadRuns, o.leadRuns, 3 * o.leadRuns) : { best: plain, close: [], n: 0 };
+    // 4) the lead again when the pick goes in changed (or is another six)
+    const pickRace = setupRace.best === plain ? { best: plain, close: [], n: 0 } : await leadRace(setupRace.best, at[3], at[4]);
+    let pick = pickRace.best;
+    // 5) final odds with more battles. The pick is settled against the best plan for your Pokemon as they are (and,
+    // when the pick changes nothing, against the best plan with changes if that was a close call), all on the same
+    // battles; when it's still close they all get more battles. Changes that don't do better are dropped.
+    const byMean = (a, b) => meanOf(b.res.u, b.res.runs) - meanOf(a.res.u, a.res.runs);
+    const finals = [pick];
+    if (pick !== plain) finals.push(plain);
+    if (pick.use === 'none') {
+      // the best with changes, when it was a close call and some battle went differently
+      const c = setupRace.close.filter(x => x.use !== 'none').sort(byMean)[0];
+      if (c) { const n = Math.min(c.res.runs, pick.res.runs); if (!flat(pick.res.u, n) || c.res.u.slice(0, n).join() !== pick.res.u.slice(0, n).join()) finals.push(c); }
+    }
+    stage('Final odds', at[4], 1, finals.length * o.finalRuns);
+    for (const x of finals) await extend(x, o.finalRuns);
+    const tight = n => finals.some((x, i) => finals.some((y, j) => j > i && (d => d.mean !== 0 && Math.abs(d.mean) <= o.z * d.se)(paired(x.res.u, y.res.u, n))));
+    if (finals.length > 1 && o.closeRuns > o.finalRuns && tight(o.finalRuns)) {
+      phase = 'Close call: more battles'; spanMax += finals.length * (o.closeRuns - o.finalRuns);
+      for (const x of finals) await extend(x, o.closeRuns);
+    }
+    // the best; a tie goes to the plan with fewer changes
+    const nAll = Math.min(...finals.map(x => x.res.runs));
+    pick = finals.slice().sort((a, b) => (meanOf(b.res.u, nAll) - meanOf(a.res.u, nAll)) || ((a.use === 'none' ? 0 : 1) - (b.use === 'none' ? 0 : 1)))[0];
+    let gain = null, tried = null;
+    const base = pick.use === 'none' ? null : plain;
+    if (base) gain = paired(pick.res.u, base.res.u, Math.min(pick.res.runs, base.res.runs));
+    else {
+      // no changes in the plan: say what was tried and how it did on the same battles
+      const alt = finals.find(x => x.use !== 'none') || options.filter(x => x.use !== 'none').sort(byMean)[0];
+      if (alt) {
+        const n = Math.min(alt.res.runs, pick.res.runs);
+        tried = { use: alt.use, lineup: alt.idxs, lead: alt.lead, info: alt.info, odds: oddsAt(alt, n), vs: oddsAt(pick, n), d: paired(alt.res.u, pick.res.u, n) };
+      }
+    }
+    // toss-ups: options the battles couldn't tell apart from the pick
+    const close = [];
+    for (const x of new Set(plainRace.close.concat(setupRace.close, pickRace.close))) {
+      if (x === pick) continue;
+      const n = Math.min(x.res.runs, pick.res.runs), d = paired(pick.res.u, x.res.u, n);
+      if (!n || d.mean > o.z * d.se) continue;
+      const kind = x.idxs.join(',') !== pick.idxs.join(',') ? 'six' : x.use !== pick.use ? 'setup' : 'lead';
+      close.push({ kind, lineup: x.idxs, lead: x.lead, use: x.use, info: x.use === 'none' ? null : x.info, n, odds: oddsAt(x, n), vs: oddsAt(pick, n), d });
+    }
+    // 6) the most likely run, turn by turn
+    const script = runBattle(pick.specs, bossSpecs, { expected: true, record: true, lead: leadAt(pick), plannerOpts, maxTurns: 60, doubles });
     progress(1, 'Done');
-    return { lineup: best.idxs, lead: bestLead.lead, doubles, odds: final, baseOdds, setup, script: scriptOf(scriptState), grid };
+    const keepOnly = (info, use) => !info ? null : use === 'moves' ? info.map(x => Object.assign({}, x, { it: x.itFrom, nat: x.natFrom, gIt: 0, gNat: 0 }))
+      : use === 'gear' ? info.map(x => Object.assign({}, x, { mv: (x.mvFrom || []).slice(), teach: [], gMv: 0 })) : info;
+    if (tried) tried.info = keepOnly(tried.info, tried.use);
+    for (const c of close) c.info = keepOnly(c.info, c.use);
+    return {
+      lineup: pick.idxs, lead: pick.lead, doubles, odds: oddsOnly(pick.res), baseOdds: base ? oddsOnly(base.res) : null, baseLineup: base ? base.idxs : null, baseLead: base ? base.lead : null,
+      setup: pick.use === 'none' ? null : keepOnly(pick.info, pick.use), use: pick.use, gain, tried, close, battles: done,
+      script: scriptOf(script), grid
+    };
+    function oddsAt(x, n) {
+      n = Math.min(n, x.res.runs);
+      let w = 0, c = 0, l = 0;
+      for (let k = 0; k < n; k++) { w += x.res.w[k]; l += x.res.l[k]; if (x.res.w[k] && !x.res.l[k]) c++; }
+      return { runs: n, pWin: n ? w / n : 0, pNoLoss: n ? c / n : 0, expLosses: n ? l / n : 0 };
+    }
   }
 
   /** Turn the recorded "most likely" battle into steps a player can follow. */
@@ -2530,5 +2648,5 @@
     return { winner: st.winner, turns, faints, totalTurns: st.turn, order, faces };
   }
 
-  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, LOCK_WORDS };
+  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, LOCK_WORDS };
 });

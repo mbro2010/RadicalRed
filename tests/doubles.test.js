@@ -48,6 +48,10 @@ test('doubles: plan a fight with a lead pair', async () => {
   assert(Array.isArray(s.lead) && s.lead.length === 2, 'lead pair with a setup');
   const leadKeys = s.lead.map(i => team[i].key);
   assert(leadKeys.every(k => s.script.order.slice(0, 2).includes(k)), 'both leads first: ' + s.script.order.join(', '));
-  assert(Array.isArray(s.setup) && s.setup.length === s.lineup.length, 'a setup for each of the six');
-  if (s.setup.some(x => x.it !== x.itFrom || x.nat !== x.natFrom)) assert(s.baseOdds && s.baseOdds.runs === 12, 'odds without the setup');
+  // changes come back only when they did better on the same battles; otherwise what was tried and how it did
+  if (s.setup) {
+    assert(s.setup.length === s.lineup.length, 'a setup for each of the six');
+    assert(s.baseOdds && s.baseOdds.runs === s.odds.runs, 'odds without the setup, on as many battles');
+    assert(s.gain && s.gain.mean >= 0, 'the changes did at least as well');
+  } else assert(s.baseOdds === null && (!s.tried || s.tried.odds.runs > 0), 'kept as they are: ' + JSON.stringify(s.tried && s.tried.odds));
 });

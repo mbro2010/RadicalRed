@@ -74,23 +74,49 @@ test('sim: the planner sets up when it makes the fight safer, and attacks when s
   const b = top(mk('Bulbasaur', 16, ['Vine Whip', 'Growth', 'Tackle', 'Razor Leaf']), 'Wattrel');
   assert(b[0].label !== 'Use Growth', 'no Growth in a lost fight: ' + b.slice(0, 2).map(x => x.label + ' ' + x.risk.toFixed(2)).join(', '));
 });
-test('sim: the planner takes a setup step for its six, plays the fight with it, and keeps the odds without it', async () => {
+test('sim: battle k meets the same dice whatever else is run: in pieces, in chunks or later on', async () => {
+  const mine = [mon('Wartortle', 16), mon('Ivysaur', 16)], foes = bossSpecs(414, 16);
+  const whole = SIM.simulate(mine, foes, { runs: 12, seed: 5 });
+  const late = SIM.simulate(mine, foes, { runs: 4, seed: 5, from: 8 });
+  assert(late.u.join() === whole.u.slice(8).join(), 'battles 8-11 again: ' + late.u.join() + ' vs ' + whole.u.slice(8).join());
+  const chunked = await SIM.simulateAsync(mine, foes, { runs: 12, seed: 5, chunk: 5 });
+  assert(chunked.u.length === 12 && chunked.runs === 12 && Math.abs(chunked.pWin - chunked.w.reduce((a, b) => a + b, 0) / 12) < 1e-9, 'chunks add up');
+  const d = SIM.paired([1, 1, 0.8, -1], [1, 0.8, 0.8, -1]);
+  assert(Math.abs(d.mean - 0.05) < 1e-9 && d.se > 0 && d.n === 4, 'paired difference: ' + JSON.stringify(d));
+  assert(SIM.utilityOf(true, 0) === 1 && SIM.utilityOf(true, 1) < 1 && SIM.utilityOf(false, 0) < SIM.utilityOf(true, 5), 'a lost fight is the worst');
+});
+test('sim: the plan keeps changes only when they do better on the same battles, and says what it tried', async () => {
   const team = bossSpecs(414, 16);   // Brock
-  const item = n => +Object.keys(D.items).find(k => D.items[k].n === n);
   const mine = [mon('Wartortle', 16, { moves: ['Water Gun', 'Bite', 'Rapid Spin', 'Withdraw'] }), mon('Mankey', 16, { moves: ['Karate Chop', 'Low Kick', 'Fury Swipes'] }), mon('Pidgeotto', 16, { moves: ['Gust', 'Quick Attack', 'Sand Attack'] })];
+  const info = (six, specs) => six.map((s, k) => ({ key: s.key, nat: specs[k].nat, natFrom: s.nat, it: specs[k].it || null, itFrom: s.it || null, mv: specs[k].mv.slice(), mvFrom: s.mv.slice(), teach: [] }));
+  // a bad change: Wartortle forgets Water Gun for Splash
   let seen = null;
-  const setup = six => { seen = six.map(s => s.key); const specs = six.map(s => s.key === 'Mankey' ? Object.assign({}, s, { it: item('Black Belt') }) : s); return { changed: true, specs, info: [{ key: 'Mankey', it: item('Black Belt') }] }; };
-  const res = await SIM.planFight(mine, team, { setup, screenRuns: 4, leadRuns: 6, finalRuns: 30 });
+  const worse = six => { seen = six.map(s => s.key); const specs = six.map(s => s.key === 'Wartortle' ? Object.assign({}, s, { mv: [mid('Splash'), mid('Bite'), mid('Rapid Spin'), mid('Withdraw')] }) : s); return { changed: true, specs, info: info(six, specs) }; };
+  const a = await SIM.planFight(mine, team, { setup: worse, screenRuns: 4, leadRuns: 6, finalRuns: 30 });
   assert(seen && seen.length === 3, 'the setup step saw the six');
-  assert(res.setup && res.setup[0].key === 'Mankey', 'the setup comes back');
-  assert(res.baseOdds && res.baseOdds.runs === 30, 'odds without the setup too');
-  const leadKey = mine[res.lead].key;
-  assert(res.script.order[0] === leadKey, 'the order starts with the lead: ' + res.script.order.join(', '));
-  assert(res.script.order.every(k => mine.some(m => m.key === k)), 'the order lists your Pokemon');
-  assert(Object.keys(res.script.faces).every(k => res.script.order.includes(k)), 'who each one takes on');
+  assert(a.use === 'none' && a.setup === null && a.baseOdds === null, 'the bad change is dropped: ' + a.use);
+  assert(a.tried && a.tried.use === 'all' && a.tried.odds.pNoLoss <= a.tried.vs.pNoLoss + 1e-9 && a.tried.odds.runs === a.tried.vs.runs, 'it says what it tried, on the same battles: ' + JSON.stringify(a.tried && [a.tried.odds, a.tried.vs]));
+  const leadKey = mine[a.lead].key;
+  assert(a.script.order[0] === leadKey, 'the order starts with the lead: ' + a.script.order.join(', '));
+  assert(a.script.order.every(k => mine.some(m => m.key === k)), 'the order lists your Pokemon');
+  assert(Object.keys(a.script.faces).every(k => a.script.order.includes(k)), 'who each one takes on');
+  // a good change: a Wartortle with no attack learns Water Gun back (a level where it wins). Kept, with the odds as they are on the same battles
+  const weak = [mon('Wartortle', 28, { moves: ['Splash', 'Tail Whip', 'Withdraw'] }), mon('Mankey', 28, { moves: ['Karate Chop', 'Low Kick', 'Fury Swipes'] }), mon('Pidgeotto', 28, { moves: ['Gust', 'Quick Attack', 'Sand Attack'] })];
+  const better = six => { const specs = six.map(s => s.key === 'Wartortle' ? Object.assign({}, s, { mv: [mid('Water Gun'), mid('Tail Whip'), mid('Withdraw')] }) : s); return { changed: true, specs, info: info(six, specs) }; };
+  const b = await SIM.planFight(weak, team, { setup: better, screenRuns: 4, leadRuns: 6, finalRuns: 30 });
+  assert(b.use === 'all' && b.setup && b.setup.find(x => x.key === 'Wartortle').mv.includes(mid('Water Gun')), 'Water Gun comes back: ' + b.use);
+  assert(b.baseOdds && b.baseOdds.runs === b.odds.runs && b.odds.pWin >= b.baseOdds.pWin && b.gain.mean > 0, 'better than as they are: ' + JSON.stringify([b.odds.pWin, b.baseOdds && b.baseOdds.pWin]));
   // nothing to change: no second check
   const same = await SIM.planFight(mine, team, { setup: six => ({ changed: false, specs: six, info: [] }), screenRuns: 4, leadRuns: 6, finalRuns: 30 });
-  assert(same.baseOdds === null, 'no comparison when nothing changes');
+  assert(same.baseOdds === null && same.tried === null, 'no comparison when nothing changes');
+});
+test('sim: options the battles can\'t tell apart come back as toss-ups', async () => {
+  // two of the same Pokemon: leading with either is the same battle, every time
+  const team = bossSpecs(414, 16);
+  const twin = k => Object.assign(mon('Wartortle', 16, { moves: ['Water Gun', 'Bite', 'Rapid Spin', 'Withdraw'] }), { key: k, label: 'Wartortle ' + k });
+  const r = await SIM.planFight([twin('A'), twin('B')], team, { screenRuns: 4, leadRuns: 6, finalRuns: 12 });
+  const c = r.close.find(x => x.kind === 'lead');
+  assert(c && c.d.mean === 0 && c.odds.pWin === c.vs.pWin, 'a toss-up between the twins: ' + JSON.stringify(r.close.map(x => x.kind)));
 });
 // ---- moves that lock you in, trap you or lock a move out (what cost run 5 its Geodude against Falkner)
 function duel(mine, theirs, o) {

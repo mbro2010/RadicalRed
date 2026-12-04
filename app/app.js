@@ -1595,6 +1595,52 @@
       <p class="note" style="margin:0">${res.doubles ? 'Your first two lead.' : 'The lead goes first in your party.'} After a faint you pick who comes in: this is the order of the most likely battle, and the Battle step re-plans every turn if it goes another way.${done ? '' : ' The button sets this up here in the Coach (the rest go to your box); do the same in the game.'}</p>
       <p class="note" style="margin:0">Moves change only where it helps this fight, and a move that does nothing (Splash) always goes: old moves come back free from the Move Relearner, and TMs are reusable. Natures change only where it matters (Radical Red's Nature Change service is free). Items come from what you have${S.run.care ? ', care package so far included' : ''}: tick yours under Menu → Pokémon → Bag.</p></div>`;
   }
+  /** The plan against the alternatives on the same battles: your Pokemon as they are, changes it tried and dropped,
+   *  and the options too close to call. */
+  function planCompareHTML(res) {
+    const o = res.odds, b0 = res.baseOdds, pc = v => Math.round(100 * v) + '%';
+    const odds = x => `${pc(x.pNoLoss)} win with no losses, ${pc(x.pWin)} win`;
+    const keyOf = i => (res.roster && res.roster[i] ? res.roster[i].key : null);
+    const nameOf = i => { const m = S.roster.find(r => r.key === keyOf(i)); return m ? monShort(m) : '?'; };
+    const names = l => listAnd([].concat(l).map(nameOf));
+    const sameL = (a, b) => [].concat(a).join(',') === [].concat(b).join(',');
+    const swapTxt = l => { const inn = l.filter(i => !res.lineup.includes(i)), out = res.lineup.filter(i => !l.includes(i)); return inn.length ? `bringing ${names(inn)} instead of ${names(out)}` : ''; };
+    const out = [];
+    if (b0) {
+      const g = res.gain, sure = g && g.mean > 2 * g.se;
+      const how = [res.baseLineup && swapTxt(res.baseLineup), res.baseLead != null && !sameL(res.baseLead, res.lead) ? `leading with ${names(res.baseLead)}` : ''].filter(Boolean).join(', ');
+      out.push(`That's with the moves, held items and natures below. As they are now${how ? ` (${how})` : ''}: ${odds(b0)}, on the same ${b0.runs} battles.${sure ? '' : ' A close call: the changes may not matter much here.'}`);
+    } else if (res.tried && res.tried.info) {
+      const t = res.tried, what = changeSummary(t.info);
+      const worse = t.d && t.d.mean < -2 * t.d.se;
+      if (what) out.push(`Also tried: ${esc(what)}. On the same ${t.odds.runs} battles that ${worse ? 'did worse' : 'did no better'} (${odds(t.odds)}, against ${odds(t.vs)} as they are), so your Pokémon stay as they are.`);
+    }
+    // toss-ups, where they mean something (not in a fight every option wins, or none does)
+    const close = (res.close || []).filter(c => !(c.kind === 'setup' && c.use === 'none' && b0)).slice(0, 3);
+    if (close.length && o.pWin > 0.01 && o.pNoLoss < 0.99) {
+      const line = c => {
+        const what = c.kind === 'lead' ? `Leading with ${names(c.lead)}` : c.kind === 'six' ? swapTxt(c.lineup).replace(/^b/, 'B') || 'Another six'
+          : c.use === 'none' ? 'Your Pokémon as they are' : c.use === 'moves' ? 'Only the new moves' : c.use === 'gear' ? 'Only the held items and natures' : 'All the changes';
+        return `<div>${esc(what)}: ${odds(c.odds)} <span class="muted">(this plan: ${odds(c.vs)}; ${c.n} battles each)</span></div>`;
+      };
+      out.push(`<b>Toss-ups:</b> these did about as well on the same battles, within the luck of the dice.${close.map(line).join('')}`);
+    }
+    return out.map(t => `<p class="small" style="margin:0">${t}</p>`).join('');
+  }
+  /** "Gyarados: Aqua Fang for Splash; Oddish: Modest nature" */
+  function changeSummary(info) {
+    const out = [];
+    for (const x of info || []) {
+      const m = S.roster.find(r => r.key === x.key); if (!m) continue;
+      const bits = [], from = x.mvFrom || [], to = x.mv || [];
+      const added = to.filter(id => !from.includes(id)), gone = from.filter(id => !to.includes(id));
+      added.forEach((id, j) => bits.push(`${(E.mv(id) || {}).f || '?'}${gone[j] != null ? ' for ' + ((E.mv(gone[j]) || {}).f || '?') : ''}`));
+      if ((x.it || null) !== (x.itFrom || null)) bits.push(x.it ? E.itemName(x.it) : 'no held item');
+      if (x.nat !== x.natFrom && D.natures[x.nat]) bits.push(D.natures[x.nat].n + ' nature');
+      if (bits.length) out.push(`${monShort(m)}: ${bits.join(', ')}`);
+    }
+    return out.join('; ');
+  }
   function battlePlanHTML(key, bare) {
     const stored = S.plans[key];
     const res = planFits(stored) ? stored : null;
@@ -1602,7 +1648,7 @@
     let h = `<section class="section" id="bp">${bare ? '' : '<div class="head"><h2>Battle plan</h2><span class="muted small">Simulated with your Pokémon</span></div>'}`;
     if (!res) {
       h += `<div class="card">${stored ? '<p class="small" style="margin:0"><b>A move, nature or held item changed since this plan.</b> Plan again to check the fight with them.</p>' : ''}
-        <p class="small" style="margin:0">The Coach picks your six from your party and box and the order to send them in, then the moves, held item and nature for each from what you have (old moves from the Move Relearner, your TMs and the ones on your way). It plays the fight hundreds of times against the boss's exact team and AI, and writes the turn-by-turn plan: what to click, when to switch, and any sacrifice the plan needs. Takes about 10–40 seconds on a phone.</p>
+        <p class="small" style="margin:0">The Coach picks your six from your party and box and the order to send them in, then the moves, held item and nature for each from what you have (old moves from the Move Relearner, your TMs and the ones on your way). It plays the fight hundreds of times against the boss's exact team and AI, every option on the same dice so luck can't pick the winner: close calls get more battles, and a change is kept only if it beats your Pokémon as they are. Then it writes the turn-by-turn plan: what to click, when to switch, and any sacrifice the plan needs. Takes about 10–40 seconds on a phone.</p>
         ${running ? `<div class="progress"><span style="width:${Math.round(100 * S.planning.frac)}%"></span></div><div class="note" id="bp-status">${esc(S.planning.text || 'Starting…')}</div>` : '<div class="row"><button class="btn primary" id="bp-go">Plan this fight</button></div>'}</div></section>`;
       return h;
     }
@@ -1616,8 +1662,8 @@
         <div><span class="big">${Math.round(100 * o.pWin)}%</span><span class="lbl">win</span></div>
         <div><span class="big">${o.expLosses.toFixed(1)}</span><span class="lbl">Pokémon lost on average</span></div></div>
       <p class="small" style="margin:0">${esc(verdict)}</p>
-      ${b0 ? `<p class="small" style="margin:0">That's with the moves, held items and natures below. As they are now: ${Math.round(100 * b0.pNoLoss)}% win with no losses, ${Math.round(100 * b0.pWin)}% win.</p>` : ''}
-      <p class="note" style="margin:0">From ${o.runs} simulated battles against the boss AI ported from Radical Red's engine: the same move scores, fighting styles, targeting and switching rules.</p>
+      ${planCompareHTML(res)}
+      <p class="note" style="margin:0">From ${o.runs} simulated battles against the boss AI ported from Radical Red's engine: the same move scores, fighting styles, targeting and switching rules.${res.battles ? ` ${res.battles.toLocaleString()} battles in all went into choosing, every option on the same dice, so the differences come from the options and not luck.` : ''}</p>
       <div class="row"><button class="btn small" id="bp-redo">Plan again</button></div></div>`;
     h += lineupHTML(res);
     const causes = Object.entries(o.causes).sort((a, b) => b[1] - a[1]).slice(0, 4);
