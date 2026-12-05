@@ -113,6 +113,9 @@
     /** How many saves the game has finished writing since the last call. */
     savesSettled() { return this.x.emu_saves_settled(); }
 
+    /** Whether the game is writing its save (or just wrote to it). */
+    saveBusy() { return !!this.x.emu_save_busy(); }
+
     /** Reads `len` bytes at a GBA address in work RAM (0x02...), fast RAM (0x03...) or the ROM, as a copy. */
     read(address, len) {
       const region = address >>> 24, off = address & 0xffffff;

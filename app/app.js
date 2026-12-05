@@ -403,7 +403,12 @@
   }
 
   // ---------------- screens: your run, and the tools in the menu ----------------
-  const SCREENS = { run: 'Your run', team: 'Pokémon', areas: 'All areas', side: 'Side quests & services', fight: 'Plan any fight', check: 'Quick check', runs: 'Past runs & starters' };
+  let PLAY = null;
+  function ensurePlay() {
+    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay({ D, SR }); } catch (e) { PLAY = null; } }
+    return PLAY;
+  }
+  const SCREENS = { run: 'Your run', play: 'Play', team: 'Pokémon', areas: 'All areas', side: 'Side quests & services', fight: 'Plan any fight', check: 'Quick check', runs: 'Past runs & starters' };
   function go(screen) {
     if (screen === 'newrun') { toggleMenu(false); startNewRun(); return; }
     S.screen = SCREENS[screen] ? screen : 'run';
@@ -434,6 +439,15 @@
     const back = $('#backbar');
     if (back) { back.hidden = scr === 'run'; const t = back.querySelector('b'); if (t) t.textContent = SCREENS[scr] || ''; }
     document.querySelectorAll('#menu [data-go]').forEach(b => b.setAttribute('aria-current', b.dataset.go === scr ? 'page' : 'false'));
+    // the Play screen lives outside #main, so the game stays as it is while other screens come and go (paused, carrying on when you come back)
+    if (scr === 'play') {
+      if (ensurePlay()) { main.hidden = true; PLAY.show(); return; }
+      main.hidden = false;
+      main.innerHTML = '<div class="empty">The Play screen didn’t load. Reload to try again.</div>';
+      return;
+    }
+    if (PLAY) PLAY.hide();
+    main.hidden = false;
     if (scr === 'run') renderRun();
     else if (scr === 'team') renderTeam();
     else if (scr === 'areas') renderRoutes();

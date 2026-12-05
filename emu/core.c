@@ -188,6 +188,16 @@ EXPORT(emu_saves_settled) unsigned emuSavesSettled(void) {
 	return n;
 }
 
+/* Whether the game is writing its save, or wrote to it within the last few frames: the Play screen runs at full speed
+ * through a save, which Radical Red writes byte by byte for about 14 seconds of game time. */
+EXPORT(emu_save_busy) int emuSaveBusy(void) {
+	if (!core) {
+		return 0;
+	}
+	struct GBA* gba = core->board;
+	return gba->memory.savedata.dirty != 0;
+}
+
 /* For checks: frames the core has finished, and the save's dirty flags and write mapping. */
 EXPORT(emu_debug) uint32_t emuDebug(int what) {
 	if (!core) {

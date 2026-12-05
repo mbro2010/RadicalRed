@@ -1,0 +1,830 @@
+/* The Play screen: Radical Red running inside the Coach (step 1 of the built-in Coach).
+ *
+ * The game file stays on this device: it is picked with the file chooser, checked, kept in this browser's storage
+ * (IndexedDB) for next time, and handed to the game thread (emu/play-worker.js). It is never uploaded or written to
+ * the Coach's database.
+ * Saves: a My Boy .sav is only read, never changed. Every save the game finishes writing is backed up twice: in this
+ * browser (the last 60) and in the Coach's database under the viewer's own private path (the last 40), packed small.
+ * Any backup can be downloaded as a .zip holding the .sav, named for the game file so My Boy picks it up, or played
+ * from. While playing, a resume point (the whole machine plus the save) is kept every 20 seconds and whenever the
+ * screen is left or the page is hidden, so coming back carries on exactly where it was; it is one point only, always
+ * the latest, never an extra save to go back to.
+ * Controls: the touch pad (several fingers at once, slide between buttons), a keyboard, or a game controller. */
+(function (root) {
+  'use strict';
+  const K = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
+  const GBA_FPS = 59.7275;
+  const LOCAL_KEEP = 60, CLOUD_KEEP = 40;
+
+  // ---------------- this browser's storage (IndexedDB), with an in-memory stand-in where it's blocked ----------------
+  function openStore() {
+    let dbp = null;
+    const mem = { kv: new Map(), saves: new Map() };
+    let memory = false;
+    function open() {
+      if (!dbp) {
+        dbp = new Promise((res, rej) => {
+          let r;
+          try { r = indexedDB.open('rr-play', 1); } catch (e) { rej(e); return; }
+          r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv'); if (!db.objectStoreNames.contains('saves')) db.createObjectStore('saves', { keyPath: 'at' }); };
+          r.onsuccess = () => res(r.result);
+          r.onerror = () => rej(r.error);
+          r.onblocked = () => rej(new Error('storage blocked'));
+        }).catch(() => { memory = true; return null; });
+      }
+      return dbp;
+    }
+    const done = (t, out) => new Promise((res, rej) => { t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('storage write stopped')); });
+    return {
+      get memoryOnly() { return memory; },
+      async get(key) {
+        const db = await open(); if (!db) return mem.kv.get(key);
+        const t = db.transaction('kv'); const r = t.objectStore('kv').get(key); return done(t, r);
+      },
+      async put(key, value) {
+        const db = await open(); if (!db) { mem.kv.set(key, value); return; }
+        const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(value, key); return done(t);
+      },
+      async del(key) {
+        const db = await open(); if (!db) { mem.kv.delete(key); return; }
+        const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(key); return done(t);
+      },
+      async addSave(rec) {
+        const db = await open(); if (!db) { mem.saves.set(rec.at, rec); return; }
+        const t = db.transaction('saves', 'readwrite'); t.objectStore('saves').put(rec); return done(t);
+      },
+      /** Newest first, without the bytes unless asked. */
+      async saves(withBytes) {
+        const db = await open();
+        let all;
+        if (!db) all = [...mem.saves.values()];
+        else { const t = db.transaction('saves'); const r = t.objectStore('saves').getAll(); all = (await done(t, r)) || []; }
+        all.sort((a, b) => b.at - a.at);
+        return withBytes ? all : all.map(r => Object.assign({}, r, { bytes: undefined }));
+      },
+      async getSave(at) {
+        const db = await open(); if (!db) return mem.saves.get(at);
+        const t = db.transaction('saves'); const r = t.objectStore('saves').get(at); return done(t, r);
+      },
+      async prune(keep) {
+        const db = await open();
+        const all = await this.saves(false);
+        const old = all.slice(keep);
+        if (!old.length) return;
+        if (!db) { old.forEach(r => mem.saves.delete(r.at)); return; }
+        const t = db.transaction('saves', 'readwrite'); const st = t.objectStore('saves'); old.forEach(r => st.delete(r.at)); return done(t);
+      },
+    };
+  }
+
+  function createPlay(env) {
+    const RS = root.RRSaves;
+    const D = env.D, SR = env.SR;
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const speciesName = new Map(D.species.map(s => [s.i, s.n]));
+    const store = openStore();
+    const host = document.getElementById('play');
+    if (!host || !RS) return null;
+
+    let built = false, visible = false;
+    let rom = null;                 // { name, size, sha1, known, title } of the game file in storage
+    let worker = null, workerReady = null, canvas = null, ctx2d = null;
+    let playing = false, running = false, wantRun = false, loading = false;
+    let padKeys = 0, kbKeys = 0, gpKeys = 0, sentKeys = -1;
+    let ff = false, ffHold = false;
+    const settings = { ffSpeed: 'max', sound: true, volume: 0.8, pad: true };
+    let actx = null, anode = null;
+    let stats = null, lastSnapshot = 0, snapTimer = null, pendingSnap = null, snapId = 0;
+    let known = null;               // the content hashes of saves already backed up
+    let cloudIndex = null;          // the newest backups in the Coach's database: [{ id, at, counter, party, badges, from }]
+    let view = 'setup';             // setup | game
+    let panel = null;               // the open panel under the game: null | 'saves' | 'settings'
+    let message = null;             // { kind: 'error' | 'note', text }
+    let preview = null;             // a My Boy save being looked at before playing from it
+    let confirmAsk = null;          // { text, yes, run }
+    let toastTimer = null;
+
+    // ---------------- what a save holds, in a line ----------------
+    function summarize(bytes) {
+      try {
+        const r = SR.read(bytes);
+        return { party: r.party.map(m => ({ s: m.s, lv: m.lv })), badges: r.badges.length, counter: r.counter };
+      } catch (e) { return { party: [], badges: 0, counter: -1 }; }
+    }
+    const partyLine = p => (p && p.length ? p.map(m => `${speciesName.get(m.s) || '?'} ${m.lv}`).join(' · ') : 'no Pokémon yet');
+    function when(at) {
+      const d = new Date(at), now = new Date();
+      const t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      if (d.toDateString() === now.toDateString()) return `today ${t}`;
+      const y = new Date(now); y.setDate(now.getDate() - 1);
+      if (d.toDateString() === y.toDateString()) return `yesterday ${t}`;
+      return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${t}`;
+    }
+    function ago(at) {
+      const s = Math.max(0, (Date.now() - at) / 1000);
+      if (s < 90) return 'just now';
+      if (s < 3600) return `${Math.round(s / 60)} min ago`;
+      if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+      return when(at);
+    }
+    const savName = () => (rom && rom.name ? rom.name.replace(/\.[^.]*$/, '') : 'Pokemon Radical Red') + '.sav';
+
+    // ---------------- the Coach's database: backups under the viewer's own private path ----------------
+    let cloudP = null;
+    function cloud() {
+      if (!cloudP) {
+        cloudP = (async () => {
+          if (!(root.claude && root.claude.use)) return null;
+          const [db, user] = await Promise.all([root.claude.use('db'), root.claude.use('user')]);
+          const id = user ? await user.id().catch(() => null) : null;
+          if (!db || !id) return null;
+          const base = 'data/users/' + id + '/play';
+          return { index: db.doc(base + '/meta/index'), saves: db.collection(base + '/saves') };
+        })().catch(() => null);
+      }
+      return cloudP;
+    }
+    async function loadCloudIndex() {
+      const c = await cloud(); if (!c) return null;
+      try { const snap = await c.index.get(); cloudIndex = snap.exists && Array.isArray((snap.data() || {}).saves) ? snap.data().saves : []; }
+      catch (e) { cloudIndex = cloudIndex || null; }
+      return cloudIndex;
+    }
+    let cloudChain = Promise.resolve();
+    function cloudBackup(rec) {
+      // one write after another, so the list and the saves never cross
+      cloudChain = cloudChain.then(async () => {
+        const c = await cloud(); if (!c) return 'local';
+        const packed = await RS.pack(new Uint8Array(rec.bytes));
+        const id = 's' + rec.at;
+        await c.saves.doc(id).set({ at: rec.at, counter: rec.counter, sha: rec.sha, rom: rec.rom || null, from: rec.from, z: packed.z, data: packed.data });
+        if (!cloudIndex) await loadCloudIndex();
+        const list = (cloudIndex || []).filter(e => e.id !== id);
+        list.unshift({ id, at: rec.at, counter: rec.counter, sha: rec.sha, party: rec.party, badges: rec.badges, from: rec.from });
+        list.sort((a, b) => b.at - a.at);
+        const keep = list.slice(0, CLOUD_KEEP), drop = list.slice(CLOUD_KEEP);
+        await c.index.set({ saves: keep });
+        cloudIndex = keep;
+        for (const e of drop) { try { await c.saves.doc(e.id).delete(); } catch (err) { /* stays until the next prune */ } }
+        return 'cloud';
+      }).catch(e => { note('Backing up to your account failed (' + ((e && e.code) || (e && e.message) || 'error') + '). It is still kept on this device.'); return 'local'; });
+      return cloudChain;
+    }
+    async function cloudBytes(id) {
+      const c = await cloud(); if (!c) return null;
+      const snap = await c.saves.doc(id).get();
+      if (!snap.exists) return null;
+      return RS.unpack(snap.data());
+    }
+
+    // ---------------- backups ----------------
+    async function knownShas() {
+      if (!known) {
+        const k = new Set();
+        (await store.saves(false).catch(() => [])).forEach(r => { if (r.sha) k.add(r.sha); });
+        if (cloudIndex == null) await loadCloudIndex();
+        (cloudIndex || []).forEach(e => { if (e.sha) k.add(e.sha); });
+        known = known || k;
+      }
+      return known;
+    }
+    /** Backs up a save the game (or My Boy) finished writing, unless that same save is backed up already. Two saves
+     *  are the same when their newest finished slot is: the 14 sectors the game reads back. */
+    async function backup(bytes, from) {
+      const info = RS.slots(bytes);
+      if (!info.latest) return null;                     // still being written, or not a save at all
+      const sha = await RS.sha1(bytes.subarray(info.latest.base, info.latest.base + 14 * 0x1000));
+      const k = await knownShas();
+      if (k.has(sha)) return null;
+      k.add(sha);
+      const sum = summarize(bytes);
+      const rec = { at: Date.now(), counter: info.latest.counter, sha, rom: rom && rom.sha1, party: sum.party, badges: sum.badges, from, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
+      try { await store.addSave(rec); await store.prune(LOCAL_KEEP); } catch (e) { note('This browser wouldn’t keep the backup (' + (e && e.message) + ').'); }
+      const where = await cloudBackup(rec);
+      return { rec, where };
+    }
+    async function allSaves() {
+      const local = await store.saves(false).catch(() => []);
+      if (cloudIndex == null) await loadCloudIndex();
+      const seen = new Set(local.map(r => r.at));
+      const remote = (cloudIndex || []).filter(e => !seen.has(e.at)).map(e => Object.assign({ cloudOnly: true }, e));
+      return local.map(r => Object.assign({ inCloud: (cloudIndex || []).some(e => e.at === r.at) }, r)).concat(remote).sort((a, b) => b.at - a.at);
+    }
+    async function saveBytes(entry) {
+      if (!entry.cloudOnly) { const r = await store.getSave(entry.at); if (r && r.bytes) return new Uint8Array(r.bytes); }
+      const id = entry.id || ('s' + entry.at);
+      const b = await cloudBytes(id);
+      if (!b) throw new Error('that backup could not be read');
+      return b;
+    }
+
+    // ---------------- the game thread ----------------
+    function newCanvas() {
+      const box = host.querySelector('.play-screen');
+      const old = box.querySelector('canvas');
+      const c = document.createElement('canvas');
+      c.width = 240; c.height = 160; c.setAttribute('aria-label', 'Game screen');
+      if (old) old.replaceWith(c); else box.prepend(c);
+      return c;
+    }
+    function ensureWorker() {
+      if (workerReady) return workerReady;
+      workerReady = new Promise((res, rej) => {
+        try { worker = new Worker('emu/play-worker.js'); }
+        catch (e) { rej(new Error('this browser can’t run the game thread (' + e.message + ')')); return; }
+        canvas = newCanvas();
+        let off = null;
+        if (canvas.transferControlToOffscreen) { try { off = canvas.transferControlToOffscreen(); } catch (e) { off = null; } }
+        if (!off) ctx2d = canvas.getContext('2d', { alpha: false });
+        worker.onmessage = ev => onWorker(ev.data, res, rej);
+        worker.onerror = ev => { const m = 'the game thread stopped (' + (ev.message || 'error') + ')'; rej(new Error(m)); crashed(m); };
+        worker.postMessage({ type: 'init', canvas: off }, off ? [off] : []);
+      });
+      return workerReady;
+    }
+    function crashed(text) {
+      playing = false; running = false;
+      try { if (worker) worker.terminate(); } catch (e) { /* gone */ }
+      worker = null; workerReady = null;
+      message = { kind: 'error', text: 'The game stopped: ' + text + '. Your last resume point and every backup are safe.' };
+      view = 'setup';
+      draw();
+    }
+    const pending = new Map();
+    function ask(type, extra) {
+      return new Promise(res => { const id = ++snapId; pending.set(id, res); worker.postMessage(Object.assign({ type, id }, extra || {})); });
+    }
+    function onWorker(m, ready, failed) {
+      switch (m.type) {
+        case 'ready': ready(m); break;
+        case 'loaded': loading = false; if (pending.has('load')) { pending.get('load')(m); pending.delete('load'); } break;
+        case 'frame': if (ctx2d) ctx2d.putImageData(new ImageData(new Uint8ClampedArray(m.pixels), 240, 160), 0, 0); break;
+        case 'stats': stats = m; showSpeed(); break;
+        case 'saved': onSaved(new Uint8Array(m.save)); break;
+        case 'snapshot': case 'save': if (pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } break;
+        case 'note': note(m.message); break;
+        case 'error':
+          if (m.where === 'init') failed(new Error(m.message));
+          else if (m.where === 'load') { loading = false; if (pending.has('load')) { pending.get('load')({ error: m.message }); pending.delete('load'); } }
+          else crashed(m.message);
+          break;
+        default: break;
+      }
+    }
+
+    async function onSaved(bytes) {
+      const r = await backup(bytes, 'game').catch(() => null);
+      if (!r) return;
+      toast(r.where === 'cloud' ? 'Saved · backed up to your account' : 'Saved · backed up on this device');
+      snapshot();
+      if (panel === 'saves') drawPanel();
+    }
+
+    // ---------------- sound ----------------
+    async function startSound() {
+      if (!settings.sound || !worker) return;
+      try {
+        if (!actx) {
+          const AC = root.AudioContext || root.webkitAudioContext;
+          if (!AC) return;
+          actx = new AC({ latencyHint: 'interactive' });
+          await actx.audioWorklet.addModule('emu/audio.js');
+          anode = new AudioWorkletNode(actx, 'gba-sound', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+          anode.connect(actx.destination);
+          anode.port.postMessage({ volume: settings.volume });
+          const ch = new MessageChannel();
+          anode.port.postMessage({ port: ch.port2 }, [ch.port2]);
+          worker.postMessage({ type: 'audioPort', port: ch.port1 }, [ch.port1]);
+        }
+        if (actx.state === 'suspended') await actx.resume();
+      } catch (e) {
+        actx = null; anode = null;
+        note('Sound isn’t available here (' + (e && e.message) + '). The game runs without it.');
+      }
+    }
+    function pauseSound() { if (actx && actx.state === 'running') actx.suspend().catch(() => {}); }
+
+    // ---------------- running and pausing ----------------
+    function sendKeys() {
+      const k = (padKeys | kbKeys | gpKeys) & 0x3FF;
+      if (k !== sentKeys && worker) { sentKeys = k; worker.postMessage({ type: 'keys', keys: k }); }
+    }
+    function sendSpeed() {
+      if (!worker) return;
+      const on = ff || ffHold;
+      worker.postMessage({ type: 'speed', speed: on ? settings.ffSpeed : 1 });
+      const b = host.querySelector('[data-p="ff"]'); if (b) b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    function setRunning(on) {
+      on = on && playing && visible && document.visibilityState !== 'hidden';
+      if (on === running) return;
+      running = on;
+      if (worker) worker.postMessage({ type: 'run', on });
+      if (on) { startSound(); if (!snapTimer) snapTimer = setInterval(() => snapshot(), 20000); pollPads(); }
+      else { pauseSound(); clearInterval(snapTimer); snapTimer = null; padKeys = 0; kbKeys = 0; gpKeys = 0; sendKeys(); }
+      const p = host.querySelector('.play-paused'); if (p) p.hidden = on || !playing;
+    }
+    /** Keeps the resume point: the whole machine and the save, so the next visit carries on exactly here. */
+    function snapshot() {
+      if (!playing || !worker || pendingSnap) return pendingSnap;
+      pendingSnap = ask('snapshot').then(async m => {
+        if (m && m.state && rom) {
+          lastSnapshot = Date.now();
+          try { await store.put('resume', { rom: rom.sha1, at: lastSnapshot, state: m.state, save: m.save }); } catch (e) { /* the next one may work */ }
+        }
+      }).finally(() => { pendingSnap = null; });
+      return pendingSnap;
+    }
+
+    async function start(from) {
+      // from: { save: Uint8Array | null, state: ArrayBuffer | null, label }
+      message = null; preview = null; confirmAsk = null;
+      loading = true; draw();
+      try {
+        await ensureWorker();
+        const rec = await store.get('rom');
+        if (!rec || !rec.blob) throw new Error('the game file isn’t in this browser any more; pick it again');
+        const romBuf = await rec.blob.arrayBuffer();
+        const save = from.save ? from.save.slice(0, RS.SAVE_SIZE) : null;
+        // a resume point can hold a save the game finished just before the page closed, too soon for its backup
+        if (save && from.state) await backup(save.slice(), 'game').catch(() => null);
+        const res = await new Promise(resolve => {
+          pending.set('load', resolve);
+          const msg = { type: 'load', rom: romBuf, save: save ? save.buffer : null, state: from.state || null };
+          worker.postMessage(msg, [romBuf].concat(save ? [save.buffer] : []));
+        });
+        if (res.error) throw new Error(res.error);
+        playing = true; view = 'game'; loading = false;
+        sentKeys = -1; sendKeys(); sendSpeed();
+        worker.postMessage({ type: 'sound', on: settings.sound });
+        draw();
+        if (res.resumed) toast('Carrying on where you left off');
+        else if (from.label) toast(from.label);
+        setRunning(true);
+        snapshot();
+      } catch (e) {
+        loading = false; playing = false; view = 'setup';
+        message = { kind: 'error', text: 'The game didn’t start: ' + (e && e.message) + '.' };
+        draw();
+      }
+    }
+    async function quit() {
+      if (playing) { setRunning(false); await snapshot(); }
+      playing = false; view = 'setup'; panel = null;
+      if (worker) worker.postMessage({ type: 'unload' });
+      draw();
+    }
+
+    // ---------------- picking files ----------------
+    function pickFile(accept) {
+      return new Promise(res => {
+        const input = document.createElement('input');
+        input.type = 'file'; if (accept) input.accept = accept;
+        input.style.display = 'none';
+        input.addEventListener('change', () => { res(input.files && input.files[0] || null); input.remove(); });
+        document.body.appendChild(input);
+        input.click();
+      });
+    }
+    async function pickRom() {
+      const f = await pickFile('.gba,.bin,.txt,application/octet-stream,*/*');
+      if (!f) return;
+      message = { kind: 'note', text: 'Checking ' + f.name + '…' }; draw();
+      try {
+        const buf = new Uint8Array(await f.arrayBuffer());
+        const chk = RS.checkRom(buf);
+        if (!chk.ok) { message = { kind: 'error', text: chk.why }; draw(); return; }
+        const sha1 = await RS.sha1(buf);
+        const meta = { name: f.name, size: buf.length, sha1, known: RS.KNOWN_ROMS[sha1] || null, title: chk.title };
+        try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist().catch(() => false); } catch (e) { /* best effort */ }
+        await store.put('rom', Object.assign({ blob: new Blob([buf]) }, meta));
+        if (rom && rom.sha1 !== sha1) await store.del('resume').catch(() => {});
+        rom = meta;
+        message = store.memoryOnly ? { kind: 'note', text: 'This browser won’t keep the game file, so you’ll pick it again next visit.' }
+          : meta.known ? null : { kind: 'note', text: 'This isn’t the exact Radical Red 4.1 file the Coach was built from. It will run, but the Coach’s data may not match it.' };
+        draw();
+      } catch (e) { message = { kind: 'error', text: 'That file couldn’t be read (' + (e && e.message) + ').' }; draw(); }
+    }
+    async function pickSave() {
+      const f = await pickFile('.sav,.srm,.fla,.sa1,application/octet-stream,*/*');
+      if (!f) return;
+      try {
+        const buf = new Uint8Array(await f.arrayBuffer());
+        if (buf.length < RS.SAVE_SIZE) { message = { kind: 'error', text: `That file is ${Math.round(buf.length / 1024)} KB; a Radical Red save is 128 KB. In My Boy it’s in the MyBoy/save folder, named like the game.` }; draw(); return; }
+        const bytes = buf.slice(0, RS.SAVE_SIZE);
+        const info = RS.slots(bytes);
+        if (!info.latest) { message = { kind: 'error', text: 'No finished save in that file. Save in My Boy first, then pick the .sav again.' }; draw(); return; }
+        preview = Object.assign({ name: f.name, bytes }, summarize(bytes));
+        message = null; draw();
+      } catch (e) { message = { kind: 'error', text: 'That save couldn’t be read (' + (e && e.message) + ').' }; draw(); }
+    }
+    async function playPreview() {
+      const p = preview; if (!p) return;
+      await store.del('resume').catch(() => {});
+      const r = await backup(p.bytes, 'myboy').catch(() => null);
+      start({ save: p.bytes, label: 'Playing from your My Boy save' + (r ? ' (backed up)' : '') });
+    }
+
+    // ---------------- downloads ----------------
+    async function download(entry) {
+      let dl = null;
+      try { dl = root.claude && root.claude.use ? await root.claude.use('downloads') : null; } catch (e) { dl = null; }
+      if (!dl) { note('Downloading isn’t available here. Open the Coach in a browser to save the file.'); return; }
+      try {
+        const bytes = await saveBytes(entry);
+        const d = new Date(entry.at), pad = n => String(n).padStart(2, '0');
+        const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}-${pad(d.getMinutes())}`;
+        const zip = RS.zipOne(savName(), bytes, d);
+        await dl.save({ filename: `Radical Red save ${stamp}.zip`, data: new Blob([zip]) });
+        toast('Downloaded. Unzip it into MyBoy/save to play it there.');
+      } catch (e) {
+        const code = e && e.code;
+        if (code === 'declined') return;
+        if (code === 'host_unavailable') note('This app can’t save files. Open the Coach in Chrome to download your save; your backups are in your account.');
+        else note('The download didn’t work (' + (code || (e && e.message)) + ').');
+      }
+    }
+
+    // ---------------- the touch pad ----------------
+    let zones = null;
+    function measure() {
+      const z = [];
+      host.querySelectorAll('[data-k]').forEach(el => {
+        const r = el.getBoundingClientRect(); if (!r.width) return;
+        z.push({ el, k: el.dataset.k, r, cx: r.left + r.width / 2, cy: r.top + r.height / 2, round: el.classList.contains('pad-ab') });
+      });
+      const dp = host.querySelector('.dpad');
+      const dr = dp ? dp.getBoundingClientRect() : null;
+      zones = { list: z, dpad: dr && dr.width ? { el: dp, cx: dr.left + dr.width / 2, cy: dr.top + dr.height / 2, rad: dr.width / 2 } : null };
+    }
+    /** The buttons under one finger. The d-pad leans to the four directions (a diagonal needs a clear diagonal);
+     *  between A and B the nearer one counts. */
+    function keysAt(x, y) {
+      if (!zones) measure();
+      let k = 0;
+      const d = zones.dpad;
+      if (d) {
+        const dx = x - d.cx, dy = y - d.cy, dist = Math.hypot(dx, dy);
+        if (dist < d.rad * 1.5 && dist > d.rad * 0.16) {
+          const a = Math.atan2(dy, dx) * 180 / Math.PI;    // 0 right, 90 down
+          const near = c => Math.abs(((a - c + 540) % 360) - 180) <= 30;
+          if (near(0)) k |= K.RIGHT; else if (near(90)) k |= K.DOWN; else if (near(180)) k |= K.LEFT; else if (near(-90)) k |= K.UP;
+          else k |= (dx > 0 ? K.RIGHT : K.LEFT) | (dy > 0 ? K.DOWN : K.UP);
+          return k;
+        }
+        if (dist <= d.rad * 0.16) return 0;
+      }
+      let best = null, bestD = Infinity;
+      for (const z of zones.list) {
+        const m = z.round ? 14 : 10;
+        if (x < z.r.left - m || x > z.r.right + m || y < z.r.top - m || y > z.r.bottom + m) continue;
+        const dd = Math.hypot(x - z.cx, y - z.cy);
+        if (dd < bestD) { bestD = dd; best = z; }
+      }
+      return best ? K[best.k] : 0;
+    }
+    const fingers = new Map();
+    function padUpdate() {
+      let k = 0;
+      for (const p of fingers.values()) k |= keysAt(p.x, p.y);
+      if (k !== padKeys) {
+        padKeys = k;
+        if (zones) {
+          for (const z of zones.list) z.el.classList.toggle('on', !!(k & K[z.k]));
+          if (zones.dpad) ['UP', 'DOWN', 'LEFT', 'RIGHT'].forEach(n => zones.dpad.el.classList.toggle('on-' + n.toLowerCase(), !!(k & K[n])));
+        }
+        sendKeys();
+      }
+    }
+    function bindPad(area) {
+      area.addEventListener('pointerdown', e => {
+        if (!e.target.closest('.pad-half')) return;
+        e.preventDefault();
+        if (!fingers.size) measure();
+        try { area.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+        fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (actx && actx.state === 'suspended' && running) actx.resume().catch(() => {});
+        padUpdate();
+      });
+      area.addEventListener('pointermove', e => { const f = fingers.get(e.pointerId); if (!f) return; f.x = e.clientX; f.y = e.clientY; padUpdate(); });
+      const up = e => { if (fingers.delete(e.pointerId)) padUpdate(); };
+      area.addEventListener('pointerup', up); area.addEventListener('pointercancel', up); area.addEventListener('lostpointercapture', up);
+      area.addEventListener('contextmenu', e => e.preventDefault());
+      root.addEventListener('resize', () => { zones = null; });
+    }
+
+    // ---------------- keyboard and game controllers ----------------
+    const KEYMAP = { ArrowUp: K.UP, ArrowDown: K.DOWN, ArrowLeft: K.LEFT, ArrowRight: K.RIGHT, x: K.A, X: K.A, k: K.A, z: K.B, Z: K.B, j: K.B,
+      a: K.L, A: K.L, q: K.L, s: K.R, S: K.R, w: K.R, Enter: K.START, Backspace: K.SELECT, Shift: K.SELECT };
+    function keyOk(e) { return visible && playing && view === 'game' && !e.altKey && !e.ctrlKey && !e.metaKey && !(e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')); }
+    document.addEventListener('keydown', e => {
+      if (!keyOk(e)) return;
+      if (e.key === ' ') { e.preventDefault(); if (!ffHold) { ffHold = true; sendSpeed(); } return; }
+      if (e.key === 'Tab') { e.preventDefault(); ff = !ff; sendSpeed(); return; }
+      const k = KEYMAP[e.key]; if (!k) return;
+      e.preventDefault(); kbKeys |= k; sendKeys();
+    });
+    document.addEventListener('keyup', e => {
+      if (e.key === ' ') { if (ffHold) { ffHold = false; sendSpeed(); } return; }
+      const k = KEYMAP[e.key]; if (!k) return;
+      kbKeys &= ~k; sendKeys();
+    });
+    let padPoll = 0;
+    function pollPads() {
+      if (padPoll || !navigator.getGamepads) return;
+      const step = () => {
+        padPoll = 0;
+        if (!running) return;
+        let k = 0, hold = false, any = false;
+        for (const g of navigator.getGamepads() || []) {
+          if (!g || !g.connected) continue;
+          any = true;
+          const b = i => g.buttons[i] && g.buttons[i].pressed;
+          if (b(1)) k |= K.A; if (b(0)) k |= K.B; if (b(4)) k |= K.L; if (b(5)) k |= K.R; if (b(8)) k |= K.SELECT; if (b(9)) k |= K.START;
+          if (b(12) || g.axes[1] < -0.5) k |= K.UP; if (b(13) || g.axes[1] > 0.5) k |= K.DOWN; if (b(14) || g.axes[0] < -0.5) k |= K.LEFT; if (b(15) || g.axes[0] > 0.5) k |= K.RIGHT;
+          if (b(7)) hold = true;
+        }
+        if (k !== gpKeys) { gpKeys = k; sendKeys(); }
+        if (any && hold !== ffHold) { ffHold = hold; sendSpeed(); }
+        if (any) padPoll = requestAnimationFrame(step);
+      };
+      padPoll = requestAnimationFrame(step);
+    }
+    root.addEventListener('gamepadconnected', () => { if (running) pollPads(); });
+
+    // ---------------- page lifecycle ----------------
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') { if (playing) { setRunning(false); snapshot(); } }
+      else if (visible && playing && !panelPauses()) setRunning(true);
+    });
+    root.addEventListener('pagehide', () => { if (playing) snapshot(); });
+    const panelPauses = () => panel === 'saves' && !!confirmAsk;
+
+    // ---------------- drawing ----------------
+    const ICON = {
+      ff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l8 6-8 6zM12 6l8 6-8 6z" fill="currentColor"/></svg>',
+      sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
+      mute: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+      full: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>',
+    };
+    function build() {
+      if (built) return;
+      built = true;
+      host.innerHTML = `
+        <div class="play-msg" hidden></div>
+        <div class="play-setup"></div>
+        <div class="play-main" hidden>
+          <div class="play-bar">
+            <button class="btn small" data-p="quit">Stop</button>
+            <span class="play-speed" aria-live="off"></span>
+            <span class="play-tools">
+              <button class="pbtn" data-p="ff" aria-pressed="false" title="Fast-forward (hold Space, or Tab to toggle)">${ICON.ff}<span>Fast</span></button>
+              <button class="pbtn" data-p="sound" title="Sound">${ICON.sound}</button>
+              <button class="pbtn" data-p="full" title="Full screen" hidden>${ICON.full}</button>
+              <button class="btn small" data-p="saves">Saves</button>
+            </span>
+          </div>
+          <div class="play-game">
+            <div class="pad-half left">
+              <div class="pad-sh" data-k="L">L</div>
+              <div class="dpad" aria-label="D-pad"><i class="u"></i><i class="d"></i><i class="l"></i><i class="r"></i></div>
+              <div class="pad-sm" data-k="SELECT">SELECT</div>
+            </div>
+            <div class="play-screen">
+              <canvas width="240" height="160" aria-label="Game screen"></canvas>
+              <div class="play-paused" hidden><button class="btn primary" data-p="resume">Tap to carry on</button></div>
+              <div class="play-toast" hidden></div>
+            </div>
+            <div class="pad-half right">
+              <div class="pad-sh" data-k="R">R</div>
+              <div class="pad-abs"><div class="pad-ab b" data-k="B">B</div><div class="pad-ab a" data-k="A">A</div></div>
+              <div class="pad-sm" data-k="START">START</div>
+            </div>
+          </div>
+          <p class="play-keys small muted">Keys: arrows, X = A, Z = B, A = L, S = R, Enter = Start, Backspace = Select, hold Space to fast-forward.</p>
+          <div class="play-panel" hidden></div>
+        </div>`;
+      bindPad(host.querySelector('.play-game'));
+      host.addEventListener('click', onClick);
+      const full = host.querySelector('[data-p="full"]');
+      if (full && document.fullscreenEnabled && host.requestFullscreen) full.hidden = false;
+      document.addEventListener('fullscreenchange', () => { host.classList.toggle('fs', document.fullscreenElement === host); zones = null; });
+    }
+    function setMessage() {
+      const el = host.querySelector('.play-msg');
+      if (!message) { el.hidden = true; el.textContent = ''; return; }
+      el.hidden = false;
+      el.className = 'play-msg ' + (message.kind === 'error' ? 'err' : 'note');
+      el.innerHTML = `<span>${esc(message.text)}</span><button class="btn small" data-p="dismiss">OK</button>`;
+    }
+    function note(text) { message = { kind: 'note', text }; if (built) setMessage(); }
+    function toast(text) {
+      const el = host.querySelector('.play-toast'); if (!el) return;
+      el.textContent = text; el.hidden = false;
+      clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+    }
+    function showSpeed() {
+      const el = host.querySelector('.play-speed'); if (!el || !stats) return;
+      const ffOn = ff || ffHold;
+      const pct = Math.round(100 * stats.fps / GBA_FPS);
+      const room = stats.msPerFrame > 0 ? 1000 / GBA_FPS / stats.msPerFrame : 0;
+      el.textContent = stats.saving ? 'Saving at full speed…' : ffOn ? `Fast ×${(stats.fps / GBA_FPS).toFixed(1)}` : pct >= 97 ? `Full speed${room ? ` · room for ×${room.toFixed(1)}` : ''}` : `Speed ${pct}%`;
+      el.classList.toggle('slow', !ffOn && !stats.saving && pct < 97);
+    }
+    async function drawSetup() {
+      const el = host.querySelector('.play-setup');
+      if (loading) { el.innerHTML = '<div class="card play-card"><b>Starting the game…</b></div>'; return; }
+      if (!rom) {
+        const rec = await store.get('rom').catch(() => null);
+        if (rec) rom = { name: rec.name, size: rec.size, sha1: rec.sha1, known: rec.known, title: rec.title };
+      }
+      if (!rom) {
+        el.innerHTML = `<div class="card play-card">
+          <h2>Play Radical Red here</h2>
+          <p>Pick your Radical Red game file (the .gba you play in My Boy). It stays on this device: it’s kept in this browser for next time and never uploaded.</p>
+          <div class="row"><button class="btn primary" data-p="rom">Pick the game file</button></div>
+          <p class="small muted">The Coach checks it is a FireRed-based game first. Your My Boy saves are only ever copied in, never changed.</p>
+        </div>`;
+        return;
+      }
+      const resume = await store.get('resume').catch(() => null);
+      const resumeOk = resume && resume.rom === rom.sha1 && resume.state;
+      const saves = await allSaves().catch(() => []);
+      const last = saves[0] || null;
+      const romLine = `${esc(rom.known || rom.title || 'GBA game')} · ${esc(rom.name)}`;
+      let body;
+      if (preview) {
+        body = `<div class="play-choice">
+          <b>${esc(preview.name)}</b>
+          <span>${esc(partyLine(preview.party))} · ${preview.badges} badge${preview.badges === 1 ? '' : 's'}</span>
+          <div class="row"><button class="btn primary" data-p="preview-play">Play from this save</button><button class="btn" data-p="preview-cancel">Cancel</button></div>
+          <span class="small muted">It’s backed up first. The file itself is left as it is.</span></div>`;
+      } else if (confirmAsk) {
+        body = `<div class="play-choice"><b>${esc(confirmAsk.text)}</b><div class="row"><button class="btn primary" data-p="confirm-yes">${esc(confirmAsk.yes)}</button><button class="btn" data-p="confirm-no">Cancel</button></div></div>`;
+      } else {
+        const opts = [];
+        if (resumeOk) opts.push(`<button class="btn primary big" data-p="resume-point">Carry on where you left off<small>${esc(ago(resume.at))}</small></button>`);
+        if (last) opts.push(`<button class="btn ${resumeOk ? '' : 'primary '}big" data-p="last-save">Play from your last save<small>${esc(when(last.at))} · ${esc(partyLine(last.party))}</small></button>`);
+        opts.push(`<button class="btn ${resumeOk || last ? '' : 'primary '}big" data-p="save">Use a save from My Boy<small>the .sav from MyBoy/save</small></button>`);
+        opts.push(`<button class="btn big" data-p="new">New game<small>start without a save</small></button>`);
+        body = `<div class="play-opts">${opts.join('')}</div>`;
+      }
+      el.innerHTML = `<div class="card play-card">
+        <h2>Play</h2>
+        <p class="small muted">${romLine} <button class="linkbtn" data-p="rom">Change</button></p>
+        ${body}
+        ${saves.length ? `<details class="play-old"><summary>Your backups (${saves.length})</summary>${savesList(saves)}</details>` : ''}
+      </div>`;
+    }
+    function savesList(saves) {
+      return `<ul class="play-saves">${saves.map((s, i) => `<li>
+        <span class="t"><b>${esc(when(s.at))}</b> <span class="small muted">${s.from === 'myboy' ? 'from My Boy' : 'saved in game'}${s.cloudOnly ? ' · in your account' : s.inCloud ? ' · also in your account' : ' · this device'}</span></span>
+        <span class="small">${esc(partyLine(s.party))} · ${s.badges || 0} badge${s.badges === 1 ? '' : 's'}</span>
+        <span class="row"><button class="btn small" data-p="dl" data-i="${i}">Download for My Boy</button><button class="btn small" data-p="from" data-i="${i}">Play from here</button></span>
+      </li>`).join('')}</ul>`;
+    }
+    let listed = [];
+    async function drawPanel() {
+      const el = host.querySelector('.play-panel'); if (!el) return;
+      if (!panel) { el.hidden = true; el.innerHTML = ''; return; }
+      el.hidden = false;
+      if (panel === 'saves') {
+        listed = await allSaves().catch(() => []);
+        const where = (await cloud()) ? 'your account and this device' : 'this device';
+        el.innerHTML = `<div class="card">
+          <div class="row spread"><b>Saves</b><button class="btn small" data-p="close">Close</button></div>
+          <p class="small muted">Every save you make in the game is backed up to ${esc(where)}. Download one as a .zip, unzip it into MyBoy/save, and My Boy picks it up.</p>
+          ${confirmAsk ? `<div class="play-choice"><b>${esc(confirmAsk.text)}</b><div class="row"><button class="btn primary" data-p="confirm-yes">${esc(confirmAsk.yes)}</button><button class="btn" data-p="confirm-no">Cancel</button></div></div>` : ''}
+          ${listed.length ? savesList(listed) : '<p>No saves yet. Save in the game (Start, then Save) and it shows up here.</p>'}
+          <div class="row"><button class="btn small" data-p="save">Use a save from My Boy</button><button class="btn small" data-p="settings">Settings</button></div>
+        </div>`;
+      } else if (panel === 'settings') {
+        el.innerHTML = `<div class="card">
+          <div class="row spread"><b>Settings</b><button class="btn small" data-p="close">Close</button></div>
+          <label class="row">Fast-forward <select data-s="ffSpeed">${[2, 3, 4, 'max'].map(v => `<option value="${v}"${String(settings.ffSpeed) === String(v) ? ' selected' : ''}>${v === 'max' ? 'As fast as it goes' : '×' + v}</option>`).join('')}</select></label>
+          <label class="row">Volume <input type="range" min="0" max="1" step="0.05" value="${settings.volume}" data-s="volume"></label>
+          <label class="row"><input type="checkbox" data-s="pad"${settings.pad ? ' checked' : ''}> Show the touch buttons</label>
+          ${stats ? `<p class="small muted">This device runs a frame in ${stats.msPerFrame.toFixed(1)} ms (the game needs one every ${(1000 / GBA_FPS).toFixed(1)} ms).</p>` : ''}
+        </div>`;
+      }
+    }
+    /** Draws the panel and brings it into view: on a phone it opens below the touch pad. */
+    async function showPanel() {
+      await drawPanel();
+      const el = host.querySelector('.play-panel');
+      if (panel && el && !el.hidden && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+    function draw() {
+      if (!built) build();
+      setMessage();
+      host.querySelector('.play-setup').hidden = view !== 'setup';
+      host.querySelector('.play-main').hidden = view !== 'game';
+      host.classList.toggle('nopad', !settings.pad);
+      if (view === 'setup') drawSetup();
+      else { drawPanel(); showSpeed(); const b = host.querySelector('[data-p="sound"]'); if (b) b.innerHTML = settings.sound ? ICON.sound : ICON.mute; }
+      zones = null;
+    }
+
+    async function onClick(e) {
+      const b = e.target.closest('[data-p]'); if (!b) return;
+      const p = b.dataset.p, i = b.dataset.i != null ? +b.dataset.i : -1;
+      switch (p) {
+        case 'dismiss': message = null; setMessage(); break;
+        case 'rom': pickRom(); break;
+        case 'save': pickSave(); break;
+        case 'preview-play': playPreview(); break;
+        case 'preview-cancel': preview = null; draw(); break;
+        case 'resume-point': {
+          const r = await store.get('resume').catch(() => null);
+          if (r && r.state) start({ save: new Uint8Array(r.save), state: r.state }); else { message = { kind: 'note', text: 'That resume point is gone; play from your last save instead.' }; draw(); }
+          break;
+        }
+        case 'last-save': {
+          const saves = await allSaves().catch(() => []);
+          if (!saves[0]) break;
+          try { const bytes = await saveBytes(saves[0]); await store.del('resume').catch(() => {}); start({ save: bytes, label: 'Playing from your save of ' + when(saves[0].at) }); }
+          catch (err) { message = { kind: 'error', text: 'That save couldn’t be loaded (' + err.message + ').' }; draw(); }
+          break;
+        }
+        case 'new': {
+          const saves = await allSaves().catch(() => []);
+          if (saves.length || (await store.get('resume').catch(() => null))) {
+            confirmAsk = { text: 'Start a new game without a save? Your backups stay in the list.', yes: 'New game', run: async () => { await store.del('resume').catch(() => {}); start({ save: null, label: 'New game' }); } };
+            draw();
+          } else start({ save: null, label: 'New game' });
+          break;
+        }
+        case 'confirm-yes': { const c = confirmAsk; confirmAsk = null; if (c) await c.run(); else draw(); break; }
+        case 'confirm-no': confirmAsk = null; if (view === 'game') { drawPanel(); setRunning(true); } else draw(); break;
+        case 'quit': quit(); break;
+        case 'resume': setRunning(true); break;
+        case 'ff': ff = !ff; sendSpeed(); showSpeed(); break;
+        case 'sound':
+          settings.sound = !settings.sound; saveSettings();
+          if (worker) worker.postMessage({ type: 'sound', on: settings.sound });
+          if (settings.sound) startSound(); else pauseSound();
+          b.innerHTML = settings.sound ? ICON.sound : ICON.mute;
+          break;
+        case 'full':
+          if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+          else host.requestFullscreen().catch(() => note('Full screen isn’t allowed here.'));
+          break;
+        case 'saves': panel = panel === 'saves' ? null : 'saves'; confirmAsk = null; showPanel(); break;
+        case 'settings': panel = 'settings'; showPanel(); break;
+        case 'close': panel = null; confirmAsk = null; drawPanel(); setRunning(true); break;
+        case 'dl': { const s = (view === 'game' ? listed : await allSaves())[i]; if (s) download(s); break; }
+        case 'from': {
+          const list = view === 'game' ? listed : await allSaves();
+          const s = list[i]; if (!s) break;
+          confirmAsk = {
+            text: `Play from the save of ${when(s.at)}? ${playing ? 'The game restarts from it; anything since your last save in the game is left behind. ' : ''}Every backup stays.`,
+            yes: 'Play from it',
+            run: async () => {
+              try { const bytes = await saveBytes(s); if (playing) await snapshot(); await store.del('resume').catch(() => {}); panel = null; start({ save: bytes, label: 'Playing from your save of ' + when(s.at) }); }
+              catch (err) { message = { kind: 'error', text: 'That save couldn’t be loaded (' + err.message + ').' }; draw(); }
+            },
+          };
+          if (view === 'game') { setRunning(false); drawPanel(); } else draw();
+          break;
+        }
+        default: break;
+      }
+    }
+    host.addEventListener('change', e => {
+      const t = e.target.closest('[data-s]'); if (!t) return;
+      const k = t.dataset.s;
+      if (k === 'ffSpeed') { settings.ffSpeed = t.value === 'max' ? 'max' : +t.value; sendSpeed(); }
+      else if (k === 'volume') { settings.volume = +t.value; if (anode) anode.port.postMessage({ volume: settings.volume }); }
+      else if (k === 'pad') { settings.pad = t.checked; host.classList.toggle('nopad', !settings.pad); zones = null; }
+      saveSettings();
+    });
+    host.addEventListener('input', e => { const t = e.target.closest('[data-s="volume"]'); if (t && anode) anode.port.postMessage({ volume: +t.value }); });
+    function saveSettings() { store.put('settings', Object.assign({}, settings)).catch(() => {}); }
+    store.get('settings').then(v => { if (v && typeof v === 'object') Object.assign(settings, v); }).catch(() => {});
+
+    return {
+      /** The Play screen comes into view: build it, carry on if a game is going. */
+      show() {
+        if (visible) return;
+        visible = true;
+        host.hidden = false;
+        document.body.classList.add('playing');
+        draw();
+        if (playing) setRunning(true);
+      },
+      /** Another screen: pause and keep the resume point. */
+      hide() {
+        if (!visible) return;
+        visible = false;
+        host.hidden = true;
+        document.body.classList.remove('playing');
+        if (playing) { setRunning(false); snapshot(); }
+      },
+      get playing() { return playing; },
+      /** For checks: the core's last speed report. */
+      get stats() { return stats; },
+    };
+  }
+
+  root.createPlay = createPlay;
+})(typeof self !== 'undefined' ? self : this);
