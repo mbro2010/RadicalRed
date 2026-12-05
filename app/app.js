@@ -405,8 +405,762 @@
   // ---------------- screens: your run, and the tools in the menu ----------------
   let PLAY = null;
   function ensurePlay() {
-    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay({ D, SR }); } catch (e) { PLAY = null; } }
+    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay({ D, SR, onLive }); } catch (e) { PLAY = null; } }
     return PLAY;
+  }
+  // ---------------- PLAY ALONG: the Coach follows the game on the Play screen ----------------
+  // The Play screen's game thread reads the game's memory and sends what changed (app/live.js decodes it). Under the game
+  // screen the Coach says what matters right now: where you are and whether your encounter there is still open, the fight
+  // ahead and your team; for a wild Pokémon, whether it's your encounter (catch it, a dupe, not your first) and which
+  // moves can't knock it out; in a trainer battle, the move to make each turn and what their AI will most likely do. Tap
+  // it for the details. It keeps your run up to date as you play (team, encounters, faints, wins, badges), each change
+  // with an Undo, and asks first when the game's team isn't the run in your Coach.
+  let LIVE = null;   // the decoder (live.js), made at boot
+  const GL = {
+    st: null, party: [], enemy: [], mons: [], box: null, fresh: true,
+    area: null, inArea: false,     // the Coach area you're in (inside a house or a gym: the last one you were in)
+    battle: null, last: null,      // the battle going on; how the last one ended (shown for a moment)
+    lastWild: null, pendingCatch: null,
+    notes: [], ask: null,          // what the Coach logged for you (newest first); a question for you
+    decided: null,                 // this game: 'follow' (log it into your run), 'no', 'asking', or not yet known
+    noFollow: new Set(),           // pids of games you said not to log (this visit)
+    ignore: { pid: new Set(), dead: new Set() },   // what you undid, so it isn't logged again this visit
+    sheet: false, html: '', timer: 0, lastPaint: 0, noteTimer: 0, planTick: 0,
+  };
+  const FOLLOW_KEY = 'rrcoach:follow';
+  function followPref() { try { return localStorage.getItem(FOLLOW_KEY) !== 'off'; } catch (e) { return true; } }
+  function setFollowPref(on) { try { localStorage.setItem(FOLLOW_KEY, on ? 'on' : 'off'); } catch (e) { /* this device only */ } }
+  /** Whether the Coach writes what happens in the game into your run right now. */
+  function following() { return followPref() && GL.decided === 'follow' && store.ready; }
+  const spName = s => (E.sp(s) || {}).n || '?';
+  const gameName = g => g.nick || spName(g.s);
+  const hpPctOf = (hp, max) => (max ? Math.round(100 * hp / max) : 0);
+  const mvName = id => (E.mv(id) || {}).f || '?';
+
+  /** Everything from the game thread comes in here: the status, your party and boxes, the battle and its text. */
+  function onLive(m) {
+    if (!LIVE || !m || !D) return;
+    if (m.type === 'live-reset' || m.type === 'live-stop') { resetLive(m.type === 'live-stop'); return; }
+    const prev = GL.st;
+    if (m.st) GL.st = LIVE.decodeStatus(m.st);
+    const st = GL.st;
+    if (m.party) GL.party = LIVE.party(new Uint8Array(m.party), st ? st.partyN : 6);
+    if (m.enemy) GL.enemy = LIVE.enemyParty(new Uint8Array(m.enemy));
+    if (m.mons) { const b = new Uint8Array(m.mons); GL.mons = [0, 1, 2, 3].map(k => LIVE.battler(b, k)); }
+    if (m.box) GL.box = LIVE.boxes(new Uint8Array(m.box));
+    if (!st) return;
+    let now = false;
+    if (st.phase === 'overworld') {
+      if (st.area) { if (st.area !== GL.area) { GL.area = st.area; now = true; } GL.inArea = true; } else GL.inArea = false;
+    }
+    if (st.phase === 'battle' && !GL.battle) { startBattle(); now = true; }
+    if (m.text && GL.battle && st.phase === 'battle') {
+      // the first look at a game can hold the last battle's final line; only a turn's prompt is sure to be this battle's
+      const k = LIVE.battleLine(LIVE.text(new Uint8Array(m.text)));
+      if (k && (!GL.fresh || k.kind === 'prompt') && onBattleText(k)) now = true;
+    }
+    if (GL.battle && st.phase !== 'battle') { endBattle(); now = true; }
+    GL.fresh = false;
+    if (m.party || m.box || (m.st && !prev)) syncTeam();
+    if (m.st && prev && st.badges !== prev.badges) syncBadges();
+    if (GL.battle) noteFaints(GL.battle);
+    // the advice for a turn stays as it was when the turn's prompt came up: the check compares it with what they did
+    if (GL.battle && GL.battle.prompt && !GL.battle.turnLines.length && (m.mons || m.enemy || m.party || m.st)) refreshAdvice(false);
+    paintSoon(now);
+  }
+  function resetLive(stopped) {
+    if (GL.battle && GL.battle.check && GL.battle.check.ctl && GL.battle.check.ctl.cancel) GL.battle.check.ctl.cancel();
+    Object.assign(GL, { st: null, party: [], enemy: [], mons: [], box: null, fresh: true, battle: null, last: null, ask: null, decided: null, inArea: false, lastWild: null, pendingCatch: null });
+    GL.ignore = { pid: new Set(), dead: new Set() };
+    if (!stopped) paintSoon(true);
+  }
+
+  // ---------------- battles: who, the verdict, each turn ----------------
+  function startBattle() {
+    const st = GL.st, foe = GL.enemy[0] || null;
+    const t = st.trainer ? LIVE.trainerFor(st.opp, GL.enemy) : null;
+    GL.last = null;
+    GL.battle = {
+      kind: st.trainer ? 'trainer' : 'wild', area: st.area || GL.area, t, double: !!st.double,
+      started: Date.now(), turn: 0, prompt: null, lines: [], turnLines: [], lastMsg: null, turns: [], checks: [], adv: null, check: null, fainted: new Set(),
+      foeS: foe ? foe.s : null, foePid: foe ? foe.pid : null, shiny: foe ? isShiny(foe) : false,
+      mode: t ? modeOfParty(t.b, GL.enemy) : null,
+    };
+    if (!st.trainer && foe) GL.lastWild = { pid: foe.pid, s: foe.s, area: GL.battle.area, at: Date.now() };
+    const mode = GL.battle.mode;
+    if (mode && mode !== modeNow() && !GL.modeAsked && !GL.ask) {
+      GL.modeAsked = true;
+      const name = x => (x === 'normal' ? 'Normal' : 'Hardcore');
+      GL.ask = { kind: 'mode', to: mode, html: `${esc(t.b.n)} has the ${name(mode)} team, so this game is on ${name(mode)}. Your Coach is set to ${name(modeNow())}, which sets boss teams and level caps.`,
+        buttons: [['mode', `Switch the Coach to ${name(mode)}`, true], ['dismiss', 'Not now']] };
+    }
+  }
+  /** Your Pokémon that hit 0 HP during the battle (the game can put HP back after a loss, so this is kept as it happens). */
+  function noteFaints(B) {
+    const st = GL.st; if (!st || st.phase !== 'battle') return;
+    for (let k = 0; k < Math.min(st.nb || 2, 4); k += 2) { const bm = GL.mons[k]; if (bm && bm.s && bm.maxHp > 0 && bm.hp === 0 && bm.pid) B.fainted.add(bm.pid); }
+    for (const g of GL.party) if (g && g.maxHp > 0 && g.hp === 0 && g.pid) B.fainted.add(g.pid);
+  }
+  /** Shiny: the game's own test on the personality value and the trainer ID. */
+  function isShiny(m) { const p = m.pid >>> 0, o = (m.otid || 0) >>> 0; return (((o >>> 16) ^ (o & 0xFFFF) ^ (p >>> 16) ^ (p & 0xFFFF)) >>> 0) < 8; }
+  /** Which difficulty the game's trainer team matches: 'hardcore', 'normal' or null (can't tell). */
+  function modeOfParty(b, enemy) {
+    const sp = l => (l || []).map(m => m.s).join(','), have = enemy.map(m => m.s).join(',');
+    const hc = !!b.party && sp(b.party) === have, nm = !!b.np && sp(b.np) === have;
+    return hc && !nm ? 'hardcore' : nm && !hc ? 'normal' : null;
+  }
+  /** A line of battle text (from live.js battleLine): a new turn's prompt, or a message for the log. True: redraw now. */
+  function onBattleText(k) {
+    const B = GL.battle;
+    if (k.kind === 'prompt') {
+      // the same prompt again (back out of the fight menu, or your second Pokémon in a double battle): the same turn
+      if (B.prompt && !B.turnLines.length) { B.prompt.who = k.who; return false; }
+      closeTurn(B);
+      B.turn++;
+      B.prompt = { who: k.who, turn: B.turn };
+      B.adv = null; B.lastMsg = null;
+      refreshAdvice(true);
+      return true;
+    }
+    if (B.lastMsg === k.text) return false;   // the same message, redrawn
+    B.lastMsg = k.text;
+    B.lines.push(k.text); if (B.lines.length > 400) B.lines.shift();
+    B.turnLines.push(k.text);
+    return false;
+  }
+  /** HP of everyone (% of max) and who is out, as the saved fight logs keep them. */
+  function hpNow() {
+    const st = GL.st || {}, idx = st.idx || [];
+    const pct = g => (g && g.maxHp > 0 ? Math.round(100 * g.hp / g.maxHp) : 0);
+    const slots = GL.party.map((g, i) => (g ? i : -1)).filter(i => i >= 0);
+    const hp = { p: slots.map(i => pct(GL.party[i])), a: GL.enemy.map(pct) }, out = { p: [], a: [] };
+    for (let k = 0; k < Math.min(st.nb || 2, 4); k++) {
+      const bm = GL.mons[k]; if (!bm || !bm.s) continue;
+      const side = k % 2 ? 'a' : 'p', ti = side === 'p' ? slots.indexOf(idx[k]) : idx[k];
+      if (ti == null || ti < 0 || ti >= hp[side].length) continue;
+      out[side].push(ti); hp[side][ti] = pct(bm);
+    }
+    return { hp, out };
+  }
+  /** The turn just played: what each side did (from the battle text), against what the Coach expected their AI to do. */
+  function closeTurn(B) {
+    if (!B.prompt) { B.turnLines = []; return; }
+    const lines = B.turnLines.slice(0, 60), adv = B.adv;
+    const theirs = lines.map(l => /^The (?:opposing|wild) (.+?) used (.+?)!$/.exec(l)).filter(Boolean).map(x => ({ mon: x[1], move: x[2] }));
+    const mine = lines.map(l => /^(?!The (?:opposing|wild) )(.+?) used (.+?)!$/.exec(l)).filter(Boolean).map(x => ({ mon: x[1], move: x[2] }));
+    const rec = Object.assign({ t: B.prompt.turn, lines, you: mine.map(x => `${x.mon}: ${x.move}`), foe: theirs.map(x => `${x.mon}: ${x.move}`) }, hpNow());
+    if (adv && adv.rec) rec.coach = adv.rec;
+    if (adv && adv.predName) {
+      rec.pred = [`${adv.predMon}: ${adv.predName}`];
+      // the check counts turns where it used a move (a switch shows in the text differently)
+      const did = theirs.find(x => x.mon === adv.predMon) || (B.double ? null : theirs[0]);
+      if (did && B.kind === 'trainer') {
+        const ok = did.move === adv.predName;
+        B.checks.push({ turn: B.prompt.turn, mon: did.mon, predicted: adv.predName, actual: did.move, ok, flagged: !ok && ((adv.predAlts || []).some(x => x.name === did.move) || adv.predMaybe === did.move) });
+      }
+    }
+    B.turns.push(rec);
+    B.turnLines = [];
+  }
+  function endBattle() {
+    const B = GL.battle, st = GL.st;
+    GL.battle = null;
+    if (B.check && B.check.ctl && B.check.ctl.cancel) B.check.ctl.cancel();
+    if (B.prompt) closeTurn(B);
+    const result = st.phase === 'title' ? null : st.result;   // a reset ends a battle with no result
+    GL.last = { kind: B.kind, result, t: B.t, foeS: B.foeS, at: Date.now(), checks: B.checks };
+    if (!result || !following()) return;
+    if (B.kind === 'trainer' && B.t) saveGameFight(B, result);
+    const area = B.area, foe = B.foeS;
+    // the wild Pokémon: your first encounter in this area, unless the dupes clause lets you skip it
+    if (B.kind === 'wild' && area && foe != null) {
+      const call = encounterCall(area, foe, B.shiny);
+      // a shiny is a free catch (the shiny clause): caught or not, the area's encounter stays as it was
+      if (call.kind === 'shiny') {
+        if (result === 'caught') addNote(`Caught a shiny ${esc(spName(foe))}: the shiny clause keeps your encounter on ${esc(area)} ${call.e ? 'as it was' : 'open'}.`, null);
+      } else if (call.kind === 'first') {
+        if (result === 'caught') {
+          const r = S.roster.find(x => x.pid === B.foePid);
+          if (r) logCatch(area, r);
+          else GL.pendingCatch = { area, pid: B.foePid, s: foe, at: Date.now() };
+        } else if (result !== 'drew') {
+          const prev = (S.run.enc || {})[area];
+          setEnc(area, { s: foe, r: 'failed' });
+          const how = { won: 'it fainted', ran: 'you ran', fled: 'it fled', lost: 'you lost', teleported: 'you teleported away', 'mon-teleported': 'it teleported away' }[result] || 'it got away';
+          addNote(`Missed ${esc(spName(foe))} on ${esc(area)} (${how}): that was your encounter there.`, () => setEnc(area, prev || null));
+        }
+      }
+    }
+    // a trainer you beat: a boss and its milestone (a badge, the level cap), or a trainer along the way
+    if (B.kind === 'trainer' && B.t && result === 'won') {
+      const b = B.t.b;
+      if (b.route) {
+        if (!(S.run.tr || {})[b.id]) { setTrainer(b.id, 'won'); store.saveRun(); addNote(`Beat ${esc(b.cls)} ${esc(b.n)}.`, () => setTrainer(b.id, null)); }
+      } else if (!S.run.beaten.includes(b.i)) {
+        const g = FLOW && FLOW.groupOf ? FLOW.groupOf(b.i) : null, members = g ? g.members : [b.i];
+        const before = S.run.beaten.slice(), route = S.run.route, at = S.run.at, capBefore = capNow();
+        if (g) routeWon(g);
+        S.run.beaten = [...new Set(S.run.beaten.concat(members))];
+        S.run.at = null;
+        store.saveRun();
+        const capAfter = capNow();
+        addNote(`Beat ${esc(b.cls)} ${esc(b.n)}${capAfter !== capBefore ? `: level cap ${capBefore} → <b>${capAfter}</b>` : ''}.`, () => { S.run.beaten = before; S.run.route = route; S.run.at = at; });
+      }
+    }
+    if (result === 'lost') GL.ask = { kind: 'lost', html: `You lost${B.t ? ` to ${esc(B.t.b.n)}` : ''}. In a nuzlocke that ends the run.`, buttons: [['endrun', 'Record the end of this run', true], ['dismiss', 'Not now']] };
+    markFainted(B);
+  }
+  /** Your Pokémon at 0 HP: fainted is gone in a nuzlocke. */
+  function markFainted(B) {
+    if (!following()) return;
+    for (const g of GL.party) {
+      if (!g || g.maxHp <= 0 || !(g.hp === 0 || (B && B.fainted && B.fainted.has(g.pid))) || GL.ignore.dead.has(g.pid)) continue;
+      const r = S.roster.find(x => x.pid === g.pid);
+      if (!r || r.box === 'dead') continue;
+      const was = r.box;
+      r.box = 'dead';
+      r.died = { at: Date.now(), before: B && B.t ? `${B.t.b.cls} ${B.t.b.n}` : (B && B.area) || GL.area || '' };
+      if (B && B.kind === 'wild' && B.foeS != null) r.died.cause = `a wild ${spName(B.foeS)}`;
+      store.saveMon(r);
+      addNote(`${esc(monShort(r))} fainted: marked as dead.`, () => { r.box = was; delete r.died; GL.ignore.dead.add(g.pid); store.saveMon(r); });
+    }
+  }
+  /** What a wild Pokémon means for your run here: 'first' (your encounter: catch it), 'dupe' (the dupes clause lets you
+   *  skip it), 'done' (you had your encounter here), 'shiny' (the shiny clause: catch it anyway), or 'none' (no area). */
+  function encounterCall(area, sid, shiny) {
+    if (!area) return { kind: 'none' };
+    const e = (S.run.enc || {})[area];
+    if (shiny) return { kind: 'shiny', e };
+    if (e) return { kind: 'done', e };
+    if (S.run.dupes !== false && ownedFamilies().has(familyOf(sid))) return { kind: 'dupe' };
+    return { kind: 'first' };
+  }
+  function logCatch(area, r) {
+    GL.pendingCatch = null;
+    const prev = (S.run.enc || {})[area];
+    if (prev && prev.r === 'caught') return;
+    setEnc(area, { s: r.s, r: 'caught', key: r.key });
+    addNote(`Caught ${esc(monShort(r))} on ${esc(area)}: logged as your encounter there.`, () => setEnc(area, prev || null));
+  }
+
+  // ---------------- your team, kept up to date from the game ----------------
+  /** Should the Coach log this game into your run? Yes when its team is your run's (or your run has no team yet);
+   *  when it isn't, it asks first. Waits for your saved run to load. */
+  function decideFollow() {
+    if (GL.decided || !store.ready) return;
+    const mons = GL.party.filter(Boolean).concat(GL.box || []);
+    if (!mons.length) return;
+    if (mons.some(g => GL.noFollow.has(g.pid))) { GL.decided = 'no'; return; }
+    if (S.example || !S.roster.length) { GL.decided = 'follow'; return; }
+    const pids = new Set(S.roster.map(m => m.pid).filter(Boolean));
+    if (mons.some(m => pids.has(m.pid))) { GL.decided = 'follow'; return; }
+    GL.decided = 'asking';
+    const like = GL.party.filter(Boolean).filter(g => claimFor(g)).length;
+    const names = alive().slice(0, 4).map(m => esc(monShort(m))).join(', ');
+    GL.ask = { kind: 'match', html: `This game isn’t linked to your Coach’s run #${S.run.no || 1}${names ? ` (${names})` : ''}.${like ? ` ${like} of its Pokémon look like yours: logging links them.` : ''} Log this game?`,
+      buttons: [['follow', 'Log it in this run', true], ['newrun', 'New run for it'], ['nofollow', 'Just advise']] };
+  }
+  /** A Pokémon in your run you entered by hand (no link to a game yet) that this one from the game is: same species or
+   *  family, the same nickname when both have one. */
+  function claimFor(g) {
+    const free = S.roster.filter(x => !x.pid && x.box !== 'dead');
+    const nick = x => (x.nick || '').toLowerCase(), gn = (g.nick || '').toLowerCase();
+    const fits = x => !nick(x) || nick(x) === gn;
+    return free.find(x => x.s === g.s && fits(x)) || free.find(x => familyOf(x.s) === familyOf(g.s) && fits(x)) || null;
+  }
+  /** The stats the game shows (HP, Attack, Defense, Sp. Atk, Sp. Def, Speed), for a Pokémon in your party. */
+  const shownStats = g => (g.stats ? [g.maxHp, g.stats.atk, g.stats.def, g.stats.spa, g.stats.spd, g.stats.spe] : null);
+  function syncTeam() {
+    const st = GL.st;
+    if (!st || st.phase === 'title' || st.phase === 'other') return;
+    decideFollow();
+    if (!following()) return;
+    if (S.example) { S.example = false; S.roster = []; }
+    const party = GL.party.filter(Boolean), box = GL.box || [];
+    if (!party.length && !box.length) return;
+    const changed = new Set(), firstEver = !S.roster.length;
+    const take = party.map(g => ({ g, where: 'party' })).concat(box.map(g => ({ g, where: 'box' })));
+    // a game you played before the Coach followed it: everything comes in at once
+    const importing = firstEver && (take.length > 1 || (st.badgeList || []).length > 0);
+    const partyPids = new Set(party.map(g => g.pid));
+    let added = 0;
+    for (const { g, where } of take) {
+      if (!g.pid || GL.ignore.pid.has(g.pid)) continue;
+      const fields = { s: g.s, lv: g.lv, nat: g.nat, ab: g.ab, it: g.it || null, mv: g.mv.slice(0, 4), nick: g.nick || '', iv: g.iv.slice(), ev: g.ev.slice(), ivGuess: false };
+      const stats = shownStats(g);
+      let r = S.roster.find(x => x.pid === g.pid);
+      if (!r && (r = claimFor(g))) { r.pid = g.pid; changed.add(r); }
+      if (!r) {
+        const met = importing ? 'From your game' : metFor(g, firstEver && !added);
+        r = Object.assign({ key: 'mon-' + uid(), pid: g.pid, met, ord: Date.now() + added, box: where }, fields);
+        if (stats) r.statsAt = { lv: g.lv, s: g.s, st: stats, ivr: g.iv.map(v => [v, v]) };
+        S.roster.push(r); changed.add(r); added++;
+        if (importing) continue;
+        if (met === 'Starter') {
+          if (!S.run.starter) S.run.starter = g.s;
+          if (!S.run.started) S.run.started = Date.now();
+          store.saveRun();
+          addNote(`Your starter: ${esc(monShort(r))}. The Coach follows your run from here.`, () => removeMon(r));
+        } else if (!(GL.pendingCatch && GL.pendingCatch.pid === g.pid) && !(GL.battle && GL.battle.foePid === g.pid)) {
+          addNote(`${esc(monShort(r))} joined your team (${esc(met)}).`, () => removeMon(r));
+        }
+        if (GL.pendingCatch && GL.pendingCatch.pid === g.pid) logCatch(GL.pendingCatch.area, r);
+        continue;
+      }
+      const sig = x => JSON.stringify([x.s, x.lv, x.nat, x.ab, x.it || null, x.mv, x.nick || '', x.box, x.iv || null, x.ev || null]);
+      const before = sig(r), evolvedFrom = r.s !== g.s && r.box !== 'dead' ? r.s : null;
+      Object.assign(r, fields);
+      if (stats) r.statsAt = { lv: g.lv, s: g.s, st: stats, ivr: g.iv.map(v => [v, v]) };
+      if (r.box !== 'dead') r.box = where;
+      if (sig(r) !== before) changed.add(r);
+      if (evolvedFrom != null) addNote(`${esc(spName(evolvedFrom))} evolved into ${esc(spName(r.s))}!`, null);
+    }
+    if (importing && added) addNote(`Added your ${added} Pokémon from the game to your run.`, null);
+    // in the Coach's party but not in the game's: it's in the box now
+    for (const r of S.roster) if (r.box === 'party' && !(r.pid && partyPids.has(r.pid))) { r.box = 'box'; changed.add(r); }
+    // out of battle, a Pokémon at 0 HP fainted too (poison on the way)
+    if (!GL.battle && party.some(g => g.maxHp > 0 && g.hp === 0)) markFainted(null);
+    for (const r of changed) store.saveMon(r);
+    if (changed.size) { if (S.screen === 'play') renderStatus(); else render(); }
+  }
+  /** Where a new Pokémon came from: the wild battle it was caught in, your starter, or a gift where you are. */
+  function metFor(g, first) {
+    if (first) return 'Starter';
+    const w = (GL.battle && GL.battle.foePid === g.pid && GL.battle.area) || (GL.pendingCatch && GL.pendingCatch.pid === g.pid && GL.pendingCatch.area) || (GL.lastWild && GL.lastWild.pid === g.pid && GL.lastWild.area);
+    return w || `${GL.area || 'Unknown'} (gift)`;
+  }
+  function removeMon(r) {
+    S.roster = S.roster.filter(x => x !== r);
+    GL.ignore.pid.add(r.pid);
+    store.deleteMon(r.key);
+  }
+  /** Badges in the game that the run doesn't have yet: those gym leaders are beaten. */
+  function syncBadges() {
+    if (!following() || !GL.st) return;
+    for (const k of GL.st.badgeList) {
+      const b = D.bosses.find(x => x.ms === BADGES[k]);
+      if (!b || S.run.beaten.includes(b.i)) continue;
+      const g = FLOW && FLOW.groupOf ? FLOW.groupOf(b.i) : null, members = g ? g.members : [b.i], before = S.run.beaten.slice();
+      S.run.beaten = [...new Set(S.run.beaten.concat(members))];
+      store.saveRun();
+      addNote(`${esc(BADGES[k])}: ${esc(b.n)} marked as beaten.`, () => { S.run.beaten = before; });
+    }
+  }
+  /** A change the Coach made for you, with an Undo (undo: what reverts it, or null for news). */
+  function addNote(html, undo) {
+    GL.notes.unshift({ id: uid(), html, undo, at: Date.now() });
+    GL.notes = GL.notes.slice(0, 12);
+    clearTimeout(GL.noteTimer); GL.noteTimer = setTimeout(() => paintSoon(true), 12500);
+    paintSoon(true);
+  }
+  async function undoNote(id) {
+    const n = GL.notes.find(x => x.id === id); if (!n || !n.undo) return;
+    n.undo(); n.undo = null; n.html = '<s>' + n.html + '</s> Undone.'; n.at = Date.now();
+    await store.saveRun();
+    paintSoon(true);
+  }
+  /** The battle's log, saved like the Coach's own live battles (Past runs lists them): both teams as the game has them,
+   *  and each turn's text, HP afterwards, the Coach's pick and what it expected their AI to do. */
+  function saveGameFight(B, result) {
+    if (S.example || !B.turns.length) return;
+    const b = B.t.b, now = Date.now();
+    const team = list => list.map(g => ({ name: gameName(g), sp: spName(g.s), lv: g.lv, nat: (D.natures[g.nat] || {}).n || null, ab: g.ab || null,
+      it: g.it ? E.itemName(g.it) || null : null, mv: g.mv.map(mvName), hp: g.maxHp, iv: g.iv.slice(), ev: g.ev.slice(), exact: true }));
+    const doc = { key: B.started + '-g' + (S.run.no || 0), v: 1, run: S.run.no || null, mode: B.mode || modeNow(), fight: b.n, cls: b.cls || null, bi: b.i, tid: b.id,
+      route: !!b.route, cap: capNow(), doubles: !!B.double, wx: (GL.st && GL.st.wx) || null, ai: 7, started: B.started, from: 'game',
+      you: team(GL.party.filter(Boolean)), foe: team(GL.enemy), turns: B.turns,
+      result: result === 'won' ? 'won' : result === 'lost' ? 'lost' : 'ended', updated: now, ended: now,
+      faints: GL.party.filter(g => g && g.maxHp > 0 && g.hp === 0).map(g => ({ name: gameName(g), turn: null, cause: '' })),
+      checks: B.checks.map(c => ({ t: c.turn, mon: c.mon, predicted: c.predicted, actual: c.actual, ok: !!c.ok, flagged: !!c.flagged })) };
+    S.fightLogs = null;
+    store.saveFight(doc);
+  }
+
+  // ---------------- each turn: the simulator's battle, built from the game ----------------
+  /** The battle as the game has it right now, in the simulator: both teams (exact stats from the game's own values),
+   *  who is out, HP, status, stat stages, held items, moves, weather, terrain and screens. null when it can't be built. */
+  function gameBattle() {
+    const st = GL.st, B = GL.battle;
+    if (!st || !B) return null;
+    const slotTo = [], pSpecs = [], aSpecs = [], party = [];
+    GL.party.forEach((g, i) => { if (!g) return; slotTo[i] = pSpecs.length; pSpecs.push(gameSpec(g, 'p', pSpecs.length)); party.push(g); });
+    GL.enemy.forEach((g, i) => aSpecs.push(gameSpec(g, 'a', i)));
+    if (!pSpecs.length || !aSpecs.length) return null;
+    const idx = st.idx || [0, 0, 1, 1];
+    const dbl = !!st.double && (st.nb || 2) >= 4;
+    const pSlots = (dbl ? [idx[0], idx[2]] : [idx[0]]).map(i => slotTo[i]).filter(i => i != null);
+    const aSlots = (dbl ? [idx[1], idx[3]] : [idx[1]]).filter(i => i != null && i < aSpecs.length);
+    if (!pSlots.length || !aSlots.length) return null;
+    const w = st.wx || null, forGood = !!(w && (st.wxRaw & 0x154));   // rain, sand, sun or hail set for good (a map or an ability)
+    const sim = SIM.newBattle(pSpecs, aSpecs, { doubles: dbl, lead: pSlots[0], weather: forGood ? w : null });
+    for (const [side, slots] of [['p', pSlots], ['a', aSlots]]) {
+      sim[side].team.forEach(m => { delete m.slot; });
+      sim[side].slots = slots.slice();
+      slots.forEach((i, k) => { sim[side].team[i].slot = k; });
+    }
+    // everyone: HP and status from the party
+    sim.p.team.forEach((m, i) => applyMon(m, party[i]));
+    sim.a.team.forEach((m, i) => applyMon(m, GL.enemy[i]));
+    // who is out: what the battle holds (stat stages, items used up, confusion)
+    for (let k = 0; k < Math.min(st.nb || 2, 4); k++) {
+      const bm = GL.mons[k]; if (!bm || !bm.s) continue;
+      const side = k % 2 ? 'a' : 'p', i = sim[side].slots[k >> 1];
+      const m = i != null ? sim[side].team[i] : null;
+      if (!m) continue;
+      if (bm.maxHp > 0) { m.maxHp = bm.maxHp; m.hp = Math.min(bm.hp, bm.maxHp); m.fainted = bm.hp <= 0; }
+      m.status = bm.status || ''; m.sleep = bm.sleep || 0; m.toxic = bm.toxic || 0;
+      for (const s of ['atk', 'def', 'spa', 'spd', 'spe', 'acc', 'eva']) m.boosts[s] = bm.boosts[s] || 0;
+      m.item = bm.item || null;
+      m.confused = bm.status2 & 0x7;
+      const mv = bm.mv.filter(id => E.mv(id)); if (mv.length) m.moves = mv;
+      m.firstTurn = B.turn <= 1 && !B.turns.length;
+    }
+    sim.weather = w; sim.weatherTurns = w ? (forGood ? 999 : 5) : 0;
+    sim.terrain = st.terrainName || null; sim.terrainTurns = sim.terrain ? 5 : 0;
+    ['p', 'a'].forEach((side, k) => { const sc = (st.screens || [])[k] || {}; sim[side].screens.reflect = sc.reflect ? 5 : 0; sim[side].screens.light = sc.light ? 5 : 0; });
+    sim.turn = Math.max(0, (B.turn || 1) - 1);
+    sim.policies = { p: dbl ? SIM.doublesPlanner() : SIM.plannerPolicy(), a: SIM.bossPolicy() };
+    return sim;
+  }
+  function gameSpec(g, side, i) {
+    const o = { key: side + i, s: g.s, lv: g.lv, nat: g.nat, ab: side === 'p' ? E.canonAbility(E.hardcoreAbility(g.ab, g.s)) : E.canonAbility(g.ab), it: g.it || null,
+      mv: g.mv.filter(id => E.mv(id)), iv: g.iv.slice(), ev: g.ev.slice(), label: gameName(g), exact: true };
+    if (side === 'a') {
+      const t = GL.battle && GL.battle.t;
+      o.ai = 7; o.fieldWx = t ? t.b.wx || null : null;
+      // Return and Frustration: trainers' Pokémon have the friendship their move wants
+      o.fr = o.mv.some(id => mvName(id) === 'Frustration') ? 0 : 255;
+    }
+    return o;
+  }
+  function applyMon(m, g) {
+    if (!m || !g) return;
+    if (g.maxHp > 0) { m.maxHp = g.maxHp; m.hp = Math.min(g.hp, g.maxHp); m.fainted = g.hp <= 0; }
+    m.status = g.status || ''; m.sleep = g.sleep || 0; m.toxic = g.toxic || 0;
+  }
+  const battleSig = sim => [sim.turn, ...['p', 'a'].map(sd => sim[sd].slots.join('.') + ':' + sim[sd].team.map(m => (m.fainted ? 'x' : m.hp + (m.status || '') + Object.values(m.boosts).join('') + (m.item || ''))).join(','))].join('|');
+  /** This turn's advice from the game's battle: your best options (with what each move does), what their AI will most
+   *  likely do, and for a wild Pokémon you want, the moves that won't knock it out. */
+  function refreshAdvice(force) {
+    const B = GL.battle; if (!B || !B.prompt) return;
+    let sim = null;
+    try { sim = gameBattle(); } catch (e) { sim = null; }
+    if (!sim) { if (force) B.adv = null; return; }
+    const sig = battleSig(sim);
+    if (!force && B.adv && B.adv.sig === sig) return;
+    try { B.adv = adviseFrom(sim, B); } catch (e) { B.adv = { err: String(e && e.message || e) }; }
+    B.adv.sig = sig;
+    if (B.kind === 'trainer' && sim.size === 1 && B.adv.opts && B.adv.opts.length > 1) startCheck(B, sim);
+  }
+  /** How often their AI picks each action right now, from 24 tries with the game's coin flips (action key -> share). */
+  function gameOdds(sim) {
+    const tally = {}, n = 24;
+    for (let i = 0; i < n; i++) {
+      const a = sim.policies.a.choose(sim, 'a', SIM.mulberry32(7919 * (sim.turn + 1) + i), true, true);
+      if (!a) continue;
+      const k = actKey(a);
+      const sc = a.type === 'move' && a.scores ? Object.values(a.scores).filter(x => x && x.id) : [];
+      const top = sc.length ? Math.max(...sc.map(x => x.score)) : null, tied = sc.filter(x => x.score === top);
+      if (tied.length > 1 && tied.some(x => x.id === a.id)) for (const x of tied) { const kk = x.id === a.id ? k : actKey({ type: 'move', id: x.id }); tally[kk] = (tally[kk] || 0) + 1 / n / tied.length; }
+      else tally[k] = (tally[k] || 0) + 1 / n;
+    }
+    return tally;
+  }
+  function adviseFrom(sim, B) {
+    const out = { turn: B.turn };
+    const me = SIM.actives(sim, 'p'), them = SIM.actives(sim, 'a');
+    if (!me.length || !them.length) return out;
+    if (sim.size > 1) {
+      const d = sim.policies.p.decide(sim, 'p');
+      out.recs = me.map((m, k) => ({ who: m.name, label: actionLabel(sim, 'p', d.acts[k]) }));
+      out.rec = out.recs.map(x => `${x.who}: ${x.label}`).join('; ');
+      return out;
+    }
+    const m = me[0], foe = them[0];
+    const opts = sim.policies.p.evaluate(sim, 'p');
+    out.opts = opts.slice(0, 5).map(o => ({ type: o.type, id: o.id, z: !!o.z, to: o.to, label: o.label, risk: o.risk, key: actKey(o), dmg: o.type === 'move' ? moveLine(sim, m, foe, o.id) : null }));
+    out.rec = opts[0] ? opts[0].label : '';
+    if (B.kind === 'trainer') {
+      const a = sim.policies.a.choose(sim, 'a', SIM.expectedDice(), true, true);
+      const odds = gameOdds(sim), key = actKey(a);
+      out.predAlts = Object.entries(odds).filter(([k, p]) => k !== key && p >= 0.15).sort((x, y) => y[1] - x[1]).slice(0, 2)
+        .map(([k, p]) => ({ name: keyLabel(sim, k), p }));
+      if (a && a.type === 'move') {
+        out.predName = mvName(a.id); out.predMon = foe.name;
+        out.threat = threatText(sim, foe, a);
+        const sc = a.scores ? Object.values(a.scores).filter(x => x && x.id).sort((x, y) => y.score - x.score) : [];
+        const next = sc.find(x => x.id !== a.id);
+        if (!out.predAlts.length && next && sc[0] && sc[0].score - next.score <= 3) out.predMaybe = mvName(next.id);
+      } else if (a && a.type === 'switch') out.predSwitch = (sim.a.team[a.to] || {}).name || '?';
+    } else {
+      // a wild Pokémon: what each of your moves does to it from the HP it has now
+      out.catchMoves = SIM.usable(m, sim).map(id => moveLine(sim, m, foe, id)).filter(Boolean);
+    }
+    return out;
+  }
+  /** One of your moves against them from the HP they have now: the damage (% of its max HP, as the game's HP bar shows
+   *  it) and the chance it knocks them out, every roll, critical hits and accuracy counted. */
+  function moveLine(sim, m, foe, id) {
+    const mv = E.mv(id); if (!mv) return null;
+    if (mv.k === 'X') return { id, name: mv.f, status: true };
+    const att = SIM.specNow(m), def = SIM.specNow(foe);
+    const d = E.damage(att, def, id, { weather: sim.weather });
+    if (!d) return { id, name: mv.f, status: true };
+    if (d.max <= 0) return { id, name: mv.f, none: true, lo: 0, hi: 0, pKO: 0, safe: true };
+    const hp = Math.max(1, foe.hp), pKO = E.damageDist(att, def, id, sim.weather, hp)[hp] || 0;
+    return { id, name: mv.f, lo: Math.round(d.minPct), hi: Math.round(d.maxPct), pKO, safe: pKO <= 0.0005, hits: Math.ceil(hp / Math.max(1, d.min)) };
+  }
+  /** Plays the rest of the battle out from here for the top few options (in the background worker), like the Coach's own
+   *  live battles: the pick changes only when another clearly wins more. */
+  function startCheck(B, sim) {
+    const sig = B.adv.sig;
+    if (B.check && B.check.sig === sig) return;
+    if (B.check && B.check.ctl && B.check.ctl.cancel) B.check.ctl.cancel();
+    let opts;
+    try { opts = sim.policies.p.evaluate(sim, 'p'); } catch (e) { B.check = null; return; }
+    const cands = SIM.candidateActions(sim, 'p', { options: opts });
+    if (cands.length < 2) { B.check = null; return; }
+    const job = B.check = { sig, state: 'running', frac: 0, res: null, ctl: {} };
+    const plain = SIM.cloneState(sim); plain.policies = null; plain.log = []; plain.events = [];
+    const input = { st: plain, cands: cands.map(c => ({ type: c.type, id: c.id, z: !!c.z, to: c.to, key: c.key, label: c.label })) };
+    const o = { rounds: [16, 16, 32], seed: 101 + sim.turn };
+    const live = () => GL.battle === B && B.check === job;
+    const onProgress = frac => { if (!live()) return; job.frac = frac || 0; paintSoon(false); };
+    inWorker({ kind: 'live', input, opts: Object.assign({ mode: modeNow(), cleared: !!S.run.postgame }, o) }, onProgress,
+      () => SIM.checkActions(input.st, input.cands, Object.assign({}, o, { onProgress, stop: () => !live() })), job.ctl)
+      .then(res => { if (!live()) return; job.res = res; job.state = 'done'; paintSoon(true); })
+      .catch(() => { if (live()) { job.state = 'failed'; paintSoon(false); } });
+  }
+  /** The played-out check's pick when it overrules the planner's (null otherwise). */
+  function checkedPick(B) {
+    const j = B.check, adv = B.adv;
+    if (!j || j.state !== 'done' || !j.res || !j.res.pick || !adv || !adv.opts || j.sig !== adv.sig) return null;
+    const p = j.res.pick, top = adv.opts[0];
+    if (!top || p.key === top.key) return null;
+    return adv.opts.find(o => o.key === p.key) || { type: p.type, id: p.id, to: p.to, label: p.label, key: p.key, dmg: null };
+  }
+
+  // ---------------- drawing ----------------
+  function paintSoon(now) {
+    if (!PLAY) return;
+    if (now) { clearTimeout(GL.timer); GL.timer = 0; paintCoach(); return; }
+    if (GL.timer) return;
+    GL.timer = setTimeout(() => { GL.timer = 0; paintCoach(); }, Math.max(0, 300 - (Date.now() - GL.lastPaint)));
+  }
+  function paintCoach() {
+    const el = PLAY && PLAY.coachEl; if (!el || !D) return;
+    GL.lastPaint = Date.now();
+    let html;
+    try { html = coachHTML(); } catch (e) { html = `<div class="lc"><div class="lc-strip"><span class="lc-text"><span class="lc-l1">The Coach hit a snag: ${esc(e && e.message || e)}</span></span></div></div>`; }
+    if (S.planning && !GL.planTick) GL.planTick = setTimeout(() => { GL.planTick = 0; paintSoon(true); }, 700);
+    if (html === GL.html) return;
+    const sh = el.querySelector('.lc-sheet'), top = sh ? sh.scrollTop : 0;
+    el.innerHTML = html; GL.html = html;
+    const sh2 = el.querySelector('.lc-sheet'); if (sh2 && top) sh2.scrollTop = top;
+    if (!el.dataset.wired) { el.dataset.wired = '1'; el.addEventListener('click', onCoachClick); el.addEventListener('change', onCoachChange); }
+  }
+  function coachHTML() {
+    const ctx = coachContext();
+    const note = !GL.ask && GL.notes[0] && Date.now() - GL.notes[0].at < 12000 ? GL.notes[0] : null;
+    return `<div class="lc${GL.sheet ? ' open' : ''}">
+      <button class="lc-strip${ctx.tone ? ' ' + ctx.tone : ''}" data-pc="sheet" aria-expanded="${GL.sheet}">
+        <span class="lc-ico" aria-hidden="true">${ctx.icon || ''}</span>
+        <span class="lc-text"><span class="lc-l1">${ctx.l1}</span>${ctx.l2 ? `<span class="lc-l2">${ctx.l2}</span>` : ''}</span>
+        <span class="lc-chev" aria-hidden="true">${GL.sheet ? '▴' : '▾'}</span>
+      </button>
+      ${GL.ask ? `<div class="lc-ask"><span>${GL.ask.html}</span><span class="lc-btns">${GL.ask.buttons.map(([v, l, p]) => `<button class="btn small${p ? ' primary' : ''}" data-pc="ask" data-v="${v}">${esc(l)}</button>`).join('')}</span></div>` : ''}
+      ${note ? `<div class="lc-note"><span>${note.html}</span>${note.undo ? `<button class="btn small ghost" data-pc="undo" data-id="${note.id}">Undo</button>` : ''}</div>` : ''}
+      ${GL.sheet ? `<div class="lc-sheet">${ctx.sheet ? ctx.sheet() : ''}${followHTML()}</div>` : ''}
+    </div>`;
+  }
+  /** What the strip says now, and what the sheet shows. */
+  function coachContext() {
+    const st = GL.st;
+    if (!st) return { l1: 'Your Coach follows along once the game is going.', l2: '' };
+    if (st.phase === 'title') return { l1: 'Your Coach is ready.', l2: 'Load your game: it follows where you go, who you meet and every battle.' };
+    if (GL.battle) return GL.battle.kind === 'wild' ? wildContext(GL.battle) : trainerContext(GL.battle);
+    return overworldContext();
+  }
+  function overworldContext() {
+    const a = GL.area ? D.areas.find(x => x.n === GL.area) : null;
+    const cap = capNow(), party = GL.party.filter(Boolean), top = Math.max(0, ...party.map(g => g.lv));
+    const here = a ? bossesHere(a.n) : [];
+    let l1 = a ? `${GL.inArea ? '' : 'Near '}<b>${esc(a.n)}</b>` : '<b>Exploring</b>';
+    const enc = a ? encStatus(a) : '';
+    if (enc) l1 += ` · ${enc}`;
+    const bits = [];
+    if (here.length) bits.push(`⚔️ <b>${esc(here[0].n)}</b> is here`);
+    else { const nb = D.bosses[nextBoss()]; if (nb) bits.push(`Next: <b>${esc(nb.n)}</b>`); }
+    bits.push(top > cap ? `<b class="lc-warn">over the level cap (${cap})</b>` : `cap ${cap}`);
+    const hurt = party.filter(g => g.maxHp > 0 && g.hp > 0 && g.hp / g.maxHp < 0.5);
+    if (hurt.length) bits.push(`heal ${esc(gameName(hurt[0]))} (${hurt[0].hp}/${hurt[0].maxHp} HP)`);
+    const last = GL.last && Date.now() - GL.last.at < 9000 ? lastLine(GL.last) : '';
+    return { l1: last || l1, l2: bits.join(' · '), icon: party[0] ? icon(party[0].s) : '', sheet: () => overworldSheet(a) };
+  }
+  function lastLine(L) {
+    const t = L.t ? L.t.b : null;
+    const ok = (L.checks || []).filter(c => c.ok).length, n = (L.checks || []).length;
+    const ai = n ? ` · their AI did what the Coach expected ${ok} of ${n} turns` : '';
+    if (L.kind === 'trainer' && t) return L.result === 'won' ? `🏆 Beat <b>${esc(t.n)}</b>${ai}` : L.result === 'lost' ? `Lost to <b>${esc(t.n)}</b>` : '';
+    if (L.kind === 'wild' && L.foeS != null) return L.result === 'caught' ? `🎉 Caught <b>${esc(spName(L.foeS))}</b>` : L.result === 'won' ? `${esc(spName(L.foeS))} fainted` : L.result === 'ran' ? 'Got away safely' : '';
+    return '';
+  }
+  function encStatus(a) {
+    if (a.fo || !areaSpecies(a).length) return '';
+    const e = (S.run.enc || {})[a.n];
+    if (!e) return '<span class="lc-good">your encounter here is open</span>';
+    if (e.r === 'caught') return `caught ${esc(e.s != null ? spName(e.s) : 'one')} here`;
+    if (e.r === 'failed') return `missed${e.s != null ? ' ' + esc(spName(e.s)) : ''} here`;
+    return 'skipped here';
+  }
+  /** Bosses you haven't beaten whose fight is in this area (not the trainers along the way). */
+  function bossesHere(area) { return D.bosses.filter(b => !b.route && (b.loc || []).includes(area) && !S.run.beaten.includes(b.i) && !(S.run.skipped || []).includes(b.i)); }
+  function overworldSheet(a) {
+    let h = '';
+    if (a && areaSpecies(a).length && !a.fo) {
+      const e = (S.run.enc || {})[a.n];
+      h += `<section class="lc-sec"><h4>${esc(a.n)}: your encounter</h4>`;
+      if (e) h += `<p class="small">${e.r === 'caught' ? `You caught ${esc(e.s != null ? spName(e.s) : 'one')} here.` : e.r === 'failed' ? `You missed ${e.s != null ? esc(spName(e.s)) : 'it'} here.` : 'You skipped this area.'}</p>`;
+      else {
+        let C = null; try { C = catchFor(a); } catch (err) { C = null; }
+        if (C) {
+          h += `<p class="small">${catchLine(C)}</p>`;
+          const o = C.wait || C.pick;
+          if (o && o.ranked) h += `<div class="lc-list">${o.ranked.slice(0, 8).map(r => `<span class="lc-mon${r.dupe ? ' dupe' : ''}">${icon(r.sid)}<span>${esc(spName(r.sid))} <small>${Math.round(r.pct)}%${r.dupe ? ' · dupe' : ''}</small></span></span>`).join('')}</div>`;
+        }
+      }
+      h += '</section>';
+    }
+    const here = a ? bossesHere(a.n) : [];
+    const nb = D.bosses[nextBoss()];
+    const fights = here.length ? here : nb ? [nb] : [];
+    for (const b of fights.slice(0, 2)) h += bossBlock(b, here.includes(b));
+    const lvTop = gameTop();
+    const rt = a ? trainersNow(a, capNow()).filter(b => !(S.run.tr || {})[b.id]) : [];
+    if (rt.length) h += `<section class="lc-sec"><h4>Trainers here</h4>${rt.slice(0, 8).map(b => `<div class="lc-row"><b>${esc(b.cls)} ${esc(b.n)}</b><span class="lc-team">${E.bossTeam(b.i, lvTop).map(t => `${icon(t.s)}<small>${t.lv}</small>`).join('')}</span></div>`).join('')}</section>`;
+    h += teamHTML();
+    return h;
+  }
+  /** A boss: their team at your level, and the plan's odds once you've made it (it runs here, in the background). */
+  function bossBlock(b, here) {
+    const team = E.bossTeam(b.i, gameTop());
+    const key = planKeyFor(b.i), res = key ? planNowFor(key) : null;
+    let plan;
+    if (S.planning && S.planning.key === key) plan = `<p class="small">Planning… ${Math.round(100 * (S.planning.frac || 0))}%</p>`;
+    else if (res && res.odds) {
+      const order = planOrder(res).map(k => S.roster.find(r => r.key === k)).filter(Boolean);
+      plan = `<p class="small"><b>The plan:</b> you win ${Math.round(100 * res.odds.pWin)}% (${Math.round(100 * res.odds.pNoLoss)}% with nobody fainting). Lead with <b>${esc(order[0] ? monShort(order[0]) : '?')}</b>${order.length > 1 ? `, then ${esc(order.slice(1).map(monShort).join(', '))}` : ''}.</p>`;
+    } else if (!alive().length) plan = '';
+    else plan = `<p class="small">No plan yet for your team as it is now.</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Make the plan</button>`;
+    return `<section class="lc-sec"><h4>${here ? '⚔️ ' : 'Next: '}${esc(b.cls)} ${esc(b.n)}${b.dbl ? ' (double battle)' : ''}</h4>
+      <div class="lc-team">${team.map(t => `<span>${icon(t.s)}<small>${esc(spName(t.s))} ${t.lv}</small></span>`).join('')}</div>${plan}</section>`;
+  }
+  /** Your highest level in the game's party: trainers' levels follow it (planTop when the game hasn't said yet). */
+  function gameTop() { const l = GL.party.filter(Boolean).map(g => g.lv); return l.length ? Math.max(...l) : planTop(); }
+  function planKeyFor(bi) { const keep = S.planBoss; S.planBoss = bi; try { return planKey(); } finally { S.planBoss = keep; } }
+  function planNowFor(key) { try { return planNow(key); } catch (e) { return null; } }
+  function teamHTML() {
+    const party = GL.party.filter(Boolean);
+    if (!party.length) return '';
+    const cap = capNow();
+    return `<section class="lc-sec"><h4>Your team</h4>${party.map(g => `<div class="lc-row">${icon(g.s)}<span class="lc-nm">${esc(gameName(g))} <small>Lv ${g.lv}${g.lv > cap ? ' · over the cap' : ''}${g.status ? ' · ' + esc(g.status.toUpperCase()) : ''}</small></span>${hpBar(hpPctOf(g.hp, g.maxHp))}<small class="lc-hp">${g.hp}/${g.maxHp}</small></div>`).join('')}</section>`;
+  }
+  function followHTML() {
+    const on = followPref();
+    const now = !on ? 'off' : GL.decided === 'follow' ? (store.ready ? 'logging this game into your run' : 'waiting for your saved run to load') : GL.decided === 'no' ? 'only advising (not logging this game)' : GL.decided === 'asking' ? 'waiting for your answer above' : 'waiting for your team to show up';
+    const list = GL.notes.slice(0, 6).map(n => `<li><span>${n.html}</span>${n.undo ? `<button class="btn small ghost" data-pc="undo" data-id="${n.id}">Undo</button>` : ''}</li>`).join('');
+    return `<section class="lc-sec"><h4>Following your game</h4>
+      <label class="lc-check small"><input type="checkbox" data-pc="follow"${on ? ' checked' : ''}> Log what happens into your run: team, encounters, faints, wins and badges</label>
+      <p class="small muted">Now: ${now}.</p>${list ? `<ul class="lc-log">${list}</ul>` : ''}</section>`;
+  }
+  function wildContext(B) {
+    const foe = GL.enemy[0];
+    if (!foe) return { l1: 'A wild Pokémon…', l2: '' };
+    const call = encounterCall(B.area, foe.s, B.shiny);
+    const name = `Wild <b>${esc(spName(foe.s))}</b> Lv ${foe.lv}`;
+    const verdict = call.kind === 'first' ? '<span class="lc-good">your encounter here: catch it!</span>'
+      : call.kind === 'shiny' ? '<span class="lc-good">shiny! Catch it (shiny clause)</span>'
+      : call.kind === 'dupe' ? 'a dupe: you can skip it'
+      : call.kind === 'done' ? `not your encounter (${call.e.r === 'caught' ? 'you caught ' + esc(call.e.s != null ? spName(call.e.s) : 'one') : call.e.r === 'failed' ? 'you missed it' : 'you skipped'} here)` : '';
+    const adv = B.adv;
+    let l2 = '';
+    if ((call.kind === 'first' || call.kind === 'shiny') && adv && adv.catchMoves) {
+      const hit = adv.catchMoves.filter(x => !x.status && !x.none), safe = hit.filter(x => x.safe), risky = hit.filter(x => !x.safe);
+      l2 = safe.length ? [`safe: ${safe.map(x => `${esc(x.name)} ${x.lo}–${x.hi}%`).join(', ')}`, risky.length ? `careful: ${risky.slice(0, 2).map(x => `${esc(x.name)} KOs ${fmtPct(x.pKO)}`).join(', ')}` : ''].filter(Boolean).join(' · ')
+        : hit.length ? `no safe attack left (${risky.slice(0, 2).map(x => `${esc(x.name)} KOs ${fmtPct(x.pKO)}`).join(', ')}): throw a ball` : '';
+    } else if (call.kind === 'dupe' || call.kind === 'done') l2 = 'Run, or knock it out for experience.';
+    return { l1: `${name} · ${verdict}`, l2, icon: icon(foe.s), tone: call.kind === 'first' || call.kind === 'shiny' ? 'go' : '', sheet: () => battleSheet(B) };
+  }
+  function trainerContext(B) {
+    const t = B.t ? B.t.b : null;
+    const who = t ? `<b>${esc(t.n)}</b>` : 'a trainer';
+    const adv = B.adv;
+    const vs = `vs ${who}${B.turn ? ` · turn ${B.turn}` : ''}`;
+    let l1 = vs, l2 = '';
+    if (adv && adv.err) l2 = 'The Coach couldn’t read this turn.';
+    else if (adv && adv.recs) l1 = `→ ${adv.recs.map(x => `${esc(x.who)}: <b>${esc(x.label)}</b>`).join(' · ')} · ${vs}`;
+    else if (adv && adv.opts && adv.opts[0]) {
+      const pick = checkedPick(B) || adv.opts[0];
+      l1 = `→ <b>${esc(pick.label.replace(/^Use /, ''))}</b> · ${vs}`;
+      if (adv.predName) l2 = `They’ll likely use <b>${esc(adv.predName)}</b>${adv.predAlts.length ? ` (or ${adv.predAlts.map(x => `${esc(x.name)} ${Math.round(100 * x.p)}%`).join(', ')})` : adv.predMaybe ? ` (maybe ${esc(adv.predMaybe)})` : ''}`;
+      else if (adv.predSwitch) l2 = `They’ll likely switch to <b>${esc(adv.predSwitch)}</b>`;
+      const d = pick.dmg;
+      if (d && !d.status) l2 += `${l2 ? ' · ' : ''}${d.none ? `${esc(d.name)} has no effect` : `${esc(d.name)} does ${d.lo}–${d.hi}%${d.pKO >= 0.995 ? ', a KO' : d.pKO > 0.005 ? `, KO ${fmtPct(d.pKO)}` : ''}`}`;
+    } else if (!B.prompt) l2 = B.mode && B.mode !== modeNow() ? `This team is the ${B.mode === 'normal' ? 'Normal' : 'Hardcore'} mode one; your Coach is set to ${modeNow() === 'normal' ? 'Normal' : 'Hardcore'}.` : 'Advice comes when you pick your move.';
+    const fi = ((GL.st && GL.st.idx) || [])[1] || 0, foe = GL.enemy[fi] || GL.enemy[0];
+    return { l1, l2, icon: foe ? icon(foe.s) : '', tone: 'fight', sheet: () => battleSheet(B) };
+  }
+  function battleSheet(B) {
+    const adv = B.adv;
+    let h = '';
+    if (adv && adv.opts) {
+      const pick = checkedPick(B);
+      h += `<section class="lc-sec"><h4>Turn ${B.turn}: your options</h4>${adv.opts.map((o, k) => {
+        const d = o.dmg, best = pick ? o.key === pick.key : k === 0;
+        return `<div class="lc-opt${best ? ' best' : ''}"><b>${esc(o.label)}</b> ${riskBadge(o.risk)}${d && !d.status ? `<small> ${d.none ? 'no effect' : `${d.lo}–${d.hi}% of its HP${d.pKO > 0.005 ? ` · KO ${fmtPct(d.pKO)}` : d.hits ? ` · about ${d.hits} hits` : ''}`}</small>` : d && d.status ? '<small> no damage</small>' : ''}</div>`;
+      }).join('')}`;
+      const j = B.check;
+      if (j && j.sig === adv.sig) {
+        if (j.state === 'running') h += `<p class="small muted">🎲 Playing the battle out from here… ${Math.round(100 * j.frac)}%</p>`;
+        else if (j.state === 'done' && j.res && j.res.list && j.res.list.length) h += `<p class="small">🎲 Played out ${j.res.list[0].n} times from here: ${j.res.list.slice(0, 3).map(x => `${esc(x.label.replace(/^Use /, ''))} wins ${fmtPct(x.pWin)}`).join(' · ')}.${pick ? ' The pick changed to the one that wins more.' : ''}</p>`;
+      }
+      if (adv.threat) h += `<p class="small">Their likely move: ${adv.threat}</p>`;
+      h += '</section>';
+    } else if (adv && adv.recs) h += `<section class="lc-sec"><h4>Turn ${B.turn}</h4>${adv.recs.map(x => `<div class="lc-opt best"><b>${esc(x.who)}: ${esc(x.label)}</b></div>`).join('')}<p class="small muted">In double battles the Coach looks one turn ahead.</p></section>`;
+    if (B.kind === 'wild' && adv && adv.catchMoves) h += `<section class="lc-sec"><h4>Your moves against it</h4>${adv.catchMoves.map(x => x.status ? `<div class="lc-opt"><b>${esc(x.name)}</b> <small>no damage</small></div>` : x.none ? `<div class="lc-opt"><b>${esc(x.name)}</b> <small>no effect</small></div>` : `<div class="lc-opt"><b>${esc(x.name)}</b> <small>${x.lo}–${x.hi}% of its HP · ${x.safe ? 'can’t knock it out' : `knocks it out ${fmtPct(x.pKO)}`}</small></div>`).join('')}</section>`;
+    if (GL.enemy.length) h += `<section class="lc-sec"><h4>${B.kind === 'wild' ? 'The wild Pokémon' : 'Their team'}</h4>${GL.enemy.map(g => `<div class="lc-row">${icon(g.s)}<span class="lc-nm">${esc(spName(g.s))} <small>Lv ${g.lv}${g.it ? ' · ' + esc(E.itemName(g.it) || '') : ''}${g.ab ? ' · ' + esc(g.ab) : ''}</small><small class="lc-mv">${g.mv.map(id => esc(mvName(id))).join(' · ')}</small></span>${hpBar(hpPctOf(g.hp, g.maxHp))}</div>`).join('')}</section>`;
+    if (B.lines.length) h += `<section class="lc-sec"><h4>Battle log</h4><ol class="lc-lines">${B.lines.slice(-12).map(l => `<li>${esc(l)}</li>`).join('')}</ol></section>`;
+    if (B.checks.length) { const ok = B.checks.filter(c => c.ok).length; h += `<p class="small muted">Their AI did what the Coach expected ${ok} of ${B.checks.length} time${B.checks.length === 1 ? '' : 's'}.</p>`; }
+    return h;
+  }
+  async function onCoachClick(e) {
+    const b = e.target.closest('[data-pc]'); if (!b || b.tagName === 'INPUT') return;
+    const what = b.dataset.pc;
+    if (what === 'sheet') { GL.sheet = !GL.sheet; paintSoon(true); return; }
+    if (what === 'undo') { await undoNote(b.dataset.id); renderStatus(); return; }
+    if (what === 'plan') {
+      if (S.planning) return;
+      S.planBoss = +b.dataset.bi;
+      runPlan(planKey()).then(() => paintSoon(true));
+      paintSoon(true);
+      return;
+    }
+    if (what === 'ask') {
+      const v = b.dataset.v, ask = GL.ask; GL.ask = null;
+      if (ask && ask.kind === 'match') {
+        if (v === 'follow') { GL.decided = 'follow'; syncTeam(); syncBadges(); }
+        else if (v === 'newrun') { GL.decided = null; startNewRun(); }
+        else { GL.decided = 'no'; for (const g of GL.party) if (g) GL.noFollow.add(g.pid); }
+      } else if (ask && ask.kind === 'lost' && v === 'endrun') startNewRun();
+      else if (ask && ask.kind === 'mode' && v === 'mode') { S.run.mode = ask.to; store.saveRun(); render(); addNote(`The Coach is on ${ask.to === 'normal' ? 'Normal + Minimal Grinding' : 'Hardcore'} now, like your game.`, null); }
+      paintSoon(true);
+    }
+  }
+  function onCoachChange(e) {
+    const t = e.target.closest('[data-pc="follow"]'); if (!t) return;
+    setFollowPref(t.checked);
+    if (t.checked) { if (GL.decided === 'no') { GL.decided = null; GL.noFollow.clear(); } syncTeam(); syncBadges(); }
+    paintSoon(true);
   }
   const SCREENS = { run: 'Your run', play: 'Play', team: 'Pokémon', areas: 'All areas', side: 'Side quests & services', fight: 'Plan any fight', check: 'Quick check', runs: 'Past runs & starters' };
   function go(screen) {
@@ -5313,6 +6067,7 @@
     STR = window.createStrategy ? window.createStrategy(E, SIM) : null;
     RP = window.createReplay ? window.createReplay(E, SIM) : null;
     SR = window.createSaveReader ? window.createSaveReader(D) : null;
+    LIVE = window.createLive ? window.createLive(D, SR) : null;
     FLOW = window.createFlow(D);
     addRouteTrainers();
     loadTiers();

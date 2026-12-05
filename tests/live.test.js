@@ -1,0 +1,225 @@
+// The live game reader (app/live.js): what the Play screen's game thread reads from the game's memory, decoded into the
+// Coach's terms. Every byte here is made up in the test (text, Pokemon records, battlers, a status block), so no game
+// file is needed; the layouts are the ones the reader documents.
+const { D, SR, test, assert, sid, mid } = require('./lib');
+const LIVE = require('../app/live.js')(D, SR);
+
+// ---------------- helpers ----------------
+const w16 = (b, o, v) => { b[o] = v & 255; b[o + 1] = v >> 8 & 255; };
+const w32 = (b, o, v) => { w16(b, o, v & 0xFFFF); w16(b, o + 2, v >>> 16); };
+/** A string in the game's own text encoding, ended with 0xFF. Only what the tests use: letters, digits, space, ! ? . ’ */
+function enc(s) {
+  const out = [];
+  for (const c of s) {
+    const k = c.charCodeAt(0);
+    if (c >= 'A' && c <= 'Z') out.push(0xBB + k - 65);
+    else if (c >= 'a' && c <= 'z') out.push(0xD5 + k - 97);
+    else if (c >= '0' && c <= '9') out.push(0xA1 + k - 48);
+    else if (c === ' ') out.push(0x00);
+    else if (c === '\n') out.push(0xFE);
+    else out.push({ '!': 0xAB, '?': 0xAC, '.': 0xAD, '’': 0xB4, '-': 0xAE }[c]);
+  }
+  out.push(0xFF);
+  return out;
+}
+const ORDERS = ['GAEM', 'GAME', 'GEAM', 'GEMA', 'GMAE', 'GMEA', 'AGEM', 'AGME', 'AEGM', 'AEMG', 'AMGE', 'AMEG', 'EGAM', 'EGMA', 'EAGM', 'EAMG', 'EMGA', 'EMAG', 'MGAE', 'MGEA', 'MAGE', 'MAEG', 'MEGA', 'MEAG'];
+/** Writes one Pokemon record at o: the 80 bytes every Pokemon has (as Radical Red writes them, or encrypted the vanilla
+ *  way), plus the party part (status, level, HP, stats) when party is given. Returns the checksum it stored. */
+function putMon(b, o, m, party) {
+  w32(b, o, m.pid); w32(b, o + 4, m.otid);
+  if (m.nick) enc(m.nick).slice(0, 10).forEach((x, i) => { b[o + 8 + i] = x; });
+  const sub = new Uint8Array(48), order = m.encrypted ? ORDERS[m.pid % 24] : 'GAEM', at = k => 12 * order.indexOf(k);
+  w16(sub, at('G'), m.s); w16(sub, at('G') + 2, m.item || 0); w32(sub, at('G') + 4, m.exp || 1000);
+  m.mv.forEach((id, k) => w16(sub, at('A') + 2 * k, id));
+  const [hp, atk, def, spa, spd, spe] = m.iv || [31, 31, 31, 31, 31, 31];
+  w32(sub, at('M') + 4, (hp | atk << 5 | def << 10 | spe << 15 | spa << 20 | spd << 25) >>> 0);
+  const [ehp, eatk, edef, espa, espd, espe] = m.ev || [0, 0, 0, 0, 0, 0];
+  [ehp, eatk, edef, espe, espa, espd].forEach((v, i) => { sub[at('E') + i] = v; });
+  let sum = 0;
+  for (let i = 0; i < 48; i += 2) sum += sub[i] | sub[i + 1] << 8;
+  w16(b, o + 28, m.badSum ? (sum + 1) & 0xFFFF : sum & 0xFFFF);
+  const key = m.encrypted ? (m.pid ^ m.otid) >>> 0 : 0;
+  for (let i = 0; i < 48; i += 4) w32(b, o + 32 + i, ((sub[i] | sub[i + 1] << 8 | sub[i + 2] << 16 | sub[i + 3] << 24) ^ key) >>> 0);
+  if (party) {
+    w32(b, o + 80, party.status || 0);
+    b[o + 84] = party.lv; w16(b, o + 86, party.hp); w16(b, o + 88, party.maxHp);
+    const st = party.stats || {};
+    ['atk', 'def', 'spe', 'spa', 'spd'].forEach((k, i) => w16(b, o + 90 + 2 * i, st[k] || 0));
+  }
+  return sum & 0xFFFF;
+}
+
+// ---------------- text ----------------
+test('live: game text decodes, with line breaks as spaces and control codes dropped', () => {
+  const b = new Uint8Array([
+    ...enc('What will\nAaaa do?').slice(0, -1),   // no end byte yet
+    0xFF, 0xBB, 0xBB,                             // anything after the end byte is not read
+  ]);
+  assert(LIVE.text(b) === 'What will Aaaa do?', 'prompt text: ' + LIVE.text(b));
+  // a colour change (0xFC 0x01 + 1 byte) and a text-speed pause (0xFC 0x08 + 1 byte) inside the text, and a placeholder (0xFD + 1)
+  const c = new Uint8Array([0xFC, 0x01, 0x02, ...enc('The').slice(0, -1), 0x00, 0xFC, 0x08, 0x10, 0xFD, 0x02, ...enc(' used Tackle!')]);
+  assert(LIVE.text(c) === 'The used Tackle!', 'control codes: ' + LIVE.text(c));
+  // start and max: read a window of the buffer only
+  const d = new Uint8Array([0xBB, 0xBC, 0xBD, 0xBE, 0xFF]);
+  assert(LIVE.text(d, 1, 2) === 'BC', 'window: ' + LIVE.text(d, 1, 2));
+  assert(LIVE.text(new Uint8Array([0xFF])) === '', 'empty');
+});
+
+test('live: battle lines: the move prompt, battle messages, and what the battle screen also draws (ignored)', () => {
+  const p = LIVE.battleLine('What will Gator do?');
+  assert(p && p.kind === 'prompt' && p.who === 'Gator', 'prompt');
+  const m = LIVE.battleLine('The opposing Corphish used Harden!');
+  assert(m && m.kind === 'msg' && m.text === 'The opposing Corphish used Harden!', 'message');
+  assert(LIVE.battleLine('It’s super effective!').kind === 'msg', 'message with an apostrophe');
+  assert(LIVE.battleLine('Scratch') === null, 'a move name in the fight menu');
+  assert(LIVE.battleLine('PP 35/35') === null, 'PP');
+  assert(LIVE.battleLine('TYPE/NORMAL') === null, 'type box');
+  assert(LIVE.battleLine('Scratcill Aaaa do?') === null, 'a move name written over the prompt');
+  assert(LIVE.battleLine('Corphish Lv7') === null, 'a name in the HP box (no end mark)');
+  assert(LIVE.battleLine('') === null && LIVE.battleLine(null) === null, 'nothing');
+});
+
+// ---------------- status, weather, terrain, badges ----------------
+test('live: status word: sleep turns, poison, burn, frostbite, paralysis, toxic count', () => {
+  assert(LIVE.status1(0).status === '', 'healthy');
+  const s = LIVE.status1(3); assert(s.status === 'slp' && s.sleep === 3, 'sleep 3');
+  assert(LIVE.status1(0x8).status === 'psn', 'poison');
+  assert(LIVE.status1(0x10).status === 'brn', 'burn');
+  assert(LIVE.status1(0x20).status === 'frz', 'frostbite');
+  assert(LIVE.status1(0x40).status === 'par', 'paralysis');
+  const t = LIVE.status1(0x80 | 2 << 8); assert(t.status === 'tox' && t.toxic === 2, 'toxic, second turn');
+  assert(LIVE.status1((0x80000000 | 0x40) >>> 0).status === 'par', 'high bits do not matter');
+});
+
+test('live: weather (temporary and for good), terrain and badges', () => {
+  for (const [w, want] of [[0, null], [0x1, 'Rain'], [0x2, 'Rain'], [0x4, 'Rain'], [0x8, 'Sand'], [0x10, 'Sand'], [0x20, 'Sun'], [0x40, 'Sun'], [0x80, 'Snow'], [0x100, 'Snow']]) {
+    assert(LIVE.weather(w) === want, `weather 0x${w.toString(16)}: ${LIVE.weather(w)}`);
+  }
+  // the Coach treats 0x154 as weather for good (rain 0x4, sand 0x10, sun 0x40, hail 0x100): set by the map, not a move
+  assert([0x4, 0x10, 0x40, 0x100].every(w => w & 0x154) && [0x1, 0x2, 0x8, 0x20, 0x80].every(w => !(w & 0x154)), 'for-good mask');
+  assert(LIVE.terrain(0) === null && LIVE.terrain(1) === 'Electric' && LIVE.terrain(2) === 'Grassy' && LIVE.terrain(3) === 'Misty' && LIVE.terrain(4) === 'Psychic', 'terrain');
+  assert(LIVE.terrain(0x101) === 'Electric', 'terrain reads the low byte');
+  assert(LIVE.badges(0).length === 0 && LIVE.badges(0b101).join() === '0,2' && LIVE.badges(0xFF).join() === '0,1,2,3,4,5,6,7', 'badges');
+});
+
+// ---------------- where you are, what the game is doing ----------------
+test('live: map to Coach area; what the game is doing', () => {
+  assert(LIVE.areaAt(3, 19) === 'Route 1', 'Route 1: ' + LIVE.areaAt(3, 19));
+  assert(LIVE.areaAt(1, 0) === 'Viridian Forest' && LIVE.areaAt(1, 127) === 'Viridian Forest', 'both parts of Viridian Forest');
+  assert(LIVE.areaAt(255, 255) === null, 'a map the Coach has no area for');
+  // every map part of every area leads back to an area (the first area that lists it)
+  for (const a of D.areas) for (const p of a.parts || []) assert(LIVE.areaAt(p.g, p.m), `part ${p.g}.${p.m} of ${a.n}`);
+  const { CB2 } = LIVE;
+  assert(LIVE.phase(null) === 'other', 'nothing yet');
+  assert(LIVE.phase({ cb2: CB2.TITLE }) === 'title' && LIVE.phase({ cb2: CB2.MAIN_MENU }) === 'title', 'title and Continue menu');
+  assert(LIVE.phase({ cb2: CB2.BATTLE }) === 'battle' && LIVE.phase({ cb2: CB2.OVERWORLD, ib: 1 }) === 'battle', 'battle');
+  assert(LIVE.phase({ cb2: CB2.OVERWORLD, sb1Ok: true }) === 'overworld', 'overworld');
+  assert(LIVE.phase({ cb2: CB2.OVERWORLD, sb1Ok: false }) === 'other', 'save block not readable yet');
+});
+
+test('live: a status block decodes into area, battle kind, outcome, weather, terrain, badges and screens', () => {
+  const { CB2, FLAG } = LIVE;
+  const st = LIVE.decodeStatus({ cb2: CB2.BATTLE, ib: 1, sb1Ok: true, g: 3, n: 19, flags: FLAG.TRAINER | FLAG.DOUBLE, outcome: 1, wx: 0x40 | 0x20, terrain: 2, badges: 0b11, sides: [0x1, 0x2] });
+  assert(st.phase === 'battle' && st.area === 'Route 1', 'phase and area');
+  assert(st.trainer && st.double, 'trainer double battle');
+  assert(st.result === 'won', 'outcome');
+  assert(st.wxRaw === 0x60 && st.wx === 'Sun' && (st.wxRaw & 0x154) === 0x40, 'weather, raw bits kept for the for-good check');
+  assert(st.terrainName === 'Grassy', 'terrain');
+  assert(st.badgeList.join() === '0,1', 'badges');
+  assert(st.screens[0].reflect && !st.screens[0].light && !st.screens[1].reflect && st.screens[1].light, 'Reflect yours, Light Screen theirs');
+  const wild = LIVE.decodeStatus({ cb2: CB2.BATTLE, sb1Ok: true, g: 1, n: 0, flags: 0, outcome: 7 });
+  assert(!wild.trainer && !wild.double && wild.result === 'caught' && wild.area === 'Viridian Forest' && wild.wx === null && wild.wxRaw === 0, 'wild catch');
+  const title = LIVE.decodeStatus({ cb2: CB2.TITLE, g: 3, n: 19 });
+  assert(title.phase === 'title' && title.area === null && title.result === null, 'no area on the title screen');
+  for (const [k, v] of Object.entries(LIVE.OUTCOME)) assert(LIVE.decodeStatus({ outcome: +k }).result === v, 'outcome ' + k);
+});
+
+// ---------------- Pokemon: party, enemy party, PC ----------------
+test('live: party Pokemon with HP, status and the stats the game computed; both record layouts', () => {
+  const b = new Uint8Array(LIVE.PARTY_SIZE * 6);
+  putMon(b, 0, { pid: 0x12345679, otid: 0xABCDEF01, s: sid('Totodile'), mv: [mid('Scratch'), mid('Leer')], iv: [0, 17, 28, 21, 8, 30], ev: [4, 0, 0, 0, 0, 252], nick: 'Gator' },
+    { lv: 6, hp: 16, maxHp: 22, status: 0x40, stats: { atk: 13, def: 13, spe: 11, spa: 10, spd: 10 } });
+  putMon(b, LIVE.PARTY_SIZE, { pid: 0x0BADBEE4, otid: 1, s: sid('Pidgey'), mv: [mid('Tackle')], encrypted: true }, { lv: 5, hp: 0, maxHp: 19, status: 3 });
+  const p = LIVE.party(b, 3);
+  assert(p.length === 3, 'one entry per counted slot');
+  const [a, c] = p;
+  assert(a && a.s === sid('Totodile') && a.lv === 6 && a.hp === 16 && a.maxHp === 22, 'first: species, level, HP');
+  assert(a.status === 'par' && a.stats.atk === 13 && a.stats.spe === 11 && a.stats.hp === 22, 'status and stats');
+  assert(a.iv.join() === '0,17,28,21,8,30' && a.ev.join() === '4,0,0,0,0,252', 'IVs and EVs in hp atk def spa spd spe order');
+  assert(a.nick === 'Gator' && a.pid === 0x12345679 && a.otid === 0xABCDEF01, 'nickname, personality, trainer id');
+  assert(c && c.s === sid('Pidgey') && c.hp === 0 && c.status === 'slp' && c.sleep === 3, 'second (encrypted): fainted, asleep');
+  assert(p[2] === null, 'empty slot');
+  assert(LIVE.party(b, 0).length === 0 && LIVE.party(b, 9).length === 6, 'count is clamped to 0..6');
+});
+
+test('live: the enemy party ends at its first empty slot (wild battles leave the count at 0)', () => {
+  const b = new Uint8Array(LIVE.PARTY_SIZE * 6);
+  putMon(b, 0, { pid: 77, otid: 5, s: sid('Corphish'), mv: [mid('Bubble'), mid('Harden')] }, { lv: 7, hp: 23, maxHp: 23 });
+  putMon(b, LIVE.PARTY_SIZE, { pid: 78, otid: 5, s: sid('Treecko'), mv: [mid('Pound')] }, { lv: 8, hp: 24, maxHp: 24 });
+  putMon(b, LIVE.PARTY_SIZE * 3, { pid: 79, otid: 5, s: sid('Pidgey'), mv: [mid('Tackle')] }, { lv: 3, hp: 1, maxHp: 1 });   // after a gap
+  const e = LIVE.enemyParty(b);
+  assert(e.length === 2 && e[0].s === sid('Corphish') && e[1].s === sid('Treecko') && e[1].lv === 8, 'two, in order');
+  assert(LIVE.enemyParty(new Uint8Array(10)).length === 0, 'short buffer');
+});
+
+test('live: PC boxes read only records that add up to their checksum, with box and slot', () => {
+  const b = new Uint8Array(4 + 14 * 30 * 80);
+  const at = (box, slot) => 4 + ((box - 1) * 30 + slot) * 80;
+  putMon(b, at(1, 0), { pid: 7, otid: 9, s: sid('Geodude'), mv: [mid('Tackle')] });
+  putMon(b, at(1, 5), { pid: 0x2468ACE1, otid: 0x13579BDF, s: sid('Oddish'), mv: [mid('Absorb')], encrypted: true });
+  putMon(b, at(3, 29), { pid: 11, otid: 9, s: sid('Zubat'), mv: [mid('Leech Life')] });
+  putMon(b, at(2, 0), { pid: 12, otid: 9, s: sid('Rattata'), mv: [mid('Tackle')], badSum: true });   // not a Pokemon
+  const bx = LIVE.boxes(b);
+  assert(bx.length === 3, 'three good records: ' + bx.length);
+  const by = s => bx.find(m => m.s === sid(s));
+  assert(by('Geodude').boxNo === 1 && by('Geodude').slot === 0, 'box 1 slot 0');
+  assert(by('Oddish').boxNo === 1 && by('Oddish').slot === 5, 'encrypted record');
+  assert(by('Zubat').boxNo === 3 && by('Zubat').slot === 29, 'last slot of box 3');
+  assert(!by('Rattata'), 'bad checksum is skipped');
+  const one = new Uint8Array(80);
+  putMon(one, 0, { pid: 1, otid: 2, s: sid('Pidgey'), mv: [mid('Tackle')] });
+  assert(LIVE.checksumOk(one, 0), 'checksum as written');
+  assert(!LIVE.checksumOk(new Uint8Array(80), 0), 'an empty slot is never a Pokemon');
+});
+
+// ---------------- battlers ----------------
+test('live: a battler: species, HP, level, stats, stat stages, moves and PP, item, status, confusion', () => {
+  const S = LIVE.MON_SIZE, b = new Uint8Array(S * 2), o = S;   // battler 1 (the foe's first slot)
+  w16(b, o, sid('Corphish'));
+  [20, 25, 15, 18, 16].forEach((v, i) => w16(b, o + 2 + 2 * i, v));   // atk def spe spa spd
+  [mid('Bubble'), mid('Harden'), 0, 0].forEach((v, i) => w16(b, o + 0x0C + 2 * i, v));
+  [6, 6, 8, 6, 6, 6, 5, 6].forEach((v, i) => { b[o + 0x18 + i] = v; });   // hp atk def+2 spe spa spd acc-1 eva
+  b[o + 0x20] = 4; b[o + 0x21] = 11; b[o + 0x22] = 11;
+  b[o + 0x24] = 30; b[o + 0x25] = 29;
+  w16(b, o + 0x28, 17); b[o + 0x2A] = 7; w16(b, o + 0x2C, 23); w16(b, o + 0x2E, 0);
+  w32(b, o + 0x48, 0xCAFEBABE); w32(b, o + 0x4C, 0x40); w32(b, o + 0x50, 0x2);
+  const x = LIVE.battler(b, 1);
+  assert(x.s === sid('Corphish') && x.hp === 17 && x.maxHp === 23 && x.lv === 7 && x.item === null, 'basics');
+  assert(x.stats.atk === 20 && x.stats.def === 25 && x.stats.spe === 15 && x.stats.spa === 18 && x.stats.spd === 16, 'stats');
+  assert(x.boosts.atk === 0 && x.boosts.def === 2 && x.boosts.acc === -1 && x.boosts.eva === 0, 'stat stages, 0 neutral');
+  assert(x.mv.join() === [mid('Bubble'), mid('Harden')].join() && x.pp.join() === '30,29', 'moves and PP');
+  assert(x.status === 'par' && x.confused && x.pid === 0xCAFEBABE && x.types.join() === '11,11', 'status, confusion, personality, types');
+  assert(LIVE.battler(b, 0).s === 0 && !LIVE.battler(b, 0).confused, 'an empty battler slot reads as species 0');
+  assert(LIVE.battler(b, 2) === null, 'past the end');
+});
+
+// ---------------- which fight ----------------
+test('live: the trainer number names the Coach fight; the team sent confirms it (bosses first, then route trainers)', () => {
+  // the app adds the route trainers after the bosses at start-up (route: true); do the same on a copy
+  const bosses = D.bosses.map(b => Object.assign({}, b));
+  for (const [tid, t] of Object.entries(D.trainers)) bosses.push({ i: bosses.length, id: +tid, n: t.n, cls: t.cls, party: t.party, route: true });
+  const L = require('../app/live.js')(Object.assign({}, D, { bosses }), SR);
+  const brock = bosses.find(b => b.n === 'Brock' && !b.route);
+  const hard = L.trainerFor(brock.id, brock.party.map(m => ({ s: m.s })));
+  assert(hard && hard.bi === brock.i && hard.match === brock.party.length && hard.of === brock.party.length, 'Brock, Hardcore team');
+  const normal = L.trainerFor(brock.id, brock.np.map(m => ({ s: m.s })));
+  assert(normal && normal.bi === brock.i && normal.match === brock.np.length, 'Brock, Normal team');
+  const lass = bosses.find(b => b.route && b.party.length >= 2);
+  const r = L.trainerFor(lass.id, lass.party.map(m => ({ s: m.s })));
+  assert(r && r.bi === lass.i && r.b.route && r.match === lass.party.length, 'a route trainer');
+  assert(L.trainerFor(0, []) === null && L.trainerFor(65000, []) === null, 'no trainer, or one the Coach does not have');
+  // a leader also listed among its town's route trainers: the boss wins, whatever the order in the list
+  const twin = { i: bosses.length, id: brock.id, n: 'Brock', cls: 'Leader', party: brock.party, route: true };
+  const L2 = require('../app/live.js')(Object.assign({}, D, { bosses: [twin, ...bosses] }), SR);
+  assert(L2.trainerFor(brock.id, brock.party.map(m => ({ s: m.s }))).bi === brock.i, 'boss before its route copy');
+});

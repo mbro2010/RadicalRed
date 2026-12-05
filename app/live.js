@@ -218,6 +218,7 @@
     out.trainer = !!(st.flags & FLAG.TRAINER);
     out.double = !!(st.flags & FLAG.DOUBLE);
     out.result = OUTCOME[st.outcome] || null;
+    out.wxRaw = st.wx || 0;
     out.wx = weather(st.wx || 0);
     out.terrainName = terrain(st.terrain || 0);
     out.badgeList = badges(st.badges || 0);
