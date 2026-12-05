@@ -13,7 +13,8 @@
  * Nature is the personality value mod 25; the ability is the hidden one if bit 31 is set, otherwise slot 1 or 2
  * by the personality's lowest bit. Box Pokemon store experience, not level, so their level comes from the
  * species' growth rate. The bag is read from FireRed's pocket layout and only used if it reads as real items.
- * This is a beta: check the preview before importing. */
+ * This is a beta: check the preview before importing.
+ * readMon also decodes the live party in the game's RAM (gPlayerParty, the same 100-byte layout) for the Play screen. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory;
   else root.createSaveReader = factory;
@@ -142,5 +143,5 @@
     return { counter: sl.counter, party, boxes, badges, bag, notes };
   }
 
-  return { read, levelFromExp, expFor };
+  return { read, readMon, levelFromExp, expFor };
 });
