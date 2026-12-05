@@ -1,7 +1,8 @@
 /* The Play screen's game thread. Runs the Game Boy Advance core (core.js + mgba.wasm) at the console's own pace,
  * 59.7275 frames a second, or faster while fast-forward is on; draws each shown frame on the page's canvas (handed over
  * as an OffscreenCanvas, or sent back as pixels where a browser can't hand one over); sends the sound straight to the
- * page's audio worklet; and tells the page when the game has finished writing its save. The page never sees the ROM
+ * page's audio worklet; tells the page when the game has finished writing its save; and, for the live Coach, sends what
+ * changed in the game's memory (where you are, your team, the battle). The page never sees the ROM
  * again after handing it over, and nothing here goes over the network except fetching mgba.wasm. */
 'use strict';
 self.importScripts('core.js');
@@ -15,6 +16,8 @@ let keys = 0, running = false, speed = 1, maxSpeed = false, saving = false;
 let due = 0, loopId = 0;
 let framesThisSecond = 0, secondStart = 0, slowTicks = 0, emuMs = 0;
 let audioChunks = [], audioLen = 0;
+
+let live = null;   // { n, sent } while the page follows the game (the live Coach)
 
 const post = (m, t) => self.postMessage(m, t || []);
 const fail = (where, e) => post({ type: 'error', where, message: (e && e.message) || String(e) });
@@ -69,6 +72,7 @@ function runOne() {
   const s = core.audio();
   if (s.length && audioOn && speed === 1 && !maxSpeed && !saving) { audioChunks.push(s.slice()); audioLen += s.length; }
   if (core.savesSettled()) { const save = core.save(); post({ type: 'saved', save: save.buffer, frame: core.frameCount() }, [save.buffer]); }
+  if (live) liveSample(false);
   framesThisSecond++;
   emuMs += performance.now() - t;
 }
@@ -95,6 +99,51 @@ function tick(now) {
     post({ type: 'stats', fps: framesThisSecond * 1000 / (now - secondStart), msPerFrame: framesThisSecond ? emuMs / framesThisSecond : 0, slow: slowTicks, speed: maxSpeed ? 'max' : speed, saving });
     framesThisSecond = 0; slowTicks = 0; emuMs = 0; secondStart = now;
   }
+}
+
+// ---------------- the live Coach: what the game shows, read from its memory ----------------
+// The Coach follows the game from a few reads of Radical Red's memory after each frame (addresses: app/live.js): what
+// the game is doing, where you are, your party and PC boxes, the battle (both sides, the field, how it ended) and the
+// battle's text as it appears. Only what changed goes to the page; the page decodes it.
+const LA = {
+  SB1_PTR: 0x03005008, STORAGE_PTR: 0x03005010, CB2: 0x030030F4, MAIN_STATE: 0x03003529, FLAGS: 0x02022B4C, PARTY_N: 0x02024029,
+  PARTY: 0x02024284, ENEMY: 0x0202402C, MONS: 0x02023BE4, BATTLERS_N: 0x02023BCC, PARTY_IDX: 0x02023BCE, OUTCOME: 0x02023E8A,
+  OPP: 0x020386AE, WEATHER: 0x02023F1C, TERRAIN: 0x0203E028, SIDES: 0x02023DDE, TEXT: 0x0202298C,
+};
+const BOX_BYTES = 4 + 14 * 30 * 80;
+function fnv(b) { let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); return h >>> 0; }
+function rd(a, n) { return core.read(a, n); }
+function rd32(a) { const b = rd(a, 4); return (b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0; }
+function rd16(a) { const b = rd(a, 2); return b[0] | b[1] << 8; }
+/** One look at the game after a frame. The battle text every frame while a battle is on (each message is there for a
+ *  moment); the rest every 8 frames; the PC every 4 seconds or so. force: send everything now. */
+function liveSample(force) {
+  const L = live;
+  if (force) L.sent = {};
+  L.n++;
+  const cb2 = rd32(LA.CB2), ib = (rd(LA.MAIN_STATE, 1)[0] >> 1) & 1, battle = cb2 === 0x08011101 || ib === 1;
+  const out = {}, keep = [];
+  const changed = (k, bytes) => { const h = fnv(bytes); if (h === L.sent[k]) return false; L.sent[k] = h; out[k] = bytes.buffer; keep.push(bytes.buffer); return true; };
+  if (battle || force) changed('text', rd(LA.TEXT, 200));
+  if (force || L.n % 8 === 0) {
+    const sb1 = rd32(LA.SB1_PTR), sb1Ok = sb1 >= 0x02000000 && sb1 + 0x1000 < 0x02040000;
+    const loc = sb1Ok ? rd(sb1 + 4, 2) : null, idx = rd(LA.PARTY_IDX, 8);
+    const st = {
+      cb2, ib, flags: rd32(LA.FLAGS), sb1Ok, g: loc ? loc[0] << 24 >> 24 : -1, n: loc ? loc[1] << 24 >> 24 : -1,
+      partyN: rd(LA.PARTY_N, 1)[0], outcome: rd(LA.OUTCOME, 1)[0], opp: rd16(LA.OPP), nb: rd(LA.BATTLERS_N, 1)[0],
+      idx: [0, 2, 4, 6].map(o => idx[o] | idx[o + 1] << 8), wx: rd16(LA.WEATHER), terrain: rd(LA.TERRAIN, 1)[0],
+      sides: [rd16(LA.SIDES), rd16(LA.SIDES + 2)], badges: sb1Ok ? rd(sb1 + 0xEE0 + 0x104, 1)[0] : 0,
+    };
+    const key = JSON.stringify(st);
+    if (key !== L.sent.st) { L.sent.st = key; out.st = st; }
+    changed('party', rd(LA.PARTY, 600));
+    if (battle || force) { changed('enemy', rd(LA.ENEMY, 600)); changed('mons', rd(LA.MONS, 4 * 0x58)); }
+  }
+  if (force || L.n % 240 === 0) {
+    const sp = rd32(LA.STORAGE_PTR);
+    if (sp >= 0x02000000 && sp + BOX_BYTES <= 0x02040000) changed('box', rd(sp, BOX_BYTES));
+  }
+  if (Object.keys(out).length) post(Object.assign({ type: 'live', frame: core.frameCount(), battle }, out), keep);
 }
 
 /** The loop: the display's own rhythm where workers have one (requestAnimationFrame), else a short timer. */
@@ -138,6 +187,7 @@ self.onmessage = async ev => {
         if (m.state) { try { core.loadState(new Uint8Array(m.state)); resumed = true; } catch (e) { post({ type: 'note', message: 'The resume point did not fit this game, so it starts from the save.' }); } }
         present();
         post({ type: 'loaded', info: core.info(), resumed });
+        if (live) liveSample(true);
         break;
       }
       case 'keys': keys = m.keys | 0; break;
@@ -148,6 +198,7 @@ self.onmessage = async ev => {
         due = performance.now();
         break;
       case 'sound': audioOn = !!m.on; break;
+      case 'live': live = m.on ? { n: 0, sent: {} } : null; if (live && core) liveSample(true); break;
       case 'snapshot': {
         // the whole machine plus the save as it is now: resuming from both continues exactly here
         if (!core) { post({ type: 'snapshot', id: m.id, state: null }); break; }
@@ -162,7 +213,7 @@ self.onmessage = async ev => {
         post({ type: 'save', id: m.id, save: save.buffer }, [save.buffer]);
         break;
       }
-      case 'reset': if (core) { core.reset(); present(); } break;
+      case 'reset': if (core) { core.reset(); present(); if (live) liveSample(true); } break;
       case 'unload': setRunning(false); if (core) { core.x.emu_unload(); core = null; } break;
       default: break;
     }

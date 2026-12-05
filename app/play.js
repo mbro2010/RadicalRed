@@ -263,6 +263,7 @@
         case 'saved': onSaved(new Uint8Array(m.save)); break;
         case 'snapshot': case 'save': if (pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } break;
         case 'note': note(m.message); break;
+        case 'live': if (env.onLive) { try { env.onLive(m); } catch (e) { /* the Coach's trouble never stops the game */ } } break;
         case 'error':
           if (m.where === 'init') failed(new Error(m.message));
           else if (m.where === 'load') { loading = false; if (pending.has('load')) { pending.get('load')({ error: m.message }); pending.delete('load'); } }
@@ -357,6 +358,8 @@
         playing = true; view = 'game'; loading = false;
         sentKeys = -1; sendKeys(); sendSpeed();
         worker.postMessage({ type: 'sound', on: settings.sound });
+        // the live Coach: a fresh look at this game, then what changes as you play
+        if (env.onLive) { try { env.onLive({ type: 'live-reset' }); } catch (e) { /* see above */ } worker.postMessage({ type: 'live', on: true }); }
         draw();
         if (res.resumed) toast('Carrying on where you left off');
         else if (from.label) toast(from.label);
@@ -372,6 +375,7 @@
       if (playing) { setRunning(false); await snapshot(); }
       playing = false; view = 'setup'; panel = null;
       if (worker) worker.postMessage({ type: 'unload' });
+      if (env.onLive) { try { env.onLive({ type: 'live-stop' }); } catch (e) { /* see above */ } }
       draw();
     }
 
@@ -595,6 +599,7 @@
               <div class="play-paused" hidden><button class="btn primary" data-p="resume">Tap to carry on</button></div>
               <div class="play-toast" hidden></div>
             </div>
+            <div class="play-coach" aria-label="Your Coach"></div>
             <div class="pad-half right">
               <div class="pad-sh" data-k="R">R</div>
               <div class="pad-abs"><div class="pad-ab b" data-k="B">B</div><div class="pad-ab a" data-k="A">A</div></div>
@@ -823,6 +828,10 @@
       get playing() { return playing; },
       /** For checks: the core's last speed report. */
       get stats() { return stats; },
+      /** Where the live Coach draws, under the game screen (null before the screen is built). */
+      get coachEl() { if (!built) build(); return host.querySelector('.play-coach'); },
+      /** Whether the game screen is up (a game running or paused here). */
+      get inGame() { return view === 'game'; },
     };
   }
 
