@@ -839,6 +839,12 @@ body.playing footer, body.playing #status { display: none; }
 .lc-log { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
 .lc-log li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lc-check { display: flex; align-items: flex-start; gap: 8px; }
+.lc-prep { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.lc-prep li { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.lc-prep li > span:last-child { flex: 1; min-width: 0; }
+.lc-prep li.ok > span:last-child { color: var(--muted); }
+.lc-prep li.info > span:last-child { color: var(--muted); }
+.lc-sheet .moves { min-width: 0; }
 @media (pointer: coarse) and (orientation: portrait) { .lc-sheet { max-height: 30vh; } .lc-strip { min-height: 46px; padding: 4px 8px; } }
 .play-panel .card { display: grid; gap: 10px; }
 .play-saves { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }

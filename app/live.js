@@ -21,6 +21,7 @@
     FLAGS: 0x02022B4C, PARTY_N: 0x02024029, PARTY: 0x02024284, ENEMY: 0x0202402C,
     MONS: 0x02023BE4, BATTLERS_N: 0x02023BCC, PARTY_IDX: 0x02023BCE, OUTCOME: 0x02023E8A, OPP: 0x020386AE,
     WEATHER: 0x02023F1C, TERRAIN: 0x0203E028, SIDES: 0x02023DDE, TEXT: 0x0202298C,
+    FIELD_TEXT: 0x02021D18,   // gStringVar4: the overworld's and the party menu's message (talking, Rare Candy, TMs)
   };
   /** What the game is doing (gMain.callback2). */
   const CB2 = { TITLE: 0x08078B9D, MAIN_MENU: 0x0800C2D5, OVERWORLD: 0x080565B5, BATTLE: 0x08011101 };
@@ -75,6 +76,62 @@
     return { kind: 'msg', text: s };
   }
 
+  // ---------------- a new move, and the Nature Change ----------------
+  /** What a line of the game's text says about learning a move, in the battle's wording (a level-up in battle, or the
+   *  evolution scene), the party menu's (Rare Candy, a TM) or the Move Relearner's:
+   *   ask: the game offers `move` to `who`, who knows four already (it asks whether to forget one);
+   *   delete?: the battle's "Delete a move to make room for…?" (who was named in the line before);
+   *   which: it asks which move to forget (the summary screen comes up);
+   *   stop?: whether to give up on the move (you said no);
+   *   skipped, learned (forgot: the move it replaced, when the line says so), forgot: how it ended;
+   *   grew: a level-up (lv).
+   *  null for anything else. Names are as the game writes them (nicknames; move names cut to 12 letters). */
+  function learnLine(s) {
+    if (!s) return null;
+    let m;
+    if ((m = /^(.+?) is trying to learn (.+?)\.(?: But |$)/.exec(s))) return { kind: 'ask', who: m[1], move: m[2] };
+    if ((m = /^(.+?) wants to learn the move (.+?)\. However,/.exec(s))) return { kind: 'ask', who: m[1], move: m[2] };
+    if ((m = /^Delete (?:a|an older) move to make room for (.+)\?$/.exec(s))) return { kind: 'delete?', move: m[1] };
+    if (/^Which move should be forgotten\?$/.test(s)) return { kind: 'which' };
+    if ((m = /^Stop (?:learning|trying to teach) (.+)\?$/.exec(s))) return { kind: 'stop?', move: m[1] };
+    if ((m = /^Give up trying to teach a new move to (.+)\?$/.exec(s))) return { kind: 'stop?', who: m[1] };
+    if ((m = /^(.+?) did not learn (?:the move )?(.+)\.$/.exec(s))) return { kind: 'skipped', who: m[1], move: m[2] };
+    if ((m = /^(.+?) learned the move (.+?) from a TM(?: and forgot the move (.+?))?\.$/.exec(s))) return { kind: 'learned', who: m[1], move: m[2], forgot: m[3] || null, tm: true };
+    if ((m = /^(.+?) forgot (.+?)\. And\W*(.+?) learned (.+?)[.!]$/.exec(s))) return { kind: 'learned', who: m[3], move: m[4], forgot: m[2] };
+    if ((m = /^(?:1, 2, and.*Poof! )?(.+?) forgot (?:how to use )?(.+?)\.(?: And\W*)?$/.exec(s))) return { kind: 'forgot', who: m[1], move: m[2] };
+    if ((m = /^(.+?) learned (.+?)[.!]$/.exec(s))) return { kind: 'learned', who: m[1], move: m[2], forgot: null };
+    if ((m = /^(.+?) (?:grew to|was elevated to) Lv\. ?(\d+)[.!]$/.exec(s))) return { kind: 'grew', who: m[1], lv: +m[2] };
+    return null;
+  }
+  /** Radical Red's free Nature Change (in Pokémon Centers) talking: 'offer', 'pick' (which nature?), 'done'; else null. */
+  function natureLine(s) {
+    if (!s) return null;
+    if (/change a Pok.mon.s nature free of charge/.test(s)) return 'offer';
+    if (/^Which nature would you like\?/.test(s)) return 'pick';
+    if (/the nature has been changed/.test(s)) return 'done';
+    return null;
+  }
+  let SPECIES = null;
+  /** The nature a Pokemon's stats show. The game works its stats out with the nature it uses, and the Nature Change may
+   *  not touch the personality value the nature usually comes from: the personality's nature when the stats fit it, else
+   *  the one they fit (the first neutral one when they show no nature), else the personality's (no stats yet). */
+  function natureOf(m) {
+    if (!SPECIES) SPECIES = new Map((D.species || []).map(x => [x.i, x]));
+    const sp = SPECIES.get(m.s), st = m.stats, nats = D.natures || [];
+    if (!sp || !sp.s || !st || !(m.lv >= 1) || !Array.isArray(m.iv) || !Array.isArray(m.ev)) return m.nat;
+    const K = [['atk', 1], ['def', 2], ['spa', 3], ['spd', 4], ['spe', 5]];
+    const fits = n => {
+      const N = nats[n]; if (!N) return false;
+      return K.every(([k, i]) => {
+        const core = Math.floor((2 * sp.s[i] + m.iv[i] + Math.floor(m.ev[i] / 4)) * m.lv / 100);
+        return Math.floor((core + 5) * (N.u === k ? 110 : N.d === k ? 90 : 100) / 100) === st[k];
+      });
+    };
+    if (fits(m.nat)) return m.nat;
+    for (let n = 0; n < nats.length; n++) if (fits(n)) return n;
+    return m.nat;
+  }
+
   // ---------------- small readers ----------------
   const u16 = (b, o) => b[o] | b[o + 1] << 8;
   const u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
@@ -115,7 +172,7 @@
   }
 
   // ---------------- what the game thread sends ----------------
-  /** The status block: { cb2, ib, flags, g, n, x, y, partyN, outcome, opp, nb, idx, wx, terrain, sides, badges } as
+  /** The status block: { cb2, ib, flags, sb1Ok, g, n, partyN, outcome, opp, nb, idx, wx, terrain, sides, badges } as
    *  plain numbers. What the game is doing: 'title' (the title screen or the Continue menu), 'battle', 'overworld' (or a
    *  menu on top of it), or 'other'. */
   function phase(st) {
@@ -136,6 +193,9 @@
     m.status = st.status; if (st.sleep) m.sleep = st.sleep; if (st.toxic) m.toxic = st.toxic;
     m.stats = { hp: u16(b, o + 88), atk: u16(b, o + 90), def: u16(b, o + 92), spe: u16(b, o + 94), spa: u16(b, o + 96), spd: u16(b, o + 98) };
     m.otid = u32(b, o + 4);
+    // the nature it battles with: what its stats show (a Nature Change may leave the personality's nature behind)
+    m.pidNat = m.nat;
+    m.nat = natureOf(m);
     return m;
   }
   /** Your party: up to `n` Pokemon in party order (eggs and empty slots are null). */
@@ -230,7 +290,7 @@
 
   return {
     ADDR, CB2, FLAG, OUTCOME, MON_SIZE, PARTY_SIZE,
-    text, battleLine, status1, weather, terrain, areaAt, phase, badges, partyMon, party, enemyParty, boxes, checksumOk,
-    battler, trainerFor, decodeStatus, u16, u32, s16,
+    text, battleLine, learnLine, natureLine, natureOf, status1, weather, terrain, areaAt, phase, badges, partyMon, party,
+    enemyParty, boxes, checksumOk, battler, trainerFor, decodeStatus, u16, u32, s16,
   };
 });

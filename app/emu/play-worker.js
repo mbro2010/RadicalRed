@@ -104,19 +104,21 @@ function tick(now) {
 // ---------------- the live Coach: what the game shows, read from its memory ----------------
 // The Coach follows the game from a few reads of Radical Red's memory after each frame (addresses: app/live.js): what
 // the game is doing, where you are, your party and PC boxes, the battle (both sides, the field, how it ended) and the
-// battle's text as it appears. Only what changed goes to the page; the page decodes it.
+// battle's text as it appears, and the overworld's messages. Only what changed goes to the page; the page decodes it.
 const LA = {
   SB1_PTR: 0x03005008, STORAGE_PTR: 0x03005010, CB2: 0x030030F4, MAIN_STATE: 0x03003529, FLAGS: 0x02022B4C, PARTY_N: 0x02024029,
   PARTY: 0x02024284, ENEMY: 0x0202402C, MONS: 0x02023BE4, BATTLERS_N: 0x02023BCC, PARTY_IDX: 0x02023BCE, OUTCOME: 0x02023E8A,
-  OPP: 0x020386AE, WEATHER: 0x02023F1C, TERRAIN: 0x0203E028, SIDES: 0x02023DDE, TEXT: 0x0202298C,
+  OPP: 0x020386AE, WEATHER: 0x02023F1C, TERRAIN: 0x0203E028, SIDES: 0x02023DDE, TEXT: 0x0202298C, FIELD_TEXT: 0x02021D18,
 };
 const BOX_BYTES = 4 + 14 * 30 * 80;
 function fnv(b) { let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); return h >>> 0; }
 function rd(a, n) { return core.read(a, n); }
 function rd32(a) { const b = rd(a, 4); return (b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0; }
 function rd16(a) { const b = rd(a, 2); return b[0] | b[1] << 8; }
-/** One look at the game after a frame. The battle text every frame while a battle is on (each message is there for a
- *  moment); the rest every 8 frames; the PC every 4 seconds or so. force: send everything now. */
+/** One look at the game after a frame. The battle's text every frame (each message is there for a moment; the evolution
+ *  scene after a level-up writes there too), the overworld's and party menu's message every 4 frames (it stays up until
+ *  you press a button: Rare Candy and TM moves, the Nature Change); the rest every 8 frames; the PC every 4 seconds or
+ *  so. force: send everything now. */
 function liveSample(force) {
   const L = live;
   if (force) L.sent = {};
@@ -124,7 +126,8 @@ function liveSample(force) {
   const cb2 = rd32(LA.CB2), ib = (rd(LA.MAIN_STATE, 1)[0] >> 1) & 1, battle = cb2 === 0x08011101 || ib === 1;
   const out = {}, keep = [];
   const changed = (k, bytes) => { const h = fnv(bytes); if (h === L.sent[k]) return false; L.sent[k] = h; out[k] = bytes.buffer; keep.push(bytes.buffer); return true; };
-  if (battle || force) changed('text', rd(LA.TEXT, 200));
+  changed('text', rd(LA.TEXT, 200));
+  if (force || L.n % 4 === 0) changed('ftext', rd(LA.FIELD_TEXT, 256));
   if (force || L.n % 8 === 0) {
     const sb1 = rd32(LA.SB1_PTR), sb1Ok = sb1 >= 0x02000000 && sb1 + 0x1000 < 0x02040000;
     const loc = sb1Ok ? rd(sb1 + 4, 2) : null, idx = rd(LA.PARTY_IDX, 8);

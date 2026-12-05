@@ -7,7 +7,7 @@ const LIVE = require('../app/live.js')(D, SR);
 // ---------------- helpers ----------------
 const w16 = (b, o, v) => { b[o] = v & 255; b[o + 1] = v >> 8 & 255; };
 const w32 = (b, o, v) => { w16(b, o, v & 0xFFFF); w16(b, o + 2, v >>> 16); };
-/** A string in the game's own text encoding, ended with 0xFF. Only what the tests use: letters, digits, space, ! ? . ’ */
+/** A string in the game's own text encoding, ended with 0xFF. Only what the tests use: letters, digits, space, ! ? . ’ - , … é */
 function enc(s) {
   const out = [];
   for (const c of s) {
@@ -17,7 +17,7 @@ function enc(s) {
     else if (c >= '0' && c <= '9') out.push(0xA1 + k - 48);
     else if (c === ' ') out.push(0x00);
     else if (c === '\n') out.push(0xFE);
-    else out.push({ '!': 0xAB, '?': 0xAC, '.': 0xAD, '’': 0xB4, '-': 0xAE }[c]);
+    else out.push({ '!': 0xAB, '?': 0xAC, '.': 0xAD, '’': 0xB4, '-': 0xAE, ',': 0xB8, '…': 0xB0, 'é': 0x1B, '¶': 0xFB }[c]);   // ¶: a new page
   }
   out.push(0xFF);
   return out;
@@ -80,6 +80,67 @@ test('live: battle lines: the move prompt, battle messages, and what the battle 
 });
 
 // ---------------- status, weather, terrain, badges ----------------
+// ---------------- a new move, and the Nature Change ----------------
+test('live: the game offering a move, in the battle, party menu (Rare Candy, TMs) and Move Relearner wordings', () => {
+  // the lines as the game shows them (its own line breaks), names filled in the way the game fills them
+  const L = s => LIVE.learnLine(LIVE.text(new Uint8Array(enc(s))));
+  const eq = (s, want) => { const got = L(s); assert(JSON.stringify(got) === JSON.stringify(want), s.replace(/\n/g, ' ') + ' -> ' + JSON.stringify(got)); };
+  // battle (a level-up, or the evolution scene)
+  eq('Gator grew to\nLv. 8!', { kind: 'grew', who: 'Gator', lv: 8 });
+  eq('Gator is trying to\nlearn Rage.', { kind: 'ask', who: 'Gator', move: 'Rage' });
+  eq('But, Gator can’t learn\nmore than four moves.', null);
+  eq('Delete a move to make\nroom for Rage?', { kind: 'delete?', move: 'Rage' });
+  eq('1, 2, and… … … Poof!', null);
+  eq('Gator forgot\nScratch.', { kind: 'forgot', who: 'Gator', move: 'Scratch' });
+  eq('Gator learned\nRage!', { kind: 'learned', who: 'Gator', move: 'Rage', forgot: null });
+  eq('Stop learning\nRage?', { kind: 'stop?', move: 'Rage' });
+  eq('Gator did not learn\nRage.', { kind: 'skipped', who: 'Gator', move: 'Rage' });
+  // party menu: Rare Candy and TMs
+  eq('Gator was elevated to\nLv. 14.', { kind: 'grew', who: 'Gator', lv: 14 });
+  eq('Gator wants to learn the\nmove Bite.\nHowever, Gator already\nknows four moves.\nShould a move be deleted and\nreplaced with Bite?', { kind: 'ask', who: 'Gator', move: 'Bite' });
+  eq('Which move should be forgotten?', { kind: 'which' });
+  eq('1, 2, and… … … Poof!\nGator forgot how to\nuse Scratch.\nAnd...', { kind: 'forgot', who: 'Gator', move: 'Scratch' });
+  eq('Stop trying to teach\nBite?', { kind: 'stop?', move: 'Bite' });
+  eq('Gator did not learn the\nmove Bite.', { kind: 'skipped', who: 'Gator', move: 'Bite' });
+  eq('Gator learned the move\nBite from a TM.', { kind: 'learned', who: 'Gator', move: 'Bite', forgot: null, tm: true });
+  eq('Gator learned the move\nBite from a TM and forgot\nthe move Scratch.', { kind: 'learned', who: 'Gator', move: 'Bite', forgot: 'Scratch', tm: true });
+  // the Move Relearner
+  eq('Gator is trying to learn\nBite.\nBut Gator can’t learn more\nthan four moves.\nDelete an older move to make\nroom for Bite?', { kind: 'ask', who: 'Gator', move: 'Bite' });
+  eq('Give up trying to teach a new\nmove to Gator?', { kind: 'stop?', who: 'Gator' });
+  eq('Gator forgot Scratch.\nAnd…\nGator\nlearned Bite.', { kind: 'learned', who: 'Gator', move: 'Bite', forgot: 'Scratch' });
+  // the rest of a battle is not about moves to learn
+  for (const s of ['What will Gator do?', 'Gator used Scratch!', 'The wild Smoliv fainted!', 'Gator gained 17 Exp. Points!', 'Scratch', 'PP', 'Gator and Bite are not\ncompatible.']) eq(s, null);
+});
+test('live: the Nature Change talking: the offer, which nature, done', () => {
+  const N = s => LIVE.natureLine(LIVE.text(new Uint8Array(enc(s))));
+  assert(N('We can change a Pokémon’s nature\nfree of charge! Interested?') === 'offer', 'offer');
+  assert(N('Which nature would you like?') === 'pick', 'pick');
+  // the lines as the ROM has them (a new page before "We hope"); "Sure thing!" and "One second…" come between
+  assert(N('Thank you, the nature has been\nchanged!¶We hope to see you again!') === 'done', 'done');
+  assert(N('Sure thing!') === null && N('One second…') === null, 'the lines in between are the page’s to keep');
+  assert(N('Welcome to our Pokémon Center!') === null, 'other talk');
+});
+test('live: the nature a Pokemon battles with comes from the stats the game worked out', () => {
+  // a Lv 8 Totodile with a Quiet personality (+Sp. Atk, -Speed); its stats as the game shows them
+  const iv = [0, 17, 28, 21, 8, 30], ev = [0, 0, 0, 2, 0, 0], s = sid('Totodile'), quiet = D.natures.findIndex(n => n.n === 'Quiet'), adamant = D.natures.findIndex(n => n.n === 'Adamant');
+  const at = (stats, pidNat) => {
+    const b = new Uint8Array(100);
+    putMon(b, 0, { pid: pidNat + 25 * 1000, otid: 0x1234, s, mv: [mid('Scratch')], iv, ev, exp: 300 }, { lv: 8, hp: 26, maxHp: 26, stats });
+    return LIVE.party(b, 1)[0];
+  };
+  const m = at({ atk: 16, def: 17, spa: 14, spd: 13, spe: 12 }, quiet);
+  assert(m.nat === quiet && m.pidNat === quiet, 'stats that fit its personality: ' + m.nat);
+  // the same personality, but stats worked out with Adamant (+Attack, -Sp. Atk): the Nature Change was used
+  const c = at({ atk: 17, def: 17, spa: 11, spd: 13, spe: 14 }, quiet);
+  assert(c.nat === adamant && c.pidNat === quiet, 'stats of another nature win: ' + c.nat);
+  // stats no nature explains (not worked out yet): the personality's
+  const z = at({ atk: 99, def: 1, spa: 1, spd: 1, spe: 1 }, quiet);
+  assert(z.nat === quiet, 'no fit: the personality nature, ' + z.nat);
+  // neutral stats from a personality that isn't neutral: the first neutral nature
+  const n = at({ atk: 16, def: 17, spa: 13, spd: 13, spe: 14 }, quiet);
+  assert(D.natures[n.nat] && !D.natures[n.nat].u, 'neutral stats read as a neutral nature: ' + n.nat);
+});
+
 test('live: status word: sleep turns, poison, burn, frostbite, paralysis, toxic count', () => {
   assert(LIVE.status1(0).status === '', 'healthy');
   const s = LIVE.status1(3); assert(s.status === 'slp' && s.sleep === 3, 'sleep 3');

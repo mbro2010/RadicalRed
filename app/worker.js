@@ -1,14 +1,14 @@
-/* Runs the fight planner (and the route odds, and the live battle's play-it-out check) off the page's main thread, so the
-   page stays responsive while it simulates hundreds of battles. */
+/* Runs the fight planner (and the route odds, the live battle's play-it-out check, and the Play screen's move and nature
+   advice) off the page's main thread, so the page stays responsive while it simulates hundreds of battles. */
 // the calculator's bundles attach themselves to window.calc
 self.window = self;
 self.importScripts(
   'https://cdn.jsdelivr.net/npm/@smogon/calc@0.12.0/dist/data/production.min.js',
   'https://cdn.jsdelivr.net/npm/@smogon/calc@0.12.0/dist/production.min.js',
   'damage.js', 'engine.js', 'ai.js', 'sim.js', 'advice.js');
-let SIM = null, E = null, ADV = null, ready = null;
+let SIM = null, E = null, ADV = null, DATA = null, ready = null;
 function init() {
-  if (!ready) ready = fetch('rrdata.json').then(r => r.json()).then(D => { E = self.createEngine(self.calc, D); SIM = self.createSim(E); ADV = self.createAdvice(E, SIM); });
+  if (!ready) ready = fetch('rrdata.json').then(r => r.json()).then(D => { DATA = D; E = self.createEngine(self.calc, D); SIM = self.createSim(E); ADV = self.createAdvice(E, SIM); });
   return ready;
 }
 const stopped = new Set();   // jobs the page has given up on (a newer one replaced them)
@@ -23,6 +23,17 @@ self.onmessage = async ev => {
     if (kind === 'route') {
       const res = await SIM.routeOdds(input, Object.assign({}, opts, { onProgress: (frac, text) => self.postMessage({ id, progress: frac, text }), stop: () => stopped.has(id) }));
       self.postMessage({ id, result: res });
+      return;
+    }
+    // a move the game offers at level-up, or a Pokemon's best nature: judged on the run's next big fights as the page
+    // has them (their order, caps and teams: the difficulty and the run's own order applied)
+    if (kind === 'advice') {
+      for (const [bi, b] of Object.entries(input.bosses || {})) if (DATA.bosses[bi]) Object.assign(DATA.bosses[bi], b);
+      ADV.setOrder(input.order || null);
+      ADV.setOptions({ tutors: !!input.tutors });
+      const res = input.fn === 'learn' ? ADV.learnAdvice(input.spec, input.id, input.from, input.opts || {})
+        : ADV.natureAdvice(input.spec, input.from, input.tms || [], input.count || 3);
+      self.postMessage({ id, result: JSON.parse(JSON.stringify(res)) });
       return;
     }
     // the live battle: each of the Coach's best few actions played out from the battle as it stands

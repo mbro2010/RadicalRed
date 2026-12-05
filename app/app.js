@@ -426,6 +426,11 @@
     noFollow: new Set(),           // pids of games you said not to log (this visit)
     ignore: { pid: new Set(), dead: new Set() },   // what you undid, so it isn't logged again this visit
     sheet: false, html: '', timer: 0, lastPaint: 0, noteTimer: 0, planTick: 0,
+    learn: null,                   // a move the game is offering right now, and the Coach's word on it
+    offered: new Map(), grew: new Map(), levels: new Map(),   // per Pokémon: moves the game offered; levels it announced; level and form last seen
+    natureTalk: null,              // the Nature Change talking ({ kind: 'offer' | 'pick' | 'done', at })
+    textNow: '', ftextNow: '',     // the game's message right now: the battle's, and the overworld's and party menu's
+    planWait: { key: '', at: 0, ran: 0 }, tick: 0,           // the next fight's plan, made once your team settles (a 1 s clock)
   };
   const FOLLOW_KEY = 'rrcoach:follow';
   function followPref() { try { return localStorage.getItem(FOLLOW_KEY) !== 'off'; } catch (e) { return true; } }
@@ -434,6 +439,7 @@
   function following() { return followPref() && GL.decided === 'follow' && store.ready; }
   const spName = s => (E.sp(s) || {}).n || '?';
   const gameName = g => g.nick || spName(g.s);
+  const mapKey = st => (st ? st.g + '.' + st.n : '');
   const hpPctOf = (hp, max) => (max ? Math.round(100 * hp / max) : 0);
   const mvName = id => (E.mv(id) || {}).f || '?';
 
@@ -454,14 +460,37 @@
       if (st.area) { if (st.area !== GL.area) { GL.area = st.area; now = true; } GL.inArea = true; } else GL.inArea = false;
     }
     if (st.phase === 'battle' && !GL.battle) { startBattle(); now = true; }
-    if (m.text && GL.battle && st.phase === 'battle') {
-      // the first look at a game can hold the last battle's final line; only a turn's prompt is sure to be this battle's
-      const k = LIVE.battleLine(LIVE.text(new Uint8Array(m.text)));
-      if (k && (!GL.fresh || k.kind === 'prompt') && onBattleText(k)) now = true;
+    if (m.text) {
+      const s = GL.textNow = LIVE.text(new Uint8Array(m.text));
+      // a new move: the battle's level-ups and the evolution scene write here
+      const lk = LIVE.learnLine(s);
+      if (lk && onLearnText(lk, 'battle', GL.fresh)) now = true;
+      if (GL.battle && st.phase === 'battle') {
+        // the first look at a game can hold the last battle's final line; only a turn's prompt is sure to be this battle's
+        const k = LIVE.battleLine(s);
+        if (k && (!GL.fresh || k.kind === 'prompt') && onBattleText(k)) now = true;
+      }
     }
+    if (m.ftext) {
+      // the overworld's and party menu's message: Rare Candy and TM moves, the Move Relearner, the Nature Change
+      const s = GL.ftextNow = LIVE.text(new Uint8Array(m.ftext));
+      const lk = LIVE.learnLine(s);
+      if (lk && onLearnText(lk, 'menu', GL.fresh)) now = true;
+      const nk = GL.fresh ? null : LIVE.natureLine(s), was = GL.natureTalk ? GL.natureTalk.kind : null;
+      // "Sure thing!" and "One second…" come between picking a nature and the change: the same talk
+      const between = !nk && was === 'pick' && /^(Sure thing!|One second)/.test(s);
+      if (!between) { GL.natureTalk = nk ? { kind: nk, at: Date.now(), map: mapKey(st) } : null; if (nk !== was) now = true; }
+    }
+    // the talk's last line stays in the buffer after it ends: leaving the place (the Pokémon Center) ends it too
+    if (GL.natureTalk && st.phase === 'overworld' && mapKey(st) !== GL.natureTalk.map) { GL.natureTalk = null; now = true; }
+    // YES to "Delete a move…?" opens the summary screen to pick the move to forget: no new line, but the game's screen changes
+    const LN = GL.learn;
+    if (LN && !LN.done && LN.stage === 'ask' && LN.cb2 != null && st.cb2 !== LN.cb2 && st.phase !== 'title') { LN.stage = 'forget'; now = true; }
     if (GL.battle && st.phase !== 'battle') { endBattle(); now = true; }
     GL.fresh = false;
     if (m.party || m.box || (m.st && !prev)) syncTeam();
+    if (m.party) watchLevels();
+    if (!GL.tick) GL.tick = setInterval(liveTick, 1000);   // the game sends nothing while you stand still: the waits run on a clock
     if (m.st && prev && st.badges !== prev.badges) syncBadges();
     if (GL.battle) noteFaints(GL.battle);
     // the advice for a turn stays as it was when the turn's prompt came up: the check compares it with what they did
@@ -470,8 +499,10 @@
   }
   function resetLive(stopped) {
     if (GL.battle && GL.battle.check && GL.battle.check.ctl && GL.battle.check.ctl.cancel) GL.battle.check.ctl.cancel();
-    Object.assign(GL, { st: null, party: [], enemy: [], mons: [], box: null, fresh: true, battle: null, last: null, ask: null, decided: null, inArea: false, lastWild: null, pendingCatch: null });
+    Object.assign(GL, { st: null, party: [], enemy: [], mons: [], box: null, fresh: true, battle: null, last: null, ask: null, decided: null, inArea: false, lastWild: null, pendingCatch: null,
+      learn: null, offered: new Map(), grew: new Map(), levels: new Map(), natureTalk: null, textNow: '', ftextNow: '' });
     GL.ignore = { pid: new Set(), dead: new Set() };
+    if (stopped && GL.tick) { clearInterval(GL.tick); GL.tick = 0; }
     if (!stopped) paintSoon(true);
   }
 
@@ -480,6 +511,8 @@
     const st = GL.st, foe = GL.enemy[0] || null;
     const t = st.trainer ? LIVE.trainerFor(st.opp, GL.enemy) : null;
     GL.last = null;
+    if (GL.learn && GL.learn.done) GL.learn = null;
+    GL.natureTalk = null;
     GL.battle = {
       kind: st.trainer ? 'trainer' : 'wild', area: st.area || GL.area, t, double: !!st.double,
       started: Date.now(), turn: 0, prompt: null, lines: [], turnLines: [], lastMsg: null, turns: [], checks: [], adv: null, check: null, fainted: new Set(),
@@ -516,6 +549,7 @@
       // the same prompt again (back out of the fight menu, or your second Pokémon in a double battle): the same turn
       if (B.prompt && !B.turnLines.length) { B.prompt.who = k.who; return false; }
       closeTurn(B);
+      if (GL.learn && GL.learn.done) GL.learn = null;   // the next turn's advice comes first now
       B.turn++;
       B.prompt = { who: k.who, turn: B.turn };
       B.adv = null; B.lastMsg = null;
@@ -705,10 +739,12 @@
           addNote(`${esc(monShort(r))} joined your team (${esc(met)}).`, () => removeMon(r));
         }
         if (GL.pendingCatch && GL.pendingCatch.pid === g.pid) logCatch(GL.pendingCatch.area, r);
+        if (where === 'party') natureNoteLater(g);
         continue;
       }
       const sig = x => JSON.stringify([x.s, x.lv, x.nat, x.ab, x.it || null, x.mv, x.nick || '', x.box, x.iv || null, x.ev || null]);
       const before = sig(r), evolvedFrom = r.s !== g.s && r.box !== 'dead' ? r.s : null;
+      if (r.nat != null && g.nat !== r.nat && r.box !== 'dead' && D.natures[g.nat]) addNote(`${esc(monShort(r))} is ${esc(D.natures[g.nat].n)} now.`, null);
       Object.assign(r, fields);
       if (stats) r.statsAt = { lv: g.lv, s: g.s, st: stats, ivr: g.iv.map(v => [v, v]) };
       if (r.box !== 'dead') r.box = where;
@@ -774,6 +810,306 @@
       checks: B.checks.map(c => ({ t: c.turn, mon: c.mon, predicted: c.predicted, actual: c.actual, ok: !!c.ok, flagged: !!c.flagged })) };
     S.fightLogs = null;
     store.saveFight(doc);
+  }
+
+  // ---------------- between battles: new moves, natures and the next fight's plan ----------------
+  // When the game offers a move (a level-up in battle or the evolution scene, a Rare Candy or a TM in the party menu,
+  // the Move Relearner), the strip says whether to learn it and what to forget, and which answer that is in the game's
+  // own questions. Natures: the one each Pokémon battles with comes from its stats (app/live.js); the team section says
+  // which would do better, and while you talk to the Nature Change the strip says which to pick for whom. The next
+  // fight's plan makes itself once your team settles; the sheet lists what to set up for it and ticks each thing off as
+  // the game shows it done.
+  let MOVE_BY_NAME = null;
+  /** A move by the name the game writes ("ThunderShock": 12 letters at most) or its full name. */
+  function moveByName(n) {
+    if (!MOVE_BY_NAME) {
+      MOVE_BY_NAME = new Map();
+      for (const m of D.moves) if (m && E.mv(m.i)) for (const k of [m.n, m.f]) if (k && !MOVE_BY_NAME.has(k.toLowerCase())) MOVE_BY_NAME.set(k.toLowerCase(), m.i);
+    }
+    return n ? MOVE_BY_NAME.get(String(n).toLowerCase()) : undefined;
+  }
+  const namesOf = g => { const sp = E.sp(g.s) || {}; return [g.nick, sp.g, sp.n].filter(Boolean).map(x => x.toLowerCase()); };
+  const partyNamed = who => (who ? GL.party.filter(g => g && namesOf(g).includes(who.toLowerCase())) : []);
+  /** The party Pokémon a line about a new move means: the one with that name; without a name (or with several of it),
+   *  the one with four moves that doesn't know the move, the one that learns it at its level first. */
+  function learnerFor(who, id) {
+    const named = partyNamed(who);
+    if (named.length === 1) return named[0];
+    const can = (named.length ? named : GL.party.filter(Boolean)).filter(g => g.mv.length >= 4 && !g.mv.includes(id));
+    const atLevel = can.filter(g => movesAt(g.s, g.lv).includes(id) || movesAt(g.s, 0).includes(id));
+    return atLevel.length === 1 ? atLevel[0] : can.length === 1 ? can[0] : null;
+  }
+  function seenOffer(pid, id) { let s = GL.offered.get(pid); if (!s) GL.offered.set(pid, s = new Set()); s.add(id); }
+  const firstSentence = s => { s = String(s || ''); const k = s.indexOf('. '); return k > 0 ? s.slice(0, k + 1) : s; };
+  /** A Pokémon from the game the way the Coach's advice takes it: your run's entry for it (its key, whether you keep it
+   *  from evolving) with the game's own numbers. atCap: as it will be at the level cap, evolved by level on the way (how
+   *  the Pokémon screen weighs natures). */
+  function liveSpec(g, atCap) {
+    const r = S.roster.find(x => x.pid === g.pid);
+    const m = Object.assign({}, r || {}, { key: r ? r.key : 'g' + g.pid, s: g.s, lv: g.lv, nat: g.nat, ab: g.ab, it: g.it || null,
+      mv: g.mv.slice(), iv: g.iv.slice(), ev: g.ev.slice(), statsAt: (r && r.statsAt) || true });
+    return specOf(atCap ? fightForm(m, capNow()) : m);
+  }
+  /** Move or nature advice in the background worker (the page works it out when workers can't). The run's next big
+   *  fights go with it as the page has them: their order, caps and teams (the difficulty and the run's own order). */
+  function adviceJob(fn, args) {
+    const list = ADV.upcomingMajor(args.from, 999);
+    const order = list[0] === args.from ? list : [args.from].concat(list), bosses = {};
+    for (const bi of order) { const b = D.bosses[bi]; if (b) bosses[bi] = { cap: b.cap, party: b.party, dbl: !!b.dbl }; }
+    const onPage = () => (fn === 'learn' ? ADV.learnAdvice(args.spec, args.id, args.from, args.opts) : ADV.natureAdvice(args.spec, args.from, args.tms || [], args.count || 3));
+    return inWorker({ kind: 'advice', input: Object.assign({ fn, order, bosses, tutors: !!S.run.tutors }, args), opts: { mode: modeNow(), cleared: !!S.run.postgame } }, null, onPage);
+  }
+
+  /** A line of the game's text about a new move (LIVE.learnLine). fresh: the first look at this game, when an old line
+   *  can still be in the buffer: then only the game's questions count, and only when your party agrees. */
+  function onLearnText(k, src, fresh) {
+    const L = GL.learn;
+    if (k.kind === 'grew') { if (!fresh) for (const g of partyNamed(k.who)) GL.grew.set(g.pid, k.lv); return false; }
+    if (k.kind === 'ask' || k.kind === 'delete?') {
+      const id = moveByName(k.move); if (id == null) return false;
+      if (L && L.id === id && !L.done) { if (GL.st) L.cb2 = GL.st.cb2; if (L.stage === 'ask') return false; L.stage = 'ask'; return true; }   // asked again (the battle asks in three lines; "no" goes back)
+      const g = learnerFor(k.who, id);
+      if (!g || g.mv.includes(id) || g.mv.length < 4) return false;
+      seenOffer(g.pid, id);
+      GL.learn = { pid: g.pid, who: gameName(g), s: g.s, id, mvBefore: g.mv.slice(), stage: 'ask', adv: null, src, at: Date.now(), forgot: null, done: null, doneAt: 0, cb2: GL.st ? GL.st.cb2 : null };
+      adviseLearn(GL.learn, g);
+      return true;
+    }
+    if (fresh) return false;
+    if (k.kind === 'learned' || k.kind === 'skipped') {
+      const id = moveByName(k.move); if (id == null) return false;
+      for (const g of partyNamed(k.who)) seenOffer(g.pid, id);
+      if (!L || L.done || L.id !== id) return false;
+      if (k.forgot) L.forgot = moveByName(k.forgot);
+      endLearn(L, k.kind);
+      return true;
+    }
+    if (!L || L.done) return false;
+    if (k.kind === 'which') { L.stage = 'forget'; return true; }
+    if (k.kind === 'stop?') { if (k.move && moveByName(k.move) !== L.id) return false; L.stage = 'stop'; return true; }
+    if (k.kind === 'forgot') { const f = moveByName(k.move); if (f == null || !L.mvBefore.includes(f)) return false; L.forgot = f; L.stage = 'forget'; return true; }
+    return false;
+  }
+  async function adviseLearn(L, g) {
+    try { L.adv = await adviceJob('learn', { spec: liveSpec(g), id: L.id, from: nextBoss(), opts: { relearner: hasRelearner() } }); }
+    catch (e) { L.adv = { err: String((e && e.message) || e) }; }
+    if (GL.learn === L) paintSoon(true);
+  }
+  function endLearn(L, how) {
+    L.done = how; L.doneAt = Date.now();
+    const a = L.adv && !L.adv.err ? L.adv : null, nm = esc(L.who), mn = esc(mvName(L.id));
+    let txt;
+    if (how === 'learned') {
+      txt = `${nm} learned ${mn}${L.forgot != null ? ` and forgot ${esc(mvName(L.forgot))}` : ''}.`;
+      if (a && !a.learn) txt += ' The Coach would have kept its moves (the Move Relearner can bring them back).';
+      else if (a && a.forget != null && L.forgot != null && a.forget !== L.forgot) txt += ` The Coach’s pick to forget was ${esc(mvName(a.forget))}.`;
+    } else {
+      txt = `${nm} didn’t learn ${mn}.`;
+      if (a && a.learn) txt += hasRelearner() === false ? ' The Move Relearner (the trial in Cerulean) can teach it later.' : ' The Move Relearner can still teach it.';
+    }
+    addNote(txt, null);
+  }
+  /** A new move learned or given up without the line that says so (a party look comes first, or the line went by). */
+  function checkLearnDone() {
+    const L = GL.learn; if (!L || L.done) return;
+    const g = GL.party.find(x => x && x.pid === L.pid);
+    if (g && g.mv.includes(L.id)) { if (L.forgot == null) L.forgot = L.mvBefore.find(id => !g.mv.includes(id)); if (L.forgot === undefined) L.forgot = null; endLearn(L, 'learned'); paintSoon(true); }
+    else if (!g || (Date.now() - L.at > 180000 && !stillAsking(L))) { GL.learn = null; paintSoon(true); }
+  }
+  /** The game's message is still its question about this move (you can leave it waiting as long as you like). */
+  function stillAsking(L) {
+    return [GL.textNow, GL.ftextNow].some(s => { const k = s ? LIVE.learnLine(s) : null; return !!k && ['ask', 'delete?', 'stop?', 'which'].includes(k.kind) && (!k.move || moveByName(k.move) === L.id); });
+  }
+  /** Each party Pokémon's level and form, to notice a level-up the game didn't announce (a level set by a script). */
+  function watchLevels() {
+    for (const g of GL.party) {
+      if (!g) continue;
+      const prev = GL.levels.get(g.pid);
+      GL.levels.set(g.pid, { s: g.s, lv: g.lv });
+      if (prev && g.lv > prev.lv && g.s === prev.s) { const pid = g.pid, from = prev.lv; setTimeout(() => missedMoves(pid, from), 2500); }
+    }
+    checkLearnDone();
+  }
+  /** Levels gained without the game announcing them (and so without offering their moves): the level-up moves it went
+   *  past, with the Coach's word on the best one (the Move Relearner teaches them). */
+  async function missedMoves(pid, fromLv) {
+    const g = GL.party.find(x => x && x.pid === pid);
+    if (!g || GL.battle || (GL.grew.get(pid) || 0) >= g.lv || (GL.learn && !GL.learn.done)) return;
+    const seen = GL.offered.get(pid) || new Set(), missed = [];
+    for (let lv = fromLv + 1; lv <= g.lv; lv++) for (const id of movesAt(g.s, lv)) if (!g.mv.includes(id) && !seen.has(id) && !missed.includes(id)) missed.push(id);
+    if (!missed.length) return;
+    for (const id of missed) seenOffer(pid, id);
+    const spec = liveSpec(g), from = nextBoss();
+    let best = null;
+    for (const id of missed.slice(0, 6)) {
+      let a = null;
+      try { a = await adviceJob('learn', { spec, id, from, opts: { relearner: hasRelearner() } }); } catch (e) { a = null; }
+      if (a && a.learn && (!best || (a.gain || 0) > (best.a.gain || 0))) best = { id, a };
+    }
+    const names = listAnd(missed.map(id => esc(mvName(id)))), nm = esc(gameName(g));
+    const where = hasRelearner() === false ? 'once you win the Move Relearner (Cerulean)' : 'with the Move Relearner (party menu)';
+    addNote(best ? `${nm} reached Lv ${g.lv} without being offered ${names}. Worth it: ${esc(mvName(best.id))}${best.a.forget != null ? ` for ${esc(mvName(best.a.forget))}` : ''}, ${where}.`
+      : `${nm} reached Lv ${g.lv} without being offered ${names}. The Coach would keep its moves anyway.`, null);
+  }
+  function learnContext(L) {
+    const g = GL.party.find(x => x && x.pid === L.pid), a = L.adv;
+    const nm = esc(L.who), mn = esc(mvName(L.id)), ic = icon(g ? g.s : L.s);
+    const fg = a && !a.err && a.forget != null ? esc(mvName(a.forget)) : '';
+    const sheet = () => learnSheet(L) + (GL.battle ? battleSheet(GL.battle) : overworldSheet(GL.area ? D.areas.find(x => x.n === GL.area) : null));
+    if (L.done) return { l1: L.done === 'learned' ? `📘 ${nm} learned <b>${mn}</b>${L.forgot != null ? ` · forgot ${esc(mvName(L.forgot))}` : ''}` : `📘 ${nm} didn’t learn ${mn}`, l2: '', icon: ic, sheet };
+    if (!a) return { l1: `📘 ${nm} wants to learn <b>${mn}</b>`, l2: 'Weighing it against your next big fights…', icon: ic, tone: 'go', sheet };
+    if (a.err) return { l1: `📘 ${nm} wants to learn <b>${mn}</b>`, l2: 'The Coach couldn’t weigh this move.', icon: ic, sheet };
+    const l1 = a.learn ? `📘 Learn <b>${mn}</b>${fg ? `, forget <b>${fg}</b>` : ''}` : `📘 Skip <b>${mn}</b>: keep ${nm}’s moves`;
+    const say = L.stage === 'forget' ? (a.learn ? (fg ? `Pick ${fg} to forget.` : '') : 'Press B to keep its moves.')
+      : L.stage === 'stop' ? (a.learn ? `Say NO, then YES${fg ? ` and pick ${fg}` : ''}.` : 'Say YES.')
+      : (a.learn ? `Say YES${fg ? `, then pick ${fg}` : ''}.` : 'Say NO, then YES.');
+    return { l1, l2: `${say} ${esc(firstSentence(a.reason))}`.trim(), icon: ic, tone: 'go', sheet };
+  }
+  function learnSheet(L) {
+    const a = L.adv;
+    let h = `<section class="lc-sec"><h4>📘 ${esc(L.who)} ${L.done ? (L.done === 'learned' ? 'learned' : 'didn’t learn') : 'wants to learn'} ${esc(mvName(L.id))}</h4><div class="moves">${moveChip(L.id, 'new move')}</div>`;
+    if (!a) h += '<p class="small muted">Weighing it against your next big fights…</p>';
+    else if (a.err) h += '<p class="small">The Coach couldn’t weigh this move.</p>';
+    else {
+      h += `<p class="small"><b>${a.learn ? (a.forget != null ? `Learn it, forget ${esc(mvName(a.forget))}.` : 'Learn it.') : 'Skip it: keep the moves it has.'}</b> ${esc(a.reason || '')}</p>`;
+      if (L.mvBefore.length) h += `<div class="lbl">Its moves now</div><div class="moves">${L.mvBefore.map(id => moveChip(id, a.learn && a.forget === id ? 'forget this' : 'keep')).join('')}</div>`;
+    }
+    return h + '</section>';
+  }
+
+  // ---- natures ----
+  const NATURE = new Map();   // natureAdvice per Pokémon and fight: key -> { res (null while it's worked out), p }
+  let natureQueue = Promise.resolve();
+  const natureKey = (g, from) => JSON.stringify([modeNow(), from, capNow(), g.s, g.lv, g.ab, g.nat, g.mv, g.it || null, !!(S.roster.find(x => x.pid === g.pid) || {}).noEvo]);
+  /** The Coach's nature advice for a party Pokémon: { res } (res null while the worker has it; one at a time). */
+  function natureEntry(g) {
+    const from = nextBoss(), key = natureKey(g, from);
+    let e = NATURE.get(key);
+    if (!e) {
+      e = { res: null };
+      NATURE.set(key, e);
+      if (NATURE.size > 80) NATURE.delete(NATURE.keys().next().value);
+      const spec = liveSpec(g, true), tms = tmsHave();
+      e.p = natureQueue = natureQueue.then(() => adviceJob('nature', { spec, from, tms, count: 3 }))
+        .then(res => { e.res = res; paintSoon(false); }, () => { e.res = { err: true }; });
+    }
+    return e;
+  }
+  /** A better nature for a party Pokémon over the next big fights: { nat, why, bosses } or null (keep it); undefined
+   *  while the Coach works it out. */
+  function natureTip(g) {
+    const a = natureEntry(g).res;
+    if (!a) return undefined;
+    if (a.err || !a.best || a.best.nat === g.nat || !D.natures[a.best.nat]) return null;
+    return { nat: a.best.nat, why: a.changes && a.changes.length ? a.changes.slice(0, 2).join('; ') : a.reason, changes: a.changes || [], bosses: a.bosses || [] };
+  }
+  /** The nature to pick at the Nature Change: the plan's for the next fight when it changes one, else the best for the
+   *  next big fights. null: keep it; undefined: still working it out. */
+  function natureForChange(g) {
+    const r = S.roster.find(x => x.pid === g.pid), res = nextPlan();
+    const x = res && r && (res.setupBy || {})[r.key];
+    if (x && x.nat !== x.natFrom) return x.nat === g.nat ? null : { nat: x.nat, why: `the plan for ${res.boss}` };
+    const t = natureTip(g);
+    return t && { nat: t.nat, why: t.why };
+  }
+  const bossNames = list => listAnd([...new Set(list.map(bi => (D.bosses[bi] || {}).n).filter(Boolean))]);
+  /** When a Pokémon joins: a word on its nature once the Coach has worked it out (only when another one does better). */
+  function natureNoteLater(g) {
+    const e = natureEntry(g);
+    Promise.resolve(e.p).then(() => {
+      const t = natureTip(g);
+      if (t) addNote(`${esc(gameName(g))} is ${esc(D.natures[g.nat].n)}: ${esc(D.natures[t.nat].n)} would do better against ${esc(bossNames(t.bosses))}${t.changes.length ? ` (${esc(t.changes.slice(0, 2).join('; '))})` : ''}. The Nature Change in Pokémon Centers is free.`, null);
+    });
+  }
+  function natureTalkContext() {
+    const party = GL.party.filter(Boolean), T = GL.natureTalk;
+    if (T.kind === 'done') return { l1: '🔁 Nature changed', l2: 'The Coach reads the new one from your Pokémon’s stats.', icon: party[0] ? icon(party[0].s) : '', sheet: () => natureSheet() + overworldSheet(GL.area ? D.areas.find(x => x.n === GL.area) : null) };
+    const tips = party.map(g => ({ g, t: natureForChange(g) }));
+    const want = tips.filter(x => x.t), busy = tips.some(x => x.t === undefined);
+    const l1 = want.length ? `🔁 Nature Change: ${want.slice(0, 3).map(x => `${esc(gameName(x.g))} → <b>${esc(D.natures[x.t.nat].n)}</b>`).join(' · ')}`
+      : busy ? '🔁 Nature Change: the Coach is weighing your team’s natures…' : '🔁 Nature Change: keep your natures, they’re already the best ones';
+    const l2 = want.length ? `${want.slice(0, 2).map(x => `${esc(D.natures[x.t.nat].n)}: ${esc(natureText(x.t.nat).replace(/^\S+ \((.*)\)$/, '$1'))}`).join(' · ')}${want.length < party.length ? ' · keep the rest' : ''}` : '';
+    return { l1, l2, icon: want[0] ? icon(want[0].g.s) : party[0] ? icon(party[0].s) : '', tone: want.length ? 'go' : '', sheet: () => natureSheet() + overworldSheet(GL.area ? D.areas.find(x => x.n === GL.area) : null) };
+  }
+  function natureSheet() {
+    const party = GL.party.filter(Boolean); if (!party.length) return '';
+    return `<section class="lc-sec"><h4>🔁 Natures</h4>${party.map(g => {
+      const t = natureForChange(g);
+      const now = `${esc(gameName(g))}: ${esc(natureText(g.nat))}`;
+      return `<div class="lc-opt${t ? ' best' : ''}">${now}<br><small>${t === undefined ? 'Working it out…' : t ? `Change to <b>${esc(natureText(t.nat))}</b> for ${esc(t.why)}` : 'Keep it: no other nature does better in the next big fights.'}</small></div>`;
+    }).join('')}<p class="small muted">The nature a Pokémon battles with is read from the stats your game shows.</p></section>`;
+  }
+
+  // ---- the next fight: a plan that makes itself, and what to set up for it ----
+  /** The boss the strip and the plan are about: one in this area you haven't beaten, else the next on your path. */
+  function planBoss() {
+    const a = GL.area ? D.areas.find(x => x.n === GL.area) : null;
+    const here = a ? bossesHere(a.n) : [];
+    const b = here[0] || D.bosses[nextBoss()];
+    return b && !b.route ? b : null;
+  }
+  /** The plan for that boss, if it fits your team as it is now (with the boss's name, for words). */
+  function nextPlan() {
+    const b = planBoss(); if (!b) return null;
+    const key = planKeyFor(b.i), res = key ? planNowFor(key) : null;
+    return res ? Object.assign(res, { boss: b.n }) : null;
+  }
+  /** Plan the next fight in the background once your team has settled: on the Play screen, following your game, out of
+   *  battle, about eight seconds after the last change to your team, and not more than once every 30 seconds. */
+  function autoPlan() {
+    if (S.screen !== 'play' || !following() || S.planning || GL.battle || (GL.learn && !GL.learn.done) || !GL.st || GL.st.phase !== 'overworld' || !alive().length) return;
+    const b = planBoss(); if (!b) return;
+    const key = planKeyFor(b.i); if (!key || planNowFor(key)) return;
+    const now = Date.now();
+    if (GL.planWait.key !== key) { GL.planWait = { key, at: now, ran: GL.planWait.ran || 0 }; return; }
+    if (now - GL.planWait.at < 8000 || now - GL.planWait.ran < 30000) return;
+    GL.planWait.ran = now;
+    const keep = S.planBoss;
+    S.planBoss = b.i;
+    runPlan(key, true).then(() => paintSoon(true));
+    S.planBoss = keep;   // runPlan read it before its first wait
+    paintSoon(true);
+  }
+  /** Once a second while the game runs (it sends nothing while you stand still): the plan that waits for your team to
+   *  settle, a finished move prompt and the Nature Change talk going away, a move prompt that never finished. */
+  function liveTick() {
+    if (!GL.st || document.hidden) return;
+    let now = false;
+    autoPlan();
+    const L = GL.learn;
+    if (L && L.done && Date.now() - L.doneAt > 8000) { GL.learn = null; now = true; }
+    else if (L && !L.done) checkLearnDone();
+    const T = GL.natureTalk;
+    if (T && Date.now() - T.at >= (T.kind === 'done' ? 10000 : 180000)) { GL.natureTalk = null; now = true; }
+    if (now) paintSoon(true);
+  }
+  /** What to set up for a plan, each ticked off when the game shows it done: the plan's Pokémon in your party, its lead
+   *  first, each one's held item, nature and moves as the plan gives them; and who's under the level cap. */
+  function prepItems(res) {
+    const order = planOrder(res), set = res.setupBy || {}, src = res.sources || {};
+    const byKey = new Map(S.roster.map(m => [m.key, m]));
+    const six = order.map(k => byKey.get(k)).filter(Boolean);
+    const inGame = m => (m && m.pid ? GL.party.find(g => g && g.pid === m.pid) || null : null);
+    const items = [], nm = m => esc(monShort(m));
+    const out = six.filter(m => !inGame(m));
+    items.push({ ok: !out.length, txt: out.length ? `Take ${listAnd(out.map(nm))} out of your PC` : `Bring ${listAnd(six.map(nm))}` });
+    const leads = [].concat(res.lead).map(i => res.roster[i] && byKey.get(res.roster[i].key)).filter(Boolean);
+    if (!leads.length && six[0]) leads.push(six[0]);
+    const front = GL.party.filter(Boolean).slice(0, leads.length).map(g => g.pid);
+    if (leads.length) items.push({ ok: leads.every(m => m.pid && front.includes(m.pid)), txt: `Lead with ${listAnd(leads.map(m => `<b>${nm(m)}</b>`))} (${leads.length > 1 ? `the first ${leads.length}` : 'first'} in your party)` });
+    const mvKey = l => (l || []).slice().sort((p, q) => p - q).join('.');
+    for (const m of six) {
+      const x = set[m.key], g = inGame(m); if (!x) continue;
+      if ((x.it || null) !== (x.itFrom || null)) items.push({ ok: !!g && (g.it || null) === (x.it || null), txt: x.it ? `${nm(m)} holds <b>${esc(E.itemName(x.it) || '?')}</b>${src[m.key] ? ` <small>(${esc(src[m.key])})</small>` : ''}` : `${nm(m)} holds nothing <small>(its item goes to another)</small>` });
+      if (x.nat != null && x.nat !== x.natFrom) items.push({ ok: !!g && g.nat === x.nat, txt: `${nm(m)}: <b>${esc(D.natures[x.nat].n)}</b> nature <small>(${esc(natureText(x.nat).replace(/^\S+ \((.*)\)$/, '$1'))}; free at the Nature Change)</small>` });
+      if (x.mv && x.mvFrom && mvKey(x.mv) !== mvKey(x.mvFrom)) {
+        const tch = (x.teach || []).map(t => `<b>${esc(mvName(t.id))}</b> <small>(${esc(teachHow(t))})</small>${t.forget != null ? ` for ${esc(mvName(t.forget))}` : ''}`);
+        items.push({ ok: !!g && mvKey(g.mv) === mvKey(x.mv), txt: `${nm(m)} learns ${tch.length ? tch.join(', ') : esc(x.mv.map(mvName).join(', '))}` });
+      }
+    }
+    const cap = capNow(), under = six.filter(m => (inGame(m) || m).lv < cap);
+    if (under.length) items.push({ info: true, txt: `Under the level cap (${cap}): ${under.map(m => `${nm(m)} Lv ${(inGame(m) || m).lv}`).join(', ')}` });
+    return items;
   }
 
   // ---------------- each turn: the simulator's battle, built from the game ----------------
@@ -978,7 +1314,10 @@
     const st = GL.st;
     if (!st) return { l1: 'Your Coach follows along once the game is going.', l2: '' };
     if (st.phase === 'title') return { l1: 'Your Coach is ready.', l2: 'Load your game: it follows where you go, who you meet and every battle.' };
+    // a move on offer comes first (in a battle it comes once their Pokémon has fainted: nothing else to decide then)
+    if (GL.learn && (!GL.learn.done || Date.now() - GL.learn.doneAt < 8000)) return learnContext(GL.learn);
     if (GL.battle) return GL.battle.kind === 'wild' ? wildContext(GL.battle) : trainerContext(GL.battle);
+    if (GL.natureTalk && Date.now() - GL.natureTalk.at < (GL.natureTalk.kind === 'done' ? 10000 : 180000)) return natureTalkContext();
     return overworldContext();
   }
   function overworldContext() {
@@ -991,6 +1330,13 @@
     const bits = [];
     if (here.length) bits.push(`⚔️ <b>${esc(here[0].n)}</b> is here`);
     else { const nb = D.bosses[nextBoss()]; if (nb) bits.push(`Next: <b>${esc(nb.n)}</b>`); }
+    const pb = planBoss(), pkey = pb ? planKeyFor(pb.i) : '', pres = pkey ? planNowFor(pkey) : null;
+    if (S.planning && S.planning.key === pkey) bits.push(`planning ${Math.round(100 * (S.planning.frac || 0))}%`);
+    else if (pres && pres.odds) {
+      const lead = S.roster.find(r => r.key === planOrder(pres)[0]);
+      const todo = prepItems(pres).filter(x => !x.ok && !x.info).length;
+      bits.push(`win ${Math.round(100 * pres.odds.pWin)}%${lead ? ` · lead ${esc(monShort(lead))}` : ''}${todo ? ` · ${todo} thing${todo === 1 ? '' : 's'} to set up` : ' · nothing to set up'}`);
+    }
     bits.push(top > cap ? `<b class="lc-warn">over the level cap (${cap})</b>` : `cap ${cap}`);
     const hurt = party.filter(g => g.maxHp > 0 && g.hp > 0 && g.hp / g.maxHp < 0.5);
     if (hurt.length) bits.push(`heal ${esc(gameName(hurt[0]))} (${hurt[0].hp}/${hurt[0].maxHp} HP)`);
@@ -1046,11 +1392,16 @@
     const team = E.bossTeam(b.i, gameTop());
     const key = planKeyFor(b.i), res = key ? planNowFor(key) : null;
     let plan;
-    if (S.planning && S.planning.key === key) plan = `<p class="small">Planning… ${Math.round(100 * (S.planning.frac || 0))}%</p>`;
+    if (S.planning && S.planning.key === key) plan = `<p class="small">Planning for your team as it is now… ${Math.round(100 * (S.planning.frac || 0))}%</p>`;
     else if (res && res.odds) {
       const order = planOrder(res).map(k => S.roster.find(r => r.key === k)).filter(Boolean);
-      plan = `<p class="small"><b>The plan:</b> you win ${Math.round(100 * res.odds.pWin)}% (${Math.round(100 * res.odds.pNoLoss)}% with nobody fainting). Lead with <b>${esc(order[0] ? monShort(order[0]) : '?')}</b>${order.length > 1 ? `, then ${esc(order.slice(1).map(monShort).join(', '))}` : ''}.</p>`;
+      const items = prepItems(res), todo = items.filter(x => !x.ok && !x.info).length;
+      plan = `<p class="small"><b>The plan:</b> you win ${Math.round(100 * res.odds.pWin)}% (${Math.round(100 * res.odds.pNoLoss)}% with nobody fainting). Lead with <b>${esc(order[0] ? monShort(order[0]) : '?')}</b>${order.length > 1 ? `, then ${esc(order.slice(1).map(monShort).join(', '))}` : ''}.</p>
+        <div class="lbl">${todo ? 'Get ready (each one ticks itself off when your game shows it done)' : 'You’re set up for this plan'}</div>
+        <ul class="lc-prep">${items.map(x => `<li class="${x.info ? 'info' : x.ok ? 'ok' : ''}"><span aria-hidden="true">${x.info ? 'ℹ️' : x.ok ? '✅' : '⬜'}</span><span>${x.txt}</span></li>`).join('')}</ul>
+        <div class="lc-btns"><button class="btn small" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button><button class="btn small ghost" data-pc="fullplan" data-bi="${b.i}">The whole plan</button></div>`;
     } else if (!alive().length) plan = '';
+    else if (following()) plan = `<p class="small muted">The plan for your team comes a few seconds after your team stops changing.</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan now</button>`;
     else plan = `<p class="small">No plan yet for your team as it is now.</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Make the plan</button>`;
     return `<section class="lc-sec"><h4>${here ? '⚔️ ' : 'Next: '}${esc(b.cls)} ${esc(b.n)}${b.dbl ? ' (double battle)' : ''}</h4>
       <div class="lc-team">${team.map(t => `<span>${icon(t.s)}<small>${esc(spName(t.s))} ${t.lv}</small></span>`).join('')}</div>${plan}</section>`;
@@ -1063,7 +1414,11 @@
     const party = GL.party.filter(Boolean);
     if (!party.length) return '';
     const cap = capNow();
-    return `<section class="lc-sec"><h4>Your team</h4>${party.map(g => `<div class="lc-row">${icon(g.s)}<span class="lc-nm">${esc(gameName(g))} <small>Lv ${g.lv}${g.lv > cap ? ' · over the cap' : ''}${g.status ? ' · ' + esc(g.status.toUpperCase()) : ''}</small></span>${hpBar(hpPctOf(g.hp, g.maxHp))}<small class="lc-hp">${g.hp}/${g.maxHp}</small></div>`).join('')}</section>`;
+    return `<section class="lc-sec"><h4>Your team</h4>${party.map(g => {
+      const t = natureTip(g), nat = D.natures[g.nat] ? D.natures[g.nat].n : '?';
+      const nl = t === undefined ? `${esc(nat)}` : t ? `${esc(nat)} · <b>${esc(D.natures[t.nat].n)}</b> would do better against ${esc(bossNames(t.bosses))}` : `${esc(nat)}: the best nature for its next fights`;
+      return `<div class="lc-row">${icon(g.s)}<span class="lc-nm">${esc(gameName(g))} <small>Lv ${g.lv}${g.lv > cap ? ' · over the cap' : ''}${g.status ? ' · ' + esc(g.status.toUpperCase()) : ''}</small><small class="lc-mv">${nl}</small></span>${hpBar(hpPctOf(g.hp, g.maxHp))}<small class="lc-hp">${g.hp}/${g.maxHp}</small></div>`;
+    }).join('')}<p class="small muted">Natures come from the stats your game shows; changing one is free at the Nature Change in Pokémon Centers.</p></section>`;
   }
   function followHTML() {
     const on = followPref();
@@ -1078,6 +1433,8 @@
     if (!foe) return { l1: 'A wild Pokémon…', l2: '' };
     const call = encounterCall(B.area, foe.s, B.shiny);
     const name = `Wild <b>${esc(spName(foe.s))}</b> Lv ${foe.lv}`;
+    // knocked out: the battle still runs on (experience, level-ups, new moves) but there's nothing to catch
+    if (foe.maxHp > 0 && foe.hp === 0) return { l1: `${name} · fainted`, l2: call.kind === 'first' || call.kind === 'shiny' ? 'That was your encounter here.' : '', icon: icon(foe.s), sheet: () => battleSheet(B) };
     const verdict = call.kind === 'first' ? '<span class="lc-good">your encounter here: catch it!</span>'
       : call.kind === 'shiny' ? '<span class="lc-good">shiny! Catch it (shiny clause)</span>'
       : call.kind === 'dupe' ? 'a dupe: you can skip it'
@@ -1138,13 +1495,18 @@
     const what = b.dataset.pc;
     if (what === 'sheet') { GL.sheet = !GL.sheet; paintSoon(true); return; }
     if (what === 'undo') { await undoNote(b.dataset.id); renderStatus(); return; }
-    if (what === 'plan') {
+    if (what === 'plan' || what === 'replan') {
       if (S.planning) return;
+      const keep = S.planBoss;
       S.planBoss = +b.dataset.bi;
-      runPlan(planKey()).then(() => paintSoon(true));
+      const key = planKey();
+      if (what === 'replan') delete S.plans[key];
+      runPlan(key, true).then(() => paintSoon(true));
+      S.planBoss = keep;   // runPlan read it before its first wait
       paintSoon(true);
       return;
     }
+    if (what === 'fullplan') { S.planBoss = +b.dataset.bi; go('fight'); return; }
     if (what === 'ask') {
       const v = b.dataset.v, ask = GL.ask; GL.ask = null;
       if (ask && ask.kind === 'match') {
@@ -2667,11 +3029,12 @@
     }
     if ($('#th-out') === out) out.innerHTML = battleSummary(script) + (theater[T.key] ? `<div class="note">${tallyText(theater[T.key])}</div>` : '');
   }
-  async function runPlan(key) {
+  /** quiet: planned from the Play screen (nothing else on the page changes, no replay waits on the Fight screen). */
+  async function runPlan(key, quiet) {
     if (S.planning) return;
     const { roster, specs, team } = planInputs();
     S.planning = { key, frac: 0, text: 'Starting…' };
-    render();
+    if (!quiet) render();
     try {
       const res = await planInBackground(specs, team, { doubles: !!D.bosses[S.planBoss].dbl, pool: setupPool(), moves: movePools(roster), onProgress: (frac, text) => {
         S.planning.frac = frac; S.planning.text = text;
@@ -2684,9 +3047,10 @@
       Object.assign(res, { roster, before, setupBy });
       Object.assign(res, setupSources(res));
       S.plans[key] = res;
-      S.autoWatch = key;
+      if (!quiet) S.autoWatch = key;
     } catch (e) {
-      flash('Planning failed: ' + (e && e.message ? e.message : e));
+      if (!quiet) flash('Planning failed: ' + (e && e.message ? e.message : e));
+      else if (typeof console !== 'undefined') console.warn('planning failed', e);
     } finally {
       S.planning = null;
       if (S.screen === 'run' || S.screen === 'fight') render();
