@@ -109,13 +109,23 @@ const LA = {
   SB1_PTR: 0x03005008, STORAGE_PTR: 0x03005010, CB2: 0x030030F4, MAIN_STATE: 0x03003529, FLAGS: 0x02022B4C, PARTY_N: 0x02024029,
   PARTY: 0x02024284, ENEMY: 0x0202402C, MONS: 0x02023BE4, BATTLERS_N: 0x02023BCC, PARTY_IDX: 0x02023BCE, OUTCOME: 0x02023E8A,
   OPP: 0x020386AE, WEATHER: 0x02023F1C, TERRAIN: 0x0203E028, SIDES: 0x02023DDE, TEXT: 0x0202298C, FIELD_TEXT: 0x02021D18,
-  STATUS3: 0x02023DFC,
+  STATUS3: 0x02023DFC, POCKETS: 0x0203988C,
 };
 const BOX_BYTES = 4 + 14 * 30 * 80;
 function fnv(b) { let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); return h >>> 0; }
 function rd(a, n) { return core.read(a, n); }
 function rd32(a) { const b = rd(a, 4); return (b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0; }
 function rd16(a) { const b = rd(a, 2); return b[0] | b[1] << 8; }
+/** The Poke Balls you carry: the item IDs in the bag's ball pocket, found through the game's own pocket table
+ *  (gBagPockets: a slots pointer and a capacity for each of the five pockets; balls are the third). null when the table
+ *  doesn't point at RAM yet (the title screen). */
+function ballIds() {
+  const t = rd(LA.POCKETS + 16, 8), p = (t[0] | t[1] << 8 | t[2] << 16 | t[3] << 24) >>> 0, cap = t[4];
+  if (!(p >= 0x02000000 && cap > 0 && p + 4 * cap <= 0x02040000)) return null;
+  const b = rd(p, 4 * cap), ids = [];
+  for (let k = 0; k < cap; k++) { const id = b[4 * k] | b[4 * k + 1] << 8; if (id) ids.push(id); }
+  return ids;
+}
 /** One look at the game after a frame. The battle's text every frame (each message is there for a moment; the evolution
  *  scene after a level-up writes there too), the overworld's and party menu's message every 4 frames (it stays up until
  *  you press a button: Rare Candy and TM moves, the Nature Change); the rest every 8 frames; the PC every 4 seconds or
@@ -141,7 +151,7 @@ function liveSample(force) {
       partyN: rd(LA.PARTY_N, 1)[0], outcome: rd(LA.OUTCOME, 1)[0], opp: rd16(LA.OPP), nb: rd(LA.BATTLERS_N, 1)[0],
       idx: [0, 2, 4, 6].map(o => idx[o] | idx[o + 1] << 8), wx: rd16(LA.WEATHER), terrain: rd(LA.TERRAIN, 1)[0],
       sides: [rd16(LA.SIDES), rd16(LA.SIDES + 2)], badges: sb1Ok ? rd(sb1 + 0xEE0 + 0x104, 1)[0] : 0,
-      st3: battle ? [0, 1, 2, 3].map(k => rd32(LA.STATUS3 + 4 * k)) : [0, 0, 0, 0],
+      st3: battle ? [0, 1, 2, 3].map(k => rd32(LA.STATUS3 + 4 * k)) : [0, 0, 0, 0], balls: ballIds(),
     };
     const key = JSON.stringify(st);
     if (key !== L.sent.st) { L.sent.st = key; out.st = st; }

@@ -459,6 +459,7 @@
     if (st.phase === 'overworld') {
       if (st.area) { if (st.area !== GL.area) { GL.area = st.area; now = true; } GL.inArea = true; } else GL.inArea = false;
     }
+    if (m.st && st.balls > 0 && !S.run.balls) noteBalls();
     if (st.phase === 'battle' && !GL.battle) { startBattle(); now = true; }
     if (m.text) {
       const s = GL.textNow = LIVE.text(new Uint8Array(m.text));
@@ -516,7 +517,7 @@
     GL.battle = {
       kind: st.trainer ? 'trainer' : 'wild', area: st.area || GL.area, t, double: !!st.double,
       started: Date.now(), turn: 0, prompt: null, lines: [], turnLines: [], lastMsg: null, turns: [], checks: [], adv: null, check: null, fainted: new Set(),
-      foeS: foe ? foe.s : null, foePid: foe ? foe.pid : null, shiny: foe ? isShiny(foe) : false,
+      foeS: foe ? foe.s : null, foePid: foe ? foe.pid : null, shiny: foe ? isShiny(foe) : false, encOn: st.trainer ? null : encountersOn(),
       mode: t ? modeOfParty(t.b, GL.enemy) : null,
     };
     if (!st.trainer && foe) GL.lastWild = { pid: foe.pid, s: foe.s, area: GL.battle.area, at: Date.now() };
@@ -608,7 +609,8 @@
     const area = B.area, foe = B.foeS;
     // the wild Pokémon: your first encounter in this area, unless the dupes clause lets you skip it
     if (B.kind === 'wild' && area && foe != null) {
-      const call = encounterCall(area, foe, B.shiny);
+      const call = encounterCall(area, foe, B.shiny, B.encOn);
+      if (call.kind === 'noballs') addNote(`Wild ${esc(spName(foe))} on ${esc(area)}: no Poké Balls yet, so it didn’t count.`, null);
       // a shiny is a free catch (the shiny clause): caught or not, the area's encounter stays as it was
       if (call.kind === 'shiny') {
         if (result === 'caught') addNote(`Caught a shiny ${esc(spName(foe))}: the shiny clause keeps your encounter on ${esc(area)} ${call.e ? 'as it was' : 'open'}.`, null);
@@ -660,14 +662,49 @@
     }
   }
   /** What a wild Pokémon means for your run here: 'first' (your encounter: catch it), 'dupe' (the dupes clause lets you
-   *  skip it), 'done' (you had your encounter here), 'shiny' (the shiny clause: catch it anyway), or 'none' (no area). */
-  function encounterCall(area, sid, shiny) {
+   *  skip it), 'done' (you had your encounter here), 'shiny' (the shiny clause: catch it anyway), 'noballs' (no Poké
+   *  Balls yet, so it doesn't count), or 'none' (no area). on: whether encounters counted when the battle began. */
+  function encounterCall(area, sid, shiny, on) {
     if (!area) return { kind: 'none' };
+    if (!(on != null ? on : encountersOn())) return { kind: 'noballs' };
     const e = (S.run.enc || {})[area];
     if (shiny) return { kind: 'shiny', e };
     if (e) return { kind: 'done', e };
     if (S.run.dupes !== false && ownedFamilies().has(familyOf(sid))) return { kind: 'dupe' };
     return { kind: 'first' };
+  }
+  /** Encounters count once you have Poké Balls (Oak's, after the parcel): before that nothing can be caught. Once seen
+   *  they count for the rest of the run (running out of balls later doesn't stop them). A run from before the bag was
+   *  read counts as started once it has a catch or a badge. When the bag can't be read: they count, as before. */
+  function encountersOn() {
+    if (S.run.balls) return true;
+    const n = GL.st ? GL.st.balls : null;
+    return n > 0 || hadBalls() || n == null;
+  }
+  function hadBalls() {
+    if (Object.values(S.run.enc || {}).some(e => e && e.r === 'caught')) return true;
+    if (S.roster.some(r => r.met && r.met !== 'Starter' && D.areas.some(a => a.n === r.met))) return true;   // a wild catch (gifts say "(gift)")
+    return !!(GL.st && (GL.st.badgeList || []).length);
+  }
+  /** Poké Balls in your bag for the first time this run: encounters count from here on. */
+  function noteBalls() {
+    if (S.run.balls || !GL.st || !(GL.st.balls > 0) || !following()) return;
+    const quiet = hadBalls();
+    S.run.balls = Date.now();
+    store.saveRun();
+    if (!quiet) addNote('You have Poké Balls: your encounters count from here on.', null);
+  }
+  /** A Pokémon you caught in an area is your encounter there, whatever was logged before it (one met before you had Poké
+   *  Balls, say). Undo puts the old entry back and leaves it. */
+  function reconcileEnc() {
+    for (const [area, e] of Object.entries(S.run.enc || {})) {
+      if (!e || e.r !== 'failed' || (S.run.encKeep || []).includes(area)) continue;
+      const r = S.roster.find(x => x.met === area && x.pid);
+      if (!r) continue;
+      setEnc(area, { s: r.s, r: 'caught', key: r.key });
+      addNote(`${esc(area)}: your encounter is ${esc(monShort(r))}, which you caught there (the ${esc(e.s != null ? spName(e.s) : 'one')} before it didn’t count).`,
+        () => { setEnc(area, e); S.run.encKeep = (S.run.encKeep || []).concat(area); store.saveRun(); });
+    }
   }
   function logCatch(area, r) {
     GL.pendingCatch = null;
@@ -752,6 +789,8 @@
       if (evolvedFrom != null) addNote(`${esc(spName(evolvedFrom))} evolved into ${esc(spName(r.s))}!`, null);
     }
     if (importing && added) addNote(`Added your ${added} Pokémon from the game to your run.`, null);
+    noteBalls();
+    reconcileEnc();
     // in the Coach's party but not in the game's: it's in the box now
     for (const r of S.roster) if (r.box === 'party' && !(r.pid && partyPids.has(r.pid))) { r.box = 'box'; changed.add(r); }
     // out of battle, a Pokémon at 0 HP fainted too (poison on the way)
@@ -1366,6 +1405,7 @@
   function encStatus(a) {
     if (a.fo || !areaSpecies(a).length) return '';
     const e = (S.run.enc || {})[a.n];
+    if (!e && !encountersOn()) return 'encounters start once you have Poké Balls';
     if (!e) return '<span class="lc-good">your encounter here is open</span>';
     if (e.r === 'caught') return `caught ${esc(e.s != null ? spName(e.s) : 'one')} here`;
     if (e.r === 'failed') return `missed${e.s != null ? ' ' + esc(spName(e.s)) : ''} here`;
@@ -1378,14 +1418,17 @@
     if (a && areaSpecies(a).length && !a.fo) {
       const e = (S.run.enc || {})[a.n];
       h += `<section class="lc-sec"><h4>${esc(a.n)}: your encounter</h4>`;
-      if (e) h += `<p class="small">${e.r === 'caught' ? `You caught ${esc(e.s != null ? spName(e.s) : 'one')} here.` : e.r === 'failed' ? `You missed ${e.s != null ? esc(spName(e.s)) : 'it'} here.` : 'You skipped this area.'}</p>`;
+      const fix = (v, label) => `<button class="btn small ghost" data-pc="enc" data-v="${v}" data-area="${esc(a.n)}">${label}</button>`;
+      if (e) h += `<p class="small">${e.r === 'caught' ? `You caught ${esc(e.s != null ? spName(e.s) : 'one')} here.` : e.r === 'failed' ? `You missed ${e.s != null ? esc(spName(e.s)) : 'it'} here.` : 'You skipped this area.'}</p><div class="lc-btns">${fix('undo', 'Undo this encounter')}</div>`;
       else {
+        if (!encountersOn()) h += '<p class="small">Your encounters start once Oak gives you Poké Balls: wild Pokémon before that don’t count.</p>';
         let C = null; try { C = catchFor(a); } catch (err) { C = null; }
         if (C) {
           h += `<p class="small">${catchLine(C)}</p>`;
           const o = C.wait || C.pick;
           if (o && o.ranked) h += `<div class="lc-list">${o.ranked.slice(0, 8).map(r => `<span class="lc-mon${r.dupe ? ' dupe' : ''}">${icon(r.sid)}<span>${esc(spName(r.sid))} <small>${Math.round(r.pct)}%${r.dupe ? ' · dupe' : ''}</small></span></span>`).join('')}</div>`;
         }
+        h += `<div class="lc-btns">${fix('miss', 'I missed it here')}${fix('skip', 'No encounter here')}</div>`;
       }
       h += '</section>';
     }
@@ -1443,13 +1486,14 @@
   function wildContext(B) {
     const foe = GL.enemy[0];
     if (!foe) return { l1: 'A wild Pokémon…', l2: '' };
-    const call = encounterCall(B.area, foe.s, B.shiny);
+    const call = encounterCall(B.area, foe.s, B.shiny, B.encOn);
     const name = `Wild <b>${esc(spName(foe.s))}</b> Lv ${foe.lv}`;
     // knocked out: the battle still runs on (experience, level-ups, new moves) but there's nothing to catch
     if (foe.maxHp > 0 && foe.hp === 0) return { l1: `${name} · fainted`, l2: call.kind === 'first' || call.kind === 'shiny' ? 'That was your encounter here.' : '', icon: icon(foe.s), sheet: () => battleSheet(B) };
     const verdict = call.kind === 'first' ? '<span class="lc-good">your encounter here: catch it!</span>'
       : call.kind === 'shiny' ? '<span class="lc-good">shiny! Catch it (shiny clause)</span>'
       : call.kind === 'dupe' ? 'a dupe: you can skip it'
+      : call.kind === 'noballs' ? 'no Poké Balls yet: it doesn’t count'
       : call.kind === 'done' ? `not your encounter (${call.e.r === 'caught' ? 'you caught ' + esc(call.e.s != null ? spName(call.e.s) : 'one') : call.e.r === 'failed' ? 'you missed it' : 'you skipped'} here)` : '';
     const adv = B.adv;
     let l2 = '';
@@ -1457,7 +1501,8 @@
       const hit = adv.catchMoves.filter(x => !x.status && !x.none), safe = hit.filter(x => x.safe), risky = hit.filter(x => !x.safe);
       l2 = safe.length ? [`safe: ${safe.map(x => `${esc(x.name)} ${x.lo}–${x.hi}%`).join(', ')}`, risky.length ? `careful: ${risky.slice(0, 2).map(x => `${esc(x.name)} KOs ${fmtPct(x.pKO)}`).join(', ')}` : ''].filter(Boolean).join(' · ')
         : hit.length ? `no safe attack left (${risky.slice(0, 2).map(x => `${esc(x.name)} KOs ${fmtPct(x.pKO)}`).join(', ')}): throw a ball` : '';
-    } else if (call.kind === 'dupe' || call.kind === 'done') l2 = 'Run, or knock it out for experience.';
+    } else if (call.kind === 'noballs') l2 = 'Your encounters start once Oak gives you Poké Balls. Run, or knock it out for experience.';
+    else if (call.kind === 'dupe' || call.kind === 'done') l2 = 'Run, or knock it out for experience.';
     return { l1: `${name} · ${verdict}`, l2, icon: icon(foe.s), tone: call.kind === 'first' || call.kind === 'shiny' ? 'go' : '', sheet: () => battleSheet(B) };
   }
   function trainerContext(B) {
@@ -1531,6 +1576,14 @@
       return;
     }
     if (what === 'fullplan') { S.planBoss = +b.dataset.bi; go('fight'); return; }
+    if (what === 'enc') {   // set an area's encounter by hand when the Coach got it wrong
+      const area = b.dataset.area, prev = (S.run.enc || {})[area] || null, v = b.dataset.v;
+      setEnc(area, v === 'undo' ? null : v === 'skip' ? { r: 'skipped' } : { r: 'failed' });
+      if (v === 'undo') S.run.encKeep = (S.run.encKeep || []).filter(x => x !== area);
+      addNote(v === 'undo' ? `Your encounter on ${esc(area)} is open again.` : v === 'skip' ? `No encounter on ${esc(area)}.` : `Missed your encounter on ${esc(area)}.`, () => setEnc(area, prev));
+      paintSoon(true);
+      return;
+    }
     if (what === 'ask') {
       const v = b.dataset.v, ask = GL.ask; GL.ask = null;
       if (ask && ask.kind === 'match') {

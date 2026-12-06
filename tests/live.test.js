@@ -197,6 +197,11 @@ test('live: a status block decodes into area, battle kind, outcome, weather, ter
   const yawn = LIVE.decodeStatus({ cb2: CB2.BATTLE, sb1Ok: true, g: 1, n: 0, flags: 0, st3: [0x0800, 0x1000 | 0x4, 0, 0] });
   assert(yawn.yawn.join() === '1,2,0,0', 'Yawn countdown: ' + yawn.yawn.join());
   assert(LIVE.decodeStatus({ cb2: CB2.BATTLE, sb1Ok: true, g: 1, n: 0, flags: 0 }).yawn.join() === '0,0,0,0', 'no status word 3: no Yawn');
+  // the Poke Balls you carry: the ball pocket's item IDs, kept only when they are balls; null when the bag wasn't read
+  const ball = id => +Object.keys(D.items).find(k => D.items[k].n === id);
+  assert(LIVE.decodeStatus({ cb2: CB2.OVERWORLD, sb1Ok: true, g: 3, n: 19, balls: [ball('Poké Ball'), ball('Great Ball'), 0x8001] }).balls === 2, 'two kinds of ball');
+  assert(LIVE.decodeStatus({ cb2: CB2.OVERWORLD, sb1Ok: true, g: 3, n: 19, balls: [] }).balls === 0, 'no balls');
+  assert(LIVE.decodeStatus({ cb2: CB2.TITLE }).balls === null, 'bag not read');
 });
 
 // ---------------- Pokemon: party, enemy party, PC ----------------

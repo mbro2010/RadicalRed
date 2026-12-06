@@ -23,6 +23,7 @@
     WEATHER: 0x02023F1C, TERRAIN: 0x0203E028, SIDES: 0x02023DDE, TEXT: 0x0202298C,
     FIELD_TEXT: 0x02021D18,   // gStringVar4: the overworld's and the party menu's message (talking, Rare Candy, TMs)
     STATUS3: 0x02023DFC,      // gStatuses3, one word per battler: bits 11-12 are Yawn's countdown (2 when it hits, 1 = asleep at this turn's end)
+    POCKETS: 0x0203988C,      // gBagPockets: { slots pointer, capacity } for items, key items, Poke Balls, TMs, berries
   };
   /** What the game is doing (gMain.callback2). */
   const CB2 = { TITLE: 0x08078B9D, MAIN_MENU: 0x0800C2D5, OVERWORLD: 0x080565B5, BATTLE: 0x08011101 };
@@ -288,6 +289,8 @@
     out.screens = sides.map(v => ({ reflect: !!(v & 0x1), light: !!(v & 0x2) }));
     // each battler's Yawn countdown (0: not drowsy)
     out.yawn = (st.st3 || [0, 0, 0, 0]).map(v => (v >>> 11) & 3);
+    // the Poke Balls you carry (the ball pocket's item IDs; null: the bag couldn't be read yet)
+    out.balls = Array.isArray(st.balls) ? st.balls.filter(id => D.items[id] && / Ball$/.test(D.items[id].n)).length : null;
     return out;
   }
 
