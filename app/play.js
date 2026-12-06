@@ -327,6 +327,7 @@
       if (on) { startSound(); if (!snapTimer) snapTimer = setInterval(() => snapshot(), 20000); pollPads(); }
       else { pauseSound(); clearInterval(snapTimer); snapTimer = null; padKeys = 0; kbKeys = 0; gpKeys = 0; sendKeys(); }
       const p = host.querySelector('.play-paused'); if (p) p.hidden = on || !playing;
+      host.classList.toggle('paused', !on && playing);
     }
     /** Keeps the resume point: the whole machine and the save, so the next visit carries on exactly here. */
     function snapshot() {
@@ -454,6 +455,7 @@
 
     // ---------------- the touch pad ----------------
     let zones = null;
+    const DPAD_STICK = 12;   // degrees past the diagonal before the d-pad changes direction
     function measure() {
       const z = [];
       host.querySelectorAll('.pad-half [data-k]').forEach(el => {
@@ -464,23 +466,30 @@
       const dr = dp ? dp.getBoundingClientRect() : null;
       zones = { list: z, dpad: dr && dr.width ? { el: dp, cx: dr.left + dr.width / 2, cy: dr.top + dr.height / 2, rad: dr.width / 2 } : null };
     }
-    /** The buttons under one finger. The d-pad leans to the four directions (a diagonal needs a clear diagonal);
-     *  between A and B the nearer one counts. */
-    function keysAt(x, y) {
+    /** The buttons under one finger. A finger on a button's face is that button. The d-pad gives one direction at a
+     *  time, never a diagonal (the game walks one way at a time, and up or down wins a diagonal, so a left pressed a
+     *  little low walked down): the way the finger leans most, kept until it is clearly past the diagonal, so a thumb
+     *  near 45° doesn't flick between two. Near a button, the nearest one counts (between A and B, the nearer). */
+    function keysAt(x, y, f) {
       if (!zones) measure();
-      let k = 0;
+      for (const z of zones.list) if (x >= z.r.left && x <= z.r.right && y >= z.r.top && y <= z.r.bottom) { if (f) f.dir = 0; return K[z.k]; }
       const d = zones.dpad;
       if (d) {
         const dx = x - d.cx, dy = y - d.cy, dist = Math.hypot(dx, dy);
-        if (dist < d.rad * 1.5 && dist > d.rad * 0.16) {
+        if (dist <= d.rad * 0.16) { if (f) f.dir = 0; return 0; }
+        if (dist < d.rad * 1.5) {
           const a = Math.atan2(dy, dx) * 180 / Math.PI;    // 0 right, 90 down
-          const near = c => Math.abs(((a - c + 540) % 360) - 180) <= 30;
-          if (near(0)) k |= K.RIGHT; else if (near(90)) k |= K.DOWN; else if (near(180)) k |= K.LEFT; else if (near(-90)) k |= K.UP;
-          else k |= (dx > 0 ? K.RIGHT : K.LEFT) | (dy > 0 ? K.DOWN : K.UP);
-          return k;
+          const off = c => Math.abs(((a - c + 540) % 360) - 180);
+          const ways = [[0, K.RIGHT], [90, K.DOWN], [180, K.LEFT], [-90, K.UP]];
+          const held = f && f.dir ? ways.find(w => w[1] === f.dir) : null;
+          if (held && off(held[0]) <= 45 + DPAD_STICK) return held[1];
+          let best = ways[0];
+          for (const w of ways) if (off(w[0]) < off(best[0])) best = w;
+          if (f) f.dir = best[1];
+          return best[1];
         }
-        if (dist <= d.rad * 0.16) return 0;
       }
+      if (f) f.dir = 0;
       let best = null, bestD = Infinity;
       for (const z of zones.list) {
         const m = z.round ? 14 : 10;
@@ -493,7 +502,7 @@
     const fingers = new Map();
     function padUpdate() {
       let k = 0;
-      for (const p of fingers.values()) k |= keysAt(p.x, p.y);
+      for (const p of fingers.values()) k |= keysAt(p.x, p.y, p);
       if (k !== padKeys) {
         padKeys = k;
         if (zones) {
@@ -573,6 +582,7 @@
       sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
       mute: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
       full: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>',
+      saves: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/><path d="M8 4v5h7V4M8 20v-6h8v6" stroke="currentColor" stroke-width="2" fill="none"/></svg>',
     };
     function build() {
       if (built) return;
@@ -592,7 +602,7 @@
               </span>
               <button class="pbtn" data-p="sound" title="Sound">${ICON.sound}</button>
               <button class="pbtn" data-p="full" title="Full screen" hidden>${ICON.full}</button>
-              <button class="btn small" data-p="saves">Saves</button>
+              <button class="btn small play-saves-btn" data-p="saves" title="Saves &amp; settings" aria-label="Saves and settings">${ICON.saves}<span>Saves</span></button>
             </span>
           </div>
           <div class="pad-half left">

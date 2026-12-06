@@ -173,7 +173,10 @@
       tr: run.tr && typeof run.tr === 'object' ? Object.assign({}, run.tr) : {}, at: run.at || null, mode: run.mode === 'normal' ? 'normal' : 'hardcore',
       prep: Number.isInteger(run.prep) ? run.prep : null,
       route: Array.isArray(run.route) ? run.route.filter(m => m && typeof m === 'object' && m.at != null).map(m => Object.assign({}, m)) : [],
-      sugOff: typeof run.sugOff === 'string' ? run.sugOff : null };
+      sugOff: typeof run.sugOff === 'string' ? run.sugOff : null,
+      encKeep: Array.isArray(run.encKeep) ? run.encKeep.slice() : [], loanKeep: Array.isArray(run.loanKeep) ? run.loanKeep.slice() : [],
+      goneKeep: Array.isArray(run.goneKeep) ? run.goneKeep.slice() : [],
+      balls: run.balls || null };
   }
   const store = {
     mode: 'loading', ready: false, col: null, unsub: null, timer: null, note: '',
@@ -196,6 +199,7 @@
             if (!snap.metadata || !snap.metadata.fromCache) this.loaded = true;
             this.ready = true;
             render();
+            dropLoaners();
             return;
           }
           // after that, what's on the page is the truth: the echoes of its own saves are ignored (replacing the run
@@ -216,6 +220,7 @@
         this.ready = true;
         try { const v = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); if (v) { S.roster = v.roster || []; S.history = v.history || []; S.run = Object.assign(newRun(S.history.length + 1), v.run || {}); ADV.setOptions({ tutors: S.run.tutors }); } } catch (e) { /* storage blocked */ }
         render();
+        dropLoaners();
       }
     },
     applyAll(snap) {
@@ -306,7 +311,8 @@
       if (this.mode === 'db') { try { await this.put('run', plain({ beaten: S.run.beaten, tms: S.run.tms || [], enc: S.run.enc || {}, dupes: S.run.dupes !== false, checks: (S.run.checks || []).slice(-50), tutors: !!S.run.tutors, aiChecks: S.run.aiChecks || null, bag: S.run.bag || [],
         no: S.run.no || 1, started: S.run.started || null, starter: S.run.starter || null,
         skipped: S.run.skipped || [], passed: S.run.passed || [], variants: S.run.variants || {}, postgame: !!S.run.postgame, care: !!S.run.care, tr: S.run.tr || {}, at: S.run.at || null, mode: modeNow(),
-        prep: S.run.prep != null ? S.run.prep : null, route: S.run.route || [], sugOff: S.run.sugOff || null, tmNo: S.run.tmNo || [] })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
+        prep: S.run.prep != null ? S.run.prep : null, route: S.run.route || [], sugOff: S.run.sugOff || null, tmNo: S.run.tmNo || [],
+        encKeep: S.run.encKeep || [], loanKeep: S.run.loanKeep || [], goneKeep: S.run.goneKeep || [], balls: S.run.balls || null })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
       else this.saveLocal();
     },
   };
@@ -486,6 +492,8 @@
     decided: null,                 // this game: 'follow' (log it into your run), 'no', 'asking', or not yet known
     noFollow: new Set(),           // pids of games you said not to log (this visit)
     ignore: { pid: new Set(), dead: new Set() },   // what you undid, so it isn't logged again this visit
+    loanPids: new Set(), loanNoted: false,         // Pokémon a trial lent you (seen this visit); whether the strip said so
+    goneAsked: new Set(),                          // run Pokémon missing from the game that the Coach asked about (this visit)
     dock: false, html: '', sheetHtml: '', timer: 0, lastPaint: 0, noteTimer: 0, planTick: 0,   // dock: in portrait, a screen is open in the pad's place
     learn: null,                   // a move the game is offering right now, and the Coach's word on it
     offered: new Map(), grew: new Map(), levels: new Map(),   // per Pokémon: moves the game offered; levels it announced; level and form last seen
@@ -550,7 +558,7 @@
     if (LN && !LN.done && LN.stage === 'ask' && LN.cb2 != null && st.cb2 !== LN.cb2 && st.phase !== 'title') { LN.stage = 'forget'; now = true; }
     if (GL.battle && st.phase !== 'battle') { endBattle(); now = true; }
     GL.fresh = false;
-    if (m.party || m.box || (m.st && !prev)) syncTeam();
+    if (m.party || m.box || (m.st && !prev)) syncTeam(!!m.box);
     if (m.party) watchLevels();
     if (!GL.tick) GL.tick = setInterval(liveTick, 1000);   // the game sends nothing while you stand still: the waits run on a clock
     if (m.st && prev && st.badges !== prev.badges) syncBadges();
@@ -564,6 +572,7 @@
     Object.assign(GL, { st: null, party: [], enemy: [], mons: [], box: null, fresh: true, battle: null, last: null, ask: null, decided: null, inArea: false, lastWild: null, pendingCatch: null,
       learn: null, offered: new Map(), grew: new Map(), levels: new Map(), natureTalk: null, textNow: '', ftextNow: '', planPick: null });
     GL.ignore = { pid: new Set(), dead: new Set() };
+    GL.loanPids = new Set(); GL.loanNoted = false; GL.goneAsked = new Set();
     if (stopped && GL.tick) { clearInterval(GL.tick); GL.tick = 0; }
     if (!stopped) paintSoon(true);
   }
@@ -579,7 +588,7 @@
       kind: st.trainer ? 'trainer' : 'wild', area: st.area || GL.area, t, double: !!st.double,
       started: Date.now(), turn: 0, prompt: null, lines: [], turnLines: [], lastMsg: null, turns: [], checks: [], adv: null, check: null, fainted: new Set(),
       foeS: foe ? foe.s : null, foePid: foe ? foe.pid : null, shiny: foe ? isShiny(foe) : false, encOn: st.trainer ? null : encountersOn(),
-      mode: t ? modeOfParty(t.b, GL.enemy) : null,
+      mode: t ? modeOfParty(t.b, GL.enemy) : null, trial: trialBattle(st),
     };
     if (!st.trainer && foe) GL.lastWild = { pid: foe.pid, s: foe.s, area: GL.battle.area, at: Date.now() };
     const mode = GL.battle.mode;
@@ -704,6 +713,8 @@
         addNote(`Beat ${esc(b.cls)} ${esc(b.n)}${capAfter !== capBefore ? `: level cap ${capBefore} → <b>${capAfter}</b>` : ''}.`, () => { S.run.beaten = before; S.run.route = route; S.run.at = at; });
       }
     }
+    // a trial's battle is fought with what it lent you: losing it costs your run nothing, and nothing of yours fainted
+    if (B.trial) { if (result === 'lost') addNote('Trial lost: it was fought with lent Pokémon, so your run goes on. Try it again any time.', null); return; }
     if (result === 'lost') GL.ask = { kind: 'lost', html: `You lost${B.t ? ` to ${esc(B.t.b.n)}` : ''}. In a nuzlocke that ends the run.`, buttons: [['endrun', 'Record the end of this run', true], ['dismiss', 'Not now']] };
     markFainted(B);
   }
@@ -711,7 +722,7 @@
   function markFainted(B) {
     if (!following()) return;
     for (const g of GL.party) {
-      if (!g || g.maxHp <= 0 || !(g.hp === 0 || (B && B.fainted && B.fainted.has(g.pid))) || GL.ignore.dead.has(g.pid)) continue;
+      if (!g || g.maxHp <= 0 || !(g.hp === 0 || (B && B.fainted && B.fainted.has(g.pid))) || GL.ignore.dead.has(g.pid) || isLoaner(g)) continue;
       const r = S.roster.find(x => x.pid === g.pid);
       if (!r || r.box === 'dead') continue;
       const was = r.box;
@@ -776,18 +787,94 @@
   }
 
   // ---------------- your team, kept up to date from the game ----------------
+  /** The trials (Viridian, Cerulean, Celadon, Route 5) lend you their Pokémon for one battle: the game puts them in
+   *  your party, keeps yours aside and gives them back after. Each lent Pokémon is known by its set (species, level and
+   *  moves, as the trial hands it out); the trial's battle by its trainer. */
+  const noLoans = { keys: new Set(), byMap: new Map(), trs: new Set() };
+  const loanInfo = () => (LIVE ? LIVE.loans() : noLoans), lentSet = m => !!LIVE && LIVE.lentSet(m);
+  /** A Pokémon in the game a trial lent you: its set is one a trial lends, or, while the game's trial flags are up on
+   *  the trial's map, it is one of that trial's species (a level gained in its battle doesn't hide it). Once seen it
+   *  stays known for this visit. */
+  function isLoaner(g) {
+    if (!g || !g.pid) return false;
+    if (GL.loanPids.has(g.pid)) return true;
+    const L = loanInfo(), st = GL.st, f = st && st.trial;
+    let hit = lentSet(g);
+    if (!hit && f && (f.pick || f.view || f.rent)) {
+      const t = L.byMap.get(mapKey(st));
+      hit = !!t && (t.kind === 'rental' ? f.rent : f.pick || f.view) && t.rentals.some(x => x.s === g.s);
+    }
+    if (hit) GL.loanPids.add(g.pid);
+    return hit;
+  }
+  /** A trial's battle: its trainer (only trials use them), or you battle with Pokémon a trial lent you. */
+  const trialBattle = st => !!(st && st.trainer && loanInfo().trs.has(st.opp)) || GL.party.some(isLoaner);
+  /** Trial Pokémon logged into your run as gifts before the Coach knew they were only lent (they joined while they
+   *  were in your party): off the team, in one note with an Undo (Undo keeps them for good). */
+  function dropLoaners() {
+    if (!store.ready || (store.mode === 'db' && !store.loaded) || S.example || !D) return;
+    const keep = new Set(S.run.loanKeep || []);
+    const lent = S.roster.filter(r => r.pid && !keep.has(r.pid) && (/ \(gift\)$/.test(r.met || '') || r.met === 'From your game') && lentSet(r));
+    if (!lent.length) return;
+    S.roster = S.roster.filter(r => !lent.includes(r));   // first: saved on this device, the whole team is written
+    for (const r of lent) { GL.loanPids.add(r.pid); store.deleteMon(r.key); }
+    addNote(`Took ${listAnd(lent.map(r => esc(monShort(r))))} off your team: a trial only lent ${lent.length > 1 ? 'them' : 'it'}.`, () => {
+      for (const r of lent) { GL.loanPids.delete(r.pid); if (!S.roster.includes(r)) S.roster.push(r); store.saveMon(r); }
+      S.roster.sort((a, b) => (a.ord || 0) - (b.ord || 0));
+      S.run.loanKeep = [...new Set((S.run.loanKeep || []).concat(lent.map(r => r.pid)))];
+    });
+    if (S.screen === 'coach') renderStatus(); else render();
+  }
+  /** Pokémon in your run that your game has in neither its party nor its PC (logged from another save, or a game started
+   *  over): asked once, right after a fresh read of the PC, out in the overworld, never while a trial holds your team
+   *  aside. Keep is remembered (one at the Day Care, or traded away, is still yours to keep). */
+  function askGone(partyPids, boxPids) {
+    const st = GL.st, f = (st && st.trial) || {};
+    if (GL.ask || !GL.box || GL.battle || !following() || !st || st.phase !== 'overworld' || f.pick || f.view || f.rent) return;
+    if (GL.party.some(g => g && isLoaner(g))) return;
+    const have = new Set([...partyPids, ...boxPids]);
+    if (!S.roster.some(r => r.pid && have.has(r.pid))) return;   // not your run's game
+    const keep = new Set([...(S.run.goneKeep || []), ...(S.run.loanKeep || [])]);
+    const gone = S.roster.filter(r => r.pid && r.box !== 'dead' && !have.has(r.pid) && !keep.has(r.pid) && !GL.goneAsked.has(r.pid));
+    if (!gone.length) return;
+    gone.forEach(r => GL.goneAsked.add(r.pid));
+    const many = gone.length > 1, names = listAnd(gone.map(r => `${esc(monShort(r))} (Lv ${r.lv || '?'}${r.met ? ', ' + esc(r.met) : ''})`));
+    GL.ask = { kind: 'gone', keys: gone.map(r => r.key),
+      html: `${names} ${many ? 'are' : 'is'} in your run but not in your game’s party or PC: from another save, or a game started over? Take ${many ? 'them' : 'it'} off your team?`,
+      buttons: [['remove', `Take ${many ? 'them' : 'it'} off`, true], ['keep', 'Keep (Day Care, traded…)']] };
+    paintSoon(true);
+  }
+  /** Off your team, with an Undo. A starter from another save hands "Starter" to your game's own (logged as a gift). */
+  function dropGone(rs) {
+    if (!rs.length) return;
+    S.roster = S.roster.filter(r => !rs.includes(r));
+    for (const r of rs) { GL.ignore.pid.add(r.pid); store.deleteMon(r.key); }
+    let moved = null;
+    const fam = new Set(rs.filter(r => r.met === 'Starter').map(r => familyOf(r.s)));
+    if (fam.size && !S.roster.some(r => r.met === 'Starter')) {
+      const like = S.roster.filter(r => r.box !== 'dead' && / \(gift\)$/.test(r.met || '') && fam.has(familyOf(r.s)));
+      if (like.length === 1) { moved = { r: like[0], met: like[0].met }; like[0].met = 'Starter'; store.saveMon(like[0]); }
+    }
+    addNote(`Took ${listAnd(rs.map(r => esc(monShort(r))))} off your team${moved ? `; your ${esc(monShort(moved.r))} is your starter` : ''}.`, () => {
+      for (const r of rs) { GL.ignore.pid.delete(r.pid); if (!S.roster.includes(r)) S.roster.push(r); store.saveMon(r); }
+      if (moved) { moved.r.met = moved.met; store.saveMon(moved.r); }
+      S.roster.sort((a, b) => (a.ord || 0) - (b.ord || 0));
+      S.run.goneKeep = [...new Set((S.run.goneKeep || []).concat(rs.map(r => r.pid)))];
+    });
+    render();
+  }
   /** Should the Coach log this game into your run? Yes when its team is your run's (or your run has no team yet);
    *  when it isn't, it asks first. Waits for your saved run to load. */
   function decideFollow() {
     if (GL.decided || !store.ready) return;
-    const mons = GL.party.filter(Boolean).concat(GL.box || []);
+    const mons = GL.party.filter(Boolean).concat(GL.box || []).filter(g => !isLoaner(g));   // what a trial lent says nothing about whose game it is
     if (!mons.length) return;
     if (mons.some(g => GL.noFollow.has(g.pid))) { GL.decided = 'no'; return; }
     if (S.example || !S.roster.length) { GL.decided = 'follow'; return; }
     const pids = new Set(S.roster.map(m => m.pid).filter(Boolean));
     if (mons.some(m => pids.has(m.pid))) { GL.decided = 'follow'; return; }
     GL.decided = 'asking';
-    const like = GL.party.filter(Boolean).filter(g => claimFor(g)).length;
+    const like = GL.party.filter(Boolean).filter(g => !isLoaner(g) && claimFor(g)).length;
     const names = alive().slice(0, 4).map(m => esc(monShort(m))).join(', ');
     GL.ask = { kind: 'match', html: `This game isn’t linked to your Coach’s run #${S.run.no || 1}${names ? ` (${names})` : ''}.${like ? ` ${like} of its Pokémon look like yours: logging links them.` : ''} Log this game?`,
       buttons: [['follow', 'Log it in this run', true], ['newrun', 'New run for it'], ['nofollow', 'Just advise']] };
@@ -802,13 +889,17 @@
   }
   /** The stats the game shows (HP, Attack, Defense, Sp. Atk, Sp. Def, Speed), for a Pokémon in your party. */
   const shownStats = g => (g.stats ? [g.maxHp, g.stats.atk, g.stats.def, g.stats.spa, g.stats.spd, g.stats.spe] : null);
-  function syncTeam() {
+  function syncTeam(boxFresh) {
     const st = GL.st;
     if (!st || st.phase === 'title' || st.phase === 'other') return;
     decideFollow();
     if (!following()) return;
     if (S.example) { S.example = false; S.roster = []; }
-    const party = GL.party.filter(Boolean), box = GL.box || [];
+    dropLoaners();
+    // a trial's Pokémon are only lent (the game keeps your team aside meanwhile): they never join your run
+    const lent = GL.party.filter(g => g && isLoaner(g));
+    if (lent.length && !GL.loanNoted) { GL.loanNoted = true; addNote('Trial Pokémon are only lent, so the Coach leaves them out of your run.', null); }
+    const party = GL.party.filter(g => g && !isLoaner(g)), box = (GL.box || []).filter(g => !isLoaner(g));
     if (!party.length && !box.length) return;
     const changed = new Set(), firstEver = !S.roster.length;
     const take = party.map(g => ({ g, where: 'party' })).concat(box.map(g => ({ g, where: 'box' })));
@@ -852,12 +943,13 @@
     if (importing && added) addNote(`Added your ${added} Pokémon from the game to your run.`, null);
     noteBalls();
     reconcileEnc();
-    // in the Coach's party but not in the game's: it's in the box now
-    for (const r of S.roster) if (r.box === 'party' && !(r.pid && partyPids.has(r.pid))) { r.box = 'box'; changed.add(r); }
+    // in the Coach's party but not in the game's: it's in the box now (not while a trial holds your team aside)
+    if (!lent.length) for (const r of S.roster) if (r.box === 'party' && !(r.pid && partyPids.has(r.pid))) { r.box = 'box'; changed.add(r); }
     // out of battle, a Pokémon at 0 HP fainted too (poison on the way)
-    if (!GL.battle && party.some(g => g.maxHp > 0 && g.hp === 0)) markFainted(null);
+    if (!GL.battle && !lent.length && party.some(g => g.maxHp > 0 && g.hp === 0)) markFainted(null);
     for (const r of changed) store.saveMon(r);
     if (changed.size) { if (S.screen === 'coach') renderStatus(); else render(); }
+    if (boxFresh && !lent.length) askGone(partyPids, new Set(box.map(g => g.pid)));
   }
   /** Where a new Pokémon came from: the wild battle it was caught in, your starter, or a gift where you are. */
   function metFor(g, first) {
@@ -1023,7 +1115,7 @@
   /** Each party Pokémon's level and form, to notice a level-up the game didn't announce (a level set by a script). */
   function watchLevels() {
     for (const g of GL.party) {
-      if (!g) continue;
+      if (!g || isLoaner(g)) continue;
       const prev = GL.levels.get(g.pid);
       GL.levels.set(g.pid, { s: g.s, lv: g.lv });
       if (prev && g.lv > prev.lv && g.s === prev.s) { const pid = g.pid, from = prev.lv; setTimeout(() => missedMoves(pid, from), 2500); }
@@ -1710,6 +1802,11 @@ ${lowOdds(res)}
         else if (v === 'newrun') { GL.decided = null; startNewRun(); }
         else { GL.decided = 'no'; for (const g of GL.party) if (g) GL.noFollow.add(g.pid); }
       } else if (ask && ask.kind === 'lost' && v === 'endrun') startNewRun();
+      else if (ask && ask.kind === 'gone') {
+        const rs = S.roster.filter(r => ask.keys.includes(r.key));
+        if (v === 'remove') dropGone(rs);
+        else { S.run.goneKeep = [...new Set((S.run.goneKeep || []).concat(rs.map(r => r.pid)))]; store.saveRun(); }
+      }
       else if (ask && ask.kind === 'mode' && v === 'mode') { S.run.mode = ask.to; store.saveRun(); render(); addNote(`The Coach is on ${ask.to === 'normal' ? 'Normal + Minimal Grinding' : 'Hardcore'} now, like your game.`, null); }
       paintSoon(true);
     }
@@ -6613,7 +6710,9 @@ ${lowOdds(res)}
   /** Regular trainers on each route become plannable fights after the bosses (they never count as progress). */
   function addRouteTrainers() {
     D.routeStart = D.bosses.length;
+    const trials = new Set(((D.side && D.side.trials) || []).map(t => t.tr));   // a trial's trainer battles with the trial's team, not its own
     for (const [tid, t] of Object.entries(D.trainers || {})) {
+      if (trials.has(+tid)) continue;
       const party = t.party.filter(m => E.sp(m.s)).map(m => ({ s: m.s, lv: m.lv, rel: m.rel, iv: m.iv || [31, 31, 31, 31, 31, 31], ev: m.ev || null,
         nat: m.nat != null ? m.nat : 0, ab: m.ab || E.sp(m.s).a[0], abr: m.abr || undefined, it: m.it || null, mv: (m.mv || []).filter(id => E.mv(id)) }));
       if (!party.length) continue;

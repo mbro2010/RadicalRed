@@ -109,7 +109,7 @@ const LA = {
   SB1_PTR: 0x03005008, STORAGE_PTR: 0x03005010, CB2: 0x030030F4, MAIN_STATE: 0x03003529, FLAGS: 0x02022B4C, PARTY_N: 0x02024029,
   PARTY: 0x02024284, ENEMY: 0x0202402C, MONS: 0x02023BE4, BATTLERS_N: 0x02023BCC, PARTY_IDX: 0x02023BCE, OUTCOME: 0x02023E8A,
   OPP: 0x020386AE, WEATHER: 0x02023F1C, TERRAIN: 0x0203E028, SIDES: 0x02023DDE, TEXT: 0x0202298C, FIELD_TEXT: 0x02021D18,
-  STATUS3: 0x02023DFC, POCKETS: 0x0203988C,
+  STATUS3: 0x02023DFC, POCKETS: 0x0203988C, TRIAL_FLAGS: 0x0203B25C,
 };
 const BOX_BYTES = 4 + 14 * 30 * 80;
 function fnv(b) { let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); return h >>> 0; }
@@ -151,7 +151,7 @@ function liveSample(force) {
       partyN: rd(LA.PARTY_N, 1)[0], outcome: rd(LA.OUTCOME, 1)[0], opp: rd16(LA.OPP), nb: rd(LA.BATTLERS_N, 1)[0],
       idx: [0, 2, 4, 6].map(o => idx[o] | idx[o + 1] << 8), wx: rd16(LA.WEATHER), terrain: rd(LA.TERRAIN, 1)[0],
       sides: [rd16(LA.SIDES), rd16(LA.SIDES + 2)], badges: sb1Ok ? rd(sb1 + 0xEE0 + 0x104, 1)[0] : 0,
-      st3: battle ? [0, 1, 2, 3].map(k => rd32(LA.STATUS3 + 4 * k)) : [0, 0, 0, 0], balls: ballIds(),
+      st3: battle ? [0, 1, 2, 3].map(k => rd32(LA.STATUS3 + 4 * k)) : [0, 0, 0, 0], balls: ballIds(), xf: rd16(LA.TRIAL_FLAGS),
     };
     const key = JSON.stringify(st);
     if (key !== L.sent.st) { L.sent.st = key; out.st = st; }

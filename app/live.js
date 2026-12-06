@@ -24,7 +24,12 @@
     FIELD_TEXT: 0x02021D18,   // gStringVar4: the overworld's and the party menu's message (talking, Rare Candy, TMs)
     STATUS3: 0x02023DFC,      // gStatuses3, one word per battler: bits 11-12 are Yawn's countdown (2 when it hits, 1 = asleep at this turn's end)
     POCKETS: 0x0203988C,      // gBagPockets: { slots pointer, capacity } for items, key items, Poke Balls, TMs, berries
+    TRIAL_FLAGS: 0x0203B25C,  // two bytes of the game's added flags (from 0x0203B054, a bit per flag): the trials' flags 0x1042-0x104E
   };
+  /** The trials' flags in those two bytes (the trial scripts set them): 0x1042 while you pick Pokemon for a trial battle
+   *  (Viridian, Cerulean), 0x104B for a rental battle (Celadon, Route 5), 0x1048 and 0x104E while you look at the six
+   *  Pokemon a trial lends. */
+  const TRIAL = { PICK: 0x0004, RENT: 0x0800, VIEW: 0x0100 | 0x4000 };
   /** What the game is doing (gMain.callback2). */
   const CB2 = { TITLE: 0x08078B9D, MAIN_MENU: 0x0800C2D5, OVERWORLD: 0x080565B5, BATTLE: 0x08011101 };
   const FLAG = { DOUBLE: 0x1, LINK: 0x2, TRAINER: 0x8, SAFARI: 0x80, OLD_MAN: 0x200, GHOST: 0x8000 };
@@ -272,6 +277,25 @@
     return { bi: b.i, b, match: score(b), of: have.length };
   }
 
+  // ---------------- the trials' Pokemon: only lent ----------------
+  /** What the trials lend you (rrdata side.trials, from data/trials.json): a key for each lent Pokemon's set as the trial
+   *  hands it out (species, level, its moves in any order), each trial by its map ("group.number"), and the trials'
+   *  trainers (only the trials battle with them). */
+  function loans() {
+    if (loans.v) return loans.v;
+    const trials = ((D.side && D.side.trials) || []).filter(t => Array.isArray(t.rentals) && t.rentals.length);
+    const keys = new Set(), byMap = new Map(), trs = new Set();
+    for (const t of trials) {
+      for (const r of t.rentals) keys.add(loanKey(r.s, r.lv, r.mv));
+      if (t.m) byMap.set(t.m, t);
+      if (t.tr) trs.add(t.tr);
+    }
+    return (loans.v = { keys, byMap, trs });
+  }
+  const loanKey = (s, lv, mv) => s + '/' + lv + '/' + (mv || []).filter(Boolean).slice().sort((a, b) => a - b).join(',');
+  /** Whether a Pokemon (in the party, the PC, or logged in a run) has a set that a trial lends. */
+  const lentSet = m => !!m && loans().keys.has(loanKey(m.s, m.lv, m.mv));
+
   /** Decodes a status block's numbers (what the game thread sends as st). */
   function decodeStatus(st) {
     const out = Object.assign({}, st);
@@ -291,12 +315,15 @@
     out.yawn = (st.st3 || [0, 0, 0, 0]).map(v => (v >>> 11) & 3);
     // the Poke Balls you carry (the ball pocket's item IDs; null: the bag couldn't be read yet)
     out.balls = Array.isArray(st.balls) ? st.balls.filter(id => D.items[id] && / Ball$/.test(D.items[id].n)).length : null;
+    // a trial's flags: picking its Pokemon for a battle, a rental battle, looking at what it lends
+    const xf = st.xf || 0;
+    out.trial = { pick: !!(xf & TRIAL.PICK), rent: !!(xf & TRIAL.RENT), view: !!(xf & TRIAL.VIEW) };
     return out;
   }
 
   return {
-    ADDR, CB2, FLAG, OUTCOME, MON_SIZE, PARTY_SIZE,
+    ADDR, CB2, FLAG, OUTCOME, TRIAL, MON_SIZE, PARTY_SIZE,
     text, battleLine, learnLine, natureLine, natureOf, status1, weather, terrain, areaAt, phase, badges, partyMon, party,
-    enemyParty, boxes, checksumOk, battler, trainerFor, decodeStatus, u16, u32, s16,
+    enemyParty, boxes, checksumOk, battler, trainerFor, decodeStatus, loans, lentSet, u16, u32, s16,
   };
 });

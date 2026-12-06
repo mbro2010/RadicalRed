@@ -768,6 +768,8 @@ input.search { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--l
 .play-speed:empty { display: none; }
 .play-speed.slow { color: var(--risky); font-weight: 600; }
 .play-tools { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.play-saves-btn { display: inline-flex; align-items: center; gap: 4px; }
+.play-saves-btn svg { width: 18px; height: 18px; display: none; }
 .play-ffs { display: inline-flex; gap: 4px; }
 .pbtn { display: inline-flex; align-items: center; gap: 3px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 4px 7px; font-size: 13px; font-weight: 600; min-height: 34px; }
 .pbtn svg { width: 18px; height: 18px; flex: none; }
@@ -877,7 +879,8 @@ body.ingame .wrap { max-width: none; gap: 0; }
 body.ingame header.top, body.ingame footer { display: none; }
 body.ingame .toast { pointer-events: none; bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 8px); transform: translate(-50%, -160%); }
 body.ingame .toast.on { transform: translate(-50%, 0); }
-.play.ingame { height: 100vh; height: 100dvh; grid-template-rows: minmax(0, 1fr); padding: max(6px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) max(6px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); }
+.play.ingame { --vh: 100vh; --pt: max(6px, env(safe-area-inset-top, 0px)); --pb: max(6px, env(safe-area-inset-bottom, 0px)); --pl: max(8px, env(safe-area-inset-left, 0px)); --pr: max(8px, env(safe-area-inset-right, 0px)); height: var(--vh); grid-template-rows: minmax(0, 1fr); padding: var(--pt) var(--pr) var(--pb) var(--pl); }
+@supports (height: 100dvh) { .play.ingame { --vh: 100dvh; } }
 .play.ingame .play-game { min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "bar bar" "screen screen" "coach coach" "left right"; gap: 6px; }
 .play.ingame .play-msg { position: absolute; z-index: 3; left: 6px; right: 6px; top: 6px; }
 .play.ingame .play-screen { width: min(100%, calc(46vh * 1.5)); width: min(100%, calc(46dvh * 1.5)); max-width: none; }
@@ -893,23 +896,44 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
   /* the game as big as fits with the bar, the strip and a note, the tabs and the pad under it (the same size either way) */
   .play.ingame:not(.nopad) .play-screen { width: min(100%, calc((100vh - 470px) * 1.5)); width: min(100%, calc((100dvh - 470px) * 1.5)); min-width: 240px; }
 }
-/* landscape: the pad at the screen's edges, the game on the left, the panel on the right */
+/* landscape: the game as tall as the screen on the left, the bar and the Coach's panel beside it. --gw is the game's
+   width: what the height allows (3:2), or less when the panel (at least 236 px) and the pad's right column need it. */
 @media (orientation: landscape) {
-  .play.ingame .play-game { grid-template-columns: auto minmax(0, 1.25fr) minmax(240px, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "left bar coach right" "left screen coach right"; gap: 6px 10px; }
-  .play.ingame .play-stage { container-type: size; align-content: center; }
-  .play.ingame .play-screen { width: 100%; width: min(100cqw, 150cqh); }
+  .play.ingame { --side: 0px; --gh: calc(var(--vh) - var(--pt) - var(--pb)); --gw: min(calc(var(--gh) * 1.5), calc(100vw - var(--pl) - var(--pr) - 20px - 236px - var(--side))); }
+  .play.ingame .play-game { grid-template-columns: var(--gw) minmax(236px, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "screen bar" "screen coach"; gap: 6px 10px; }
+  .play.ingame .play-stage { align-content: center; }
+  .play.ingame .play-screen { width: 100%; }
   .play.ingame .play-speed:not(.slow) { display: none; }
+  .play.ingame .play-bar { flex-wrap: wrap; row-gap: 4px; }
   .play.ingame .lc-ico { display: none; }
   .play.ingame .lc-strip { grid-template-columns: minmax(0, 1fr) auto; min-height: 46px; padding: 5px 8px; }
-  .play.ingame .pad-half { grid-template-rows: auto minmax(0, 1fr) auto; align-content: stretch; align-items: center; gap: 8px; }
-  .play.ingame .pad-half.left .pad-sm { justify-self: center; }
-  .play.ingame .pad-half.right .pad-sm { justify-self: center; }
 }
-@media (orientation: landscape) and (max-height: 440px) {
-  .play.ingame .dpad { width: 124px; height: 124px; margin-left: 0; }
-  .play.ingame .pad-abs { width: 134px; height: 112px; margin-right: 0; }
-  .play.ingame .pad-ab { width: 56px; height: 56px; font-size: 18px; }
-  .play.ingame .pad-sh { width: 76px; height: 30px; }
+/* landscape on a touch screen: the d-pad, L and Select see-through over the game's left side (hidden while it's
+   paused, so "Tap to carry on" is reachable); A, B, R and Start in a column at the right edge, Start above A and B
+   rather than at the bottom edge, where a phone's own bars can sit. The panel is never covered. */
+@media (orientation: landscape) and (pointer: coarse) {
+  .play.ingame:not(.nopad) { --side: 124px; }
+  .play.ingame:not(.nopad) .play-game { grid-template-columns: var(--gw) minmax(236px, 1fr) var(--side); grid-template-areas: "screen bar right" "screen coach right"; }
+  .play.ingame .play-bar { flex-wrap: nowrap; gap: 4px; }
+  .play.ingame .play-tools, .play.ingame .play-ffs { gap: 4px; }
+  .play.ingame .play-bar .pbtn { padding: 3px 5px; min-height: 32px; }
+  .play.ingame .play-bar .btn.small { padding: 4px 9px; min-height: 32px; }
+  .play.ingame .play-ffs .pbtn svg { display: none; }
+  .play.ingame .play-saves-btn { padding: 4px 6px; }
+  .play.ingame .play-saves-btn span { display: none; }
+  .play.ingame .play-saves-btn svg { display: block; }
+  .play.ingame .pad-half.left { grid-area: screen; z-index: 2; align-self: center; justify-self: start; height: calc(var(--gw) / 1.5); padding: 9px; grid-template-columns: auto auto; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "l sel" "dpad dpad"; align-content: stretch; align-items: start; justify-items: start; gap: 6px 8px;
+    --pad-key: rgba(255, 255, 255, .2); --pad-edge: rgba(16, 20, 28, .5); --pad-on: rgba(255, 255, 255, .66); --pad-ink: #fff; }
+  .play.ingame .pad-half.left .pad-sh { grid-area: l; width: 64px; height: 28px; font-size: 13px; }
+  .play.ingame .pad-half.left .pad-sm { grid-area: sel; justify-self: start; align-self: center; padding: 4px 10px; }
+  .play.ingame .pad-half.left .pad-sh, .play.ingame .pad-half.left .pad-sm { text-shadow: 0 1px 2px rgba(0, 0, 0, .75); }
+  .play.ingame .pad-half.left .dpad { grid-area: dpad; align-self: center; margin: 0; width: clamp(104px, calc(var(--gw) / 1.5 * .46), 150px); height: clamp(104px, calc(var(--gw) / 1.5 * .46), 150px); }
+  .play.paused .pad-half.left { visibility: hidden; }
+  .play.ingame .pad-half.right { grid-area: right; grid-template-rows: auto auto minmax(0, 1fr); justify-items: center; align-content: stretch; gap: 10px; padding: 2px 0; }
+  .play.ingame .pad-half.right .pad-sh { grid-row: 1; justify-self: end; width: 76px; height: 30px; }
+  .play.ingame .pad-half.right .pad-sm { grid-row: 2; justify-self: center; min-width: 92px; padding: 8px 14px; font-size: 12px; }
+  .play.ingame .pad-half.right .pad-abs { grid-row: 3; align-self: center; width: 118px; height: 116px; margin: 0; }
+  .play.ingame .pad-half.right .pad-ab { width: 58px; height: 58px; font-size: 19px; }
 }
 /* a big screen with a mouse: the game and the panel side by side */
 @media (pointer: fine) and (min-width: 760px) {

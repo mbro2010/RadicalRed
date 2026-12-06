@@ -204,6 +204,46 @@ test('live: a status block decodes into area, battle kind, outcome, weather, ter
   assert(LIVE.decodeStatus({ cb2: CB2.TITLE }).balls === null, 'bag not read');
 });
 
+test('live: the trials’ flags decode from the two bytes of added flags the game thread sends', () => {
+  const { CB2 } = LIVE;
+  const at = xf => LIVE.decodeStatus({ cb2: CB2.OVERWORLD, sb1Ok: true, g: 5, n: 2, xf }).trial;
+  const none = at(0);
+  assert(!none.pick && !none.rent && !none.view, 'no trial');
+  assert(at(0x0004).pick && !at(0x0004).rent && !at(0x0004).view, 'flag 0x1042: picking Pokemon for a trial battle');
+  assert(at(0x0800).rent && !at(0x0800).pick, 'flag 0x104B: a rental battle');
+  assert(at(0x0100).view && at(0x4000).view && at(0x4100).view, 'flags 0x1048 and 0x104E: looking at what a trial lends');
+  const next = at(0x0002 | 0x0008 | 0x0200 | 0x1000 | 0x8000);
+  assert(!next.pick && !next.rent && !next.view, 'the flags beside them are not the trials’');
+  const old = LIVE.decodeStatus({ cb2: CB2.OVERWORLD, sb1Ok: true, g: 5, n: 2 }).trial;
+  assert(!old.pick && !old.rent && !old.view, 'a status block without the flags');
+});
+
+test('live: a Pokemon a trial lends is known by its set (species, level, moves in any order), not by species alone', () => {
+  const L = LIVE.loans();
+  assert([...L.trs].sort((a, b) => a - b).join() === '5,6,7,14', 'the trials’ trainers: ' + [...L.trs].join());
+  assert(['5.2', '7.8', '10.14', '17.0'].every(m => L.byMap.has(m)), 'each trial by its map');
+  let n = 0;
+  for (const t of D.side.trials) for (const r of t.rentals) {
+    // as the game holds it: four move slots, empty ones 0, in any order
+    assert(LIVE.lentSet({ s: r.s, lv: r.lv, mv: r.mv.slice().reverse().concat([0, 0, 0, 0]).slice(0, 4) }), `${t.area}: lent ${r.s}`);
+    n++;
+  }
+  assert(n === 24, 'six from each of the four trials: ' + n);
+  // Viridian's Skarmory as the game's party holds it, beside one of your own
+  const sk = D.side.trials.find(t => t.area === 'Viridian City').rentals.find(r => r.s === sid('Skarmory'));
+  assert(sk && sk.lv === 5, 'Viridian lends a level 5 Skarmory');
+  const b = new Uint8Array(LIVE.PARTY_SIZE * 6);
+  putMon(b, 0, { pid: 0x2468ACE1, otid: 0x00011357, s: sk.s, mv: sk.mv }, { lv: 5, hp: 20, maxHp: 20 });
+  putMon(b, LIVE.PARTY_SIZE, { pid: 0x2468ACE3, otid: 0x00011357, s: sk.s, mv: [mid('Peck'), mid('Leer')] }, { lv: 5, hp: 20, maxHp: 20 });
+  const p = LIVE.party(b, 2);
+  assert(p[0] && p[0].s === sk.s && p[0].lv === 5, 'read back');
+  assert(LIVE.lentSet(p[0]), 'the trial’s Skarmory');
+  assert(!LIVE.lentSet(p[1]), 'a Skarmory of your own (its own moves)');
+  assert(!LIVE.lentSet(Object.assign({}, p[0], { lv: 6 })), 'the same moves at another level');
+  assert(!LIVE.lentSet(Object.assign({}, p[0], { s: sid('Pidgey') })), 'the same moves on another species');
+  assert(!LIVE.lentSet(null), 'nothing');
+});
+
 // ---------------- Pokemon: party, enemy party, PC ----------------
 test('live: party Pokemon with HP, status and the stats the game computed; both record layouts', () => {
   const b = new Uint8Array(LIVE.PARTY_SIZE * 6);
