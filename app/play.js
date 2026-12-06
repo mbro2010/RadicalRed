@@ -91,8 +91,8 @@
     let worker = null, workerReady = null, canvas = null, ctx2d = null;
     let playing = false, running = false, wantRun = false, loading = false;
     let padKeys = 0, kbKeys = 0, gpKeys = 0, sentKeys = -1;
-    let ff = false, ffHold = false;
-    const settings = { ffSpeed: 'max', sound: true, volume: 0.8, pad: true };
+    let ff = 1, ffHold = false;      // the game speed you picked (1, 2 or 3); held fast-forward (Space, a pad's R2) is 2x
+    const settings = { sound: true, volume: 0.8, pad: true };
     let actx = null, anode = null;
     let stats = null, lastSnapshot = 0, snapTimer = null, pendingSnap = null, snapId = 0;
     let known = null;               // the content hashes of saves already backed up
@@ -310,11 +310,13 @@
       const k = (padKeys | kbKeys | gpKeys) & 0x3FF;
       if (k !== sentKeys && worker) { sentKeys = k; worker.postMessage({ type: 'keys', keys: k }); }
     }
+    /** The speed the game runs at: the one you picked, or 2x while fast-forward is held. Always a fixed 2x or 3x, never
+     *  "as fast as it goes" (that changes with what else the phone is doing). */
+    const speedNow = () => Math.max(ff, ffHold ? 2 : 1);
     function sendSpeed() {
-      if (!worker) return;
-      const on = ff || ffHold;
-      worker.postMessage({ type: 'speed', speed: on ? settings.ffSpeed : 1 });
-      const b = host.querySelector('[data-p="ff"]'); if (b) b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      const v = speedNow();
+      if (worker) worker.postMessage({ type: 'speed', speed: v });
+      host.querySelectorAll('[data-p="ff"]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === v ? 'true' : 'false'));
     }
     function setRunning(on) {
       on = on && playing && visible && document.visibilityState !== 'hidden';
@@ -524,7 +526,7 @@
     document.addEventListener('keydown', e => {
       if (!keyOk(e)) return;
       if (e.key === ' ') { e.preventDefault(); if (!ffHold) { ffHold = true; sendSpeed(); } return; }
-      if (e.key === 'Tab') { e.preventDefault(); ff = !ff; sendSpeed(); return; }
+      if (e.key === 'Tab') { e.preventDefault(); ff = ff >= 3 ? 1 : ff + 1; sendSpeed(); showSpeed(); return; }
       const k = KEYMAP[e.key]; if (!k) return;
       e.preventDefault(); kbKeys |= k; sendKeys();
     });
@@ -582,7 +584,10 @@
             <button class="btn small" data-p="quit">Stop</button>
             <span class="play-speed" aria-live="off"></span>
             <span class="play-tools">
-              <button class="pbtn" data-p="ff" aria-pressed="false" title="Fast-forward (hold Space, or Tab to toggle)">${ICON.ff}<span>Fast</span></button>
+              <span class="play-ffs" role="group" aria-label="Game speed">
+                <button class="pbtn" data-p="ff" data-v="2" aria-pressed="false" title="Double speed (tap again for normal speed)">${ICON.ff}<span>2×</span></button>
+                <button class="pbtn" data-p="ff" data-v="3" aria-pressed="false" title="Triple speed (tap again for normal speed)">${ICON.ff}<span>3×</span></button>
+              </span>
               <button class="pbtn" data-p="sound" title="Sound">${ICON.sound}</button>
               <button class="pbtn" data-p="full" title="Full screen" hidden>${ICON.full}</button>
               <button class="btn small" data-p="saves">Saves</button>
@@ -606,7 +611,7 @@
               <div class="pad-sm" data-k="START">START</div>
             </div>
           </div>
-          <p class="play-keys small muted">Keys: arrows, X = A, Z = B, A = L, S = R, Enter = Start, Backspace = Select, hold Space to fast-forward.</p>
+          <p class="play-keys small muted">Keys: arrows, X = A, Z = B, A = L, S = R, Enter = Start, Backspace = Select, hold Space for 2×, Tab for 1×, 2× or 3×.</p>
           <div class="play-panel" hidden></div>
         </div>`;
       bindPad(host.querySelector('.play-game'));
@@ -630,11 +635,11 @@
     }
     function showSpeed() {
       const el = host.querySelector('.play-speed'); if (!el || !stats) return;
-      const ffOn = ff || ffHold;
-      const pct = Math.round(100 * stats.fps / GBA_FPS);
-      const room = stats.msPerFrame > 0 ? 1000 / GBA_FPS / stats.msPerFrame : 0;
-      el.textContent = stats.saving ? 'Saving at full speed…' : ffOn ? `Fast ×${(stats.fps / GBA_FPS).toFixed(1)}` : pct >= 97 ? `Full speed${room ? ` · room for ×${room.toFixed(1)}` : ''}` : `Speed ${pct}%`;
-      el.classList.toggle('slow', !ffOn && !stats.saving && pct < 97);
+      const v = speedNow(), ffOn = v > 1;
+      const pct = Math.round(100 * stats.fps / GBA_FPS / v);
+      // at 2x or 3x it says only that, unless this device can't keep up
+      el.textContent = stats.saving ? 'Saving…' : ffOn ? (pct >= 90 ? `${v}× speed` : `${v}×: this device manages ${(stats.fps / GBA_FPS).toFixed(1)}×`) : pct >= 97 ? 'Normal speed' : `Speed ${pct}%`;
+      el.classList.toggle('slow', !stats.saving && pct < (ffOn ? 90 : 97));
     }
     async function drawSetup() {
       const el = host.querySelector('.play-setup');
@@ -706,7 +711,6 @@
       } else if (panel === 'settings') {
         el.innerHTML = `<div class="card">
           <div class="row spread"><b>Settings</b><button class="btn small" data-p="close">Close</button></div>
-          <label class="row">Fast-forward <select data-s="ffSpeed">${[2, 3, 4, 'max'].map(v => `<option value="${v}"${String(settings.ffSpeed) === String(v) ? ' selected' : ''}>${v === 'max' ? 'As fast as it goes' : '×' + v}</option>`).join('')}</select></label>
           <label class="row">Volume <input type="range" min="0" max="1" step="0.05" value="${settings.volume}" data-s="volume"></label>
           <label class="row"><input type="checkbox" data-s="pad"${settings.pad ? ' checked' : ''}> Show the touch buttons</label>
           ${stats ? `<p class="small muted">This device runs a frame in ${stats.msPerFrame.toFixed(1)} ms (the game needs one every ${(1000 / GBA_FPS).toFixed(1)} ms).</p>` : ''}
@@ -763,7 +767,7 @@
         case 'confirm-no': confirmAsk = null; if (view === 'game') { drawPanel(); setRunning(true); } else draw(); break;
         case 'quit': quit(); break;
         case 'resume': setRunning(true); break;
-        case 'ff': ff = !ff; sendSpeed(); showSpeed(); break;
+        case 'ff': { const v = +b.dataset.v || 2; ff = ff === v ? 1 : v; sendSpeed(); showSpeed(); break; }
         case 'sound':
           settings.sound = !settings.sound; saveSettings();
           if (worker) worker.postMessage({ type: 'sound', on: settings.sound });
@@ -798,14 +802,13 @@
     host.addEventListener('change', e => {
       const t = e.target.closest('[data-s]'); if (!t) return;
       const k = t.dataset.s;
-      if (k === 'ffSpeed') { settings.ffSpeed = t.value === 'max' ? 'max' : +t.value; sendSpeed(); }
-      else if (k === 'volume') { settings.volume = +t.value; if (anode) anode.port.postMessage({ volume: settings.volume }); }
+      if (k === 'volume') { settings.volume = +t.value; if (anode) anode.port.postMessage({ volume: settings.volume }); }
       else if (k === 'pad') { settings.pad = t.checked; host.classList.toggle('nopad', !settings.pad); zones = null; }
       saveSettings();
     });
     host.addEventListener('input', e => { const t = e.target.closest('[data-s="volume"]'); if (t && anode) anode.port.postMessage({ volume: +t.value }); });
     function saveSettings() { store.put('settings', Object.assign({}, settings)).catch(() => {}); }
-    store.get('settings').then(v => { if (v && typeof v === 'object') Object.assign(settings, v); }).catch(() => {});
+    store.get('settings').then(v => { if (v && typeof v === 'object') { Object.assign(settings, v); delete settings.ffSpeed; } }).catch(() => {});
 
     return {
       /** The Play screen comes into view: build it, carry on if a game is going. */
