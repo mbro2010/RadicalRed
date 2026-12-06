@@ -180,3 +180,32 @@ test('advice: the plan picks moves too (Thunder Punch from a TM you have; Splash
   const r2 = ADV.planSetup(six, team, [], {});
   assert(r2.info.every(x => x.mv.join() === x.mvFrom.join()), 'no pools: moves stay');
 });
+test('engine: Metronome draws from the game\'s own list: no banned move, no Z-Move or Max Move, and its damage is the average over that pool', () => {
+  const banned = new Set(D.moveLists.metronomeBanned);
+  assert(banned.size > 50 && banned.has(mid('Metronome')) && banned.has(mid('Sheer Cold')) && banned.has(mid('Protect')), 'the ROM ban list: ' + banned.size);
+  const pool = E.metronomePool();
+  assert(pool.length > 600 && pool.every(id => id > 0 && id <= 1003 && !banned.has(id) && E.mv(id)), 'pool: ' + pool.length);
+  assert(pool.includes(mid('Tackle')) && pool.includes(mid('Splash')) && !pool.includes(mid('Metronome')), 'what it can and cannot call');
+  const user = mon('Clefable', 30, { moves: ['Metronome'], item: 'Life Orb', ability: 'Magic Guard' });
+  const target = mon('Growlithe', 25, { moves: ['Flame Wheel'] });
+  const d = E.damage(user, target, mid('Metronome'));
+  assert(d && d.metronome && d.meanPct > 5 && d.minPct <= d.meanPct && d.meanPct <= d.maxPct, 'a real threat: ' + JSON.stringify({ min: d.minPct, mean: d.meanPct, max: d.maxPct }));
+  const mu = E.matchup(Object.assign({}, target, { hpPct: 20 }), user);
+  assert(mu.threat && mu.risk > 0.3, 'a low Pokemon is at risk from it: ' + mu.risk);
+  const stand = E.metronomeStandIn(user, target, null);
+  assert(pool.includes(stand) || stand === mid('Splash'), 'the stand-in move for expected battles comes from the pool');
+});
+test('engine: turns asleep and Yawn count in a matchup (asleep longer is riskier; Insomnia ignores Yawn; a sleeping foe hits back less)', () => {
+  const foe = mon('Machop', 18, { moves: ['Karate Chop', 'Low Kick'] });
+  const base = mon('Growlithe', 22, { moves: ['Flame Wheel', 'Bite'], ability: 'Flash Fire' });
+  const at = x => E.matchup(Object.assign({}, base, x), foe);
+  const awake = at({}), s0 = at({ status: 'slp', sleepLeft: 0 }), s1 = at({ status: 'slp', sleepLeft: 1 }), s2 = at({ status: 'slp', sleepLeft: 2 });
+  assert(awake.risk < 0.01 && s0.risk === awake.risk, 'waking now is like awake: ' + awake.risk + ' ' + s0.risk);
+  assert(s1.risk > s0.risk && s2.risk > s1.risk && s2.hitsTaken > awake.hitsTaken, `riskier the longer it sleeps: ${s0.risk} ${s1.risk} ${s2.risk}`);
+  const drowsy = at({ yawn: 1 });
+  assert(drowsy.risk > 0.3 && drowsy.hitsTaken > awake.hitsTaken, 'drowsy: it falls asleep before it wins: ' + drowsy.risk);
+  const ins = mon('Growlithe', 22, { moves: ['Flame Wheel', 'Bite'], ability: 'Insomnia' });
+  assert(E.matchup(Object.assign({}, ins, { yawn: 1 }), foe).risk === E.matchup(ins, foe).risk, 'Insomnia: Yawn does nothing');
+  const vsSleeper = E.matchup(base, Object.assign({}, foe, { status: 'slp', sleepLeft: 2 }));
+  assert(vsSleeper.hitsTaken < awake.hitsTaken, 'a sleeping foe lands fewer hits: ' + vsSleeper.hitsTaken);
+});

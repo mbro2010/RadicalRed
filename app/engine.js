@@ -87,6 +87,8 @@
       hpRelevant ? hpPart(spec, hpRelevant) : '', spec.fr == null ? '' : spec.fr, spec.types ? spec.types.join('/') : '', spec.grounded ? 'g' : '', spec.floating ? 'f' : '',
       spec.charged ? 'c' : '', spec.faintedAllies || '', spec.status === 'tox' && spec.toxic ? 't' + spec.toxic : ''].join(',');
   }
+  // what sleep holds up (it changes no damage, only a matchup): the turns left asleep, or Yawn's countdown
+  const sleepTag = spec => (spec.status === 'slp' && spec.sleepLeft != null ? 's' + spec.sleepLeft : spec.yawn ? 'y' + spec.yawn : '');
   const HP_TYPES = ['Fighting', 'Flying', 'Poison', 'Ground', 'Rock', 'Bug', 'Ghost', 'Steel', 'Fire', 'Water', 'Grass', 'Electric', 'Psychic', 'Ice', 'Dragon', 'Dark'];
   /** Hidden Power's type from IVs (order hp, atk, def, spa, spd, spe). Perfect IVs give Dark. */
   function hiddenPowerType(iv) {
@@ -226,6 +228,7 @@
    *  custom ability effects applied. Memoized: safe to call in tight simulation loops. */
   function rawRolls(attSpec, defSpec, moveId, opts) {
     const o = opts || {};
+    if (isMetronome(moveId)) return metronomeRolls(attSpec, defSpec, o);
     const m = mv(moveId);
     if (!m || m.k === 'X') return null;
     const hpRel = HP_SENSITIVE_MV.test(m.f) ? true : (HP_SENSITIVE_AB.has(attSpec.ab) || HP_SENSITIVE_AB.has(defSpec.ab)) ? 'roll' : false;
@@ -261,6 +264,120 @@
       return { rolls, eff, type: move.type, hits: move.hits || 1, priority: move.priority || 0,
         contact: !!(move.flags && move.flags.contact) || (!m.c && m.k === 'P'), punch: !!(move.flags && move.flags.punch),
         sound: !!(move.flags && move.flags.sound), notes };
+    });
+  }
+
+  // ---- Metronome: the game draws a move from 1 to 1003 and draws again for a Z-Move, a Max Move or one on its ban
+  // list (the ROM's list at 0x103F9F0; tools/extract_move_lists.py). Every move it can call is equally likely, so for
+  // damage it counts as all of them at once: status moves and misses as no damage.
+  const METRONOME_ID = (D.moves.find(x => x && (x.f || x.n) === 'Metronome') || {}).i || 0;
+  const isMetronome = id => METRONOME_ID > 0 && id === METRONOME_ID;
+  let metroPool = null;
+  /** The moves Metronome can call (ids). */
+  function metronomePool() {
+    if (metroPool) return metroPool;
+    const ban = new Set((D.moveLists && D.moveLists.metronomeBanned) || []);
+    metroPool = D.moves.filter(m => m && m.i > 0 && m.i <= 1003 && !isMetronome(m.i) && !ban.has(m.i)).map(m => m.i);
+    return metroPool;
+  }
+  let metroSample = null;
+  /** What damage sums use for Metronome's pool (summing all of it each time stats change is too slow for live advice):
+   *  its damaging moves in groups by type and category, each group by the moves a quarter and three quarters of the way
+   *  up it by power (every move of a group of three or fewer), weighted by the group's share of the pool; status moves
+   *  keep their own share, as no damage. [[id, weight], ...] and the status share. */
+  function metronomeSample() {
+    if (metroSample) return metroSample;
+    const pool = metronomePool(), groups = new Map();
+    let status = 0;
+    for (const id of pool) {
+      const m = mv(id);
+      if (!m || m.k === 'X') { status++; continue; }
+      const k = m.t + '|' + m.k;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(m);
+    }
+    const picks = [];
+    for (const list of groups.values()) {
+      list.sort((a, b) => (a.p - b.p) || (a.i - b.i));
+      const at = list.length <= 3 ? list.map((x, i) => i) : [Math.floor(list.length / 4), Math.floor(3 * list.length / 4)];
+      for (const i of at) picks.push([list[i].i, list.length / pool.length / at.length]);
+    }
+    metroSample = { picks, status: status / pool.length };
+    return metroSample;
+  }
+  const METRO_Q = 128;   // the rolls stand-in: this many equally likely damage values (quantiles of the whole mix)
+  /** Metronome's damage as rolls: every move it can call, each with its accuracy (a miss and a status move do 0), as
+   *  METRO_Q equally likely values; mean is the exact average. */
+  function metronomeRolls(attSpec, defSpec, o) {
+    const hpRel = (HP_SENSITIVE_AB.has(attSpec.ab) || HP_SENSITIVE_AB.has(defSpec.ab)) ? 'roll' : false;
+    const ds = o.defSide || null;
+    const key = ['RM', specKey(attSpec, hpRel), specKey(defSpec, hpRel), o.weather || '', o.terrain || '',
+      ds ? [ds.isReflect ? 1 : 0, ds.isLightScreen ? 1 : 0, ds.isAuroraVeil ? 1 : 0].join('') : '', o.crit ? 1 : 0].join('|');
+    return memo(key, () => {
+      const { picks, status } = metronomeSample();
+      const a = Object.freeze(Object.assign({}, attSpec)), d = Object.freeze(Object.assign({}, defSpec));   // (keys built once)
+      const mass = new Map([[0, status]]);
+      const add = (v, p) => mass.set(v, (mass.get(v) || 0) + p);
+      let mean = 0;
+      for (const [id, w] of picks) {
+        const m = mv(id);
+        const r = rawRolls(a, d, id, { weather: o.weather, terrain: o.terrain, defSide: ds, crit: !!o.crit });
+        if (!r || !r.rolls.length) { add(0, w); continue; }
+        const acc = accuracyOf(a, d, m);
+        for (const x of r.rolls) { add(x, w * acc / r.rolls.length); mean += x * w * acc / r.rolls.length; }
+        if (acc < 1) add(0, w * (1 - acc));
+      }
+      const pts = [...mass.entries()].sort((a, b) => a[0] - b[0]);
+      const rolls = [];
+      let cum = 0, j = 0;
+      for (let k = 0; k < METRO_Q; k++) {
+        const q = (k + 0.5) / METRO_Q;
+        while (j < pts.length - 1 && cum + pts[j][1] < q) { cum += pts[j][1]; j++; }
+        rolls.push(pts[j][0]);
+      }
+      return { rolls, mean, eff: 1, type: '???', hits: 1, priority: 0, contact: false, punch: false, sound: false, metronome: true,
+        notes: [`Metronome: any of ${metronomePool().length} moves at random`] };
+    });
+  }
+  /** Metronome's damage distribution (each move it can call with its own accuracy, critical hits and hit counts). It's
+   *  worked out once up to the target's max HP (sparse: [damage, chance, ...]) and capped from there for any HP. */
+  function metronomeDist(attSpec, defSpec, weather, cap) {
+    const hpRel = (HP_SENSITIVE_AB.has(attSpec.ab) || HP_SENSITIVE_AB.has(defSpec.ab)) ? 'roll' : false;
+    const full = memo(['MD', specKey(attSpec, hpRel), specKey(defSpec, hpRel), weather || ''].join('|'), () => {
+      const { picks, status } = metronomeSample(), top = Math.max(1, maxHP(defSpec));
+      const a = Object.freeze(Object.assign({}, attSpec)), df = Object.freeze(Object.assign({}, defSpec));
+      const sum = new Float64Array(top + 1);
+      sum[0] = status;
+      for (const [id, w] of picks) {
+        const d = damageDistRaw(a, df, id, weather, top);
+        for (let i = 0; i <= top; i++) if (d[i]) sum[i] += w * d[i];
+      }
+      const pts = [];
+      for (let i = 0; i <= top; i++) if (sum[i] > 1e-12) pts.push(i, sum[i]);
+      return pts;
+    });
+    const dist = new Float64Array(cap + 1);
+    for (let i = 0; i < full.length; i += 2) dist[Math.min(cap, full[i])] += full[i + 1];
+    return dist;
+  }
+  /** The move a "most likely" battle plays for Metronome: a plain hit (no side effects, full accuracy, one hit, no
+   *  priority) whose average damage is nearest Metronome's own average, or Splash when doing nothing is nearer. */
+  function metronomeStandIn(attSpec, defSpec, weather) {
+    const key = ['MS', specKey(attSpec, false), specKey(defSpec, false), weather || ''].join('|');
+    return memo(key, () => {
+      const target = metronomeRolls(attSpec, defSpec, { weather }).mean;
+      let best = (D.moves.find(x => x && x.f === 'Splash') || {}).i || 0, gap = target;
+      for (const id of metronomePool()) {
+        const m = mv(id);
+        if (!m || m.k === 'X' || m.e !== 0 || m.a !== 100 || m.r) continue;
+        const base = m.c ? gen.moves.get(toID(m.c)) : null;
+        if (base && (base.multihit || base.recoil || base.drain)) continue;
+        const r = rawRolls(attSpec, defSpec, id, { weather });
+        if (!r || !r.rolls.length) continue;
+        const avg = r.rolls.reduce((a, b) => a + b, 0) / r.rolls.length;
+        if (Math.abs(avg - target) < gap) { gap = Math.abs(avg - target); best = id; }
+      }
+      return best;
     });
   }
 
@@ -403,6 +520,7 @@
   /** Damage of one move. Returns HP numbers and percentages of the defender's max HP. */
   function damage(attSpec, defSpec, moveId, { weather = null, worst = false, terrain = null, defSide = null } = {}) {
     const m = mv(moveId);
+    if (isMetronome(moveId)) return metronomeDamage(attSpec, defSpec, m, { weather, terrain, defSide });
     if (!m || m.k === 'X') return null;
     const base = m.c ? gen.moves.get(toID(m.c)) : null;
     let hits = 0;
@@ -441,6 +559,25 @@
     };
   }
 
+  /** damage() for Metronome: its range runs from the 10th to the 90th percentile of everything it can call (a status
+   *  move or a miss is 0), which is what a matchup races with; the knockout odds use the whole mix. */
+  function metronomeDamage(attSpec, defSpec, m, o) {
+    const r = metronomeRolls(attSpec, defSpec, o), rc = metronomeRolls(attSpec, defSpec, Object.assign({ crit: true }, o));
+    const hp = maxHP(defSpec);
+    const cur = defSpec.hpPct != null && defSpec.hpPct < 100 ? Math.max(1, Math.round(hp * defSpec.hpPct / 100)) : hp;
+    const q = (rolls, f) => rolls[Math.min(rolls.length - 1, Math.floor(f * rolls.length))];
+    const min = q(r.rolls, 0.1), max = q(r.rolls, 0.9);
+    const koAll = r.rolls.filter(x => x >= cur).length / r.rolls.length;
+    return {
+      move: m, moveName: m.f, type: '???', eff: 1, hp, cur, metronome: true, mean: r.mean, meanPct: 100 * r.mean / hp,
+      min, max, minPct: 100 * min / hp, maxPct: 100 * max / hp,
+      critMax: q(rc.rolls, 0.9), critMaxPct: 100 * q(rc.rolls, 0.9) / hp, critMinPct: 100 * q(rc.rolls, 0.1) / hp,
+      hits: 1, acc: 100, priority: 0, seq: null,
+      ko: { text: koAll > 0 ? `${(100 * koAll).toFixed(1)}% chance to OHKO` : '', n: min > 0 ? Math.ceil(cur / min) : 0, chance: koAll }, sashed: false,
+      notes: r.notes.slice(), critChance: 0,
+    };
+  }
+
   // ---- probabilities: damage distribution of one attack, and the chance of fainting ----
   const HIT_DIST = { 2: 0.35, 3: 0.35, 4: 0.15, 5: 0.15 };
   /** Probability mass over damage dealt by one use of a move (capped at cap), including
@@ -449,6 +586,7 @@
     return memo(['DD', specKey(attSpec, true), specKey(defSpec, true), moveId, weather || '', cap].join('|'), () => damageDistRaw(attSpec, defSpec, moveId, weather, cap));
   }
   function damageDistRaw(attSpec, defSpec, moveId, weather, cap) {
+    if (isMetronome(moveId)) return metronomeDist(attSpec, defSpec, weather, cap);
     const m = mv(moveId);
     const dist = new Float64Array(cap + 1);
     if (!m || m.k === 'X') { dist[0] = 1; return dist; }
@@ -546,11 +684,12 @@
    *  false = a battle already in progress, boosts as given. */
   function matchup(mine, theirs, opts) {
     const o = opts || {};
-    const key = ['MU', specKey(mine, true), (mine.mv || []).join('.'), specKey(theirs, true), (theirs.mv || []).join('.'),
+    const key = ['MU', specKey(mine, true), sleepTag(mine), (mine.mv || []).join('.'), specKey(theirs, true), sleepTag(theirs), (theirs.mv || []).join('.'),
       o.weather === undefined ? 'auto:' + (mine.fieldWx || theirs.fieldWx || '') : (o.weather || ''), o.entry === false ? 0 : 1].join('|');
     return memo(key, () => matchupRaw(mine, theirs, o));
   }
   const NO_REST = Object.freeze(new Array(41).fill(0));
+  const SLEEPLESS = new Set(['Insomnia', 'Vital Spirit', 'Sweet Veil', 'Comatose', 'Purifying Salt']);
   function matchupRaw(mine, theirs, { weather: forced, entry = true } = {}) {
     // Intimidate: theirs arrives after a KO (set mode) and lowers my Attack; mine lowers theirs when I switch in
     const me = Object.assign({}, mine, { boosts: Object.assign({}, mine.boosts) });
@@ -593,9 +732,25 @@
     let toKOme = theirMax > 0 ? hitsFor(theirMax, myHP, myRest) : Infinity;
     const hpInt = Math.max(1, Math.round(myHP));
     let dist = null;
+    // turns lost to sleep. Asleep now: the turns it still sleeps through (a battle's spec says sleepLeft: the game's
+    // counter less one; else two). Drowsy from Yawn (yawn 1: it falls asleep at the end of this turn unless it leaves):
+    // turns 2 and 3 (the sleep it gets lasts one to three turns, two on average).
+    const sleepNow = x => (x.status === 'slp' ? (x.sleepLeft != null ? Math.max(0, x.sleepLeft) : 2) : 0);
+    const drowsy = x => (!x.status && x.yawn === 1 && !SLEEPLESS.has(x.ab));
+    const sleptTurns = (x, upTo) => {   // how many of turns 1..upTo x sleeps through
+      if (!(upTo > 0)) return 0;
+      if (x.status === 'slp') return Math.min(upTo, sleepNow(x));
+      return drowsy(x) ? Math.max(0, Math.min(upTo, 3) - 1) : 0;
+    };
+    // the turns x needs to land `hits` attacks, sleeping through what it must
+    const turnsFor = (x, hits) => {
+      if (!isFinite(hits)) return Infinity;
+      if (x.status === 'slp') return hits + sleepNow(x);
+      return drowsy(x) && hits > 1 ? hits + 2 : hits;
+    };
     // each of my attacks played out: how many hits it needs, who moves first (priority, then Speed), and the chance of
-    // losing my Pokemon before it wins (their best move every turn, all rolls, hit counts, crits, my accuracy, and what
-    // a status takes from either of us at the end of each turn)
+    // losing my Pokemon before it wins (their best move every turn they're awake, all rolls, hit counts, crits, my
+    // accuracy, the turns I sleep through, and what a status takes from either of us at the end of each turn)
     const outcome = h => {
       let toKO = h.min > 0 ? hitsFor(h.min, h.cur, theirRest) : Infinity;
       if (h.seq && h.min > 0) {   // Rollout and friends: add up the growing hits (after five, Rollout starts over)
@@ -605,20 +760,23 @@
       }
       if (h.sashed && toKO === 1) toKO = 2;
       const first = threat ? (h.priority > threat.priority || (h.priority === threat.priority && mySpeed > theirSpeed)) : mySpeed > theirSpeed;
-      const taken = !isFinite(toKO) ? Infinity : (first ? toKO - 1 : toKO);
+      const turns = turnsFor(me, toKO);
+      // their attacks before my last hit: one each turn they're awake, none on that turn if I move first
+      const theirTurns = n => Math.max(0, n - sleptTurns(them, n));
+      const taken = !isFinite(turns) ? Infinity : theirTurns(first ? turns - 1 : turns);
       // my HP less what my status takes by the end of a turn (the turn I knock them out ends too, so it counts)
-      const hpBy = turns => Math.max(0, hpInt - restAt(myRest, turns));
+      const hpBy = t => Math.max(0, hpInt - restAt(myRest, t));
       let r = 1;
-      if (isFinite(toKO) && threat) {
+      if (isFinite(turns) && threat) {
         if (!dist) dist = damageDist(them, me, threat.move.i, weather, hpInt);
-        r = hpBy(toKO) <= 0 ? 1 : faintChance(dist, hpBy(toKO), taken);
+        r = hpBy(turns) <= 0 ? 1 : faintChance(dist, hpBy(turns), taken);
         const myAcc = h.acc === 0 ? 1 : Math.min(1, h.acc / 100);
         if (myAcc < 1) {                                  // one miss gives them one more attack (and my status one more turn)
           const pMiss = 1 - Math.pow(myAcc, toKO);
-          r = r + pMiss * ((hpBy(toKO + 1) <= 0 ? 1 : faintChance(dist, hpBy(toKO + 1), taken + 1)) - r);
+          r = r + pMiss * ((hpBy(turns + 1) <= 0 ? 1 : faintChance(dist, hpBy(turns + 1), theirTurns(first ? turns : turns + 1))) - r);
         }
-      } else if (isFinite(toKO) && !threat) r = hpBy(toKO) <= 0 ? 1 : 0;
-      return { h, toKO, first, taken, r };
+      } else if (isFinite(turns) && !threat) r = hpBy(turns) <= 0 ? 1 : 0;
+      return { h, toKO, turns, first, taken, r };
     };
     // the attack a player would pick here: least risk, then fewest hits, then most damage (a weaker priority move can win
     // a matchup the strongest move loses)
@@ -626,10 +784,10 @@
     const best = pick ? pick.h : null;
     const toKOthem = pick ? pick.toKO : Infinity;
     const meFirst = pick ? pick.first : mySpeed > theirSpeed;
-    const win = meFirst ? toKOthem <= toKOme : toKOthem < toKOme;
+    const myTurns = pick ? pick.turns : Infinity;
     const hitsTaken = pick ? pick.taken : Infinity;
     // what my status takes over the race, the turn of the knockout included
-    const restTaken = isFinite(toKOthem) ? restAt(myRest, toKOthem) : 0;
+    const restTaken = isFinite(myTurns) ? restAt(myRest, myTurns) : 0;
     const dmgTaken = hitsTaken === Infinity ? Infinity : hitsTaken * theirMax + restTaken;
     const critTaken = hitsTaken === Infinity ? Infinity : (hitsTaken > 0 && threat ? threat.critMax + (hitsTaken - 1) * theirMax : 0) + restTaken;
     const risk = pick ? pick.r : 1;
@@ -792,5 +950,6 @@
 
   return { C, gen, D, sp, mv, itemName, hardcoreAbility, natureName, abilityInfo, buildMon, damage, damageDist, faintChance, speedOf, matchup,
     evoWays, LEVEL_EVO, bossTeam, planBoss, teamWeather, learnable, upcoming, isBanned, suggestMoves, maxHP, rawStats, rawRolls, typeEff, hiddenPowerType, setMode, getMode, critChanceOf, accuracyOf, priorityOfMove, rampPowers, qpStat, canonAbility,
+    isMetronome, metronomePool, metronomeStandIn,
     STATUS_CODE, WEATHER_SETTERS, HIGH_CRIT, ALWAYS_CRIT, STAT_MULT, clearCache: () => cache.clear() };
 });

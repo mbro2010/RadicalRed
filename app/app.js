@@ -1144,7 +1144,8 @@
       const m = i != null ? sim[side].team[i] : null;
       if (!m) continue;
       if (bm.maxHp > 0) { m.maxHp = bm.maxHp; m.hp = Math.min(bm.hp, bm.maxHp); m.fainted = bm.hp <= 0; }
-      m.status = bm.status || ''; m.sleep = bm.sleep || 0; m.toxic = bm.toxic || 0;
+      m.status = bm.status || ''; m.sleep = sleepTurns(bm); m.toxic = bm.toxic || 0;
+      m.yawn = (st.yawn || [])[k] || 0;   // drowsy from Yawn: 1 = it falls asleep at the end of this turn
       for (const s of ['atk', 'def', 'spa', 'spd', 'spe', 'acc', 'eva']) m.boosts[s] = bm.boosts[s] || 0;
       m.item = bm.item || null;
       m.confused = bm.status2 & 0x7;
@@ -1172,9 +1173,12 @@
   function applyMon(m, g) {
     if (!m || !g) return;
     if (g.maxHp > 0) { m.maxHp = g.maxHp; m.hp = Math.min(g.hp, g.maxHp); m.fainted = g.hp <= 0; }
-    m.status = g.status || ''; m.sleep = g.sleep || 0; m.toxic = g.toxic || 0;
+    m.status = g.status || ''; m.sleep = sleepTurns(g); m.toxic = g.toxic || 0;
   }
-  const battleSig = sim => [sim.turn, ...['p', 'a'].map(sd => sim[sd].slots.join('.') + ':' + sim[sd].team.map(m => (m.fainted ? 'x' : m.hp + (m.status || '') + Object.values(m.boosts).join('') + (m.item || ''))).join(','))].join('|');
+  /** The turns a sleeping Pokémon still sleeps through: the game takes one off its counter each time it tries to move
+   *  and wakes it (and lets it move) when that reaches 0, so a counter of 3 is two turns asleep. */
+  const sleepTurns = g => (g && g.status === 'slp' ? Math.max(0, (g.sleep || 0) - 1) : 0);
+  const battleSig = sim => [sim.turn, ...['p', 'a'].map(sd => sim[sd].slots.join('.') + ':' + sim[sd].team.map(m => (m.fainted ? 'x' : m.hp + (m.status || '') + (m.status === 'slp' ? m.sleep : '') + (m.yawn ? 'y' + m.yawn : '') + Object.values(m.boosts).join('') + (m.item || ''))).join(','))].join('|');
   /** This turn's advice from the game's battle: your best options (with what each move does), what their AI will most
    *  likely do, and for a wild Pokémon you want, the moves that won't knock it out. */
   function refreshAdvice(force) {
@@ -1214,8 +1218,16 @@
     }
     const m = me[0], foe = them[0];
     const opts = sim.policies.p.evaluate(sim, 'p');
-    out.opts = opts.slice(0, 5).map(o => ({ type: o.type, id: o.id, z: !!o.z, to: o.to, label: o.label, risk: o.risk, key: actKey(o), dmg: o.type === 'move' ? moveLine(sim, m, foe, o.id) : null }));
+    // the top five, and always the best attack and the best switch (the played-out check may pick either)
+    const shown = opts.slice(0, 5);
+    for (const o of [opts.find(x => x.type === 'move'), opts.find(x => x.type === 'switch')]) if (o && !shown.includes(o)) shown.push(o);
+    out.opts = shown.map(o => ({ type: o.type, id: o.id, z: !!o.z, to: o.to, label: o.label, risk: o.risk, key: actKey(o), entryPct: o.entryPct,
+      dmg: o.type === 'move' ? moveLine(sim, m, foe, o.id) : null }));
     out.rec = opts[0] ? opts[0].label : '';
+    // why a switch: what staying in costs (its best attack's risk), sleep and Yawn
+    const stay = opts.find(x => x.type === 'move');
+    out.stay = stay ? { label: stay.label, risk: stay.risk } : null;
+    out.me = { name: shortName(m.name), asleep: m.status === 'slp' ? m.sleep || 0 : null, drowsy: m.yawn === 1 && !m.status };
     if (B.kind === 'trainer') {
       const a = sim.policies.a.choose(sim, 'a', SIM.expectedDice(), true, true);
       const odds = gameOdds(sim), key = actKey(a);
@@ -1459,13 +1471,25 @@
     else if (adv && adv.opts && adv.opts[0]) {
       const pick = checkedPick(B) || adv.opts[0];
       l1 = `→ <b>${esc(pick.label.replace(/^Use /, ''))}</b> · ${vs}`;
-      if (adv.predName) l2 = `They’ll likely use <b>${esc(adv.predName)}</b>${adv.predAlts.length ? ` (or ${adv.predAlts.map(x => `${esc(x.name)} ${Math.round(100 * x.p)}%`).join(', ')})` : adv.predMaybe ? ` (maybe ${esc(adv.predMaybe)})` : ''}`;
-      else if (adv.predSwitch) l2 = `They’ll likely switch to <b>${esc(adv.predSwitch)}</b>`;
+      if (pick.type === 'switch') l2 = switchWhy(adv, pick);
+      const pred = adv.predName ? `They’ll likely use <b>${esc(adv.predName)}</b>${adv.predAlts.length ? ` (or ${adv.predAlts.map(x => `${esc(x.name)} ${Math.round(100 * x.p)}%`).join(', ')})` : adv.predMaybe ? ` (maybe ${esc(adv.predMaybe)})` : ''}`
+        : adv.predSwitch ? `They’ll likely switch to <b>${esc(adv.predSwitch)}</b>` : '';
+      if (pred) l2 += `${l2 ? ' · ' : ''}${pred}`;
       const d = pick.dmg;
       if (d && !d.status) l2 += `${l2 ? ' · ' : ''}${d.none ? `${esc(d.name)} has no effect` : `${esc(d.name)} does ${d.lo}–${d.hi}%${d.pKO >= 0.995 ? ', a KO' : d.pKO > 0.005 ? `, KO ${fmtPct(d.pKO)}` : ''}`}`;
     } else if (!B.prompt) l2 = B.mode && B.mode !== modeNow() ? `This team is the ${B.mode === 'normal' ? 'Normal' : 'Hardcore'} mode one; your Coach is set to ${modeNow() === 'normal' ? 'Normal' : 'Hardcore'}.` : 'Advice comes when you pick your move.';
     const fi = ((GL.st && GL.st.idx) || [])[1] || 0, foe = GL.enemy[fi] || GL.enemy[0];
     return { l1, l2, icon: foe ? icon(foe.s) : '', tone: 'fight', sheet: () => battleSheet(B) };
+  }
+  /** Why the Coach says switch: the one you have out is asleep or about to be, or staying in could cost it. */
+  function switchWhy(adv, pick) {
+    const me = adv.me || {}, nm = esc(me.name || 'yours');
+    const bits = [];
+    if (me.asleep > 0) bits.push(`${nm} is asleep (${me.asleep} more turn${me.asleep === 1 ? '' : 's'})`);
+    else if (me.drowsy) bits.push(`${nm} falls asleep at the end of this turn (Yawn): switching out stops it`);
+    if (adv.stay && adv.stay.risk >= 0.02) bits.push(`staying in, ${nm} could faint (${fmtPct(adv.stay.risk)})`);
+    if (pick.entryPct >= 1) bits.push(`${esc(pick.label.replace(/^Switch to /, ''))} takes about ${Math.round(pick.entryPct)}% coming in`);
+    return bits.join(' · ');
   }
   function battleSheet(B) {
     const adv = B.adv;
@@ -3454,12 +3478,13 @@
   function threatText(st, foe, a) {
     if (!a || a.type !== 'move' || st.size > 1) return '';
     const mv = E.mv(a.id), me = SIM.actives(st, 'p')[0];
-    if (!mv || mv.k === 'X' || !me || me.fainted) return '';
+    if (!mv || (mv.k === 'X' && !E.isMetronome(a.id)) || !me || me.fainted) return '';
     const att = SIM.specNow(foe), def = SIM.specNow(me);
     const d = E.damage(att, def, a.id, { weather: st.weather });
     if (!d || d.max <= 0) return '';
     const hp = me.hp, dist = E.damageDist(att, def, a.id, st.weather, Math.max(1, hp));
     const pKO = dist[Math.max(1, hp)];
+    if (d.metronome) return `Metronome calls a random move: about ${Math.round(d.meanPct)}% of ${esc(shortName(me.name))}'s HP on average, up to ${Math.round(d.maxPct)}% or more (1 in 10)${pKO > 0.0005 ? `; it knocks it out ${fmtPct(pKO)} of the time` : ''}.`;
     const rng = `${Math.round(d.minPct)}–${Math.round(d.maxPct)}% of ${esc(shortName(me.name))}'s HP${me.hp < me.maxHp ? ` (it has ${Math.round(100 * hp / me.maxHp)}%)` : ''}`;
     let ko;
     if (pKO <= 0.0005) ko = 'it can’t knock it out';

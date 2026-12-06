@@ -412,3 +412,40 @@ test('sim: the map\'s weather starts the battle: Bugsy\'s Route 25 rains all bat
   for (let k = 0; k < 5 && !st2.over; k++) SIM.playTurn(st2, SIM.expectedDice());
   assert(!st2.weather, 'after the sun: clear skies, not rain again (' + st2.weather + ')');
 });
+test('sim: Metronome calls a random move from the game\'s pool (a stand-in of average strength when the dice are expected)', () => {
+  const mk = () => SIM.newBattle([mon('Clefable', 40, { moves: ['Metronome'], ability: 'Magic Guard' })], [mon('Snorlax', 40, { moves: ['Splash'] })], { record: true });
+  const fixed = { p: { choose: () => ({ type: 'move', id: mid('Metronome') }), replace: () => null }, a: { choose: () => ({ type: 'move', id: mid('Splash') }), replace: () => null } };
+  let seed = 7;
+  const rng = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const st = mk();
+  st.policies = fixed;
+  SIM.begin(st, rng);
+  for (let k = 0; k < 6 && !st.over; k++) SIM.playTurn(st, rng);
+  const pool = new Set(E.metronomePool());
+  const called = st.log.filter(l => /^Metronome calls /.test(l.text)).map(l => l.text.slice(16));
+  assert(called.length >= 4 && new Set(called).size >= 3, 'different moves: ' + called.join(', '));
+  assert(called.every(n => pool.has(mid(n))), 'all from the pool');
+  const ex = mk();
+  ex.policies = fixed;
+  SIM.begin(ex, SIM.expectedDice());
+  SIM.playTurn(ex, SIM.expectedDice());
+  assert(ex.log.some(l => /^Metronome calls /.test(l.text)) && ex.a.team[0].hp < ex.a.team[0].maxHp, 'expected dice: it still does damage');
+});
+test('sim: the planner switches out a Pokemon that is asleep or about to fall asleep (Yawn) when staying loses, and stays when it wakes now', () => {
+  const at = setup => {
+    const st = SIM.newBattle([mon('Growlithe', 22, { moves: ['Flame Wheel', 'Bite', 'Leer', 'Roar'], ability: 'Flash Fire' }),
+      mon('Sandshrew', 20, { moves: ['Scratch', 'Sand Attack', 'Poison Sting', 'Rapid Spin'] })],
+    [mon('Machop', 18, { moves: ['Karate Chop', 'Low Kick', 'Leer', 'Focus Energy'] }), mon('Rattata', 15)], {});
+    st.a.team.forEach(m => { m.spec.ai = 7; });
+    setup(st.p.team[0]);
+    st.turn = 3;
+    st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
+    return st.policies.p.evaluate(st, 'p')[0];
+  };
+  assert(at(() => {}).type === 'move', 'awake: it wins, so it stays');
+  assert(at(m => { m.status = 'slp'; m.sleep = 0; }).type === 'move', 'wakes this turn: stays');
+  const asleep = at(m => { m.status = 'slp'; m.sleep = 2; });
+  assert(asleep.type === 'switch' && /Sandshrew/.test(asleep.label), 'asleep for two more turns: ' + asleep.label);
+  const drowsy = at(m => { m.yawn = 1; });
+  assert(drowsy.type === 'switch', 'falls asleep at the end of this turn: ' + drowsy.label);
+});

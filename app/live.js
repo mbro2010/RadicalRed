@@ -22,6 +22,7 @@
     MONS: 0x02023BE4, BATTLERS_N: 0x02023BCC, PARTY_IDX: 0x02023BCE, OUTCOME: 0x02023E8A, OPP: 0x020386AE,
     WEATHER: 0x02023F1C, TERRAIN: 0x0203E028, SIDES: 0x02023DDE, TEXT: 0x0202298C,
     FIELD_TEXT: 0x02021D18,   // gStringVar4: the overworld's and the party menu's message (talking, Rare Candy, TMs)
+    STATUS3: 0x02023DFC,      // gStatuses3, one word per battler: bits 11-12 are Yawn's countdown (2 when it hits, 1 = asleep at this turn's end)
   };
   /** What the game is doing (gMain.callback2). */
   const CB2 = { TITLE: 0x08078B9D, MAIN_MENU: 0x0800C2D5, OVERWORLD: 0x080565B5, BATTLE: 0x08011101 };
@@ -285,6 +286,8 @@
     // side statuses: Reflect and Light Screen on your side (0) and theirs (1)
     const sides = st.sides || [0, 0];
     out.screens = sides.map(v => ({ reflect: !!(v & 0x1), light: !!(v & 0x2) }));
+    // each battler's Yawn countdown (0: not drowsy)
+    out.yawn = (st.st3 || [0, 0, 0, 0]).map(v => (v >>> 11) & 3);
     return out;
   }
 

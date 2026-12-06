@@ -221,6 +221,9 @@
       it: m.item, boosts: { atk: m.boosts.atk, def: m.boosts.def, spa: m.boosts.spa, spd: m.boosts.spd, spe: m.boosts.spe },
       status: m.status, toxic: m.status === 'tox' ? m.toxic || 0 : 0, hpPct: 100 * m.hp / m.maxHp, entry: false, firstTurn: m.firstTurn && m.ability === 'Bull Rush',
     });
+    // sleep: the turns it still sleeps through; Yawn: 1 = it falls asleep at the end of this turn (matchups count both)
+    if (m.status === 'slp') out.sleepLeft = m.sleep || 0;
+    if (m.yawn && !m.status) out.yawn = m.yawn;
     // what the battle changed: its ability, types (Soak, Burn Up...), grounded (Smack Down, Ingrain, Gravity), Magnet Rise, Charge
     out.ab = m.ability || null;
     if (m.typesChanged) out.types = m.types.slice();
@@ -816,6 +819,17 @@
       const call = { Electric: 'Thunderbolt', Grassy: 'Energy Ball', Misty: 'Moonblast', Psychic: 'Psychic' }[st.terrain] || 'Tri Attack';
       const id = (D.moves.find(x => (x.f || x.n) === call) || {}).i;
       if (id) { log(st, `Nature Power turns into ${call}`); return useMove(st, side, id, rng, Object.assign({}, ctx, { user, called: true })); }
+    }
+    // Metronome: any move it can call, all equally likely (the game's own draw); a "most likely" battle plays the plain hit
+    // whose average damage is Metronome's own average against the target
+    if (mm.name === 'Metronome' && !ctx.called) {
+      const pool = E.metronomePool();
+      let id;
+      if (rng.expected) { const t = targetsOf(st, user, moveId, ctx)[0] || act(st, other(side)); id = t ? E.metronomeStandIn(specNow(user), specNow(t), wx(st)) : 0; }
+      else id = pool[Math.floor(rng() * pool.length)];
+      if (!id) { log(st, 'But nothing happened'); user.lastMove = moveId; return; }
+      log(st, `Metronome calls ${meta(id).name}`);
+      return useMove(st, side, id, rng, Object.assign({}, ctx, { user, called: true }));
     }
     if (mm.name === 'Assist' && !ctx.called) {
       const pool = [];
@@ -1859,7 +1873,7 @@
     const sf = specNow(from), stg = specNow(to);
     for (const id of usable(from, st)) {
       const mm = meta(id);
-      if (mm.cat === 'X') continue;
+      if (mm.cat === 'X' && !E.isMetronome(id)) continue;   // (Metronome: the average of every move it can call)
       const hits = mm.multihit ? (from.ability === 'Skill Link' ? mm.multihit[1] : 3) : 0;
       const rr = E.rawRolls(sf, stg, id, Object.assign({ hits }, fo));
       const acc = hitChance(st, from, to, mm);
@@ -1951,13 +1965,23 @@
   // ---------------- the player's planner ----------------
   /** Analytic estimate of the chance `me` faints before knocking out `foe`, from the current battle state,
    *  if `me` keeps using `moveId` and `foe` keeps using its strongest move (via the engine's matchup). */
-  function duelRisk(st, me, foe, moveId, mePct, foePct) {
+  function duelRisk(st, me, foe, moveId, mePct, foePct, nextTurn) {
     const ms = Object.assign(specNow(me), { mv: moveId ? [moveId] : me.moves, entry: false });
     if (mePct != null) ms.hpPct = mePct;
     const fs = Object.assign(specNow(foe), { mv: usable(foe, st), entry: false });
     if (foePct != null) fs.hpPct = foePct;
+    if (nextTurn) { sleepOn(ms); sleepOn(fs); }
     const mu = E.matchup(ms, fs, { weather: st.weather, entry: false });
     return mu;
+  }
+  /** A spec as it'll be next turn for sleep: a turn slept through (or woken up), and Yawn's drowsiness turning into
+   *  sleep (two turns: the one-to-three-turn sleep's average). */
+  function sleepOn(spec) {
+    if (spec.status === 'slp') {
+      if (spec.sleepLeft > 0) spec.sleepLeft--; else { spec.status = ''; delete spec.sleepLeft; }
+    } else if (spec.yawn === 1 && !spec.status && !SLEEP_IMMUNE.has(spec.ab)) { spec.status = 'slp'; spec.sleepLeft = 2; delete spec.yawn; }
+    else if (spec.yawn > 1) spec.yawn--;
+    return spec;
   }
   function plannerPolicy(opts) {
     const o = Object.assign({ hpWeight: 0.15, hpLost: true, again: 0.1, tspikes: [0, 0.05, 0.08] }, opts || {});
@@ -2076,9 +2100,12 @@
         const cost = mu.risk * (value(me) + cleanup(st, side, foe, foeAfterPct, me)) + hpCost(me, mu.hpLeftPct) + (d && d.mean > 0 ? debrisCost(st, side, foe, id) : 0);
         options.push({ type: 'move', id, cost, risk: mu.risk, mu, label: `Use ${mm.name}` });
       }
+      // asleep for this turn at least: no move happens now (the attacks above count the turns it sleeps through), so a
+      // status move, a stat move, healing or the Z-Move would only be put off
+      const sleepingNow = me.status === 'slp' && (me.sleep || 0) > 0;
       // your Z-Move (once per battle): one big hit now, then the duel goes on with its normal moves
       for (const id of moves) {
-        if (meta(id).cat === 'X' || zKind(st, me, id) !== 'type') continue;
+        if (sleepingNow || meta(id).cat === 'X' || zKind(st, me, id) !== 'type') continue;
         const rr = E.rawRolls(specNow(me), specNow(foe), id, Object.assign({ z: true }, fieldOpts(st, foe.side)));
         if (!rr || !rr.rolls.length || rr.eff === 0) continue;
         const mean = rr.rolls.reduce((a, b) => a + b, 0) / rr.rolls.length;
@@ -2088,7 +2115,7 @@
         const meFirst = firstMover(st, me, foe, priorityOf(st, me, id), foeBest.pri);
         const diesFirst = meFirst ? 0 : foeBest.ko;
         const after = Math.max(1, 100 * (foe.hp - mean) / foe.maxHp);
-        const rest = koP >= 0.999 ? null : duelRisk(st, me, foe, null, null, after);
+        const rest = koP >= 0.999 ? null : duelRisk(st, me, foe, null, null, after, true);
         const risk = diesFirst + (1 - diesFirst) * (1 - koP) * (rest ? rest.risk : 0);
         const cost = risk * (value(me) + cleanup(st, side, foe, after, me)) + hpCost(me, rest ? rest.hpLeftPct : 100 * (me.hp - (meFirst ? 0 : foeBest.mean)) / me.maxHp) - 0.0005 + debrisCost(st, side, foe, id);
         options.push({ type: 'move', id, z: true, cost, risk, mu: rest, label: `Use Z-${meta(id).name} (your Z-Move)` });
@@ -2096,7 +2123,7 @@
       // status and healing moves the player might have
       for (const id of moves) {
         const mm = meta(id);
-        if (mm.cat !== 'X') continue;
+        if (mm.cat !== 'X' || sleepingNow) continue;
         const stt = { 1: 'slp', 67: 'par', 167: 'brn', 33: 'tox', 66: 'psn' }[mm.eff];
         const cured = itemName(foe) === 'Lum Berry' || CURE_BERRY[itemName(foe)] === stt;
         if (stt && !cured && canStatus(st, foe, stt, mm.name, me)) {
@@ -2106,7 +2133,7 @@
           const pFaint = hit.ko;
           const afterPct = Math.max(1, 100 * (me.hp - hit.mean) / me.maxHp);
           const saved = foe.status, savedTox = foe.toxic; foe.status = stt; foe.toxic = 0;
-          const mu = duelRisk(st, me, foe, null, afterPct);
+          const mu = duelRisk(st, me, foe, null, afterPct, null, true);
           foe.status = saved; foe.toxic = savedTox;
           if (!mu.best || !isFinite(mu.toKOthem)) continue;   // still can't knock it out: no point
           let r = pFaint + (1 - pFaint) * statusRisk(mu, stt);
@@ -2129,7 +2156,7 @@
             const bump = (m, d) => { for (const [k, v] of Object.entries(d)) m.boosts[k] = Math.max(-6, Math.min(6, (m.boosts[k] || 0) + v)); };
             if (up) bump(me, fx.self);
             if (foeHit) bump(foe, fx.foe);
-            const mu = duelRisk(st, me, foe, null, afterPct);
+            const mu = duelRisk(st, me, foe, null, afterPct, null, true);
             me.boosts = sb; foe.boosts = fb;
             if (!mu.best || !isFinite(mu.toKOthem)) continue;   // still can't knock it out: no point
             let r = pFaint + (1 - pFaint) * statusRisk(mu, conf ? 'conf' : '');
@@ -2143,7 +2170,7 @@
           const hit = foeDmg.reduce((a, b) => (b.mean > a.mean ? b : a), { mean: 0, ko: 0 });
           if (hit.mean < me.maxHp * 0.45) {
             const afterPct = Math.min(100, 100 * (me.hp + me.maxHp / 2 - hit.mean) / me.maxHp);
-            const mu = duelRisk(st, me, foe, null, afterPct);
+            const mu = duelRisk(st, me, foe, null, afterPct, null, true);
             const r = hit.ko + (1 - hit.ko) * mu.risk;
             options.push({ type: 'move', id, cost: r * value(me) + hpCost(me, afterPct) + 0.02 + debrisOfDuel(st, side, foe, mu), risk: r, label: `Use ${mm.name}` });
           }
@@ -2154,7 +2181,7 @@
       for (const b of canSwitch(st, me) ? bench(st, side) : []) {
         const hzIn = entryHazards(st, side, b);
         let entryDmg = hzIn.dmg, pEntry = 0;
-        if (aiMove.type === 'move' && meta(aiMove.id).cat !== 'X') {
+        if (aiMove.type === 'move' && (meta(aiMove.id).cat !== 'X' || E.isMetronome(aiMove.id))) {
           const fo = fieldOpts(st, side);
           const rr = E.rawRolls(specNow(foe), Object.assign(specNow(b), { hpPct: 100 }), aiMove.id, Object.assign({ hits: meta(aiMove.id).multihit ? 3 : 0 }, fo));
           const left = b.hp - entryDmg;
@@ -2175,6 +2202,10 @@
         const bounce = (st[side].lastOut === b.key && st.turn - (st[side].lastOutTurn || 0) <= 2 ? 0.25 : 0) + (justSwitched(st, side, me) ? o.again || 0 : 0);
         options.push({ type: 'switch', to: st[side].team.indexOf(b), cost: cost + bounce, risk, mu, label: `Switch to ${b.name}`, entryPct: 100 - afterPct });
       }
+      // drowsy from Yawn: staying in means sleeping through their next Pokemon's first turns even when this hit wins the
+      // duel (a longer duel counts the lost turns itself); switching out clears it
+      if (me.yawn === 1 && !me.status && !SLEEP_IMMUNE.has(me.ability) && st[other(side)].team.filter(m => !m.fainted).length > 1)
+        for (const x of options) if (x.type === 'move' && x.mu && x.mu.toKOthem <= 1) x.cost += 0.06;
       // equal costs: prefer the faster knockout, then more damage
       for (const x of options) if (x.mu && x.mu.best) x.cost += 0.001 * Math.min(10, x.mu.toKOthem) - 0.00001 * x.mu.best.minPct;
       options.sort((x, y) => x.cost - y.cost);

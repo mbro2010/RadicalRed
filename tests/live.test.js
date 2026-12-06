@@ -193,6 +193,10 @@ test('live: a status block decodes into area, battle kind, outcome, weather, ter
   const title = LIVE.decodeStatus({ cb2: CB2.TITLE, g: 3, n: 19 });
   assert(title.phase === 'title' && title.area === null && title.result === null, 'no area on the title screen');
   for (const [k, v] of Object.entries(LIVE.OUTCOME)) assert(LIVE.decodeStatus({ outcome: +k }).result === v, 'outcome ' + k);
+  // Yawn's countdown: bits 11-12 of each battler's status word 3 (2 when it hits, 1 on the turn it falls asleep)
+  const yawn = LIVE.decodeStatus({ cb2: CB2.BATTLE, sb1Ok: true, g: 1, n: 0, flags: 0, st3: [0x0800, 0x1000 | 0x4, 0, 0] });
+  assert(yawn.yawn.join() === '1,2,0,0', 'Yawn countdown: ' + yawn.yawn.join());
+  assert(LIVE.decodeStatus({ cb2: CB2.BATTLE, sb1Ok: true, g: 1, n: 0, flags: 0 }).yawn.join() === '0,0,0,0', 'no status word 3: no Yawn');
 });
 
 // ---------------- Pokemon: party, enemy party, PC ----------------

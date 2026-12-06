@@ -2,6 +2,8 @@
 
 Radical Red keeps them as arrays of move IDs ending in 0xFEFE, one after another from 0x103F92E. Which list is which
 was read from the code that uses them (Iron Fist reads the punching list, Striker the kicking list, ...; see NOTES.md).
+Metronome's list (0x103F9F0) is the one its command checks each pick against: it draws a move from 1 to 1003 (Random() %
+0x3EB + 1) and draws again for a Z-Move, a Max Move or a move on this list (the code at 0x90A152A).
 usage: python3 tools/extract_move_lists.py data   ->  data/move_lists.json
 """
 import json, os, struct, sys
@@ -18,7 +20,7 @@ LISTS = {
     'recoil25': 0x10401E6, 'recoil33': 0x10401F2, 'recoil50': 0x1040200, 'ignoreInAir': 0x104020E,
     'ignoreUnderground': 0x104021E, 'ignoreUnderwater': 0x1040224, 'rainAlwaysHit': 0x104022A,
     'specialAttackPhysicalDamage': 0x1040238, 'liftProtect': 0x104025A, 'statusDouble': 0x1040272, 'halfHpRecoil': 0x104027C,
-    'parentalBondBanned': 0x103FC46,
+    'parentalBondBanned': 0x103FC46, 'metronomeBanned': 0x103F9F0,
 }
 out = {}
 for name, a in LISTS.items():
