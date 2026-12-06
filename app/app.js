@@ -420,7 +420,7 @@
     st: null, party: [], enemy: [], mons: [], box: null, fresh: true,
     area: null, inArea: false,     // the Coach area you're in (inside a house or a gym: the last one you were in)
     battle: null, last: null,      // the battle going on; how the last one ended (shown for a moment)
-    lastWild: null, pendingCatch: null,
+    lastWild: null, pendingCatch: null, planPick: null,
     notes: [], ask: null,          // what the Coach logged for you (newest first); a question for you
     decided: null,                 // this game: 'follow' (log it into your run), 'no', 'asking', or not yet known
     noFollow: new Set(),           // pids of games you said not to log (this visit)
@@ -501,7 +501,7 @@
   function resetLive(stopped) {
     if (GL.battle && GL.battle.check && GL.battle.check.ctl && GL.battle.check.ctl.cancel) GL.battle.check.ctl.cancel();
     Object.assign(GL, { st: null, party: [], enemy: [], mons: [], box: null, fresh: true, battle: null, last: null, ask: null, decided: null, inArea: false, lastWild: null, pendingCatch: null,
-      learn: null, offered: new Map(), grew: new Map(), levels: new Map(), natureTalk: null, textNow: '', ftextNow: '' });
+      learn: null, offered: new Map(), grew: new Map(), levels: new Map(), natureTalk: null, textNow: '', ftextNow: '', planPick: null });
     GL.ignore = { pid: new Set(), dead: new Set() };
     if (stopped && GL.tick) { clearInterval(GL.tick); GL.tick = 0; }
     if (!stopped) paintSoon(true);
@@ -1081,11 +1081,34 @@
 
   // ---- the next fight: a plan that makes itself, and what to set up for it ----
   /** The boss the strip and the plan are about: one in this area you haven't beaten, else the next on your path. */
-  function planBoss() {
+  function planBoss() { return planTargets()[0] || null; }
+  /** The fights to get ready for, nearest first: a trainer here you can't walk past, the boss here, trainers you can't
+   *  walk past on the way to your next boss, then that boss. */
+  function planTargets() {
     const a = GL.area ? D.areas.find(x => x.n === GL.area) : null;
-    const here = a ? bossesHere(a.n) : [];
-    const b = here[0] || D.bosses[nextBoss()];
-    return b && !b.route ? b : null;
+    const out = [];
+    const add = b => { if (b && !out.includes(b)) out.push(b); };
+    if (a) wayIn(a.n).forEach(add);
+    if (a) bossesHere(a.n).forEach(add);
+    areasToNext().forEach(n => wayIn(n).forEach(add));
+    const nb = D.bosses[nextBoss()];
+    if (nb && !nb.route) add(nb);
+    return out;
+  }
+  /** Trainers in an area you can't walk past (their line of sight covers every way through; tools/route_trainers.py)
+   *  that you haven't beaten, at this point of the game. */
+  function wayIn(area) {
+    const a = D.areas.find(x => x.n === area), tr = S.run.tr || {};
+    const cap = capNow();
+    // a route trainer is fought at your level cap now (as the run page's trainer fights do)
+    return a ? trainersNow(a, cap).filter(b => b.way && !tr[b.id]).map(b => { b.cap = cap; return b; }) : [];
+  }
+  /** The areas on the run's path before the next boss (from the last fight before it). */
+  function areasToNext() {
+    if (!FLOW) return [];
+    const g = FLOW.groupOf(nextBoss()), k = g ? FLOW.steps.findIndex(st => st.kind === 'fight' && st.g === g) : -1, out = [];
+    for (let j = k - 1; j >= 0 && FLOW.steps[j].kind === 'areas'; j--) out.unshift(...FLOW.steps[j].areas);
+    return out;
   }
   /** The plan for that boss, if it fits your team as it is now (with the boss's name, for words). */
   function nextPlan() {
@@ -1097,8 +1120,9 @@
    *  battle, about eight seconds after the last change to your team, and not more than once every 30 seconds. */
   function autoPlan() {
     if (S.screen !== 'play' || !following() || S.planning || GL.battle || (GL.learn && !GL.learn.done) || !GL.st || GL.st.phase !== 'overworld' || !alive().length) return;
-    const b = planBoss(); if (!b) return;
-    const key = planKeyFor(b.i); if (!key || planNowFor(key)) return;
+    // the nearest fight without a plan for your team as it is (the first two: a trainer in the way, then the boss)
+    const b = planTargets().slice(0, 2).find(x => { const k = planKeyFor(x.i); return k && !planNowFor(k); }); if (!b) return;
+    const key = planKeyFor(b.i);
     const now = Date.now();
     if (GL.planWait.key !== key) { GL.planWait = { key, at: now, ran: GL.planWait.ran || 0 }; return; }
     if (now - GL.planWait.at < 8000 || now - GL.planWait.ran < 30000) return;
@@ -1379,9 +1403,10 @@
     const enc = a ? encStatus(a) : '';
     if (enc) l1 += ` · ${enc}`;
     const bits = [];
-    if (here.length) bits.push(`⚔️ <b>${esc(here[0].n)}</b> is here`);
-    else { const nb = D.bosses[nextBoss()]; if (nb) bits.push(`Next: <b>${esc(nb.n)}</b>`); }
     const pb = planBoss(), pkey = pb ? planKeyFor(pb.i) : '', pres = pkey ? planNowFor(pkey) : null;
+    if (pb && pb.route) bits.push(a && wayIn(a.n).includes(pb) ? `⚔️ <b>${esc(pb.cls)} ${esc(pb.n)}</b> is in your way here` : `Next: <b>${esc(pb.cls)} ${esc(pb.n)}</b> (${esc((pb.areas || [])[0] || '')}, can’t be avoided)`);
+    else if (here.length) bits.push(`⚔️ <b>${esc(here[0].n)}</b> is here`);
+    else { const nb = D.bosses[nextBoss()]; if (nb) bits.push(`Next: <b>${esc(nb.n)}</b>`); }
     if (S.planning && S.planning.key === pkey) bits.push(`planning ${Math.round(100 * (S.planning.frac || 0))}%`);
     else if (pres && pres.odds) {
       const lead = S.roster.find(r => r.key === planOrder(pres)[0]);
@@ -1432,13 +1457,19 @@
       }
       h += '</section>';
     }
-    const here = a ? bossesHere(a.n) : [];
+    const here = a ? bossesHere(a.n) : [], way = a ? wayIn(a.n) : [];
     const nb = D.bosses[nextBoss()];
-    const fights = here.length ? here : nb ? [nb] : [];
-    for (const b of fights.slice(0, 2)) h += bossBlock(b, here.includes(b));
+    // the fights to get ready for: one you picked from the trainers here, a trainer in your way, the boss
+    const fights = [], add = b => { if (b && !fights.includes(b)) fights.push(b); };
+    const picked = GL.planPick != null ? D.bosses[GL.planPick] : null;
+    if (picked && !(picked.route ? (S.run.tr || {})[picked.id] : S.run.beaten.includes(picked.i))) add(picked);
+    planTargets().slice(0, 2).forEach(add);
+    here.forEach(add);
+    if (!fights.length && nb) add(nb);
+    for (const b of fights.slice(0, 3)) h += bossBlock(b, here.includes(b) || way.includes(b));
     const lvTop = gameTop();
     const rt = a ? trainersNow(a, capNow()).filter(b => !(S.run.tr || {})[b.id]) : [];
-    if (rt.length) h += `<section class="lc-sec"><h4>Trainers here</h4>${rt.slice(0, 8).map(b => `<div class="lc-row"><b>${esc(b.cls)} ${esc(b.n)}</b><span class="lc-team">${E.bossTeam(b.i, lvTop).map(t => `${icon(t.s)}<small>${t.lv}</small>`).join('')}</span></div>`).join('')}</section>`;
+    if (rt.length) h += `<section class="lc-sec"><h4>Trainers here</h4>${rt.slice(0, 12).map(b => `<div class="lc-row"><b>${esc(b.cls)} ${esc(b.n)}${b.way ? ' <small class="lc-warn">can’t be avoided</small>' : ''}</b><span class="lc-team">${E.bossTeam(b.i, lvTop).map(t => `${icon(t.s)}<small>${t.lv}</small>`).join('')}</span><button class="btn small ghost" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan</button></div>`).join('')}</section>`;
     h += teamHTML();
     return h;
   }
@@ -1452,14 +1483,24 @@
       const order = planOrder(res).map(k => S.roster.find(r => r.key === k)).filter(Boolean);
       const items = prepItems(res), todo = items.filter(x => !x.ok && !x.info).length;
       plan = `<p class="small"><b>The plan:</b> you win ${Math.round(100 * res.odds.pWin)}% (${Math.round(100 * res.odds.pNoLoss)}% with nobody fainting). Lead with <b>${esc(order[0] ? monShort(order[0]) : '?')}</b>${order.length > 1 ? `, then ${esc(order.slice(1).map(monShort).join(', '))}` : ''}.</p>
+${lowOdds(res)}
         <div class="lbl">${todo ? 'Get ready (each one ticks itself off when your game shows it done)' : 'You’re set up for this plan'}</div>
         <ul class="lc-prep">${items.map(x => `<li class="${x.info ? 'info' : x.ok ? 'ok' : ''}"><span aria-hidden="true">${x.info ? 'ℹ️' : x.ok ? '✅' : '⬜'}</span><span>${x.txt}</span></li>`).join('')}</ul>
         <div class="lc-btns"><button class="btn small" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button><button class="btn small ghost" data-pc="fullplan" data-bi="${b.i}">The whole plan</button></div>`;
     } else if (!alive().length) plan = '';
     else if (following()) plan = `<p class="small muted">The plan for your team comes a few seconds after your team stops changing.</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan now</button>`;
     else plan = `<p class="small">No plan yet for your team as it is now.</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Make the plan</button>`;
-    return `<section class="lc-sec"><h4>${here ? '⚔️ ' : 'Next: '}${esc(b.cls)} ${esc(b.n)}${b.dbl ? ' (double battle)' : ''}</h4>
-      <div class="lc-team">${team.map(t => `<span>${icon(t.s)}<small>${esc(spName(t.s))} ${t.lv}</small></span>`).join('')}</div>${plan}</section>`;
+    const why = b.route ? `<p class="small muted">${b.way ? 'Their line of sight covers every way through, so you’ll have to fight them.' : 'A trainer here.'}${b.ai & 4 ? ' They battle with the smart AI.' : ''}</p>` : '';
+    return `<section class="lc-sec"><h4>${here ? '⚔️ ' : 'Next: '}${esc(b.cls)} ${esc(b.n)}${b.dbl ? ' (double battle)' : ''}${b.route && !here ? ` <small>${esc((b.areas || [])[0] || '')}</small>` : ''}</h4>
+      <div class="lc-team">${team.map(t => `<span>${icon(t.s)}<small>${esc(spName(t.s))} ${t.lv}</small></span>`).join('')}</div>${why}${plan}</section>`;
+  }
+  /** When the plan loses more often than not: what beats you most, and what to do before walking in. */
+  function lowOdds(res) {
+    if (!res.odds || res.odds.pWin >= 0.6) return '';
+    const by = new Map();
+    for (const [k, n] of Object.entries(res.odds.causes || {})) { const c = k.replace(/^[^:]*: /, '').replace(/ \(critical hit\)$/, ''); by.set(c, (by.get(c) || 0) + n); }
+    const top = [...by].sort((a, b) => b[1] - a[1])[0];
+    return `<p class="small lc-warn">⚠️ ${res.odds.pWin < 0.3 ? 'You’d likely lose this' : 'This is close'}${top ? `: most losses come from ${esc(top[0])}` : ''}. Catch help or train up (cap ${capNow()}) before you walk in, then plan again.</p>`;
   }
   /** Your highest level in the game's party: trainers' levels follow it (planTop when the game hasn't said yet). */
   function gameTop() { const l = GL.party.filter(Boolean).map(g => g.lv); return l.length ? Math.max(...l) : planTop(); }
@@ -1566,7 +1607,9 @@
     if (what === 'undo') { await undoNote(b.dataset.id); renderStatus(); return; }
     if (what === 'plan' || what === 'replan') {
       if (S.planning) return;
-      const keep = S.planBoss;
+      const keep = S.planBoss, tb = D.bosses[+b.dataset.bi];
+      if (tb && tb.route) tb.cap = capNow();
+      GL.planPick = +b.dataset.bi;
       S.planBoss = +b.dataset.bi;
       const key = planKey();
       if (what === 'replan') delete S.plans[key];
@@ -6492,7 +6535,7 @@
       const party = t.party.filter(m => E.sp(m.s)).map(m => ({ s: m.s, lv: m.lv, rel: m.rel, iv: m.iv || [31, 31, 31, 31, 31, 31], ev: m.ev || null,
         nat: m.nat != null ? m.nat : 0, ab: m.ab || E.sp(m.s).a[0], abr: m.abr || undefined, it: m.it || null, mv: (m.mv || []).filter(id => E.mv(id)) }));
       if (!party.length) continue;
-      D.bosses.push({ i: D.bosses.length, id: +tid, n: t.n, cls: t.cls, cat: 'trainer', dbl: t.dbl, cap: null, party, route: true, areas: t.a, ai: t.ai, wx: t.wx });
+      D.bosses.push({ i: D.bosses.length, id: +tid, n: t.n, cls: t.cls, cat: 'trainer', dbl: t.dbl, cap: null, party, route: true, areas: t.a, ai: t.ai, wx: t.wx, way: t.way || 0 });
     }
   }
 

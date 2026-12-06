@@ -314,13 +314,15 @@ outAreas.sort((a, b) => {
 
 // ---------- regular trainers on each area ----------
 const locations = read('trainer_locations.json');
+// trainers whose line of sight you can't walk around (tools/route_trainers.py): way: 1
+const inWay = fs.existsSync(path.join(D, 'route_trainers.json')) ? read('route_trainers.json') : {};
 const bossIds = new Set(order);
 const outTrainers = {};
 for (const [tid, places] of Object.entries(locations)) {
   const t = trainers[tid];
   if (!t || bossIds.has(+tid)) continue;
   const team = regularTeam(t);
-  outTrainers[tid] = { n: t.name, cls: t.class, dbl: team.dbl, a: places, party: fromGame(team.party, tid, 'normal'), ai: t.aiFlags, ...(fightWeather(tid) ? { wx: fightWeather(tid) } : {}) };
+  outTrainers[tid] = { n: t.name, cls: t.class, dbl: team.dbl, a: places, party: fromGame(team.party, tid, 'normal'), ai: t.aiFlags, ...(fightWeather(tid) ? { wx: fightWeather(tid) } : {}), ...(inWay[tid] ? { way: 1 } : {}) };
 }
 
 // ---------- gifts, static encounters, items, shops, and where each TM is ----------

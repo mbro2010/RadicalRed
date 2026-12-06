@@ -23,6 +23,15 @@ test('data: move tutors and route trainers', () => {
   assert(tutorMoves.size >= 120, 'tutor moves ' + tutorMoves.size);
   assert(Object.keys(D.trainers).length > 300, 'route trainers');
 });
+test('data: trainers you cannot walk past (tools/route_trainers.py)', () => {
+  const W = require('../data/route_trainers.json');
+  const anne = D.trainers['4'];
+  assert(anne && anne.n === 'Anne' && anne.way === 1, 'Lass Anne blocks Viridian Forest');
+  assert(W['4'].some(r => r.map === '1.0' && r.between.length), 'her line of sight cuts the forest in two');
+  const forest = Object.values(D.trainers).filter(t => (t.a || []).includes('Viridian Forest'));
+  assert(forest.length > 1 && forest.some(t => !t.way), 'other trainers in the forest can be walked around');
+  for (const [tid, t] of Object.entries(D.trainers)) if (t.way) assert(W[tid], tid + ' flagged without the analysis');
+});
 test('data: 27 starters with tiers', () => {
   const T = require('../app/starters.json');
   assert(T.starters.length === 27, 'starters');
