@@ -103,6 +103,7 @@
     let preview = null;             // a My Boy save being looked at before playing from it
     let confirmAsk = null;          // { text, yes, run }
     let toastTimer = null;
+    let lastGame = null;            // whether the game screen was up at the last draw (the Coach is told when it changes)
 
     // ---------------- what a save holds, in a line ----------------
     function summarize(bytes) {
@@ -455,7 +456,7 @@
     let zones = null;
     function measure() {
       const z = [];
-      host.querySelectorAll('[data-k]').forEach(el => {
+      host.querySelectorAll('.pad-half [data-k]').forEach(el => {
         const r = el.getBoundingClientRect(); if (!r.width) return;
         z.push({ el, k: el.dataset.k, r, cx: r.left + r.width / 2, cy: r.top + r.height / 2, round: el.classList.contains('pad-ab') });
       });
@@ -564,7 +565,7 @@
       else if (visible && playing && !panelPauses()) setRunning(true);
     });
     root.addEventListener('pagehide', () => { if (playing) snapshot(); });
-    const panelPauses = () => panel === 'saves' && !!confirmAsk;
+    const panelPauses = () => !!panel;
 
     // ---------------- drawing ----------------
     const ICON = {
@@ -576,11 +577,12 @@
     function build() {
       if (built) return;
       built = true;
+      // one page for everything: the game (or, before it starts, how to start it), the touch pad and the Coach's panel
+      // (app.js fills .play-coach with the live strip and every screen of the Coach). The layout is CSS: in portrait the
+      // panel sits between the game and the pad, in landscape beside the game with the pad at the screen's edges.
       host.innerHTML = `
-        <div class="play-msg" hidden></div>
-        <div class="play-setup"></div>
-        <div class="play-main" hidden>
-          <div class="play-bar">
+        <div class="play-game">
+          <div class="play-bar" hidden>
             <button class="btn small" data-p="quit">Stop</button>
             <span class="play-speed" aria-live="off"></span>
             <span class="play-tools">
@@ -593,32 +595,34 @@
               <button class="btn small" data-p="saves">Saves</button>
             </span>
           </div>
-          <div class="play-game">
-            <div class="pad-half left">
-              <div class="pad-sh" data-k="L">L</div>
-              <div class="dpad" aria-label="D-pad"><i class="u"></i><i class="d"></i><i class="l"></i><i class="r"></i></div>
-              <div class="pad-sm" data-k="SELECT">SELECT</div>
-            </div>
-            <div class="play-screen">
+          <div class="pad-half left">
+            <div class="pad-sh" data-k="L">L</div>
+            <div class="dpad" aria-label="D-pad"><i class="u"></i><i class="d"></i><i class="l"></i><i class="r"></i></div>
+            <div class="pad-sm" data-k="SELECT">SELECT</div>
+          </div>
+          <div class="play-stage">
+            <div class="play-msg" hidden></div>
+            <div class="play-setup"></div>
+            <div class="play-screen" hidden>
               <canvas width="240" height="160" aria-label="Game screen"></canvas>
               <div class="play-paused" hidden><button class="btn primary" data-p="resume">Tap to carry on</button></div>
               <div class="play-toast" hidden></div>
             </div>
-            <div class="play-coach" aria-label="Your Coach"></div>
-            <div class="pad-half right">
-              <div class="pad-sh" data-k="R">R</div>
-              <div class="pad-abs"><div class="pad-ab b" data-k="B">B</div><div class="pad-ab a" data-k="A">A</div></div>
-              <div class="pad-sm" data-k="START">START</div>
-            </div>
           </div>
-          <p class="play-keys small muted">Keys: arrows, X = A, Z = B, A = L, S = R, Enter = Start, Backspace = Select, hold Space for 2×, Tab for 1×, 2× or 3×.</p>
-          <div class="play-panel" hidden></div>
-        </div>`;
+          <div class="play-coach" aria-label="Your Coach"></div>
+          <div class="pad-half right">
+            <div class="pad-sh" data-k="R">R</div>
+            <div class="pad-abs"><div class="pad-ab b" data-k="B">B</div><div class="pad-ab a" data-k="A">A</div></div>
+            <div class="pad-sm" data-k="START">START</div>
+          </div>
+        </div>
+        <div class="play-panel" hidden></div>`;
       bindPad(host.querySelector('.play-game'));
       host.addEventListener('click', onClick);
       const full = host.querySelector('[data-p="full"]');
       if (full && document.fullscreenEnabled && host.requestFullscreen) full.hidden = false;
       document.addEventListener('fullscreenchange', () => { host.classList.toggle('fs', document.fullscreenElement === host); zones = null; });
+      root.addEventListener('orientationchange', () => { zones = null; });
     }
     function setMessage() {
       const el = host.querySelector('.play-msg');
@@ -637,9 +641,11 @@
       const el = host.querySelector('.play-speed'); if (!el || !stats) return;
       const v = speedNow(), ffOn = v > 1;
       const pct = Math.round(100 * stats.fps / GBA_FPS / v);
-      // at 2x or 3x it says only that, unless this device can't keep up
-      el.textContent = stats.saving ? 'Saving…' : ffOn ? (pct >= 90 ? `${v}× speed` : `${v}×: this device manages ${(stats.fps / GBA_FPS).toFixed(1)}×`) : pct >= 97 ? 'Normal speed' : `Speed ${pct}%`;
-      el.classList.toggle('slow', !stats.saving && pct < (ffOn ? 90 : 97));
+      // quiet unless this device can't keep up (the speed buttons say which speed is on)
+      const slow = !stats.saving && pct < (ffOn ? 90 : 97);
+      el.textContent = stats.saving ? 'Saving…' : slow ? (ffOn ? `${v}× → ${(stats.fps / GBA_FPS).toFixed(1)}×` : `Speed ${pct}%`) : '';
+      el.title = slow ? 'This device can’t keep up with this speed' : '';
+      el.classList.toggle('slow', slow);
     }
     async function drawSetup() {
       const el = host.querySelector('.play-setup');
@@ -714,21 +720,28 @@
           <label class="row">Volume <input type="range" min="0" max="1" step="0.05" value="${settings.volume}" data-s="volume"></label>
           <label class="row"><input type="checkbox" data-s="pad"${settings.pad ? ' checked' : ''}> Show the touch buttons</label>
           ${stats ? `<p class="small muted">This device runs a frame in ${stats.msPerFrame.toFixed(1)} ms (the game needs one every ${(1000 / GBA_FPS).toFixed(1)} ms).</p>` : ''}
+          <p class="small muted">Keys: arrows, X = A, Z = B, A = L, S = R, Enter = Start, Backspace = Select, hold Space for 2×, Tab for 1×, 2× or 3×.</p>
         </div>`;
       }
     }
-    /** Draws the panel and brings it into view: on a phone it opens below the touch pad. */
+    /** Saves and settings open over the whole page; the game waits meanwhile and carries on when they close. */
     async function showPanel() {
+      if (panel) setRunning(false);
       await drawPanel();
       const el = host.querySelector('.play-panel');
-      if (panel && el && !el.hidden && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      if (el) el.scrollTop = 0;
     }
     function draw() {
       if (!built) build();
       setMessage();
-      host.querySelector('.play-setup').hidden = view !== 'setup';
-      host.querySelector('.play-main').hidden = view !== 'game';
+      const game = view === 'game';
+      host.querySelector('.play-setup').hidden = game;
+      host.querySelector('.play-screen').hidden = !game;
+      host.querySelector('.play-bar').hidden = !game;
+      host.classList.toggle('ingame', game);
+      document.body.classList.toggle('ingame', game && visible);
       host.classList.toggle('nopad', !settings.pad);
+      if (env.onView && game !== lastGame) { lastGame = game; try { env.onView(game); } catch (e) { /* the Coach's own business */ } }
       if (view === 'setup') drawSetup();
       else { drawPanel(); showSpeed(); const b = host.querySelector('[data-p="sound"]'); if (b) b.innerHTML = settings.sound ? ICON.sound : ICON.mute; }
       zones = null;
@@ -764,7 +777,7 @@
           break;
         }
         case 'confirm-yes': { const c = confirmAsk; confirmAsk = null; if (c) await c.run(); else draw(); break; }
-        case 'confirm-no': confirmAsk = null; if (view === 'game') { drawPanel(); setRunning(true); } else draw(); break;
+        case 'confirm-no': confirmAsk = null; if (view === 'game') { drawPanel(); if (!panel) setRunning(true); } else draw(); break;
         case 'quit': quit(); break;
         case 'resume': setRunning(true); break;
         case 'ff': { const v = +b.dataset.v || 2; ff = ff === v ? 1 : v; sendSpeed(); showSpeed(); break; }
@@ -778,7 +791,7 @@
           if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
           else host.requestFullscreen().catch(() => note('Full screen isn’t allowed here.'));
           break;
-        case 'saves': panel = panel === 'saves' ? null : 'saves'; confirmAsk = null; showPanel(); break;
+        case 'saves': panel = panel === 'saves' ? null : 'saves'; confirmAsk = null; await showPanel(); if (!panel) setRunning(true); break;
         case 'settings': panel = 'settings'; showPanel(); break;
         case 'close': panel = null; confirmAsk = null; drawPanel(); setRunning(true); break;
         case 'dl': { const s = (view === 'game' ? listed : await allSaves())[i]; if (s) download(s); break; }
@@ -803,7 +816,7 @@
       const t = e.target.closest('[data-s]'); if (!t) return;
       const k = t.dataset.s;
       if (k === 'volume') { settings.volume = +t.value; if (anode) anode.port.postMessage({ volume: settings.volume }); }
-      else if (k === 'pad') { settings.pad = t.checked; host.classList.toggle('nopad', !settings.pad); zones = null; }
+      else if (k === 'pad') { settings.pad = t.checked; host.classList.toggle('nopad', !settings.pad); zones = null; if (env.onView) { try { env.onView(view === 'game'); } catch (err) { /* the Coach's own business */ } } }
       saveSettings();
     });
     host.addEventListener('input', e => { const t = e.target.closest('[data-s="volume"]'); if (t && anode) anode.port.postMessage({ volume: +t.value }); });
@@ -818,6 +831,7 @@
         host.hidden = false;
         document.body.classList.add('playing');
         draw();
+        document.body.classList.toggle('ingame', view === 'game');
         if (playing) setRunning(true);
       },
       /** Another screen: pause and keep the resume point. */
@@ -825,14 +839,26 @@
         if (!visible) return;
         visible = false;
         host.hidden = true;
-        document.body.classList.remove('playing');
+        document.body.classList.remove('playing', 'ingame');
         if (playing) { setRunning(false); snapshot(); }
       },
       get playing() { return playing; },
+      /** Whether the touch pad is wanted (the setting; it shows on touch screens with a game up). */
+      get padOn() { return !!settings.pad; },
       /** For checks: the core's last speed report. */
       get stats() { return stats; },
-      /** Where the live Coach draws, under the game screen (null before the screen is built). */
+      /** The Coach's panel on this page: the live strip and every screen (app.js fills it). */
       get coachEl() { if (!built) build(); return host.querySelector('.play-coach'); },
+      /** In portrait the panel's screens take the touch pad's place while one is open (the pad comes back when it
+       *  closes); in landscape the pad stays at the screen's edges either way. */
+      dockOpen(on) {
+        if (!built) build();
+        on = !!on;
+        if (host.classList.contains('dock-open') === on) return;
+        host.classList.toggle('dock-open', on);
+        if (on && fingers.size) { fingers.clear(); padUpdate(); }
+        zones = null;
+      },
       /** Whether the game screen is up (a game running or paused here). */
       get inGame() { return view === 'game'; },
     };

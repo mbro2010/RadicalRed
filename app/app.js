@@ -20,7 +20,7 @@
   }
   let SPR = null;   // sprite index (sprites/index.json); without it the page simply shows no sprites
   const S = {
-    roster: [], run: newRun(1), history: [], screen: 'run', routeFilter: 'todo', openArea: null, encTime: null, planBoss: null, example: false, plans: {}, planning: null,
+    roster: [], run: newRun(1), history: [], screen: 'coach', routeFilter: 'todo', openArea: null, encTime: null, planBoss: null, example: false, plans: {}, planning: null,
     battle: { boss: null, them: 0, me: null, themHp: 100, meHp: 100, themBoost: {}, meBoost: {}, weather: 'auto', themStatus: '', meStatus: '' },
   };
 
@@ -313,13 +313,18 @@
   // ---------------- messages and celebrations ----------------
   const REDUCE = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   let toastTimer = null;
+  /** Overlays (the Pokémon sheet, messages, celebrations, questions) go where they can be seen: inside whatever is full
+   *  screen (the Play page, which holds every screen), else the page. */
+  const overlayRoot = () => document.fullscreenElement || document.body;
+  function homeOverlays() { const root = overlayRoot(); for (const id of ['sheet', 'toast', 'cele', 'ask']) { const el = document.getElementById(id); if (el && el.parentNode !== root) root.appendChild(el); } }
+  document.addEventListener('fullscreenchange', homeOverlays);
   /** A message in a game-style text box that slides up from the bottom, then goes away. */
   function flash(msg) {
     let el = $('#toast');
     if (!el) {
       el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; el.setAttribute('role', 'status');
       el.onclick = () => el.classList.remove('on');
-      document.body.appendChild(el);
+      overlayRoot().appendChild(el);
     }
     el.textContent = msg;
     el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
@@ -332,7 +337,7 @@
     if (!el) {
       el = document.createElement('div'); el.id = 'cele'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-live', 'polite');
       el.onclick = () => closeCele();
-      document.body.appendChild(el);
+      overlayRoot().appendChild(el);
     }
     el.className = 'cele ' + (cls || '');
     el.innerHTML = `<div class="cele-card">${html}<span class="cele-tap">Tap to continue</span></div>`;
@@ -405,8 +410,64 @@
   // ---------------- screens: your run, and the tools in the menu ----------------
   let PLAY = null;
   function ensurePlay() {
-    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay({ D, SR, onLive }); } catch (e) { PLAY = null; } }
+    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay({ D, SR, onLive, onView }); } catch (e) { PLAY = null; } }
     return PLAY;
+  }
+  // ---------------- the Play page's panel: the live strip, the tabs, and the screen open in them ----------------
+  // The Play page is the Coach's only page: the game (or how to start it) and this panel, under the game in portrait,
+  // beside it in landscape. The strip on top follows the game; the tabs open every screen of the Coach in the panel, so
+  // the game stays where it is. In portrait on a phone a screen takes the touch pad's place while it's open; 🎮, or
+  // tapping the open tab again, brings the pad back.
+  const TABS = [['pad', '🎮'], ['coach', 'Coach'], ['run', 'Run'], ['team', 'Team'], ['areas', 'Areas'], ['fight', 'Fights'], ['more', 'More']];
+  const MORE_SCREENS = ['side', 'check', 'runs'];
+  let DOCK = null;
+  /** The panel, made once: the strip, the tabs, and the body holding the Coach's sheet and the screens (#main). */
+  function dock() {
+    if (DOCK) return DOCK;
+    if (!ensurePlay()) return null;
+    const el = PLAY.coachEl; if (!el) return null;
+    el.innerHTML = '<div class="pc-live"></div><nav class="pc-tabs" aria-label="The Coach"></nav><div class="pc-body"><div class="pc-sheet" hidden></div></div>';
+    const body = el.querySelector('.pc-body');
+    body.appendChild(main);
+    DOCK = { el, live: el.querySelector('.pc-live'), tabs: el.querySelector('.pc-tabs'), body, sheet: el.querySelector('.pc-sheet') };
+    el.dataset.wired = '1';
+    el.addEventListener('click', onCoachClick);
+    el.addEventListener('change', onCoachChange);
+    const mq = window.matchMedia ? matchMedia('(orientation: portrait)') : null;
+    // turning the phone upright brings the pad back (in landscape it's always there)
+    if (mq && mq.addEventListener) mq.addEventListener('change', () => { if (mq.matches) GL.dock = false; paintTabs(); paintSoon(true); });
+    return DOCK;
+  }
+  /** Portrait on a phone with a game up: the panel's screens and the touch pad take turns. */
+  function padMode() { return !!(PLAY && PLAY.inGame && PLAY.padOn && window.matchMedia && matchMedia('(orientation: portrait) and (pointer: coarse)').matches); }
+  const tabOf = scr => (MORE_SCREENS.includes(scr) ? 'more' : scr);
+  /** Whether the Coach's sheet is on screen (its tab is open, and in portrait the pad isn't up instead). */
+  const sheetShown = () => S.screen === 'coach' && (!padMode() || GL.dock);
+  function paintTabs() {
+    const d = DOCK; if (!d) return;
+    const pm = padMode(), cur = pm && !GL.dock ? 'pad' : tabOf(S.screen);
+    const html = TABS.filter(([k]) => k !== 'pad' || pm).map(([k, label]) => `<button class="pc-tab${k === 'pad' ? ' pad' : ''}" data-pc="tab" data-tab="${k}" aria-pressed="${k === cur}"${k === 'pad' ? ' aria-label="Touch pad" title="Back to the touch pad"' : ''}>${label}</button>`).join('');
+    if (d.tabs.innerHTML !== html) d.tabs.innerHTML = html;
+    PLAY.dockOpen(!!GL.dock);
+  }
+  /** The game screen came up or went away: the pad comes up with the game, and the panel says what fits now. */
+  function onView(game) {
+    GL.dock = false;
+    if (!DOCK) return;
+    paintTabs();
+    paintSoon(true);
+    if (!game && S.screen === 'coach') { main.hidden = true; DOCK.sheet.hidden = false; }
+  }
+  /** The More tab: the Coach's other screens. */
+  function renderMore() {
+    main.innerHTML = `<section class="card more-list">
+      <h2 style="margin:0">More</h2>
+      <button class="btn big" data-go="side">Side quests &amp; services<small>trials, gifts, tutors and services, and where they are</small></button>
+      <button class="btn big" data-go="check">Quick check<small>any matchup: damage both ways and who moves first</small></button>
+      <button class="btn big" data-go="runs">Past runs &amp; starters<small>your runs so far and how each starter does</small></button>
+      <button class="btn big" data-go="newrun">Start a new run<small>end this run and start over</small></button>
+      ${PLAY && PLAY.inGame ? '<button class="btn big" data-p="saves">Saves &amp; settings<small>your backups, a save for My Boy, sound and the touch pad</small></button>' : ''}
+    </section>`;
   }
   // ---------------- PLAY ALONG: the Coach follows the game on the Play screen ----------------
   // The Play screen's game thread reads the game's memory and sends what changed (app/live.js decodes it). Under the game
@@ -425,7 +486,7 @@
     decided: null,                 // this game: 'follow' (log it into your run), 'no', 'asking', or not yet known
     noFollow: new Set(),           // pids of games you said not to log (this visit)
     ignore: { pid: new Set(), dead: new Set() },   // what you undid, so it isn't logged again this visit
-    sheet: false, html: '', timer: 0, lastPaint: 0, noteTimer: 0, planTick: 0,
+    dock: false, html: '', sheetHtml: '', timer: 0, lastPaint: 0, noteTimer: 0, planTick: 0,   // dock: in portrait, a screen is open in the pad's place
     learn: null,                   // a move the game is offering right now, and the Coach's word on it
     offered: new Map(), grew: new Map(), levels: new Map(),   // per Pokémon: moves the game offered; levels it announced; level and form last seen
     natureTalk: null,              // the Nature Change talking ({ kind: 'offer' | 'pick' | 'done', at })
@@ -796,7 +857,7 @@
     // out of battle, a Pokémon at 0 HP fainted too (poison on the way)
     if (!GL.battle && party.some(g => g.maxHp > 0 && g.hp === 0)) markFainted(null);
     for (const r of changed) store.saveMon(r);
-    if (changed.size) { if (S.screen === 'play') renderStatus(); else render(); }
+    if (changed.size) { if (S.screen === 'coach') renderStatus(); else render(); }
   }
   /** Where a new Pokémon came from: the wild battle it was caught in, your starter, or a gift where you are. */
   function metFor(g, first) {
@@ -1119,7 +1180,7 @@
   /** Plan the next fight in the background once your team has settled: on the Play screen, following your game, out of
    *  battle, about eight seconds after the last change to your team, and not more than once every 30 seconds. */
   function autoPlan() {
-    if (S.screen !== 'play' || !following() || S.planning || GL.battle || (GL.learn && !GL.learn.done) || !GL.st || GL.st.phase !== 'overworld' || !alive().length) return;
+    if (!(PLAY && PLAY.inGame) || !following() || S.planning || GL.battle || (GL.learn && !GL.learn.done) || !GL.st || GL.st.phase !== 'overworld' || !alive().length) return;
     // the nearest fight without a plan for your team as it is (the first two: a trainer in the way, then the boss)
     const b = planTargets().slice(0, 2).find(x => { const k = planKeyFor(x.i); return k && !planNowFor(k); }); if (!b) return;
     const key = planKeyFor(b.i);
@@ -1359,35 +1420,39 @@
     GL.timer = setTimeout(() => { GL.timer = 0; paintCoach(); }, Math.max(0, 300 - (Date.now() - GL.lastPaint)));
   }
   function paintCoach() {
-    const el = PLAY && PLAY.coachEl; if (!el || !D) return;
+    const d = DOCK; if (!d || !D) return;
     GL.lastPaint = Date.now();
-    let html;
-    try { html = coachHTML(); } catch (e) { html = `<div class="lc"><div class="lc-strip"><span class="lc-text"><span class="lc-l1">The Coach hit a snag: ${esc(e && e.message || e)}</span></span></div></div>`; }
+    const showSheet = sheetShown();
+    let live, sheet = null;
+    try {
+      const ctx = coachContext();
+      live = liveHTML(ctx);
+      if (showSheet) sheet = `${ctx.sheet ? ctx.sheet() : ''}${followHTML()}`;
+    } catch (e) {
+      live = `<div class="lc"><div class="lc-strip"><span class="lc-text"><span class="lc-l1">The Coach hit a snag: ${esc(e && e.message || e)}</span></span></div></div>`;
+      if (showSheet) sheet = followHTML();
+    }
     if (S.planning && !GL.planTick) GL.planTick = setTimeout(() => { GL.planTick = 0; paintSoon(true); }, 700);
-    if (html === GL.html) return;
-    const sh = el.querySelector('.lc-sheet'), top = sh ? sh.scrollTop : 0;
-    el.innerHTML = html; GL.html = html;
-    const sh2 = el.querySelector('.lc-sheet'); if (sh2 && top) sh2.scrollTop = top;
-    if (!el.dataset.wired) { el.dataset.wired = '1'; el.addEventListener('click', onCoachClick); el.addEventListener('change', onCoachChange); }
+    if (live !== GL.html) { d.live.innerHTML = live; GL.html = live; }
+    if (sheet != null && sheet !== GL.sheetHtml) { d.sheet.innerHTML = sheet; GL.sheetHtml = sheet; }
   }
-  function coachHTML() {
-    const ctx = coachContext();
+  function liveHTML(ctx) {
     const note = !GL.ask && GL.notes[0] && Date.now() - GL.notes[0].at < 12000 ? GL.notes[0] : null;
-    return `<div class="lc${GL.sheet ? ' open' : ''}">
-      <button class="lc-strip${ctx.tone ? ' ' + ctx.tone : ''}" data-pc="sheet" aria-expanded="${GL.sheet}">
+    const open = sheetShown(), chev = padMode() ? (open ? '▴' : '▾') : open ? '' : '›';
+    return `<div class="lc">
+      <button class="lc-strip${ctx.tone ? ' ' + ctx.tone : ''}" data-pc="sheet" aria-expanded="${open}">
         <span class="lc-ico" aria-hidden="true">${ctx.icon || ''}</span>
         <span class="lc-text"><span class="lc-l1">${ctx.l1}</span>${ctx.l2 ? `<span class="lc-l2">${ctx.l2}</span>` : ''}</span>
-        <span class="lc-chev" aria-hidden="true">${GL.sheet ? '▴' : '▾'}</span>
+        <span class="lc-chev" aria-hidden="true">${chev}</span>
       </button>
       ${GL.ask ? `<div class="lc-ask"><span>${GL.ask.html}</span><span class="lc-btns">${GL.ask.buttons.map(([v, l, p]) => `<button class="btn small${p ? ' primary' : ''}" data-pc="ask" data-v="${v}">${esc(l)}</button>`).join('')}</span></div>` : ''}
       ${note ? `<div class="lc-note"><span>${note.html}</span>${note.undo ? `<button class="btn small ghost" data-pc="undo" data-id="${note.id}">Undo</button>` : ''}</div>` : ''}
-      ${GL.sheet ? `<div class="lc-sheet">${ctx.sheet ? ctx.sheet() : ''}${followHTML()}</div>` : ''}
     </div>`;
   }
   /** What the strip says now, and what the sheet shows. */
   function coachContext() {
     const st = GL.st;
-    if (!st) return { l1: 'Your Coach follows along once the game is going.', l2: '' };
+    if (!st) return { l1: PLAY && PLAY.inGame ? 'Your Coach follows along once the game is going.' : '🎮 Start your game: the Coach follows along.', l2: 'Where you are and your encounter there, the fight ahead and its plan, the best move in every battle.', sheet: () => overworldSheet(null) };
     if (st.phase === 'title') return { l1: 'Your Coach is ready.', l2: 'Load your game: it follows where you go, who you meet and every battle.' };
     // a move on offer comes first (in a battle it comes once their Pokémon has fainted: nothing else to decide then)
     if (GL.learn && (!GL.learn.done || Date.now() - GL.learn.doneAt < 8000)) return learnContext(GL.learn);
@@ -1502,8 +1567,9 @@ ${lowOdds(res)}
     const top = [...by].sort((a, b) => b[1] - a[1])[0];
     return `<p class="small lc-warn">⚠️ ${res.odds.pWin < 0.3 ? 'You’d likely lose this' : 'This is close'}${top ? `: most losses come from ${esc(top[0])}` : ''}. Catch help or train up (cap ${capNow()}) before you walk in, then plan again.</p>`;
   }
-  /** Your highest level in the game's party: trainers' levels follow it (planTop when the game hasn't said yet). */
-  function gameTop() { const l = GL.party.filter(Boolean).map(g => g.lv); return l.length ? Math.max(...l) : planTop(); }
+  /** Your highest level in the game's party: trainers' levels follow it (planTop when the game hasn't said yet; the level
+   *  cap with no team at all). */
+  function gameTop() { const l = GL.party.filter(Boolean).map(g => g.lv); return l.length ? Math.max(...l) : alive().length ? planTop() : capNow(); }
   function planKeyFor(bi) { const keep = S.planBoss; S.planBoss = bi; try { return planKey(); } finally { S.planBoss = keep; } }
   function planNowFor(key) { try { return planNow(key); } catch (e) { return null; } }
   function teamHTML() {
@@ -1603,7 +1669,17 @@ ${lowOdds(res)}
   async function onCoachClick(e) {
     const b = e.target.closest('[data-pc]'); if (!b || b.tagName === 'INPUT') return;
     const what = b.dataset.pc;
-    if (what === 'sheet') { GL.sheet = !GL.sheet; paintSoon(true); return; }
+    if (what === 'sheet') {   // the strip: the Coach's tab (in portrait, again: back to the pad)
+      if (padMode() && GL.dock && S.screen === 'coach') { GL.dock = false; paintTabs(); paintSoon(true); }
+      else go('coach');
+      return;
+    }
+    if (what === 'tab') {
+      const k = b.dataset.tab;
+      if (k === 'pad' || (padMode() && GL.dock && tabOf(S.screen) === k && S.screen === k)) { GL.dock = false; paintTabs(); paintSoon(true); return; }
+      go(k);
+      return;
+    }
     if (what === 'undo') { await undoNote(b.dataset.id); renderStatus(); return; }
     if (what === 'plan' || what === 'replan') {
       if (S.planning) return;
@@ -1644,14 +1720,23 @@ ${lowOdds(res)}
     if (t.checked) { if (GL.decided === 'no') { GL.decided = null; GL.noFollow.clear(); } syncTeam(); syncBadges(); }
     paintSoon(true);
   }
-  const SCREENS = { run: 'Your run', play: 'Play', team: 'Pokémon', areas: 'All areas', side: 'Side quests & services', fight: 'Plan any fight', check: 'Quick check', runs: 'Past runs & starters' };
+  const SCREENS = { coach: 'The Coach', run: 'Your run', team: 'Pokémon', areas: 'All areas', fight: 'Plan any fight', more: 'More', side: 'Side quests & services', check: 'Quick check', runs: 'Past runs & starters' };
   function go(screen) {
     if (screen === 'newrun') { toggleMenu(false); startNewRun(); return; }
-    S.screen = SCREENS[screen] ? screen : 'run';
+    if (screen === 'play') screen = 'coach';
+    S.screen = SCREENS[screen] ? screen : 'coach';
+    GL.dock = true;   // in portrait the screen takes the pad's place (🎮 brings it back)
     toggleMenu(false);
     render();
     main.classList.remove('screen-in'); void main.offsetWidth; main.classList.add('screen-in');
-    window.scrollTo(0, 0);
+    toScreenTop();
+  }
+  /** The top of the screen just opened: the panel's own scroll with a game up, else the page's (the tabs in sight). */
+  function toScreenTop() {
+    if (!DOCK) { window.scrollTo(0, 0); return; }
+    if (PLAY && PLAY.inGame) { DOCK.body.scrollTop = 0; window.scrollTo(0, 0); return; }
+    const r = DOCK.tabs.getBoundingClientRect();
+    if (r.top < 0 || r.top > innerHeight - 80) window.scrollBy(0, r.top - 90);
   }
   function toggleMenu(open) {
     const menu = $('#menu'), btn = $('#menu-btn'); if (!menu || !btn) return;
@@ -1671,18 +1756,14 @@ ${lowOdds(res)}
     syncMode();
     stopStages();
     renderStatus();
-    const scr = S.screen || 'run';
-    const back = $('#backbar');
-    if (back) { back.hidden = scr === 'run'; const t = back.querySelector('b'); if (t) t.textContent = SCREENS[scr] || ''; }
+    if (!SCREENS[S.screen]) S.screen = 'coach';
+    // the Play page holds every screen: the panel beside or under the game (or, if it didn't load, the page as before)
+    const d = dock();
+    if (d) { PLAY.show(); paintTabs(); }
+    const scr = d || S.screen !== 'coach' ? S.screen : 'run';
     document.querySelectorAll('#menu [data-go]').forEach(b => b.setAttribute('aria-current', b.dataset.go === scr ? 'page' : 'false'));
-    // the Play screen lives outside #main, so the game stays as it is while other screens come and go (paused, carrying on when you come back)
-    if (scr === 'play') {
-      if (ensurePlay()) { main.hidden = true; PLAY.show(); return; }
-      main.hidden = false;
-      main.innerHTML = '<div class="empty">The Play screen didn’t load. Reload to try again.</div>';
-      return;
-    }
-    if (PLAY) PLAY.hide();
+    if (d && scr === 'coach') { main.hidden = true; d.sheet.hidden = false; GL.sheetHtml = ''; paintSoon(true); return; }
+    if (d) { d.sheet.hidden = true; paintSoon(false); }
     main.hidden = false;
     if (scr === 'run') renderRun();
     else if (scr === 'team') renderTeam();
@@ -1690,6 +1771,7 @@ ${lowOdds(res)}
     else if (scr === 'fight') renderPlan();
     else if (scr === 'runs') renderRuns();
     else if (scr === 'side') renderSide();
+    else if (scr === 'more') renderMore();
     else renderWhatIf('');
   }
 
@@ -2135,7 +2217,7 @@ ${lowOdds(res)}
   function ask(html, cls) {
     return new Promise(resolve => {
       let el = $('#ask');
-      if (!el) { el = document.createElement('div'); el.id = 'ask'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); document.body.appendChild(el); }
+      if (!el) { el = document.createElement('div'); el.id = 'ask'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); overlayRoot().appendChild(el); }
       el.className = 'cele ask ' + (cls || '');
       el.innerHTML = `<div class="cele-card ask-card">${html}</div>`;
       el.hidden = false; void el.offsetWidth; el.classList.add('on');
@@ -2173,7 +2255,7 @@ ${lowOdds(res)}
     const from = E.sp(m.s), into = E.sp(to), nm = m.nick || from.n;
     return new Promise(resolve => {
       let el = $('#ask');
-      if (!el) { el = document.createElement('div'); el.id = 'ask'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); document.body.appendChild(el); }
+      if (!el) { el = document.createElement('div'); el.id = 'ask'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); overlayRoot().appendChild(el); }
       el.className = 'cele ask evo';
       el.innerHTML = `<div class="cele-card evo-card"><div class="evo-stage"><span class="evo-a">${front(m.s, 'x2')}</span><span class="evo-b">${front(to, 'x2')}</span></div>
         <div class="cele-text evo-text" aria-live="polite">What? ${esc(nm)} is evolving!</div>

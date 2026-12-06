@@ -84,13 +84,11 @@ h1 .accent { color: inherit; opacity: .85; }
 .menu-btn { margin-left: auto; border: 2px solid currentColor; background: transparent; color: var(--bar-ink); border-radius: 8px; padding: 3px 10px; font-family: var(--font-display); font-weight: 700; font-size: 15px; display: inline-flex; align-items: center; gap: 6px; }
 .menu-btn .bars { width: 14px; height: 10px; background: linear-gradient(currentColor 0 2px, transparent 2px 4px, currentColor 4px 6px, transparent 6px 8px, currentColor 8px 10px); }
 .menu { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px; background: var(--surface); padding: 4px; border-radius: 10px; border: 3px solid var(--box-edge); box-shadow: inset 0 0 0 2px var(--box-inner); }
-.menu[hidden], .backbar[hidden] { display: none; }
+.menu[hidden] { display: none; }
 .menu button { border: 0; background: transparent; padding: 8px 6px 8px 18px; border-radius: 6px; font-family: var(--font-display); font-weight: 700; font-size: 16px; position: relative; text-align: left; }
 .menu button::before { content: ""; position: absolute; left: 5px; top: 50%; margin-top: -5px; border: 5px solid transparent; border-left: 7px solid var(--cursor); visibility: hidden; }
 .menu button[aria-current="page"] { background: var(--surface-2); }
 .menu button[aria-current="page"]::before, .menu button:hover::before { visibility: visible; }
-.backbar { display: flex; align-items: center; gap: 10px; }
-.backbar b { font-family: var(--font-display); font-size: 19px; }
 /* the run: chapters of steps along a line */
 .runhead { gap: 8px; }
 .party-strip { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 2px; }
@@ -748,9 +746,11 @@ input.search { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--l
 .chipbtn .ico { margin: -6px 2px -6px -4px; }
 /* the Play screen: the game in a frame, the touch pad (under it when upright, either side when sideways), saves */
 :root { --pad-key: #3b4352; --pad-edge: #232833; --pad-ink: #eef1f6; --pad-on: #c8423a; --pad-ab: #b33a4f; --pad-ab-edge: #6e2030; }
-body.playing footer, body.playing #status { display: none; }
-/* on a phone the game, the Coach and the touch pad share the screen: the title bar steps aside (← Your run stays) */
-@media (pointer: coarse) { body.playing .titlebar, body.playing .menu { display: none; } body.playing header.top { padding-block: 6px 4px; } }
+/* ---------------- the Play page: the Coach's only page ----------------
+   The game (or, before it starts, how to start it), the touch pad, and the Coach's panel: the live strip, the tabs and the
+   screen open in them. Out of a game the page scrolls as any page does. With a game up it fills the screen exactly: in
+   portrait the panel sits between the game and the pad (a screen opened from the tabs takes the pad's place until 🎮
+   brings it back); in landscape the game is on the left, the panel on the right, the pad at the screen's two edges. */
 .play { display: grid; gap: 10px; }
 .play-card { display: grid; gap: 10px; }
 .play-card h2 { margin: 0; font-family: var(--font-display); font-size: 22px; }
@@ -763,19 +763,24 @@ body.playing footer, body.playing #status { display: none; }
 .play-msg { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 10px; font-size: 14px; }
 .play-msg.err { background: var(--lose-soft); color: var(--lose); }
 .play-msg.note { background: var(--ok-soft); color: var(--ink); }
-.play-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.play-speed { font-family: var(--font-data); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.play-bar { grid-area: bar; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.play-speed { font-family: var(--font-data); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.play-speed:empty { display: none; }
 .play-speed.slow { color: var(--risky); font-weight: 600; }
 .play-tools { margin-left: auto; display: flex; gap: 6px; align-items: center; }
-.pbtn { display: inline-flex; align-items: center; gap: 4px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 4px 8px; font-size: 13px; font-weight: 600; min-height: 32px; }
+.play-ffs { display: inline-flex; gap: 4px; }
+.pbtn { display: inline-flex; align-items: center; gap: 3px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 4px 7px; font-size: 13px; font-weight: 600; min-height: 34px; }
 .pbtn svg { width: 18px; height: 18px; flex: none; }
 .pbtn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--bar-edge); }
-.play-game { display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: "screen screen" "coach coach" "left right"; gap: 10px 6px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-.play-screen { grid-area: screen; position: relative; background: #000; border: 3px solid var(--box-edge); border-radius: 10px; overflow: hidden; aspect-ratio: 3 / 2; width: 100%; max-width: 720px; justify-self: center; }
+.play-game { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "bar bar" "screen screen" "coach coach" "left right"; gap: 8px 6px; min-width: 0; }
+.play-stage { grid-area: screen; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; min-width: 0; min-height: 0; }
+.play-screen { position: relative; background: #000; border: 3px solid var(--box-edge); border-radius: 10px; overflow: hidden; aspect-ratio: 3 / 2; width: 100%; max-width: 720px; justify-self: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .play-screen canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
 .play-paused { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .45); }
 .play-toast { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); max-width: 92%; background: rgba(20, 24, 32, .86); color: #f4f6fa; font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
-.pad-half { display: grid; gap: 12px; align-content: start; padding: 2px; }
+/* the touch pad: only with a game up, on a touch screen, unless turned off in the settings */
+.pad-half { display: none; gap: 12px; align-content: start; padding: 2px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+@media (pointer: coarse) { .play.ingame:not(.nopad) .pad-half { display: grid; } }
 .pad-half.left { grid-area: left; justify-items: start; }
 .pad-half.right { grid-area: right; justify-items: end; }
 .pad-sh, .pad-sm, .pad-ab { display: grid; place-items: center; color: var(--pad-ink); font-family: var(--font-display); font-weight: 700; }
@@ -796,10 +801,22 @@ body.playing footer, body.playing #status { display: none; }
 .pad-ab.a { right: 0; top: 0; }
 .pad-ab.b { left: 0; bottom: 0; }
 .pad-ab.on { filter: brightness(1.35); box-shadow: none; transform: translateY(2px); }
-.play-keys { margin: 0; }
-/* the Coach under the game: one strip that follows the game (tap it for the details), notes with an Undo, questions */
-.play-coach { grid-area: coach; min-width: 0; width: 100%; max-width: 720px; justify-self: center; touch-action: pan-y; user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
+/* the Coach's panel: the live strip (with a note or a question under it), the tabs, then the screen open in them */
+.play-coach { grid-area: coach; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); gap: 6px; align-content: start; min-width: 0; min-height: 0; }
 .play-coach:empty { display: none; }
+.pc-live { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.pc-live:empty { display: none; }
+.pc-tabs { display: flex; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; container-type: inline-size; }
+.pc-tabs::-webkit-scrollbar { display: none; }
+.pc-tab { flex: 1 1 0; min-width: 0; display: grid; place-items: center; min-height: 36px; padding: 3px 2px; border-radius: 9px; border: 2px solid var(--line); background: var(--surface); color: var(--muted); font-family: var(--font-display); font-weight: 700; font-size: 13.5px; line-height: 1.1; white-space: nowrap; overflow: hidden; }
+.pc-tab[aria-pressed="true"] { background: var(--bar); color: var(--bar-ink); border-color: var(--bar-edge); }
+.pc-tab.pad { flex: 0 0 44px; font-size: 17px; }
+@container (max-width: 340px) { .pc-tab { font-family: var(--font-body); font-size: 11.5px; letter-spacing: -.01em; min-height: 32px; padding: 3px 1px; border-radius: 8px; } }
+.pc-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; min-width: 0; min-height: 0; }
+.pc-body > main { min-width: 0; }
+.pc-sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.more-list { display: grid; gap: 8px; }
+/* the live strip: one line that follows the game (tap it for the details), a note with an Undo, a question */
 .lc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; overflow-wrap: break-word; }
 .lc-strip { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; min-height: 52px; padding: 6px 10px; text-align: left; font: inherit; color: var(--ink); background: var(--surface); border: 2px solid var(--box-edge); border-radius: 12px; cursor: pointer; }
 .lc-strip.go { border-color: var(--safe); background: var(--safe-soft); }
@@ -809,20 +826,17 @@ body.playing footer, body.playing #status { display: none; }
 .lc-l1 { font-size: 14px; line-height: 1.3; }
 .lc-l2 { font-size: 12.5px; line-height: 1.3; color: var(--muted); }
 .lc-l1, .lc-l2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.lc.open .lc-l1, .lc.open .lc-l2 { -webkit-line-clamp: unset; }
 .lc-chev { color: var(--muted); font-size: 13px; }
 .lc-good { color: var(--safe); font-weight: 700; }
 .lc-warn { color: var(--lose); }
 .lc-ask, .lc-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 6px 10px; border-radius: 10px; font-size: 12.5px; line-height: 1.35; }
 .lc-ask .btn, .lc-note .btn { padding: 3px 10px; min-height: 30px; }
 .lc-ask > span:first-child { flex: 1 1 200px; min-width: 0; }
-.lc-btns { max-width: 100%; }
 .lc-note .btn { flex: none; }
 .lc-ask { background: var(--risky-soft); border: 1px solid var(--risky); }
 .lc-note { background: var(--ok-soft); border: 1px solid var(--line); flex-wrap: nowrap; }
 .lc-note > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lc-btns { display: flex; flex-wrap: wrap; gap: 6px; }
-.lc-sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; max-height: 42vh; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; }
+.lc-btns { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
 .lc-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .lc-sec h4 { margin: 0; font-size: 13.5px; }
 .lc-sec p { margin: 0; }
@@ -844,30 +858,67 @@ body.playing footer, body.playing #status { display: none; }
 .lc-prep li > span:last-child { flex: 1; min-width: 0; }
 .lc-prep li.ok > span:last-child { color: var(--muted); }
 .lc-prep li.info > span:last-child { color: var(--muted); }
-.lc-sheet .moves { min-width: 0; }
-@media (pointer: coarse) and (orientation: portrait) { .lc-sheet { max-height: 30vh; } .lc-strip { min-height: 46px; padding: 4px 8px; } }
-.play-panel .card { display: grid; gap: 10px; }
+.pc-sheet .moves { min-width: 0; }
+/* saves and settings: over the whole page (the game waits) */
+.play-panel { position: fixed; inset: 0; z-index: 30; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.play-panel .card { display: grid; gap: 10px; max-width: 640px; margin: 0 auto; }
 .play-saves { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .play-saves li { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
 .play-old summary { cursor: pointer; font-weight: 600; }
 .play-old .play-saves { margin-top: 8px; }
 .row.spread { justify-content: space-between; }
-@media (pointer: fine) { .play-game { grid-template-areas: "screen screen" "coach coach"; } .pad-half { display: none; } }
-@media (pointer: coarse) { .play-keys { display: none; } }
-.nopad .pad-half { display: none; }
-.nopad .play-game { grid-template-areas: "screen screen" "coach coach"; }
-@media (orientation: landscape) and (pointer: coarse) {
-  .play-game { grid-template-columns: 1fr auto 1fr; grid-template-areas: "left screen right" "left coach right"; align-items: center; }
-  .play-coach { width: 0; min-width: 100%; align-self: start; }
-  .lc-sheet { max-height: 34vh; }
-  .play-screen { height: min(calc(100vh - 150px), 480px); width: auto; max-width: none; }
-  .pad-half { gap: 10px; }
-  .nopad .play-game { grid-template-columns: 1fr; grid-template-areas: "screen" "coach"; }
+/* out of a game on a wide screen: how to start it on the left, the Coach's screens on the right */
+@media (min-width: 760px) {
+  .play:not(.ingame) .play-game { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); grid-template-areas: "screen coach"; align-items: start; }
 }
-.play.fs { background: #0d1016; padding: 10px max(10px, env(safe-area-inset-right)) 10px max(10px, env(safe-area-inset-left)); overflow: auto; align-content: start; }
-.play.fs .play-screen { max-width: none; }
-.play.fs .play-bar, .play.fs .play-speed { color: #d9dee8; }
-@media (orientation: landscape) { .play.fs .play-screen { height: calc(100vh - 70px); width: auto; } }
+/* ---- with a game up: the page is the game, the pad and the panel, exactly the screen's size ---- */
+body.ingame { margin: 0; padding: 0; overflow: hidden; }
+body.ingame .wrap { max-width: none; gap: 0; }
+body.ingame header.top, body.ingame footer { display: none; }
+body.ingame .toast { pointer-events: none; bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 8px); transform: translate(-50%, -160%); }
+body.ingame .toast.on { transform: translate(-50%, 0); }
+.play.ingame { height: 100vh; height: 100dvh; grid-template-rows: minmax(0, 1fr); padding: max(6px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) max(6px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); }
+.play.ingame .play-game { min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "bar bar" "screen screen" "coach coach" "left right"; gap: 6px; }
+.play.ingame .play-msg { position: absolute; z-index: 3; left: 6px; right: 6px; top: 6px; }
+.play.ingame .play-screen { width: min(100%, calc(46vh * 1.5)); width: min(100%, calc(46dvh * 1.5)); max-width: none; }
+.play.ingame .play-coach { overflow: hidden; }
+.play.ingame .pc-body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: 8px; }
+.play.ingame .pad-half { align-content: end; }
+/* portrait on a phone: a screen from the tabs takes the pad's place; 🎮 (or tapping the open tab again) brings the pad back */
+@media (orientation: portrait) and (pointer: coarse) {
+  .play.ingame:not(.nopad):not(.dock-open) .pc-body { display: none; }
+  .play.ingame:not(.nopad).dock-open .pad-half { display: none; }
+  .play.ingame:not(.nopad):not(.dock-open) .play-coach { overflow-y: auto; }
+  .play.ingame:not(.nopad) .pad-half { gap: 10px; }
+  /* the game as big as fits with the bar, the strip and a note, the tabs and the pad under it (the same size either way) */
+  .play.ingame:not(.nopad) .play-screen { width: min(100%, calc((100vh - 470px) * 1.5)); width: min(100%, calc((100dvh - 470px) * 1.5)); min-width: 240px; }
+}
+/* landscape: the pad at the screen's edges, the game on the left, the panel on the right */
+@media (orientation: landscape) {
+  .play.ingame .play-game { grid-template-columns: auto minmax(0, 1.25fr) minmax(240px, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "left bar coach right" "left screen coach right"; gap: 6px 10px; }
+  .play.ingame .play-stage { container-type: size; align-content: center; }
+  .play.ingame .play-screen { width: 100%; width: min(100cqw, 150cqh); }
+  .play.ingame .play-speed:not(.slow) { display: none; }
+  .play.ingame .lc-ico { display: none; }
+  .play.ingame .lc-strip { grid-template-columns: minmax(0, 1fr) auto; min-height: 46px; padding: 5px 8px; }
+  .play.ingame .pad-half { grid-template-rows: auto minmax(0, 1fr) auto; align-content: stretch; align-items: center; gap: 8px; }
+  .play.ingame .pad-half.left .pad-sm { justify-self: center; }
+  .play.ingame .pad-half.right .pad-sm { justify-self: center; }
+}
+@media (orientation: landscape) and (max-height: 440px) {
+  .play.ingame .dpad { width: 124px; height: 124px; margin-left: 0; }
+  .play.ingame .pad-abs { width: 134px; height: 112px; margin-right: 0; }
+  .play.ingame .pad-ab { width: 56px; height: 56px; font-size: 18px; }
+  .play.ingame .pad-sh { width: 76px; height: 30px; }
+}
+/* a big screen with a mouse: the game and the panel side by side */
+@media (pointer: fine) and (min-width: 760px) {
+  .play.ingame .play-game { grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "bar coach" "screen coach"; gap: 6px 14px; }
+  .play.ingame .play-stage { container-type: size; align-content: start; }
+  .play.ingame .play-screen { width: 100%; width: min(100cqw, 150cqh); }
+}
+.nopad.ingame .pad-half { display: none !important; }
+.play.fs { background: var(--bg); }
 </style>
 
 <div class="wrap">
@@ -879,18 +930,17 @@ body.playing footer, body.playing #status { display: none; }
       <button class="menu-btn" id="menu-btn" aria-expanded="false" aria-controls="menu"><span class="bars" aria-hidden="true"></span>Menu</button>
     </div>
     <nav class="menu" id="menu" hidden aria-label="Coach tools">
+      <button data-go="coach">The Coach</button>
       <button data-go="run">Your run</button>
-      <button data-go="play">Play the game</button>
       <button data-go="team">Pokémon</button>
       <button data-go="areas">All areas</button>
-      <button data-go="side">Side quests &amp; services</button>
       <button data-go="fight">Plan any fight</button>
+      <button data-go="side">Side quests &amp; services</button>
       <button data-go="check">Quick check</button>
       <button data-go="runs">Past runs &amp; starters</button>
       <button data-go="newrun">Start a new run</button>
     </nav>
     <div class="status" id="status"><span class="pill">Loading…</span></div>
-    <div class="backbar" id="backbar" hidden><button class="btn small" data-go="run">← Your run</button><b></b></div>
   </header>
   <main id="main"><div class="empty">Loading game data and the damage calculator…</div></main>
   <section class="play" id="play" hidden aria-label="Play Radical Red"></section>
