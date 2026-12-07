@@ -99,6 +99,53 @@ test('saves: the .zip for My Boy holds the save as is, with the right CRC and di
   assert(v.getUint16(cdOff + 14, true) === (((2026 - 1980) << 9) | (1 << 5) | 2), 'DOS date');
 });
 
+/** A .zip of several files, each stored or deflated, with an optional comment after the end record. */
+function zipMany(entries, comment = '') {
+  const zlib = require('zlib');
+  const locals = [], centrals = [];
+  let off = 0;
+  for (const e of entries) {
+    const name = Buffer.from(e.name), data = Buffer.from(e.data || []);
+    const body = e.deflate ? zlib.deflateRawSync(data) : data;
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034B50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(e.deflate ? 8 : 0, 8);
+    lh.writeUInt32LE(RS.crc32(data), 14); lh.writeUInt32LE(body.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(name.length, 26);
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014B50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(e.deflate ? 8 : 0, 10);
+    ch.writeUInt32LE(RS.crc32(data), 16); ch.writeUInt32LE(body.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(name.length, 28); ch.writeUInt32LE(off, 42);
+    locals.push(lh, name, body); centrals.push(ch, name);
+    off += 30 + name.length + body.length;
+  }
+  const cd = Buffer.concat(centrals), c = Buffer.from(comment);
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054B50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16); end.writeUInt16LE(c.length, 20);
+  return new Uint8Array(Buffer.concat([...locals, cd, end, c]));
+}
+
+test('saves: a downloaded .zip loads back: the save inside, stored or deflated, past other files', async () => {
+  const save = emptySave();
+  writeSlot(save, 0, 12, 3);
+  const same = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
+  // the Coach's own download
+  const own = RS.zipOne('Pokemon Radical Red.sav', save, new Date(2026, 11, 7, 9, 30));
+  assert(RS.isZip(own) && !RS.isZip(save), 'a zip is told from a save');
+  const back = await RS.unzipSave(own);
+  assert(back && back.name === 'Pokemon Radical Red.sav' && same(back.data, save), 'the download reads back byte for byte');
+  assert(RS.slots(back.data).latest.counter === 12, 'and is a finished save');
+  // zipped again by a phone or a computer: a folder, macOS extras, deflated, a comment at the end
+  const z = zipMany([
+    { name: 'saves/' },
+    { name: '__MACOSX/saves/._Radical Red.sav', data: [0, 5, 22, 7] },
+    { name: 'saves/readme.txt', data: Buffer.from('my run'), deflate: true },
+    { name: 'saves/Radical Red.sav', data: save, deflate: true },
+  ], 'zipped on a phone');
+  const got = await RS.unzipSave(z);
+  assert(got && got.name === 'Radical Red.sav' && same(got.data, save), 'the deflated save from the folder: ' + (got && got.name));
+  // a save-sized file with another name is still found; a zip without a save gives nothing
+  const odd = await RS.unzipSave(zipMany([{ name: 'note.txt', data: Buffer.from('hi') }, { name: 'backup.bin', data: save }]));
+  assert(odd && odd.name === 'backup.bin' && same(odd.data, save), 'a 128 KB file is taken as the save');
+  assert(await RS.unzipSave(zipMany([{ name: 'note.txt', data: Buffer.from('hi') }])) === null, 'no save in it');
+  assert(await RS.unzipSave(new Uint8Array([0x50, 0x4B, 3, 4, 1, 2, 3])) === null, 'a cut-off zip');
+});
+
 test('saves: backups pack small and unpack to the same bytes; hashes match', async () => {
   const save = emptySave();
   writeSlot(save, 0, 9, 4);

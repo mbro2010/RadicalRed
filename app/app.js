@@ -178,17 +178,44 @@
       goneKeep: Array.isArray(run.goneKeep) ? run.goneKeep.slice() : [],
       balls: run.balls || null };
   }
-  const store = {
-    mode: 'loading', ready: false, col: null, unsub: null, timer: null, note: '',
-    loaded: false,
-    mine: new Map(),   // document id -> canon() of this page's last write to it (null: deleted)
-    async init() {
+  // ---------------- whether the Coach can save to this person's Claude account ----------------
+  /** The owner always can, and so can people it's shared with as Editors. Someone it's shared with by link, or as a
+   *  Viewer, can use it but not save to their account (a write there is refused), so the Coach keeps their runs and
+   *  game saves in their browser instead. The platform says which where it can; where it says nothing (people from
+   *  outside the owner's account), one small write to their own private space tells. */
+  let accountP = null;
+  const REFUSED = ['invalid_argument', 'not_granted', 'permission_denied', 'unauthenticated', 'not_writer'];
+  function account() {
+    if (!accountP) accountP = (async () => {
       let db = null, user = null;
       try { if (window.claude && claude.use) { [db, user] = await Promise.all([claude.use('db'), claude.use('user')]); } } catch (e) { db = null; }
       const id = user ? await user.id().catch(() => null) : null;
-      if (db && id) {
+      if (!db || !id) return { db: null, id: null, writable: false, why: db || user ? 'none' : null };
+      try {
+        if (typeof user.isOwner === 'function' && await user.isOwner()) return { db, id, writable: true };
+        if (typeof user.can === 'function' && (await user.can('data.write')) === true) return { db, id, writable: true };
+      } catch (e) { /* no answer: the write below decides */ }
+      const writable = await canWriteOwn(db, id);
+      return { db, id, writable, why: writable ? null : 'view' };
+    })();
+    return accountP;
+  }
+  async function canWriteOwn(db, id) {
+    const ref = db.doc('data/users/' + id + '/probe');
+    try { await Promise.race([ref.set({ at: Date.now() }), new Promise((res, rej) => setTimeout(() => rej({ code: 'timeout' }), 8000))]); }
+    catch (e) { return !(e && REFUSED.includes(e.code)); }   // anything else (offline, busy) isn't a no: try as before
+    await ref.delete().catch(() => {});
+    return true;
+  }
+  const store = {
+    mode: 'loading', ready: false, col: null, unsub: null, timer: null, note: '', why: null,
+    loaded: false,
+    mine: new Map(),   // document id -> canon() of this page's last write to it (null: deleted)
+    async init() {
+      const a = await account();
+      if (a.writable) {
         this.mode = 'db';
-        this.col = db.collection('data/users/' + id);
+        this.col = a.db.collection('data/users/' + a.id);
         this.timer = setTimeout(() => { this.note = 'Your saved team hasn’t loaded yet. Check your connection.'; renderStatus(); }, 10000);
         this.unsub = this.col.onSnapshot(snap => {
           clearTimeout(this.timer); this.note = '';
@@ -216,7 +243,7 @@
           if (changed) render();
         }, err => { clearTimeout(this.timer); this.ready = true; this.note = 'Saving to your account stopped working (' + err.code + '). Reload to try again.'; render(); });
       } else {
-        this.mode = 'local';
+        this.mode = 'local'; this.why = a.why;
         this.ready = true;
         try { const v = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); if (v) { S.roster = v.roster || []; S.history = v.history || []; S.run = Object.assign(newRun(S.history.length + 1), v.run || {}); ADV.setOptions({ tutors: S.run.tutors }); } } catch (e) { /* storage blocked */ }
         render();
@@ -407,7 +434,7 @@
     const nb = D.bosses[nextBoss()];
     const where = S.example ? '<span class="pill warn">Example team, not saved</span>'
       : store.mode === 'db' ? '<span class="pill">Saved to your account</span>'
-      : store.mode === 'local' ? '<span class="pill warn">Saved on this device only</span>' : '<span class="pill">Loading…</span>';
+      : store.mode === 'local' ? `<span class="pill warn">${store.why === 'view' ? 'Saved in this browser only (view access)' : 'Saved on this device only'}</span>` : '<span class="pill">Loading…</span>';
     const ml = $('#mode-line'); if (ml) ml.textContent = `Radical Red 4.1 · ${MODE_NAME[modeNow()]}`;
     el.innerHTML = `<span class="pill cap">Cap ${capNow()}</span><span class="pill">${modeNow() === 'normal' ? 'Normal' : 'Hardcore'}</span><span class="pill">Next: ${esc(nb.n)}</span>${where}` +
       (store.note ? `<span class="pill warn">${esc(store.note)}</span>` : '');
@@ -416,7 +443,7 @@
   // ---------------- screens: your run, and the tools in the menu ----------------
   let PLAY = null;
   function ensurePlay() {
-    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay({ D, SR, onLive, onView }); } catch (e) { PLAY = null; } }
+    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay({ D, SR, onLive, onView, account }); } catch (e) { PLAY = null; } }
     return PLAY;
   }
   // ---------------- the Play page's panel: the live strip, the tabs, and the screen open in them ----------------

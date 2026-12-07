@@ -116,5 +116,37 @@
     return Array.from(h, x => x.toString(16).padStart(2, '0')).join('');
   }
 
-  return { SAVE_SIZE, KNOWN_ROMS, checkRom, slots, crc32, zipOne, toBase64, fromBase64, pack, unpack, sha1 };
+  /** Whether these bytes are a .zip (they start with a zip file header). */
+  const isZip = b => !!b && b.length > 30 && b[0] === 0x50 && b[1] === 0x4B && b[2] === 3 && b[3] === 4;
+  /** The save inside a .zip, as { name, data }: its .sav (or .srm, .fla, .sa1) file, else the first file the size of a
+   *  save; null when it holds none. Reads files stored as they are (the Coach's own downloads), and deflated ones where
+   *  the browser can inflate them. */
+  async function unzipSave(buf) {
+    const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    let end = -1;   // the end record, within the last 22 bytes plus room for a comment
+    for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 0xFFFF); i--) if (v.getUint32(i, true) === 0x06054B50) { end = i; break; }
+    if (end < 0) return null;
+    const files = [];
+    for (let k = 0, n = v.getUint16(end + 10, true), p = v.getUint32(end + 16, true); k < n && p + 46 <= b.length; k++) {
+      if (v.getUint32(p, true) !== 0x02014B50) break;
+      const nl = v.getUint16(p + 28, true);
+      files.push({ method: v.getUint16(p + 10, true), csize: v.getUint32(p + 20, true), size: v.getUint32(p + 24, true), off: v.getUint32(p + 42, true),
+        name: new TextDecoder().decode(b.subarray(p + 46, p + 46 + nl)) });
+      p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    }
+    const leaf = f => f.name.split('/').pop();
+    const real = files.filter(f => leaf(f) && !/^__MACOSX\//.test(f.name) && !leaf(f).startsWith('._'));
+    const pick = real.find(f => /\.(sav|srm|fla|sa1)$/i.test(f.name)) || real.find(f => f.size >= SAVE_SIZE);
+    if (!pick || pick.off + 30 > b.length || v.getUint32(pick.off, true) !== 0x04034B50) return null;
+    const at = pick.off + 30 + v.getUint16(pick.off + 26, true) + v.getUint16(pick.off + 28, true);
+    const raw = b.subarray(at, at + pick.csize);
+    if (pick.method === 0) return { name: leaf(pick), data: raw.slice() };
+    let inflate = null;
+    try { if (pick.method === 8 && typeof DecompressionStream === 'function') inflate = new DecompressionStream('deflate-raw'); } catch (e) { inflate = null; }
+    if (!inflate) throw new Error('this browser can’t open that kind of .zip; unzip it first and pick the .sav');
+    return { name: leaf(pick), data: await pipe(raw, inflate) };
+  }
+
+  return { SAVE_SIZE, KNOWN_ROMS, checkRom, slots, crc32, zipOne, toBase64, fromBase64, pack, unpack, sha1, isZip, unzipSave };
 });

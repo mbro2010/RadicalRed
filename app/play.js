@@ -15,6 +15,7 @@
   const K = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
   const GBA_FPS = 59.7275;
   const LOCAL_KEEP = 60, CLOUD_KEEP = 40;
+  const LOCAL_ONLY = 'Saved in this browser only, not your Claude account. Browsers can clear that (Safari on iPhone may when it closes).';
 
   // ---------------- this browser's storage (IndexedDB), with an in-memory stand-in where it's blocked ----------------
   function openStore() {
@@ -131,16 +132,18 @@
     const savName = () => (rom && rom.name ? rom.name.replace(/\.[^.]*$/, '') : 'Pokemon Radical Red') + '.sav';
 
     // ---------------- the Coach's database: backups under the viewer's own private path ----------------
+    // Only for people who can save to their Claude account (the owner, and Editors): someone the Coach is shared with
+    // by link or as a Viewer can't, so their saves stay in this browser and the page says so.
     let cloudP = null;
     function cloud() {
       if (!cloudP) {
         cloudP = (async () => {
+          const at = (db, id) => { const base = 'data/users/' + id + '/play'; return { index: db.doc(base + '/meta/index'), saves: db.collection(base + '/saves') }; };
+          if (env.account) { const a = await env.account(); return a && a.writable && a.db && a.id ? at(a.db, a.id) : null; }
           if (!(root.claude && root.claude.use)) return null;
           const [db, user] = await Promise.all([root.claude.use('db'), root.claude.use('user')]);
           const id = user ? await user.id().catch(() => null) : null;
-          if (!db || !id) return null;
-          const base = 'data/users/' + id + '/play';
-          return { index: db.doc(base + '/meta/index'), saves: db.collection(base + '/saves') };
+          return db && id ? at(db, id) : null;
         })().catch(() => null);
       }
       return cloudP;
@@ -274,10 +277,16 @@
       }
     }
 
+    let toldLocal = false;   // told this visit that saves stay in this browser
     async function onSaved(bytes) {
       const r = await backup(bytes, 'game').catch(() => null);
       if (!r) return;
-      toast(r.where === 'cloud' ? 'Saved · backed up to your account' : 'Saved · backed up on this device');
+      if (r.where !== 'cloud' && !toldLocal && !(await cloud())) {
+        // nowhere but this browser, which can lose it (clearing site data; Safari can when it closes): say so once a visit
+        toldLocal = true;
+        message = { kind: 'note', text: LOCAL_ONLY + ' Download your save now and then so you can’t lose it.', action: ['dl-last', 'Download'] };
+        if (built) setMessage();
+      } else toast(r.where === 'cloud' ? 'Saved · backed up to your account' : 'Saved · backed up on this device');
       snapshot();
       if (panel === 'saves') drawPanel();
     }
@@ -414,23 +423,29 @@
       } catch (e) { message = { kind: 'error', text: 'That file couldn’t be read (' + (e && e.message) + ').' }; draw(); }
     }
     async function pickSave() {
-      const f = await pickFile('.sav,.srm,.fla,.sa1,application/octet-stream,*/*');
+      const f = await pickFile('.sav,.srm,.fla,.sa1,.zip,application/zip,application/octet-stream,*/*');
       if (!f) return;
       try {
-        const buf = new Uint8Array(await f.arrayBuffer());
+        let buf = new Uint8Array(await f.arrayBuffer()), name = f.name, from = 'myboy';
+        if (RS.isZip(buf)) {
+          // a download from here (or a zipped .sav): the save inside it
+          const inner = await RS.unzipSave(buf);
+          if (!inner) { message = { kind: 'error', text: 'No save in that .zip. Pick a .zip you downloaded from Saves here, or the .sav itself.' }; draw(); return; }
+          buf = inner.data; name = inner.name; from = 'file';
+        }
         if (buf.length < RS.SAVE_SIZE) { message = { kind: 'error', text: `That file is ${Math.round(buf.length / 1024)} KB; a Radical Red save is 128 KB. In My Boy it’s in the MyBoy/save folder, named like the game.` }; draw(); return; }
         const bytes = buf.slice(0, RS.SAVE_SIZE);
         const info = RS.slots(bytes);
-        if (!info.latest) { message = { kind: 'error', text: 'No finished save in that file. Save in My Boy first, then pick the .sav again.' }; draw(); return; }
-        preview = Object.assign({ name: f.name, bytes }, summarize(bytes));
+        if (!info.latest) { message = { kind: 'error', text: 'No finished save in that file. Save in the game first, then pick the file again.' }; draw(); return; }
+        preview = Object.assign({ name, bytes, from }, summarize(bytes));
         message = null; draw();
       } catch (e) { message = { kind: 'error', text: 'That save couldn’t be read (' + (e && e.message) + ').' }; draw(); }
     }
     async function playPreview() {
       const p = preview; if (!p) return;
       await store.del('resume').catch(() => {});
-      const r = await backup(p.bytes, 'myboy').catch(() => null);
-      start({ save: p.bytes, label: 'Playing from your My Boy save' + (r ? ' (backed up)' : '') });
+      const r = await backup(p.bytes, p.from || 'myboy').catch(() => null);
+      start({ save: p.bytes, label: (p.from === 'file' ? 'Playing from your save file' : 'Playing from your My Boy save') + (r ? ' (backed up)' : '') });
     }
 
     // ---------------- downloads ----------------
@@ -444,11 +459,11 @@
         const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}-${pad(d.getMinutes())}`;
         const zip = RS.zipOne(savName(), bytes, d);
         await dl.save({ filename: `Radical Red save ${stamp}.zip`, data: new Blob([zip]) });
-        toast('Downloaded. Unzip it into MyBoy/save to play it there.');
+        toast('Downloaded. Load it here with Load a save file, or unzip it into MyBoy/save for My Boy.');
       } catch (e) {
         const code = e && e.code;
         if (code === 'declined') return;
-        if (code === 'host_unavailable') note('This app can’t save files. Open the Coach in Chrome to download your save; your backups are in your account.');
+        if (code === 'host_unavailable') note('This app can’t save files. Open the Coach in your browser (Chrome, or Safari on iPhone) to download your save' + ((await cloud()) ? '; your backups are in your account.' : '.'));
         else note('The download didn’t work (' + (code || (e && e.message)) + ').');
       }
     }
@@ -639,7 +654,8 @@
       if (!message) { el.hidden = true; el.textContent = ''; return; }
       el.hidden = false;
       el.className = 'play-msg ' + (message.kind === 'error' ? 'err' : 'note');
-      el.innerHTML = `<span>${esc(message.text)}</span><button class="btn small" data-p="dismiss">OK</button>`;
+      const act = message.action ? `<button class="btn small primary" data-p="${esc(message.action[0])}">${esc(message.action[1])}</button>` : '';
+      el.innerHTML = `<span>${esc(message.text)}</span>${act}<button class="btn small" data-p="dismiss">OK</button>`;
     }
     function note(text) { message = { kind: 'note', text }; if (built) setMessage(); }
     function toast(text) {
@@ -667,7 +683,7 @@
       if (!rom) {
         el.innerHTML = `<div class="card play-card">
           <h2>Play Radical Red here</h2>
-          <p>Pick your Radical Red game file (the .gba you play in My Boy). It stays on this device: it’s kept in this browser for next time and never uploaded.</p>
+          <p>Pick your Radical Red game file (the .gba you play in My Boy). It stays on this device: it’s kept in this browser for next time and never uploaded. If your browser forgets it (Safari on iPhone may when it closes), just pick it again.</p>
           <div class="row"><button class="btn primary" data-p="rom">Pick the game file</button></div>
           <p class="small muted">The Coach checks it is a FireRed-based game first. Your My Boy saves are only ever copied in, never changed.</p>
         </div>`;
@@ -691,7 +707,7 @@
         const opts = [];
         if (resumeOk) opts.push(`<button class="btn primary big" data-p="resume-point">Carry on where you left off<small>${esc(ago(resume.at))}</small></button>`);
         if (last) opts.push(`<button class="btn ${resumeOk ? '' : 'primary '}big" data-p="last-save">Play from your last save<small>${esc(when(last.at))} · ${esc(partyLine(last.party))}</small></button>`);
-        opts.push(`<button class="btn ${resumeOk || last ? '' : 'primary '}big" data-p="save">Use a save from My Boy<small>the .sav from MyBoy/save</small></button>`);
+        opts.push(`<button class="btn ${resumeOk || last ? '' : 'primary '}big" data-p="save">Load a save file<small>a .sav from My Boy, or a .zip you downloaded here</small></button>`);
         opts.push(`<button class="btn big" data-p="new">New game<small>start without a save</small></button>`);
         body = `<div class="play-opts">${opts.join('')}</div>`;
       }
@@ -704,9 +720,9 @@
     }
     function savesList(saves) {
       return `<ul class="play-saves">${saves.map((s, i) => `<li>
-        <span class="t"><b>${esc(when(s.at))}</b> <span class="small muted">${s.from === 'myboy' ? 'from My Boy' : 'saved in game'}${s.cloudOnly ? ' · in your account' : s.inCloud ? ' · also in your account' : ' · this device'}</span></span>
+        <span class="t"><b>${esc(when(s.at))}</b> <span class="small muted">${s.from === 'myboy' ? 'from My Boy' : s.from === 'file' ? 'from a file' : 'saved in game'}${s.cloudOnly ? ' · in your account' : s.inCloud ? ' · also in your account' : ' · this device'}</span></span>
         <span class="small">${esc(partyLine(s.party))} · ${s.badges || 0} badge${s.badges === 1 ? '' : 's'}</span>
-        <span class="row"><button class="btn small" data-p="dl" data-i="${i}">Download for My Boy</button><button class="btn small" data-p="from" data-i="${i}">Play from here</button></span>
+        <span class="row"><button class="btn small" data-p="dl" data-i="${i}">Download</button><button class="btn small" data-p="from" data-i="${i}">Play from here</button></span>
       </li>`).join('')}</ul>`;
     }
     let listed = [];
@@ -716,13 +732,14 @@
       el.hidden = false;
       if (panel === 'saves') {
         listed = await allSaves().catch(() => []);
-        const where = (await cloud()) ? 'your account and this device' : 'this device';
+        const acct = await cloud();
         el.innerHTML = `<div class="card">
           <div class="row spread"><b>Saves</b><button class="btn small" data-p="close">Close</button></div>
-          <p class="small muted">Every save you make in the game is backed up to ${esc(where)}. Download one as a .zip, unzip it into MyBoy/save, and My Boy picks it up.</p>
+          <p class="small muted">${acct ? 'Every save you make in the game is backed up to your account and this device.'
+            : esc(LOCAL_ONLY) + ' Download your saves to keep them safe.'} A download is a .zip: load it here with Load a save file, or unzip it into MyBoy/save for My Boy.</p>
           ${confirmAsk ? `<div class="play-choice"><b>${esc(confirmAsk.text)}</b><div class="row"><button class="btn primary" data-p="confirm-yes">${esc(confirmAsk.yes)}</button><button class="btn" data-p="confirm-no">Cancel</button></div></div>` : ''}
           ${listed.length ? savesList(listed) : '<p>No saves yet. Save in the game (Start, then Save) and it shows up here.</p>'}
-          <div class="row"><button class="btn small" data-p="save">Use a save from My Boy</button><button class="btn small" data-p="settings">Settings</button></div>
+          <div class="row"><button class="btn small" data-p="save">Load a save file</button><button class="btn small" data-p="settings">Settings</button></div>
         </div>`;
       } else if (panel === 'settings') {
         el.innerHTML = `<div class="card">
@@ -762,6 +779,7 @@
       const p = b.dataset.p, i = b.dataset.i != null ? +b.dataset.i : -1;
       switch (p) {
         case 'dismiss': message = null; setMessage(); break;
+        case 'dl-last': { message = null; setMessage(); const s = (await allSaves().catch(() => []))[0]; if (s) download(s); break; }
         case 'rom': pickRom(); break;
         case 'save': pickSave(); break;
         case 'preview-play': playPreview(); break;
