@@ -89,6 +89,8 @@
 
     let built = false, visible = false;
     let rom = null;                 // { name, size, sha1, known, title } of the game file in storage
+    let romHeld = null;             // { sha1, bytes } of the game file as picked or read this visit: a start never reads it back twice
+    let retry = null;               // { from, sha1 }: the start to go on with once the game file this browser lost is picked again
     let worker = null, workerReady = null, canvas = null, ctx2d = null;
     let playing = false, running = false, wantRun = false, loading = false;
     let padKeys = 0, kbKeys = 0, gpKeys = 0, sentKeys = -1;
@@ -356,9 +358,7 @@
       loading = true; draw();
       try {
         await ensureWorker();
-        const rec = await store.get('rom');
-        if (!rec || !rec.blob) throw new Error('the game file isn’t in this browser any more; pick it again');
-        const romBuf = await rec.blob.arrayBuffer();
+        const romBuf = await romData();
         const save = from.save ? from.save.slice(0, RS.SAVE_SIZE) : null;
         // a resume point can hold a save the game finished just before the page closed, too soon for its backup
         if (save && from.state) await backup(save.slice(), 'game').catch(() => null);
@@ -380,9 +380,29 @@
         snapshot();
       } catch (e) {
         loading = false; playing = false; view = 'setup';
-        message = { kind: 'error', text: 'The game didn’t start: ' + (e && e.message) + '.' };
+        if (e && e.lost) {
+          // the copy this browser kept is gone or unreadable: ask for the file, then go on with this same start
+          rom = null; romHeld = null; retry = { from, sha1: e.sha1 || null };
+          await store.del('rom').catch(() => {});
+          message = { kind: 'note', text: e.unread ? 'This browser couldn’t read back the game file it kept (Safari sometimes can’t). Pick it again and the game starts.' : 'Pick the game file again and the game starts.' };
+        } else message = { kind: 'error', text: 'The game didn’t start: ' + (e && e.message) + '.' };
         draw();
       }
+    }
+    /** A copy of the game file for the game thread: the one picked or read this visit, else the one this browser kept.
+     *  It's kept as bytes now; older versions kept a Blob, which Safari can fail to read back ("The object can not be
+     *  found here"). Throws an error marked `lost` when there's no copy to read, so the page asks for the file again. */
+    async function romData() {
+      if (romHeld && rom && romHeld.sha1 === rom.sha1) return romHeld.bytes.slice().buffer;
+      const rec = await store.get('rom').catch(() => null);
+      if (!rec || !(rec.bytes || rec.blob)) throw Object.assign(new Error('the game file isn’t in this browser any more'), { lost: true });
+      let ab;
+      try {
+        ab = rec.bytes ? (rec.bytes instanceof ArrayBuffer ? rec.bytes : new Uint8Array(rec.bytes).slice().buffer) : await rec.blob.arrayBuffer();
+        if (!ab || ab.byteLength < 0x200) throw new Error('it was empty');
+      } catch (err) { throw Object.assign(new Error('this browser couldn’t read the game file it kept (' + (err && err.message) + ')'), { lost: true, unread: true, sha1: rec.sha1 }); }
+      romHeld = { sha1: rec.sha1, bytes: new Uint8Array(ab) };
+      return ab.slice(0);
     }
     async function quit() {
       if (playing) { setRunning(false); await snapshot(); }
@@ -413,12 +433,18 @@
         if (!chk.ok) { message = { kind: 'error', text: chk.why }; draw(); return; }
         const sha1 = await RS.sha1(buf);
         const meta = { name: f.name, size: buf.length, sha1, known: RS.KNOWN_ROMS[sha1] || null, title: chk.title };
+        romHeld = { sha1, bytes: buf };   // this visit plays from the pick itself
         try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist().catch(() => false); } catch (e) { /* best effort */ }
-        await store.put('rom', Object.assign({ blob: new Blob([buf]) }, meta));
+        // kept for next time as bytes, not a Blob: Safari can fail to read a Blob back
+        let kept = true;
+        try { await store.put('rom', Object.assign({ bytes: buf.buffer }, meta)); } catch (e) { kept = false; }
         if (rom && rom.sha1 !== sha1) await store.del('resume').catch(() => {});
         rom = meta;
-        message = store.memoryOnly ? { kind: 'note', text: 'This browser won’t keep the game file, so you’ll pick it again next visit.' }
+        message = store.memoryOnly || !kept ? { kind: 'note', text: 'This browser won’t keep the game file, so you’ll pick it again next visit.' }
           : meta.known ? null : { kind: 'note', text: 'This isn’t the exact Radical Red 4.1 file the Coach was built from. It will run, but the Coach’s data may not match it.' };
+        const go = retry && (!retry.sha1 || retry.sha1 === sha1) ? retry.from : null;
+        retry = null;
+        if (go) { start(go); return; }
         draw();
       } catch (e) { message = { kind: 'error', text: 'That file couldn’t be read (' + (e && e.message) + ').' }; draw(); }
     }
