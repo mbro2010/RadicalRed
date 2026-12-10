@@ -110,6 +110,7 @@ const LA = {
   PARTY: 0x02024284, ENEMY: 0x0202402C, MONS: 0x02023BE4, BATTLERS_N: 0x02023BCC, PARTY_IDX: 0x02023BCE, OUTCOME: 0x02023E8A,
   OPP: 0x020386AE, WEATHER: 0x02023F1C, TERRAIN: 0x0203E028, SIDES: 0x02023DDE, TEXT: 0x0202298C, FIELD_TEXT: 0x02021D18,
   STATUS3: 0x02023DFC, POCKETS: 0x0203988C, TRIAL_FLAGS: 0x0203B25C,
+  LAST_MOVES: 0x02023D98, DISABLE: 0x02023E0C, BSTRUCT_PTR: 0x02023FE8,
 };
 const BOX_BYTES = 4 + 14 * 30 * 80;
 function fnv(b) { let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); return h >>> 0; }
@@ -125,6 +126,18 @@ function ballIds() {
   const b = rd(p, 4 * cap), ids = [];
   for (let k = 0; k < cap; k++) { const id = b[4 * k] | b[4 * k + 1] << 8; if (id) ids.push(id); }
   return ids;
+}
+/** What the battle keeps on each battler besides gBattleMons, in one buffer for live.js battleExtras: gLastMoves through
+ *  gLockedMoves (0x28 bytes: the move each one used last, ..., the move a rampage or a two-turn move holds it to), then
+ *  gDisableStructs (4 x 0x1C: Disable, Encore, Taunt, a Substitute's HP), then the moves a Choice item holds each one to
+ *  (gBattleStruct + 0xC8, 4 x u16; left at 0 while that pointer isn't in RAM). */
+function battleExtras() {
+  const out = new Uint8Array(0x28 + 0x70 + 8);
+  out.set(rd(LA.LAST_MOVES, 0x28), 0);
+  out.set(rd(LA.DISABLE, 0x70), 0x28);
+  const p = rd32(LA.BSTRUCT_PTR);
+  if (p >= 0x02000000 && p + 0xC8 + 8 <= 0x02040000) out.set(rd(p + 0xC8, 8), 0x98);
+  return out;
 }
 /** One look at the game after a frame. The battle's text every frame (each message is there for a moment; the evolution
  *  scene after a level-up writes there too), the overworld's and party menu's message every 4 frames (it stays up until
@@ -156,7 +169,7 @@ function liveSample(force) {
     const key = JSON.stringify(st);
     if (key !== L.sent.st) { L.sent.st = key; out.st = st; }
     changed('party', rd(LA.PARTY, 600));
-    if (battle || force) { changed('enemy', rd(LA.ENEMY, 600)); changed('mons', rd(LA.MONS, 4 * 0x58)); }
+    if (battle || force) { changed('enemy', rd(LA.ENEMY, 600)); changed('mons', rd(LA.MONS, 4 * 0x58)); changed('bx', battleExtras()); }
   }
   if (force || L.n % 240 === 0) {
     const sp = rd32(LA.STORAGE_PTR);

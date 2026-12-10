@@ -333,3 +333,48 @@ test('live: the trainer number names the Coach fight; the team sent confirms it 
   const L2 = require('../app/live.js')(Object.assign({}, D, { bosses: [twin, ...bosses] }), SR);
   assert(L2.trainerFor(brock.id, brock.party.map(m => ({ s: m.s }))).bi === brock.i, 'boss before its route copy');
 });
+
+// ---------------- the battle's extras: what the game holds each battler to ----------------
+test('live: the battle extras: last move, the move a rampage or a two-turn move holds, Choice lock, Disable, Encore, Taunt, Substitute', () => {
+  const b = new Uint8Array(0xA0), d0 = 0x28, d1 = 0x28 + 0x1C;
+  w16(b, 0, mid('Encore')); w16(b, 2, mid('Outrage'));               // gLastMoves: battler 0, battler 1
+  w16(b, 0x22, mid('Outrage'));                                       // gLockedMoves: battler 1 is held to Outrage
+  w16(b, d0 + 4, mid('Spark')); b[d0 + 0x0B] = 0x44;                  // Disable on Spark, 4 turns (the high nibble is the start value)
+  w16(b, d0 + 6, mid('Low Kick')); b[d0 + 0x0E] = 0x32;               // Encore on Low Kick, 2 turns left of 3
+  b[d0 + 0x0A] = 27; b[d0 + 0x13] = 0x33;                             // a 27 HP substitute; Taunt, 3 turns
+  w16(b, 0x98, mid('Spark')); w16(b, 0x9A, 0xFFFF);                   // Choice-locked moves: battler 0 Spark, battler 1 none
+  b[d1 + 0x0E] = 0x30;                                                // battler 1: an Encore timer of 0 is no Encore
+  const x = LIVE.battleExtras(b);
+  assert(x.length === 4 && x[0].lastMove === mid('Encore') && x[1].lastMove === mid('Outrage') && x[1].lockedMove === mid('Outrage'), 'last and locked moves');
+  assert(x[0].disabledMove === mid('Spark') && x[0].disableTurns === 4 && x[0].encoreMove === mid('Low Kick') && x[0].encoreTurns === 2, 'Disable and Encore');
+  assert(x[0].subHp === 27 && x[0].tauntTurns === 3 && x[0].choiceMove === mid('Spark') && x[1].choiceMove === null, 'Substitute, Taunt, Choice (0xFFFF is none)');
+  assert(x[1].encoreTurns === 0 && x[2].lastMove === null && x[3].lockedMove === null, 'nothing on the others');
+  assert(LIVE.battleExtras(new Uint8Array(0x40)) === null, 'a short buffer reads as nothing');
+  // as facts for the simulator
+  const v0 = LIVE.volatileOf({ s: sid('Luxray'), status2: 0x80000000 | 0x01000000, types: [13, 17] }, x[0], 0x80000);
+  assert(v0.torment && v0.sub === 27 && !v0.recharge && v0.held === null && v0.invuln === null, 'Torment and a Substitute from status2');
+  assert(v0.encore === 2 && v0.encoreMove === mid('Low Kick') && v0.disabled === mid('Spark') && v0.disableTurns === 4 && v0.taunt === 3, 'Encore, Disable, Taunt');
+  assert(v0.types.join() === 'Electric,Dark' && v0.s === sid('Luxray'), 'types by name');
+  const v1 = LIVE.volatileOf({ s: sid('Dragonite'), status2: 0x1800, types: [16, 2] }, x[1], 0);
+  assert(v1.held === mid('Outrage') && v1.rampage === 2, 'a rampage with two uses left (status2 0x1000 | 2 << 10)');
+  const dig = LIVE.volatileOf({ s: sid('Garchomp'), status2: 0x1000, types: [16, 4] }, Object.assign({}, x[1], { lockedMove: mid('Dig') }), 0x80080);
+  assert(dig.held === mid('Dig') && dig.rampage === 0 && dig.invuln === 'under', 'under ground (status3 0x80)');
+  const vanish = LIVE.volatileOf({ s: sid('Gengar'), status2: 0x1000, types: [7, 3] }, x[1], 0x02000000);
+  assert(vanish.invuln === 'gone' && LIVE.volatileOf({ s: 1, status2: 0, types: [0, 0] }, x[1], 0x40).invuln === 'air', 'vanished (0x02000000); in the air (0x40)');
+  const beam = LIVE.volatileOf({ s: sid('Snorlax'), status2: 0x400000, types: [11, 11] }, null, 0);
+  assert(beam.recharge && beam.types.join() === 'Water' && !('lastMove' in beam), 'a recharge; one type once; nothing more without the extras');
+  assert(LIVE.volatileOf({ s: 1, status2: 0, types: [9, 9] }, null, 0).types.length === 0 && LIVE.volatileOf({ s: 1, status2: 0, types: [23, 8] }, null, 0).types.join() === 'Fairy,Steel', 'typeless; Fairy is 23');
+});
+
+test('live: the party in the battle\'s order while the battle\'s party menu has it in the menu\'s order', () => {
+  const p = [{ pid: 11 }, { pid: 22 }, { pid: 33 }];
+  const first = LIVE.battleOrder(p, null, false);
+  assert(first.party === p && first.keys.join() === '11,22,33', 'the first look sets the order');
+  const menu = LIVE.battleOrder([p[2], p[0], p[1]], first.keys, true);
+  assert(menu.party.map(g => g.pid).join() === '11,22,33' && menu.keys === first.keys, 'the menu\'s order goes back to the battle\'s');
+  assert(LIVE.battleOrder(p, null, true).keys === null, 'with the menu open at the first look, no order is taken');
+  const caught = LIVE.battleOrder([p[0], p[1], p[2], { pid: 44 }], first.keys, false);
+  assert(caught.party.length === 4 && caught.keys.join() === '11,22,33,44', 'a different party is taken as it is');
+  const twin = [{ pid: 5 }, { pid: 5 }];
+  assert(LIVE.battleOrder(twin, ['5', '5'], true).party === twin, 'two with one personality: left alone');
+});

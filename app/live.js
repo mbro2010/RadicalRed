@@ -31,7 +31,7 @@
    *  Pokemon a trial lends. */
   const TRIAL = { PICK: 0x0004, RENT: 0x0800, VIEW: 0x0100 | 0x4000 };
   /** What the game is doing (gMain.callback2). */
-  const CB2 = { TITLE: 0x08078B9D, MAIN_MENU: 0x0800C2D5, OVERWORLD: 0x080565B5, BATTLE: 0x08011101 };
+  const CB2 = { TITLE: 0x08078B9D, MAIN_MENU: 0x0800C2D5, OVERWORLD: 0x080565B5, BATTLE: 0x08011101, PARTY: 0x0811EBA1 };
   const FLAG = { DOUBLE: 0x1, LINK: 0x2, TRAINER: 0x8, SAFARI: 0x80, OLD_MAN: 0x200, GHOST: 0x8000 };
   /** gBattleOutcome. */
   const OUTCOME = { 1: 'won', 2: 'lost', 3: 'drew', 4: 'ran', 5: 'teleported', 6: 'fled', 7: 'caught', 8: 'no-balls', 9: 'forfeited', 10: 'mon-teleported' };
@@ -259,6 +259,63 @@
     };
   }
 
+  // the game's type numbers (Fairy is 23 in Radical Red; 9 is the typeless "???")
+  const TYPE_NAME = ['Normal', 'Fighting', 'Flying', 'Poison', 'Ground', 'Rock', 'Bug', 'Ghost', 'Steel', '???', 'Fire', 'Water',
+    'Grass', 'Electric', 'Psychic', 'Ice', 'Dragon', 'Dark'];
+  TYPE_NAME[23] = 'Fairy';
+  /** What the battle keeps on each battler besides its gBattleMons entry (the worker's bx, play-worker.js battleExtras):
+   *  the move it used last, the move a rampage or a two-turn move holds it to (gLockedMoves), the move its Choice item
+   *  holds it to, and from gDisableStructs its disabled move and the turns left, its Encore move and turns left, Taunt's
+   *  turns left and its Substitute's HP. Move 0 (and the game's 0xFFFF) is none. null when the buffer is short. */
+  function battleExtras(b) {
+    if (!b || b.length < 0xA0) return null;
+    const mv = (o) => { const id = u16(b, o); return id && id !== 0xFFFF ? id : null; };
+    const out = [];
+    for (let k = 0; k < 4; k++) {
+      const d = 0x28 + k * 0x1C;
+      out.push({
+        lastMove: mv(2 * k), lockedMove: mv(0x20 + 2 * k), choiceMove: mv(0x98 + 2 * k),
+        disabledMove: mv(d + 4), disableTurns: b[d + 0x0B] & 0xF, encoreMove: mv(d + 6), encoreTurns: b[d + 0x0E] & 0xF,
+        subHp: b[d + 0x0A], tauntTurns: b[d + 0x13] & 0xF,
+      });
+    }
+    return out;
+  }
+  /** A battler's state beyond its stats, from the game's flags and the extras above, as plain facts for the simulator
+   *  (sim.js fromGame): status2 (Torment 0x80000000, Substitute 0x01000000, a recharge after Hyper Beam 0x400000, held
+   *  by a move 0x1000 with a rampage's uses left in 0xC00) and status3 (up in the air 0x40, under ground 0x80, under
+   *  water 0x40000, vanished by Phantom Force or Shadow Force 0x02000000), and its types as the battle has them now. */
+  function volatileOf(bm, x, st3) {
+    if (!bm) return null;
+    const s2 = bm.status2 >>> 0, s3 = (st3 || 0) >>> 0;
+    const v = {
+      torment: !!(s2 & 0x80000000), recharge: !!(s2 & 0x400000), sub: s2 & 0x01000000 ? Math.max(1, (x && x.subHp) || 0) : 0,
+      held: s2 & 0x1000 && x ? x.lockedMove : null, rampage: (s2 >>> 10) & 3,
+      invuln: s3 & 0x40 ? 'air' : s3 & 0x80 ? 'under' : s3 & 0x40000 ? 'water' : s3 & 0x02000000 ? 'gone' : null,
+      types: [...new Set((bm.types || []).map(t => TYPE_NAME[t]).filter(t => t && t !== '???'))], s: bm.s,
+    };
+    if (x) Object.assign(v, {
+      lastMove: x.lastMove, choiceMove: x.choiceMove, taunt: x.tauntTurns,
+      encore: x.encoreMove ? x.encoreTurns : 0, encoreMove: x.encoreTurns ? x.encoreMove : null,
+      disabled: x.disableTurns ? x.disabledMove : null, disableTurns: x.disabledMove ? x.disableTurns : 0,
+    });
+    return v;
+  }
+
+  /** Your party in the order a battle counts it. While the battle's party menu is open, Radical Red keeps the party in
+   *  the menu's order (the Pokémon that's out first) and puts it back when the menu closes; the battle's indexes (who is
+   *  out) count in the order the party had when the battle began. keys: the personalities in that order (null: none yet);
+   *  menuOpen: the party menu is open now. A party holding the same Pokémon comes back in the battle's order; any other
+   *  party is taken as it is, and its order becomes the battle's unless the menu is open. Returns { party, keys }. */
+  function battleOrder(p, keys, menuOpen) {
+    const k = p.map(g => (g ? String(g.pid) : '-'));
+    if (new Set(k).size !== k.length) return { party: p, keys };
+    const same = keys && keys.length === k.length && keys.slice().sort().join() === k.slice().sort().join();
+    if (!same) return { party: p, keys: menuOpen ? keys || null : k };
+    const at = new Map(k.map((x, i) => [x, p[i]]));
+    return { party: keys.map(x => at.get(x)), keys };
+  }
+
   /** The trainer you're fighting, as one of the Coach's fights: the game's trainer number names it; the team it sent
    *  confirms it. Bosses first (a leader is also listed among the route trainers of its town), then route trainers.
    *  Returns { bi, b, match } (match: how many of the game's Pokemon are in the Coach's team for it, by species) or
@@ -324,6 +381,6 @@
   return {
     ADDR, CB2, FLAG, OUTCOME, TRIAL, MON_SIZE, PARTY_SIZE,
     text, battleLine, learnLine, natureLine, natureOf, status1, weather, terrain, areaAt, phase, badges, partyMon, party,
-    enemyParty, boxes, checksumOk, battler, trainerFor, decodeStatus, loans, lentSet, u16, u32, s16,
+    enemyParty, boxes, checksumOk, battler, battleExtras, volatileOf, battleOrder, TYPE_NAME, trainerFor, decodeStatus, loans, lentSet, u16, u32, s16,
   };
 });

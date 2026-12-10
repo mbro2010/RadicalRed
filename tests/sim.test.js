@@ -449,3 +449,58 @@ test('sim: the planner switches out a Pokemon that is asleep or about to fall as
   const drowsy = at(m => { m.yawn = 1; });
   assert(drowsy.type === 'switch', 'falls asleep at the end of this turn: ' + drowsy.label);
 });
+
+test('sim: the game\'s own battle state (live.js volatileOf) holds moves the way the game does', () => {
+  const fresh = (o = {}) => SIM.newBattle([mon('Pikachu', 30, Object.assign({ moves: ['Thunder Wave', 'Thunder Shock', 'Quick Attack', 'Growl'] }, o))],
+    [mon('Dragonite', 40, { moves: ['Outrage', 'Dig', 'Solar Beam', 'Fly'] })], {});
+  const TS = mid('Thunder Shock'), QA = mid('Quick Attack'), TW = mid('Thunder Wave');
+  let st = fresh(), p = st.p.team[0];
+  SIM.fromGame(p, { lastMove: TS, encore: 2, encoreMove: TS });
+  assert(p.lastMove === TS && SIM.usable(p, st).join() === String(TS), 'Encore: only Thunder Shock');
+  st = fresh(); p = st.p.team[0];
+  SIM.fromGame(p, { taunt: 3 });
+  assert(!SIM.usable(p, st).includes(TW) && !SIM.usable(p, st).includes(mid('Growl')) && SIM.usable(p, st).includes(TS), 'Taunt: no status moves');
+  st = fresh(); p = st.p.team[0];
+  SIM.fromGame(p, { disabled: TS, disableTurns: 4, torment: true, lastMove: QA });
+  assert(!SIM.usable(p, st).includes(TS) && !SIM.usable(p, st).includes(QA) && p.disableTurns === 4, 'Disable and Torment');
+  st = fresh({ item: 'Choice Scarf' }); p = st.p.team[0];
+  SIM.fromGame(p, { choiceMove: QA, sub: 27 });
+  assert(SIM.usable(p, st).join() === String(QA) && p.sub === 27, 'a Choice Scarf holds it to Quick Attack; a Substitute');
+  st = fresh(); p = st.p.team[0];
+  SIM.fromGame(p, { choiceMove: QA });
+  assert(SIM.usable(p, st).length === 4, 'no Choice item (knocked off): no lock');
+  // the boss in the middle of something
+  const foe = () => { st = fresh(); return st.a.team[0]; };
+  let f = foe();
+  SIM.fromGame(f, { held: mid('Outrage'), rampage: 2 });
+  assert(f.lockKind === 'rampage' && f.rampage === 2 && SIM.usable(f, st).join() === String(mid('Outrage')) && !SIM.canSwitch(st, f), 'a rampage: Outrage twice more');
+  f = foe();
+  SIM.fromGame(f, { held: mid('Dig'), invuln: 'under' });
+  assert(f.charging === mid('Dig') && f.invuln && f.invulnKind === 'under' && SIM.usable(f, st).join() === String(mid('Dig')), 'under ground: Dig comes next');
+  f = foe();
+  SIM.fromGame(f, { held: mid('Solar Beam') });
+  assert(f.charging === mid('Solar Beam') && !f.invuln, 'charging Solar Beam, still in reach');
+  f = foe();
+  SIM.fromGame(f, { held: mid('Outrage'), rampage: 0 });
+  assert(!f.lock && !f.charging, 'a held move with nothing left holds nothing');
+  f = foe();
+  SIM.fromGame(f, { recharge: true });
+  assert(f.recharge && !SIM.canSwitch(st, f), 'recharging after Hyper Beam');
+  // types the battle changed (Protean) count; a form's own types are the species'
+  f = foe();
+  SIM.fromGame(f, { types: ['Ice'], s: f.spec.s });
+  assert(f.types.join() === 'Ice' && f.typesChanged, 'Protean made it Ice');
+  f = foe();
+  SIM.fromGame(f, { types: ['Ice'], s: f.spec.s + 1 });
+  assert(f.types.join() === 'Dragon,Flying' && !f.typesChanged, 'another species in battle: its types aren\'t taken');
+});
+
+test('sim: Parental Bond: a spread move hits twice in a single battle, once when it hits two in a double', () => {
+  const k = mon('Kangaskhan', 50, { moves: ['Hyper Voice'], ability: 'Parental Bond' });
+  const t = mon('Snorlax', 50, { moves: ['Rest'] });
+  const one = E.rawRolls(k, t, mid('Hyper Voice'), { multi: true }), two = E.rawRolls(k, t, mid('Hyper Voice'), {});
+  assert(two.rolls[15] >= one.rolls[15] + Math.floor(one.rolls[15] / 4) - 1, `singles adds the 25% hit: ${one.rolls[15]} -> ${two.rolls[15]}`);
+  const eq = E.rawRolls(Object.assign({}, k, { mv: [mid('Earthquake')] }), t, mid('Earthquake'), {});
+  const eq2 = E.rawRolls(Object.assign({}, k, { mv: [mid('Earthquake')] }), t, mid('Earthquake'), { multi: true });
+  assert(eq.rolls[15] > eq2.rolls[15], 'Earthquake too');
+});

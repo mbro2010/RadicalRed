@@ -546,9 +546,10 @@
     const prev = GL.st;
     if (m.st) GL.st = LIVE.decodeStatus(m.st);
     const st = GL.st;
-    if (m.party) GL.party = LIVE.party(new Uint8Array(m.party), st ? st.partyN : 6);
+    if (m.party) { GL.partyRaw = LIVE.party(new Uint8Array(m.party), st ? st.partyN : 6); GL.party = fieldOrder(GL.partyRaw); }
     if (m.enemy) GL.enemy = LIVE.enemyParty(new Uint8Array(m.enemy));
     if (m.mons) { const b = new Uint8Array(m.mons); GL.mons = [0, 1, 2, 3].map(k => LIVE.battler(b, k)); }
+    if (m.bx) GL.bx = LIVE.battleExtras(new Uint8Array(m.bx));
     if (m.box) GL.box = LIVE.boxes(new Uint8Array(m.box));
     if (!st) return;
     let now = false;
@@ -591,12 +592,21 @@
     if (m.st && prev && st.badges !== prev.badges) syncBadges();
     if (GL.battle) noteFaints(GL.battle);
     // the advice for a turn stays as it was when the turn's prompt came up: the check compares it with what they did
-    if (GL.battle && GL.battle.prompt && !GL.battle.turnLines.length && (m.mons || m.enemy || m.party || m.st)) refreshAdvice(false);
+    if (GL.battle && GL.battle.prompt && !GL.battle.turnLines.length && (m.mons || m.bx || m.enemy || m.party || m.st)) refreshAdvice(false);
     paintSoon(now);
+  }
+  /** Your party in the order the battle counts it (LIVE.battleOrder): while the battle's party menu is open the game
+   *  keeps the party in the menu's order, and the battle's indexes (who is out) don't follow it. */
+  function fieldOrder(p) {
+    const B = GL.battle, st = GL.st;
+    if (!B || !st || st.phase !== 'battle') return p;
+    const r = LIVE.battleOrder(p, B.fieldKeys, st.cb2 === LIVE.CB2.PARTY);
+    B.fieldKeys = r.keys;
+    return r.party;
   }
   function resetLive(stopped) {
     if (GL.battle && GL.battle.check && GL.battle.check.ctl && GL.battle.check.ctl.cancel) GL.battle.check.ctl.cancel();
-    Object.assign(GL, { st: null, party: [], enemy: [], mons: [], box: null, fresh: true, battle: null, last: null, ask: null, decided: null, inArea: false, lastWild: null, pendingCatch: null,
+    Object.assign(GL, { st: null, party: [], partyRaw: null, bx: null, enemy: [], mons: [], box: null, fresh: true, battle: null, last: null, ask: null, decided: null, inArea: false, lastWild: null, pendingCatch: null,
       learn: null, offered: new Map(), grew: new Map(), levels: new Map(), natureTalk: null, textNow: '', ftextNow: '', planPick: null });
     GL.ignore = { pid: new Set(), dead: new Set() };
     GL.loanPids = new Set(); GL.loanNoted = false; GL.goneAsked = new Set();
@@ -616,6 +626,7 @@
       started: Date.now(), turn: 0, prompt: null, lines: [], turnLines: [], lastMsg: null, turns: [], checks: [], adv: null, check: null, fainted: new Set(),
       foeS: foe ? foe.s : null, foePid: foe ? foe.pid : null, shiny: foe ? isShiny(foe) : false, encOn: st.trainer ? null : encountersOn(),
       mode: t ? modeOfParty(t.b, GL.enemy) : null, trial: trialBattle(st),
+      fieldKeys: GL.party.length ? LIVE.battleOrder(GL.party, null, st.cb2 === LIVE.CB2.PARTY).keys : null,
     };
     if (!st.trainer && foe) GL.lastWild = { pid: foe.pid, s: foe.s, area: GL.battle.area, at: Date.now() };
     const mode = GL.battle.mode;
@@ -697,6 +708,7 @@
   function endBattle() {
     const B = GL.battle, st = GL.st;
     GL.battle = null;
+    if (GL.partyRaw) GL.party = GL.partyRaw;   // the party as the game keeps it now (the battle's order no longer counts)
     if (B.check && B.check.ctl && B.check.ctl.cancel) B.check.ctl.cancel();
     if (B.prompt) closeTurn(B);
     const result = st.phase === 'title' ? null : st.result;   // a reset ends a battle with no result
@@ -1394,6 +1406,9 @@
       m.confused = bm.status2 & 0x7;
       const mv = bm.mv.filter(id => E.mv(id)); if (mv.length) m.moves = mv;
       m.firstTurn = B.turn <= 1 && !B.turns.length;
+      // what the battle holds it to or changed on it: its last move, Encore, Taunt, Disable, Torment, a Choice lock, a
+      // Substitute, a rampage, a two-turn move, a recharge, its types
+      SIM.fromGame(m, LIVE.volatileOf(bm, (GL.bx || [])[k], (st.st3 || [])[k]));
     }
     sim.weather = w; sim.weatherTurns = w ? (forGood ? 999 : 5) : 0;
     sim.terrain = st.terrainName || null; sim.terrainTurns = sim.terrain ? 5 : 0;
@@ -1421,7 +1436,8 @@
   /** The turns a sleeping Pokémon still sleeps through: the game takes one off its counter each time it tries to move
    *  and wakes it (and lets it move) when that reaches 0, so a counter of 3 is two turns asleep. */
   const sleepTurns = g => (g && g.status === 'slp' ? Math.max(0, (g.sleep || 0) - 1) : 0);
-  const battleSig = sim => [sim.turn, ...['p', 'a'].map(sd => sim[sd].slots.join('.') + ':' + sim[sd].team.map(m => (m.fainted ? 'x' : m.hp + (m.status || '') + (m.status === 'slp' ? m.sleep : '') + (m.yawn ? 'y' + m.yawn : '') + Object.values(m.boosts).join('') + (m.item || ''))).join(','))].join('|');
+  const volSig = m => [m.lastMove, m.encore, m.encoreMove, m.taunt, m.disabled, m.disableTurns, m.torment, m.choiceMove, m.sub, m.rampage, m.charging, m.recharge, m.types.join('')].map(x => x || '').join('.');
+  const battleSig = sim => [sim.turn, ...['p', 'a'].map(sd => sim[sd].slots.join('.') + ':' + sim[sd].team.map(m => (m.fainted ? 'x' : m.hp + (m.status || '') + (m.status === 'slp' ? m.sleep : '') + (m.yawn ? 'y' + m.yawn : '') + Object.values(m.boosts).join('') + (m.item || '') + (m.slot != null ? '~' + volSig(m) : ''))).join(','))].join('|');
   /** This turn's advice from the game's battle: your best options (with what each move does), what their AI will most
    *  likely do, and for a wild Pokémon you want, the moves that won't knock it out. */
   function refreshAdvice(force) {

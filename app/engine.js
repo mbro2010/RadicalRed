@@ -234,7 +234,7 @@
     const hpRel = HP_SENSITIVE_MV.test(m.f) ? true : (HP_SENSITIVE_AB.has(attSpec.ab) || HP_SENSITIVE_AB.has(defSpec.ab)) ? 'roll' : false;
     const ds = o.defSide || null;
     const key = ['R', specKey(attSpec, hpRel), specKey(defSpec, hpRel), moveId, o.weather || '', o.terrain || '',
-      ds ? [ds.isReflect ? 1 : 0, ds.isLightScreen ? 1 : 0, ds.isAuroraVeil ? 1 : 0].join('') : '', o.crit ? 1 : 0, o.hits || 0, o.z ? 'Z' : '', o.bp || ''].join('|');
+      ds ? [ds.isReflect ? 1 : 0, ds.isLightScreen ? 1 : 0, ds.isAuroraVeil ? 1 : 0].join('') : '', o.crit ? 1 : 0, o.hits || 0, o.z ? 'Z' : '', o.bp || '', o.multi ? 'M' : ''].join('|');
     return memo(key, () => {
       const fixed = fixedRolls(attSpec, defSpec, m);
       if (fixed) return fixed;
@@ -448,7 +448,9 @@
       // later hits land on a target that's no longer at full HP (Multiscale)
       const later = (def.ab === 'Multiscale' || def.ab === 'Shadow Shield') ? rrd.rolls(att, Object.assign({}, def, { hp: def.maxHP - 1 }), m, fo) : first;
       rolls = rolls.map((x, i) => x + later.rolls[i] * (hits - 1));
-    } else if (att.ab === 'Parental Bond' && !PB_BANNED.has(m.i) && m.tg !== 8) {
+    } else if (att.ab === 'Parental Bond' && !PB_BANNED.has(m.i) && !o.multi) {
+      // the game's IsMoveAffectedByParentalBond: every damaging move but the banned ones, and a spread move only when it
+      // has one target (always in a single battle; in a double, when one foe is left, or one Pokemon besides the user)
       const second = rrd.rolls(att, def, m, Object.assign({}, fo, { parentalBond: true }));
       rolls = rolls.map((x, i) => x + second.rolls[i]);
     }
@@ -517,6 +519,36 @@
     return null;
   }
 
+  // attacks whose every hit changes a stat that counts for the next use of the same move: the target's Defense or
+  // Sp. Def (Fire Lash, Acid Spray...) or the user's Attack or Sp. Atk (Overheat, Superpower, Power-Up Punch...)
+  const STEP_STATS = {
+    'Fire Lash': { def: -1 }, 'Grav Apple': { def: -1 }, 'Thunderous Kick': { def: -1 }, 'Acid Spray': { spd: -2 }, 'Lumina Crash': { spd: -2 },
+    'Apple Acid': { spd: -1 }, Overheat: { spa: -2, self: 1 }, 'Draco Meteor': { spa: -2, self: 1 }, 'Leaf Storm': { spa: -2, self: 1 },
+    'Psycho Boost': { spa: -2, self: 1 }, 'Fleur Cannon': { spa: -2, self: 1 }, 'Make It Rain': { spa: -1, self: 1 }, Superpower: { atk: -1, self: 1 },
+    'Power-Up Punch': { atk: 1, self: 1 }, 'Torch Song': { spa: 1, self: 1 },
+  };
+  const NO_DROPS = new Set(['Clear Body', 'White Smoke', 'Full Metal Body']);
+  /** The least damage of each of a move's first five uses in a row when each changes a stat for the next (STEP_STATS;
+   *  Charge Beam too where it always raises Sp. Atk); null for other moves or when nothing changes. */
+  function stepSeq(m, attSpec, defSpec, o) {
+    let ch = STEP_STATS[m.f];
+    if (!ch && m.f === 'Charge Beam' && m.ec >= 100) ch = { spa: 1, self: 1 };
+    if (!ch) return null;
+    const self = !!ch.self, deltas = Object.entries(ch).filter(([k]) => k !== 'self');
+    if (!self && (NO_DROPS.has(defSpec.ab) || itemName(defSpec.it) === 'Clear Amulet')) return null;
+    const mul = self ? (attSpec.ab === 'Contrary' ? -1 : attSpec.ab === 'Simple' ? 2 : 1) : (defSpec.ab === 'Contrary' ? -1 : defSpec.ab === 'Simple' ? 2 : 1);
+    const out = [];
+    for (let k = 0; k < 5; k++) {
+      const who = self ? attSpec : defSpec, b = Object.assign({}, who.boosts || {});
+      for (const [stat, d] of deltas) b[stat] = Math.max(-6, Math.min(6, (b[stat] || 0) + d * mul * k));
+      const a = self ? Object.assign({}, attSpec, { boosts: b }) : attSpec, t = self ? defSpec : Object.assign({}, defSpec, { boosts: b });
+      const r = rawRolls(a, t, m.i, o);
+      if (!r) return null;
+      out.push(Math.min(...r.rolls));
+    }
+    return out.some(x => x !== out[0]) ? out : null;
+  }
+
   /** Damage of one move. Returns HP numbers and percentages of the defender's max HP. */
   function damage(attSpec, defSpec, moveId, { weather = null, worst = false, terrain = null, defSide = null } = {}) {
     const m = mv(moveId);
@@ -548,12 +580,13 @@
     const sashed = cur === hp && (itemName(defSpec.it) === 'Focus Sash' || defSpec.ab === 'Sturdy') && max >= cur;
     // a move that grows in power: the least damage of each of its first five uses in a row
     const powers = rampPowers(m, attSpec);
-    const seq = powers ? powers.map(bp => Math.min(...rawRolls(attSpec, defSpec, moveId, { weather, terrain, defSide, hits, bp }).rolls)) : null;
+    const steps = powers ? null : stepSeq(m, attSpec, defSpec, { weather, terrain, defSide, hits });
+    const seq = powers ? powers.map(bp => Math.min(...rawRolls(attSpec, defSpec, moveId, { weather, terrain, defSide, hits, bp }).rolls)) : steps;
     return {
       move: m, moveName: m.f, type: r.type, eff: r.eff, hp, cur,
       min, max, minPct: 100 * min / hp, maxPct: 100 * max / hp,
       critMax: Math.max(...rc.rolls), critMaxPct: 100 * Math.max(...rc.rolls) / hp, critMinPct: 100 * Math.min(...rc.rolls) / hp,
-      hits: r.hits, acc: Math.round(100 * accuracyOf(attSpec, defSpec, m)), priority: priorityOfMove(attSpec, m), seq,
+      hits: r.hits, acc: Math.round(100 * accuracyOf(attSpec, defSpec, m)), priority: priorityOfMove(attSpec, m), seq, seqHold: !!steps,
       ko: { text, n: min >= cur ? 1 : n, chance: koAll }, sashed, notes,
       critChance: critChanceOf(attSpec, defSpec, m),
     };
@@ -755,8 +788,9 @@
       let toKO = h.min > 0 ? hitsFor(h.min, h.cur, theirRest) : Infinity;
       if (h.seq && h.min > 0) {   // Rollout and friends: add up the growing hits (after five, Rollout starts over)
         let sum = 0, k = 0;
-        while (sum + restAt(theirRest, k - 1) < h.cur && k < 20) { sum += h.seq[k % h.seq.length]; k++; }
-        toKO = Math.min(toKO, k);
+        // a move that changes a stat each use (Fire Lash, Overheat): its fifth use stands for the ones after
+        while (sum + restAt(theirRest, k - 1) < h.cur && k < 20) { sum += h.seq[h.seqHold ? Math.min(k, h.seq.length - 1) : k % h.seq.length]; k++; }
+        toKO = h.seqHold ? (sum + restAt(theirRest, k - 1) >= h.cur ? k : Infinity) : Math.min(toKO, k);
       }
       if (h.sashed && toKO === 1) toKO = 2;
       const first = threat ? (h.priority > threat.priority || (h.priority === threat.priority && mySpeed > theirSpeed)) : mySpeed > theirSpeed;

@@ -494,6 +494,36 @@
     if (m.typesChanged) { m.types = ((E.sp(m.spec.s) || {}).t || m.types).slice(); m.typesChanged = false; }
     if (m.abilityOrig != null) { m.ability = m.abilityOrig; m.abilityOrig = null; }
   }
+  /** A Pokemon that's out, brought up to what the game itself has on it (live.js volatileOf): the move it used last
+   *  (Torment, Encore and Disable work from it, and so does the boss AI), Encore, Taunt, Disable and Torment, the move its
+   *  Choice item (or Gorilla Tactics, Sage Power) holds it to, a Substitute, a rampage (Outrage, Thrash, Petal Dance) and
+   *  its uses left, a two-turn move it's in the middle of (up in the air, under ground or water, vanished, or charging),
+   *  a recharge after Hyper Beam, and types the battle changed (Protean, Libero, Soak...). A change of form with types
+   *  of its own (a Mega Evolution, Castform) is left to the species: v.s is the battle's species. */
+  function fromGame(m, v) {
+    if (!m || !v) return m;
+    const has = id => !!id && m.moves.includes(id);
+    if ('lastMove' in v) m.lastMove = v.lastMove && E.mv(v.lastMove) ? v.lastMove : null;
+    if (v.encore && has(v.encoreMove)) { m.encore = v.encore; m.encoreMove = v.encoreMove; }
+    if (v.taunt) m.taunt = v.taunt;
+    if (v.disableTurns && has(v.disabled)) { m.disabled = v.disabled; m.disableTurns = v.disableTurns; }
+    if (v.torment) m.torment = true;
+    if (v.sub) m.sub = v.sub;
+    if (v.recharge) m.recharge = true;
+    const chooser = /^Choice /.test(itemName(m) || '') || m.ability === 'Gorilla Tactics' || m.ability === 'Sage Power';
+    if (chooser && has(v.choiceMove)) { m.choiceMove = v.choiceMove; m.lock = v.choiceMove; }
+    if (has(v.held)) {
+      const mm = meta(v.held);
+      if (v.invuln) { m.charging = v.held; m.invuln = true; m.invulnKind = v.invuln; m.chargeTarget = null; }
+      else if (mm.eff === RAMPAGE && v.rampage > 0) { m.lockKind = 'rampage'; m.lock = v.held; m.rampage = v.rampage; }
+      else if (mm.eff === CHARGE || mm.eff === SOLAR || mm.eff === SKY_ATTACK || mm.eff === RAZOR_WIND || mm.name === 'Geomancy' || mm.name === 'Sky Attack') {
+        m.charging = v.held; m.invuln = false; m.invulnKind = null; m.chargeTarget = null;
+      }
+    }
+    const t = v.types || [];
+    if (t.length && (v.s == null || v.s === m.spec.s) && t.slice().sort().join('/') !== m.types.slice().sort().join('/')) { m.types = t.slice(); m.typesChanged = true; }
+    return m;
+  }
   /** A Pokemon leaving the field (switched out or fainted) lets go of whatever it was binding or trapping. */
   function releaseHolds(st, m) {
     for (const f of st[other(m.side)].team) {
@@ -997,7 +1027,7 @@
     if ((mm.name === 'Meteor Beam' || mm.name === 'Electro Shot') && !zk) atkSpec.boosts = Object.assign({}, atkSpec.boosts, { spa: Math.max(-6, (atkSpec.boosts.spa || 0) - 1) });
     // who moved first this turn: Bolt Beak and Fishious Rend double before the target moves, Analytic boosts after
     if (target.movedThisTurn) atkSpec.movesLast = true; else atkSpec.movesFirst = true;
-    const rr = E.rawRolls(atkSpec, specNow(target), moveId, Object.assign({ crit, hits, z: !!zk, bp: ctx.bp || 0 }, fo));
+    const rr = E.rawRolls(atkSpec, specNow(target), moveId, Object.assign({ crit, hits, z: !!zk, bp: ctx.bp || 0, multi: spread < 1 }, fo));
     const rolls = rr.rolls;
     let dmg = rolls[rollIndex(rng, user.side, rolls.length)] || 0;
     if (spread < 1) dmg = Math.floor(dmg * spread);
@@ -2979,5 +3009,5 @@
     return { winner: st.winner, turns, faints, totalTurns: st.turn, order, faces };
   }
 
-  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, routeOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, LOCK_WORDS };
+  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, routeOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, fromGame, LOCK_WORDS };
 });
