@@ -471,6 +471,9 @@
     if (chosen) { st.switchedTurn = Object.assign({}, st.switchedTurn, { [side]: st.turn }); m.swCooldown = (st.switchedTurn[other(side)] === st.turn) ? 0 : 2; }
     else m.swCooldown = why === 'replace' ? 1 : 0;
     if (side === 'p') for (const x of actives(st, 'a')) x.swCooldown = 0;
+    // the Pokemon the other side's AI meant to bring in with its next pivot (gNewBS->ai.pivotTo) is dropped once the foe
+    // it was picked against has changed
+    if (st[other(side)].pivotTo) st[other(side)].pivotTo = null;
     st.events.push({ turn: st.turn, type: 'switch', side, to: m.key, why: why || '', slot });
     log(st, `${side === 'p' ? 'You send out' : 'Boss sends out'} ${m.name}`, 'switch', m);
     gasCheck(st);
@@ -498,8 +501,9 @@
    *  (Torment, Encore and Disable work from it, and so does the boss AI), Encore, Taunt, Disable and Torment, the move its
    *  Choice item (or Gorilla Tactics, Sage Power) holds it to, a Substitute, a rampage (Outrage, Thrash, Petal Dance) and
    *  its uses left, a two-turn move it's in the middle of (up in the air, under ground or water, vanished, or charging),
-   *  a recharge after Hyper Beam, and types the battle changed (Protean, Libero, Soak...). A change of form with types
-   *  of its own (a Mega Evolution, Castform) is left to the species: v.s is the battle's species. */
+   *  a recharge after Hyper Beam, a charge for its next Electric move (Charge, Electromorphosis, Wind Power), the boss
+   *  AI's switching cooldown, and types the battle changed (Protean, Libero, Soak...). A change of form with types of its
+   *  own (a Mega Evolution, Castform) is left to the species: v.s is the battle's species. */
   function fromGame(m, v) {
     if (!m || !v) return m;
     const has = id => !!id && m.moves.includes(id);
@@ -510,6 +514,9 @@
     if (v.torment) m.torment = true;
     if (v.sub) m.sub = v.sub;
     if (v.recharge) m.recharge = true;
+    if ('charged' in v) m.charged = v.charged || 0;
+    if ('swCooldown' in v) m.swCooldown = v.swCooldown || 0;
+    if ('aiPredPrev' in v) m.aiPredPrev = v.aiPredPrev || null;
     const chooser = /^Choice /.test(itemName(m) || '') || m.ability === 'Gorilla Tactics' || m.ability === 'Sage Power';
     if (chooser && has(v.choiceMove)) { m.choiceMove = v.choiceMove; m.lock = v.choiceMove; }
     if (has(v.held)) {
@@ -2406,7 +2413,7 @@
   // ---------------- the boss AI, ported from the engine (ai.js) ----------------
   const AI = (typeof createAI === 'function' ? createAI : require('./ai.js'))({
     E, meta, usable, act, other, bench, alive, speed, priorityOf, canStatus, hitChance, specNow, fieldOpts, itemName, hasType, grounded,
-    hazardDamage, expectedDice, SETUP, EFFECT_BOOST, EFFECT_DROP, zKind, SELF_DROP, actives, canSwitch });
+    hazardDamage, expectedDice, SETUP, EFFECT_BOOST, EFFECT_DROP, zKind, SELF_DROP, actives, canSwitch, NO_TRACE });
   function bossPolicy(opts) { return AI.policy(opts); }
 
   // ---------------- running battles ----------------

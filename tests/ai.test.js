@@ -160,4 +160,25 @@ test('ai: a switch it would make, it skips a quarter of the time (AIRandom() % 4
   for (let seed = 1; seed <= 200; seed++) if (st.policies.a.choose(st, 'a', SIM.mulberry32(seed), false, true).type !== 'switch') stays++;
   assert(stays >= 25 && stays <= 80, 'it stays in about a quarter of the time: ' + stays + '/200');
 });
+// AI_TrySwitchOrUseItem drops a switch when gNewBS->ai.goodToPivot is set for that spot, and Radical Red never clears the
+// bit once the switch check has chosen a pivot move over switching: the boss keeps its Pokemon in for the rest of the battle
+test('ai: once it has chosen to pivot instead of switching, that spot no longer switches by choice, and pivots score +9', () => {
+  const rival = D.bosses.findIndex(b => b.n === 'Terry' && b.party.some(m => E.sp(m.s).n === 'Squirtle'));
+  const team = E.bossTeam(rival, 16).map((t, i) => Object.assign({ key: 'b' + i, label: E.sp(t.s).n }, t));
+  const st = battle([mon('Tentacool', 16, { moves: ['Acid', 'Water Gun', 'Wrap', 'Supersonic'] }), mon('Charmeleon', 16)], team);
+  SIM.actives(st, 'p')[0].status = 'par';
+  st.a.goodToPivot = true;
+  for (let seed = 1; seed <= 60; seed++) assert(st.policies.a.choose(st, 'a', SIM.mulberry32(seed), false, true).type !== 'switch', 'no switch by choice (seed ' + seed + ')');
+  E.setMode('normal', false);
+  try {
+    const st2 = battle([mon('Glameow', 27)], [normalMon(47, 'Lokix (Bug/Dark)', 25), normalMon(47, 'Scizor', 25)]);
+    st2.a.goodToPivot = true;
+    st2.a.pivotTo = { to: 1, turn: 0, foe: SIM.act(st2, 'p').key };
+    const r = st2.policies.a.choose(st2, 'a', SIM.expectedDice(), true, true);
+    assert(r.scores.find(s => E.mv(s.id).f === 'U-turn').score === 109 && r.pivotTo === 1, 'U-turn scores 109, to Scizor: ' + JSON.stringify(r).slice(0, 80));
+    // the Pokemon it meant to pivot to is dropped once the foe it was picked against is replaced (gNewBS->ai.pivotTo)
+    SIM.switchIn(st2, 'p', 0, 0);
+    assert(st2.a.pivotTo === null && st2.a.goodToPivot === true, 'pivotTo dropped when the foe comes in; the flag stays');
+  } finally { E.setMode('hardcore'); }
+});
 

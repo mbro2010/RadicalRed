@@ -266,7 +266,14 @@
   /** What the battle keeps on each battler besides its gBattleMons entry (the worker's bx, play-worker.js battleExtras):
    *  the move it used last, the move a rampage or a two-turn move holds it to (gLockedMoves), the move its Choice item
    *  holds it to, and from gDisableStructs its disabled move and the turns left, its Encore move and turns left, Taunt's
-   *  turns left and its Substitute's HP. Move 0 (and the game's 0xFFFF) is none. null when the buffer is short. */
+   *  turns left, the turns its charge lasts (Charge, Electromorphosis, Wind Power: 1 = it ends this turn) and its
+   *  Substitute's HP; then the boss AI's switching cooldown (gNewBS->ai.switchingCooldown: above 0 the turn after a
+   *  Pokemon comes in, when most of its switch checks don't run), and the move the AI expected it to use the turn
+   *  before (gNewBS + 0x20E: it won't switch in a teammate to absorb a move it expected last turn too if that move
+   *  wasn't used), and whether the AI chose to pivot instead of switching it (gNewBS->ai.goodToPivot, which Radical Red
+   *  never clears: that spot no longer switches by choice) and the Pokemon it means to pivot to (party index, or null).
+   *  Move 0 (and the game's 0xFFFF) is none. null when the buffer is short; an older one without the cooldown reads it
+   *  as 0. */
   function battleExtras(b) {
     if (!b || b.length < 0xA0) return null;
     const mv = (o) => { const id = u16(b, o); return id && id !== 0xFFFF ? id : null; };
@@ -276,7 +283,12 @@
       out.push({
         lastMove: mv(2 * k), lockedMove: mv(0x20 + 2 * k), choiceMove: mv(0x98 + 2 * k),
         disabledMove: mv(d + 4), disableTurns: b[d + 0x0B] & 0xF, encoreMove: mv(d + 6), encoreTurns: b[d + 0x0E] & 0xF,
-        subHp: b[d + 0x0A], tauntTurns: b[d + 0x13] & 0xF,
+        subHp: b[d + 0x0A], tauntTurns: b[d + 0x13] & 0xF, chargeTurns: b[d + 0x12] & 0xF,
+        swCooldown: b.length >= 0xA4 ? b[0xA0 + k] : 0,
+        // what the AI expected this battler to use against the one across from it, the turn before
+        aiPredPrev: b.length >= 0xC4 ? mv(0xA4 + 8 * k + 2 * (k ^ 1)) : null,
+        goodToPivot: b.length >= 0xCA ? !!(b[0xC5] & (1 << k)) : false,
+        pivotTo: b.length >= 0xCA && b[0xC6 + k] < 6 ? b[0xC6 + k] : null,
       });
     }
     return out;
@@ -284,7 +296,8 @@
   /** A battler's state beyond its stats, from the game's flags and the extras above, as plain facts for the simulator
    *  (sim.js fromGame): status2 (Torment 0x80000000, Substitute 0x01000000, a recharge after Hyper Beam 0x400000, held
    *  by a move 0x1000 with a rampage's uses left in 0xC00) and status3 (up in the air 0x40, under ground 0x80, under
-   *  water 0x40000, vanished by Phantom Force or Shadow Force 0x02000000), and its types as the battle has them now. */
+   *  water 0x40000, vanished by Phantom Force or Shadow Force 0x02000000, charged 0x200: its next Electric move hits
+   *  twice as hard), and its types as the battle has them now. */
   function volatileOf(bm, x, st3) {
     if (!bm) return null;
     const s2 = bm.status2 >>> 0, s3 = (st3 || 0) >>> 0;
@@ -292,12 +305,14 @@
       torment: !!(s2 & 0x80000000), recharge: !!(s2 & 0x400000), sub: s2 & 0x01000000 ? Math.max(1, (x && x.subHp) || 0) : 0,
       held: s2 & 0x1000 && x ? x.lockedMove : null, rampage: (s2 >>> 10) & 3,
       invuln: s3 & 0x40 ? 'air' : s3 & 0x80 ? 'under' : s3 & 0x40000 ? 'water' : s3 & 0x02000000 ? 'gone' : null,
+      charged: s3 & 0x200 ? Math.max(1, (x && x.chargeTurns) || 0) : 0,
       types: [...new Set((bm.types || []).map(t => TYPE_NAME[t]).filter(t => t && t !== '???'))], s: bm.s,
     };
     if (x) Object.assign(v, {
       lastMove: x.lastMove, choiceMove: x.choiceMove, taunt: x.tauntTurns,
       encore: x.encoreMove ? x.encoreTurns : 0, encoreMove: x.encoreTurns ? x.encoreMove : null,
       disabled: x.disableTurns ? x.disabledMove : null, disableTurns: x.disabledMove ? x.disableTurns : 0,
+      swCooldown: x.swCooldown || 0, aiPredPrev: x.aiPredPrev || null,
     });
     return v;
   }

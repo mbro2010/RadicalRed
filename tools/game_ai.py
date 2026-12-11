@@ -1,7 +1,8 @@
 """Radical Red's own boss AI, run in a CPU emulator (see gba_emu.py), to check the Coach's port of it (app/ai.js).
 
-Each case is a single battle position: both teams (species, level, stats, moves, ability, item, nature, HP, status),
-who is out, the boss's trainer ID (the game looks its AI flags up itself) and the field. The harness builds both
+Each case is a single battle position: both teams (species, level, stats, moves, ability, item, nature, HP, status,
+status3 for the two out), who is out, the boss's trainer ID (the game looks its AI flags up itself), the field and
+each side's switching cooldown. The harness builds both
 parties in the game's memory, writes the two battlers into gBattleMons and runs what the game runs when the
 opponent picks its action:
   AI_TrySwitchOrUseItem (0x090C802C): the turn's predictions (strongest moves, knockouts, the player's predicted
@@ -21,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gba_emu import (GBA, CREATE_MON, SET_MON_DATA, G_PLAYER_PARTY, G_PLAYER_COUNT, G_ENEMY_PARTY, G_ENEMY_COUNT,
                      OPPONENT_A, BATTLE_TYPE, RNG)
 from game_damage import (G_BATTLE_MONS, G_BATTLERS_COUNT, G_BATTLER_PARTY_INDEXES, G_BATTLER_POSITIONS, G_SIDE_STATUSES,
-                         G_DISABLE_STRUCTS, G_BATTLE_WEATHER, G_BATTLE_STRUCT_PTR, G_NEW_BS_PTR, G_TERRAIN,
+                         G_DISABLE_STRUCTS, G_BATTLE_WEATHER, G_BATTLE_STRUCT_PTR, G_NEW_BS_PTR, G_TERRAIN, G_STATUSES3,
                          BATTLE_RANDOM_STATE, TERRAIN, TYPE_BLANK)
 
 AI_TRY_SWITCH_OR_USE_ITEM, AI_SETUP, AI_CHOOSE = 0x090C802C, 0x090C7880, 0x090C82C0
@@ -124,6 +125,13 @@ class AIOracle(GBA):
         for side in range(2): self.w8(BATTLE_STRUCT + BS_SWITCHOUT_INDEX + side, 6)
         first = 2 if case.get('turn', 1) == 1 else 0
         for bank in range(2): self.w8(G_DISABLE_STRUCTS + 0x1C * bank + 0x16, first)
+        # status3 of the two out (a charge: 0x200, its timer in gDisableStructs +0x12) and the AI's switching cooldown
+        # (gNewBS->ai.switchingCooldown, gNewBS + 0x1CD + bank: above 0 the turn after a Pokemon comes in)
+        for bank, (team, active) in enumerate(((case['p'], case['pActive']), (case['a'], case['aActive']))):
+            s3 = team[active].get('status3', 0)
+            self.w32(G_STATUSES3 + 4 * bank, s3)
+            if s3 & 0x200: self.w8(G_DISABLE_STRUCTS + 0x1C * bank + 0x12, 0x21)
+        for bank, v in enumerate(case.get('cooldown') or []): self.w8(NEW_BS + 0x1CD + bank, v)
         temp, perm = WEATHER[case.get('weather') or '']
         self.w16(G_BATTLE_WEATHER, perm if case.get('weatherPerm') else temp)
         self.w8(G_TERRAIN, TERRAIN[case.get('terrain') or ''])

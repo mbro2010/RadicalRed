@@ -18,7 +18,8 @@
 })(typeof self !== 'undefined' ? self : this, function createAI(H) {
   'use strict';
   const { E, meta, usable, act, other, bench, alive, speed, priorityOf, canStatus, hitChance, specNow, fieldOpts, itemName, hasType, grounded, hazardDamage, actives } = H;
-  const canSwitch = H.canSwitch || (() => true);   // locked in, bound, trapped or kept in by an ability: no switching
+  const canSwitch = H.canSwitch || (() => true);
+  const NO_TRACE = H.NO_TRACE || new Set();   // locked in, bound, trapped or kept in by an ability: no switching
   // doubles: bonus for the best attack by its knockout points (gDoublesDamageViabilityMapping), per doubles fighting style
   const DMAP = {
     dAllOut: [0, 9, 9, 9, 9, 10, 11, 11, 13, 14, 16, 17, 19], dSetup: [0, 4, 4, 4, 4, 9, 11, 11, 12, 13, 15, 16, 19],
@@ -56,7 +57,15 @@
   const MOXIE = new Set(['Moxie', 'Beast Boost', 'Chilling Neigh', 'Grim Neigh', 'As One']);
   const TRAPPERS = new Set(['Shadow Tag', 'Arena Trap', 'Magnet Pull']);
   const ABSORBS = { 'Volt Absorb': 'Electric', 'Motor Drive': 'Electric', 'Lightning Rod': 'Electric', 'Water Absorb': 'Water', 'Dry Skin': 'Water',
-    'Storm Drain': 'Water', 'Flash Fire': 'Fire', 'Well-Baked Body': 'Fire', 'Sap Sipper': 'Grass', 'Earth Eater': 'Ground', Levitate: 'Ground' };
+    'Storm Drain': 'Water', 'Flash Fire': 'Fire', 'Well-Baked Body': 'Fire', 'Sap Sipper': 'Grass', 'Earth Eater': 'Ground' };
+  // FindMonThatAbsorbsOpponentsMove in Radical Red (the jump table at 0x090D84E6): the abilities it switches in for, by
+  // the type of the move it expects. Levitate isn't one: only Earth Eater counts against Ground moves
+  const ABSORB_SET = { Fire: ['Flash Fire', 'Well-Baked Body'], Water: ['Water Absorb', 'Dry Skin', 'Storm Drain'], Grass: ['Sap Sipper'],
+    Ground: ['Earth Eater'], Electric: ['Volt Absorb', 'Lightning Rod', 'Motor Drive'] };
+  const HEALS_ON_ABSORB = new Set(['Volt Absorb', 'Water Absorb', 'Earth Eater']);     // 0x0905FAD6
+  // moves that ignore abilities (the game's list at 0x09040136): Moongeist Beam, Photon Geyser, Sunsteel Strike, the
+  // three Z-Moves of those, and one more
+  const IGNORES_ABILITIES = new Set([598, 717, 662, 619, 897, 898, 899]);
   const MOLD = new Set(['Mold Breaker', 'Teravolt', 'Turboblaze']);
   const CURES = { slp: ['Chesto Berry', 'Lum Berry'], par: ['Cheri Berry', 'Lum Berry'], brn: ['Rawst Berry', 'Lum Berry'], psn: ['Pecha Berry', 'Lum Berry'], tox: ['Pecha Berry', 'Lum Berry'] };
   const STAT_OF = { atk: 'atk', def: 'def', spa: 'spa', spd: 'spd', spe: 'spe' };
@@ -867,6 +876,9 @@
     const ctx = c || context(st, side, H.expectedDice(), null, null, { noPredict: true });   // damage numbers only
     st[side].team.forEach((m, i) => {
       if (m.fainted || st[side].slots.includes(i)) return;
+      // Radical Red passes over a Pokemon that's asleep unless it wakes on its next move (the game's sleep counter is
+      // exactly 1, the simulator's turns left 0): GetMostSuitableMonToSwitchInto's loop, 0x090D72D2
+      if (m.status === 'slp' && (m.sleep || 0) > 0) return;
       const entry = hazardDamage(st, side, m);
       if (entry >= m.hp) return;   // would faint on entry
       let score = 0, flags = 0;
@@ -1057,6 +1069,65 @@
     const t = c.scores.find(x => x.score === top);
     return t ? t.id : null;
   }
+  /** The type a move has when this Pokemon uses it (GetMoveTypeSpecial, the cases that matter for absorbing). */
+  function moveTypeFor(st, m, id) {
+    const mm = meta(id);
+    let t = mm.type;
+    const w = { Rain: 'Water', 'Heavy Rain': 'Water', Sun: 'Fire', 'Harsh Sunshine': 'Fire', Sand: 'Rock', Hail: 'Ice', Snow: 'Ice' };
+    if (mm.name === 'Weather Ball' && st.weather && w[st.weather]) t = w[st.weather];
+    else if (mm.name === 'Judgment' || mm.name === 'Revelation Dance') t = m.types[0];
+    else if (mm.name === 'Terrain Pulse' && st.terrain && grounded(m)) t = { Electric: 'Electric', Grassy: 'Grass', Misty: 'Fairy', Psychic: 'Psychic' }[st.terrain] || t;
+    if (m.ability === 'Normalize') return 'Normal';
+    const ate = { Aerilate: 'Flying', Pixilate: 'Fairy', Refrigerate: 'Ice', Galvanize: 'Electric' }[m.ability];
+    if (ate && t === 'Normal') return ate;
+    if (m.ability === 'Liquid Voice' && mm.sound) return 'Water';
+    return t;
+  }
+  /** The move the AI expected the player to use last turn (the engine keeps the last turn's predictions next to this
+   *  turn's in gNewBS): its own record from the turn before, else the one read from the game. */
+  function lastPrediction(st, side, foe) {
+    const h = st[side].aiPred;
+    if (h && h.turn < st.turn) return h.move;
+    if (h && h.turn === st.turn) return h.prev;
+    return foe.aiPredPrev != null ? foe.aiPredPrev : null;
+  }
+  /** FindMonThatAbsorbsOpponentsMove, as Radical Red has it (0x090D831C on; the check of each candidate is 0x093508B0).
+   *  Its own conditions first; then the best switch-in, the second best and the rest of the party in order, each taken
+   *  only if its ability takes the move, hazards won't knock it out, and (for Volt Absorb, Water Absorb and Earth Eater
+   *  at full HP, with no hazard damage to heal) the move would 2HKO the Pokemon on the field and it didn't just come in.
+   *  One that has come in to absorb before is passed over at random, a quarter of the time (three quarters just
+   *  after a switch). */
+  function absorbSwitch(c, ranked, cooldown) {
+    const { st, me, foe } = c;
+    const side = me.side, p = c.predicted;
+    if (me.absorbCooldown || me.boosts.eva >= 3 || !p || meta(p).cat === 'X') return null;
+    if (!isDamager(fightingStyle(st, foe)) && (cooldown || coin(c.rng, 0.5))) return null;
+    const raised = n => ['atk', 'def', 'spe', 'spa', 'spd', 'acc', 'eva'].some(k => (me.boosts[k] || 0) >= n);
+    const own = ownPrediction(c);
+    if (c.firstVs(foe, me, p, own)) { if (!c.foeCanKOMe && c.iCanKO && raised(1)) return null; }
+    else if (c.iCanKO) return null;                       // it moves first and knocks out: no need
+    if (!c.foeCanKOMe && raised(2)) return null;          // boosted and safe: keep the boosts
+    if (me.sub && !usable(foe, st).some(id => meta(id).cat !== 'X' && (meta(id).sound || foe.ability === 'Infiltrator'))) return null;
+    // the same prediction as last turn, which the player didn't follow: don't trust it
+    if (!me.firstTurn && !foe.firstTurn && lastPrediction(st, side, foe) === p && foe.lastMove !== p) return null;
+    if (MOLD.has(foe.ability) || IGNORES_ABILITIES.has(p)) return null;
+    const set = ABSORB_SET[moveTypeFor(st, foe, p)];
+    if (!set || set.includes(me.ability)) return null;
+    const { best, second } = switchOrder(c, ranked);
+    const team = st[side].team;
+    const rest = team.map((m, i) => ({ i, m })).filter(r => !r.m.fainted && !st[side].slots.includes(r.i) && (!best || r.i !== best.i) && (!second || r.i !== second.i));
+    for (const r of [best, second].concat(rest)) {
+      if (!r) continue;
+      if ((st[side].absorbedMask || 0) & (1 << r.i) && coin(c.rng, cooldown ? 0.75 : 0.25)) continue;
+      const ab = r.m.ability === 'Trace' && foe.ability && !NO_TRACE.has(foe.ability) ? foe.ability : r.m.ability;
+      if (!set.includes(ab)) continue;
+      const hz = hazardDamage(st, side, r.m);
+      if (hz >= r.m.hp) continue;
+      if (HEALS_ON_ABSORB.has(ab) && r.m.hp >= r.m.maxHp && !hz && (cooldown || !c.kos(foe, me, p, 2))) continue;
+      return { to: r.i, why: `${r.m.name}'s ${ab} absorbs ${meta(p).name}`, absorb: true };
+    }
+    return null;
+  }
   /** ShouldSwitch (singles), in the engine's order (ai_switching.c). The rarer checks are left out: stopping a locked
    *  move, Wonder Guard and the semi-invulnerable "troll" switch. A switch the engine makes with ConfirmAISwitch while
    *  holding a fast pivot comes back as { pivot: true }: it uses the pivot move instead of switching. */
@@ -1077,18 +1148,8 @@
     if (!ranked.length) return null;
     const p = c.predicted;
     // a teammate absorbs the move the player is about to use (FindMonThatAbsorbsOpponentsMove)
-    if (p && meta(p).cat !== 'X' && !me.absorbCooldown && me.boosts.eva < 3) {
-      const t = meta(p).type;
-      const damagerFoe = isDamager(fightingStyle(st, foe));
-      if (!(damagerFoe ? false : (cooldown || !coin(c.rng, 0.5)))) {
-        const aiFirst = !c.firstVs(foe, me, p, c.myStrongest);
-        if (!(aiFirst && c.iCanKO)) {
-          const big = c.dmg(foe, me, p) >= me.hp / 3;
-          const absorber = ranked.find(r => ABSORBS[r.m.ability] === t && !(r.m.ability === 'Levitate' && t !== 'Ground') && hazardDamage(st, side, r.m) < r.m.hp / 4);
-          if (big && absorber) return { to: absorber.i, why: `${absorber.m.name}'s ${absorber.m.ability} absorbs ${meta(p).name}` };
-        }
-      }
-    }
+    const absorb = absorbSwitch(c, ranked, cooldown);
+    if (absorb) return absorb;
     // a Wish is about to come true here: let a teammate under half HP take it (PassOnWish)
     if (wishPending(st, me) && !(me.hp < me.maxHp / 2 && (!c.foeCanKOMe || me.moves.some(id => meta(id).eff === 111)))) {
       const { best, second, rest } = switchOrder(c, ranked);
@@ -1305,19 +1366,33 @@
         if (me.charging || (me.rampage && me.lock) || me.recharge) return { type: 'move', id: forced[0] };
         let dbg = null;
         const c = context(st, side, rng);
+        // gNewBS->ai.goodToPivot: Radical Red never clears it once the switch check has chosen a pivot over switching
+        // (ConfirmAISwitch with a fast U-turn, Volt Switch...): from then on that spot doesn't switch by choice
+        // (AI_TrySwitchOrUseItem drops the switch) and its pivot moves score as 'pivot now', for the rest of the battle
+        const sticky = !!st[side].goodToPivot;
+        if (sticky) { c.goodToPivot = true; c.pivotTarget = st[side].pivotTo ? st[side].pivotTo.to : null; }
+        if (!peek) st[side].aiPred = { turn: st.turn, move: c.predicted || null, prev: lastPrediction(st, side, c.foe) };
         const sw = o.noSwitch ? null : shouldSwitch(c);      // noSwitch: trainers that never switch by choice (the puzzle battles)
         if (explain === 'debug') dbg = debugView(c);            // the inputs to its decisions, for tools/ai_compare.js
         if (sw) {
           // ConfirmAISwitch with a fast pivot: it U-turns (or Volt Switches...) to that Pokemon instead (PIVOT_IMMEDIATELY)
-          if (sw.pivot) { c.goodToPivot = true; c.pivotTarget = sw.to; if (!peek) st[side].pivotTo = { to: sw.to, turn: st.turn, foe: c.foe.key }; }
-          else {
-            if (!peek && /absorbs/.test(sw.why)) st[side].team[sw.to].absorbCooldown = true;
+          if (sw.pivot) {
+            c.goodToPivot = true; c.pivotTarget = sw.to;
+            if (!peek) { st[side].pivotTo = { to: sw.to, turn: st.turn, foe: c.foe.key }; st[side].goodToPivot = true; }
+          } else if (!sticky) {
+            if (!peek && sw.absorb) {
+              // the engine marks the Pokemon brought in (and the one leaving, if it heals by absorbing too) in a
+              // per-side bitfield (gNewBS 0x88E), and blocks the check for the one coming in on its next turn (0x1D1)
+              st[side].team[sw.to].absorbCooldown = true;
+              const leaving = me.abilityOrig != null ? me.abilityOrig : me.ability;
+              st[side].absorbedMask = (st[side].absorbedMask || 0) | (1 << sw.to) | (HEALS_ON_ABSORB.has(leaving) ? 1 << me.idx : 0);
+            }
             return { type: 'switch', to: sw.to, why: sw.why, dbg };
           }
         }
         // scores computed during the switch check are reused unless the pivot decision changed them
-        const scores = (!c.goodToPivot && c.scores) || scoreMoves(c, true);
-        if (c.goodToPivot) c.scores = scores;
+        const scores = ((sticky || !c.goodToPivot) && c.scores) || scoreMoves(c, true);
+        c.scores = scores;
         const top = Math.max(...scores.map(s => s.score));
         const best = scores.filter(s => s.score === top);
         const pick = best.length === 1 || rng.expected ? best[0] : best[Math.floor(rng() * best.length)];
@@ -1343,9 +1418,9 @@
       },
       replace(st, side, rng, why, slot) {
         // a pivot goes to the Pokemon the switch check picked, unless it's gone or the foe it was picked against has changed
+        // (the game keeps that choice until the foe it was made against is replaced, not just for the turn)
         const pt = st[side].pivotTo;
-        if (why === 'pivot' && pt && pt.turn === st.turn) {
-          st[side].pivotTo = null;
+        if (why === 'pivot' && pt) {
           const m = st[side].team[pt.to], foe = act(st, other(side));
           if (m && !m.fainted && !st[side].slots.includes(pt.to) && foe && foe.key === pt.foe) return pt.to;
         }

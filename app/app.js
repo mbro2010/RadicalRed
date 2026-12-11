@@ -1409,6 +1409,14 @@
       // what the battle holds it to or changed on it: its last move, Encore, Taunt, Disable, Torment, a Choice lock, a
       // Substitute, a rampage, a two-turn move, a recharge, its types
       SIM.fromGame(m, LIVE.volatileOf(bm, (GL.bx || [])[k], (st.st3 || [])[k]));
+      // the boss's spot that chose to pivot instead of switching (it won't switch by choice for the rest of the battle),
+      // and the Pokemon it means to bring in with its next pivot
+      const x = (GL.bx || [])[k];
+      if (side === 'a' && x && x.goodToPivot && !dbl) {
+        sim.a.goodToPivot = true;
+        const foe = SIM.act(sim, 'p');
+        if (x.pivotTo != null && sim.a.team[x.pivotTo] && foe) sim.a.pivotTo = { to: x.pivotTo, turn: sim.turn, foe: foe.key };
+      }
     }
     sim.weather = w; sim.weatherTurns = w ? (forGood ? 999 : 5) : 0;
     sim.terrain = st.terrainName || null; sim.terrainTurns = sim.terrain ? 5 : 0;

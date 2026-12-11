@@ -350,6 +350,11 @@ test('live: the battle extras: last move, the move a rampage or a two-turn move 
   assert(x[0].subHp === 27 && x[0].tauntTurns === 3 && x[0].choiceMove === mid('Spark') && x[1].choiceMove === null, 'Substitute, Taunt, Choice (0xFFFF is none)');
   assert(x[1].encoreTurns === 0 && x[2].lastMove === null && x[3].lockedMove === null, 'nothing on the others');
   assert(LIVE.battleExtras(new Uint8Array(0x40)) === null, 'a short buffer reads as nothing');
+  // gNewBS + 0x1C4 copied to 0xC4: an unused byte, the goodToPivot bits (one per battler), then pivotTo per battler (6 = none)
+  const p = new Uint8Array(0xCA); p[0xC5] = 0x02; p[0xC6] = 6; p[0xC7] = 3; p[0xC8] = 6; p[0xC9] = 6;
+  const px = LIVE.battleExtras(p);
+  assert(px[1].goodToPivot === true && px[1].pivotTo === 3 && px[0].goodToPivot === false && px[0].pivotTo === null, 'pivot bit and target');
+  assert(x[1].goodToPivot === false && x[1].pivotTo === null, 'an older, shorter buffer has no pivot');
   // as facts for the simulator
   const v0 = LIVE.volatileOf({ s: sid('Luxray'), status2: 0x80000000 | 0x01000000, types: [13, 17] }, x[0], 0x80000);
   assert(v0.torment && v0.sub === 27 && !v0.recharge && v0.held === null && v0.invuln === null, 'Torment and a Substitute from status2');
