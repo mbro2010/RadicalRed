@@ -139,6 +139,83 @@
     return m.nat;
   }
 
+  // ---------------- the same Pokemon under a new personality ----------------
+  let FAMILY = null;
+  /** The first stage of a species' evolution family (a Mega form counts as its base form). */
+  function familyOf(sid) {
+    if (!FAMILY) {
+      FAMILY = new Map();
+      const parent = new Map();
+      for (const [from, list] of Object.entries(D.evo || {})) for (const [to] of list) if (!parent.has(to)) parent.set(to, +from);
+      for (const [from, list] of Object.entries(D.mega || {})) for (const [, to] of list) parent.set(to, +from);
+      for (const sp of D.species || []) { let r = sp.i, guard = 0; while (parent.has(r) && guard++ < 6) r = parent.get(r); FAMILY.set(sp.i, r); }
+    }
+    return FAMILY.get(sid) || sid;
+  }
+  /** What a Pokemon keeps for good once it's met: its trainer's ID, and where, at what level and in which ball it was
+   *  met. Radical Red's Nature Change gives a Pokemon a new personality value (the Coach's ID for it), so this is what
+   *  still says which one it is. Null for a record from before the Coach read it. */
+  function bornOf(g) {
+    return g && g.ot != null && g.metAt != null ? [g.ot >>> 0, g.metAt | 0, g.metLv | 0, g.ball | 0] : null;
+  }
+  /** A personality's gender for a species: 'M', 'F', or null (genderless). */
+  function genderOf(s, pid) {
+    if (!SPECIES) SPECIES = new Map((D.species || []).map(x => [x.i, x]));
+    const sp = SPECIES.get(s), gd = sp ? sp.gd : null;
+    if (gd == null || gd === 255) return null;
+    if (gd === 0) return 'M';
+    if (gd === 254) return 'F';
+    return ((pid >>> 0) & 0xFF) < gd ? 'F' : 'M';
+  }
+  /** Could `was` (a Pokemon in your run) be `now` (one in the game, or a later record of one) with a new personality?
+   *  Where both know where it was met, that decides (with its family, and never fewer levels). A record from before
+   *  then has to fit everything the Nature Change keeps: family, gender, the ability bit, IVs and nickname, and it has
+   *  no more levels or EVs than now. */
+  function sameMon(was, now) {
+    if (!was || !now || !was.pid || !now.pid || was.pid === now.pid) return false;
+    if (familyOf(was.s) !== familyOf(now.s) || (was.lv || 0) > (now.lv || 0)) return false;
+    const a = was.born || bornOf(was), b = now.born || bornOf(now);
+    if (a && b) return a.join() === b.join();
+    if (((was.pid ^ now.pid) & 1) !== 0) return false;
+    if (![was.s, now.s].some(s => genderOf(s, was.pid) === genderOf(s, now.pid))) return false;
+    if (Array.isArray(was.iv) && Array.isArray(now.iv) && !was.ivGuess && !now.ivGuess && was.iv.join() !== now.iv.join()) return false;
+    if (Array.isArray(was.ev) && Array.isArray(now.ev) && was.ev.some((v, i) => v > (now.ev[i] || 0))) return false;
+    const nick = x => (x.nick || '').toLowerCase();
+    return !nick(was) || !nick(now) || nick(was) === nick(now);
+  }
+  /** The Pokemon a party slot had a moment ago, now under a new personality: all a Nature Change leaves alone is the
+   *  same (species, trainer, experience, IVs, EVs and moves). */
+  function sameAsBefore(prev, g) {
+    if (!prev || !g || !prev.pid || !g.pid || prev.pid === g.pid) return false;
+    const eq = (a, b) => Array.isArray(a) && Array.isArray(b) && a.join() === b.join();
+    return prev.s === g.s && prev.ot === g.ot && prev.exp != null && prev.exp === g.exp && eq(prev.iv, g.iv) && eq(prev.ev, g.ev) && eq(prev.mv, g.mv);
+  }
+  const byOrd = (a, b) => (a.ord || 0) - (b.ord || 0);
+  /** Your run's Pokemon the game no longer has: in neither its party nor its PC (with the PC not read yet: last seen in
+   *  your party, where a Nature Change takes them from). Not fainted ones, nor ones you said are different (`apart`:
+   *  record keys). */
+  function goneFrom(roster, partyPids, boxPids, boxRead, apart) {
+    return roster.filter(x => x.pid && x.box !== 'dead' && !partyPids.has(x.pid) && !(apart && apart.has(x.key))
+      && (boxRead ? !boxPids.has(x.pid) : x.box === 'party'));
+  }
+  /** The records of `g` (in the game, with a personality your run doesn't know) from before a Nature Change gave it
+   *  a new one, oldest first; empty when it's new. `gone`: goneFrom's. */
+  function rerolledFrom(g, gone) { return gone.filter(x => sameMon(x, g)).sort(byOrd); }
+  /** Copies logged before the Coach knew a Nature Change keeps the Pokemon: a record the game has that the Coach took
+   *  for new when it saw it (as a gift where you were, or "From your game"), and the records of it from before, which
+   *  the game no longer has. [{ keep: the oldest of those, from: the one in the game, drop: the rest, then from }]. A
+   *  record that could be either of two in the game is left alone. */
+  function copiesToMerge(roster, inGame, gone, apart) {
+    const fresh = roster.filter(y => y.pid && inGame(y.pid) && !(apart && apart.has(y.key)) && (/ \(gift\)$/.test(y.met || '') || y.met === 'From your game'));
+    const fits = new Map(gone.map(x => [x, fresh.filter(y => (x.ord || 0) < (y.ord || 0) && sameMon(x, y))]));
+    const out = [];
+    for (const y of fresh.slice().sort(byOrd)) {
+      const was = gone.filter(x => fits.get(x).length === 1 && fits.get(x)[0] === y).sort(byOrd);
+      if (was.length) out.push({ keep: was[0], from: y, drop: was.slice(1).concat(y) });
+    }
+    return out;
+  }
+
   // ---------------- small readers ----------------
   const u16 = (b, o) => b[o] | b[o + 1] << 8;
   const u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
@@ -397,5 +474,6 @@
     ADDR, CB2, FLAG, OUTCOME, TRIAL, MON_SIZE, PARTY_SIZE,
     text, battleLine, learnLine, natureLine, natureOf, status1, weather, terrain, areaAt, phase, badges, partyMon, party,
     enemyParty, boxes, checksumOk, battler, battleExtras, volatileOf, battleOrder, TYPE_NAME, trainerFor, decodeStatus, loans, lentSet, u16, u32, s16,
+    familyOf, bornOf, genderOf, sameMon, sameAsBefore, goneFrom, rerolledFrom, copiesToMerge,
   };
 });

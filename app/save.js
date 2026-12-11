@@ -70,7 +70,9 @@
       const iv = [ivw & 31, ivw >>> 5 & 31, ivw >>> 10 & 31, ivw >>> 20 & 31, ivw >>> 25 & 31, ivw >>> 15 & 31];   // hp atk def spa spd spe
       const ev = [raw[Ev], raw[Ev + 1], raw[Ev + 2], raw[Ev + 4], raw[Ev + 5], raw[Ev + 3]];
       const ok = species.has(s) && mv.length > 0 && mv.every(m => moves.has(m)) && exp < 2000000;
-      return ok ? { s, item, exp, mv, iv, ev, egg: !!(ivw >>> 30 & 1), hidden: !!(ivw >>> 31 & 1) } : null;
+      // met level (the low 7 bits of misc's origin word); CFRU keeps the ball in growth's spare byte (its 26 balls don't
+      // fit vanilla's 4 bits)
+      return ok ? { s, item, exp, mv, iv, ev, egg: !!(ivw >>> 30 & 1), hidden: !!(ivw >>> 31 & 1), metAt: raw[M + 1], metLv: raw[M + 2] & 0x7F, ball: raw[G + 10] } : null;
     };
     const r = tryLayout('GAEM', 0) || tryLayout(ORDERS[pid % 24], (pid ^ otid) >>> 0);
     if (!r || r.egg) return null;
@@ -80,6 +82,9 @@
     const out = {
       s: r.s, lv, nat: pid % 25, ab, it: r.item && D.items[r.item] ? r.item : null, mv: r.mv, iv: r.iv, ev: r.ev,
       nick: text(b, o + 8, 10), pid,
+      // what stays with it for good (a Nature Change rolls a new personality): trainer ID, where, at what level and in
+      // which ball it was met; and its experience, which only grows
+      ot: otid, metAt: r.metAt, metLv: r.metLv, ball: r.ball, exp: r.exp,
     };
     if (inParty) { out.hp = u16(b, o + 86); out.maxHp = u16(b, o + 88); }
     if (out.nick && out.nick.toUpperCase() === (sp.g || sp.n).toUpperCase()) out.nick = '';

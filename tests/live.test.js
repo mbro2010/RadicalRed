@@ -29,7 +29,8 @@ function putMon(b, o, m, party) {
   w32(b, o, m.pid); w32(b, o + 4, m.otid);
   if (m.nick) enc(m.nick).slice(0, 10).forEach((x, i) => { b[o + 8 + i] = x; });
   const sub = new Uint8Array(48), order = m.encrypted ? ORDERS[m.pid % 24] : 'GAEM', at = k => 12 * order.indexOf(k);
-  w16(sub, at('G'), m.s); w16(sub, at('G') + 2, m.item || 0); w32(sub, at('G') + 4, m.exp || 1000);
+  w16(sub, at('G'), m.s); w16(sub, at('G') + 2, m.item || 0); w32(sub, at('G') + 4, m.exp || 1000); sub[at('G') + 10] = m.ball || 0;
+  sub[at('M') + 1] = m.metAt || 0; w16(sub, at('M') + 2, m.metLv || 0);
   m.mv.forEach((id, k) => w16(sub, at('A') + 2 * k, id));
   const [hp, atk, def, spa, spd, spe] = m.iv || [31, 31, 31, 31, 31, 31];
   w32(sub, at('M') + 4, (hp | atk << 5 | def << 10 | spe << 15 | spa << 20 | spd << 25) >>> 0);
@@ -383,3 +384,76 @@ test('live: the party in the battle\'s order while the battle\'s party menu has 
   const twin = [{ pid: 5 }, { pid: 5 }];
   assert(LIVE.battleOrder(twin, ['5', '5'], true).party === twin, 'two with one personality: left alone');
 });
+
+// ---------------- the same Pokemon under a new personality (Radical Red's Nature Change) ----------------
+/** A personality with this nature, gender byte below or above the species' threshold, and ability bit. */
+function pidWith(nature, female, bit, from) {
+  for (let p = from || 0x1000; ; p++) if (p % 25 === nature && (p & 1) === bit && ((p & 0xFF) < 127) === female) return p;
+}
+test('live: each Pokemon comes with what a Nature Change keeps: trainer ID, where, at what level and in which ball it was met', () => {
+  const b = new Uint8Array(LIVE.PARTY_SIZE);
+  putMon(b, 0, { pid: 0x0BADF00D, otid: 0x12345678, s: sid('Pidgey'), mv: [mid('Tackle')], exp: 4321, metAt: 0x59, metLv: 3, ball: 4 }, { lv: 7, hp: 24, maxHp: 24 });
+  const m = LIVE.party(b, 1)[0];
+  assert(m.ot === 0x12345678 && m.metAt === 0x59 && m.metLv === 3 && m.ball === 4 && m.exp === 4321, 'read: ' + JSON.stringify([m.ot, m.metAt, m.metLv, m.ball, m.exp]));
+  assert(LIVE.bornOf(m).join() === [0x12345678, 0x59, 3, 4].join(), 'its identity: ' + LIVE.bornOf(m));
+  assert(LIVE.bornOf({ pid: 1, s: m.s }) === null, 'a record from before the reader knew: none');
+});
+
+test('live: a Nature Change\'s new personality is still the same Pokemon; a different one is not', () => {
+  const s = sid('Pidgeotto'), iv = [31, 31, 31, 31, 31, 31], ev = [0, 0, 0, 0, 0, 0];
+  const was = { key: 'mon-a', s, lv: 15, nat: 18, pid: pidWith(18, true, 0), iv, ev, nick: '', box: 'party', ord: 1, met: 'Route 9' };
+  const now = { s, lv: 15, nat: 8, pid: pidWith(8, true, 0, was.pid + 1), iv, ev, nick: '' };
+  assert(LIVE.sameMon(was, now), 'new nature, same gender and ability bit: the same one');
+  assert(LIVE.sameMon(Object.assign({}, was, { s: sid('Pidgey'), lv: 12 }), now), 'it evolved and grew since: still the same');
+  assert(!LIVE.sameMon(was, Object.assign({}, now, { pid: pidWith(8, false, 0) })), 'another gender: a different one');
+  assert(!LIVE.sameMon(was, Object.assign({}, now, { pid: pidWith(8, true, 1) })), 'another ability bit: a different one');
+  assert(!LIVE.sameMon(was, Object.assign({}, now, { lv: 14 })), 'fewer levels than before: a different one');
+  assert(!LIVE.sameMon(was, Object.assign({}, now, { s: sid('Spearow') })), 'another family: a different one');
+  assert(LIVE.sameMon(was, Object.assign({}, now, { ev: [0, 4, 0, 0, 0, 0] })), 'more EVs since is fine');
+  assert(!LIVE.sameMon(Object.assign({}, was, { ev: [0, 8, 0, 0, 0, 0] }), now), 'EVs it has lost: a different one');
+  assert(!LIVE.sameMon(Object.assign({}, was, { nick: 'Ace' }), Object.assign({}, now, { nick: 'Bolt' })), 'another nickname: a different one');
+  assert(!LIVE.sameMon(was, Object.assign({}, now, { pid: was.pid })), 'the same personality is not a new one');
+  // the party slot a moment ago: everything the Nature Change leaves alone is the same
+  const before = { pid: was.pid, s, ot: 7, exp: 3375, iv, ev, mv: [mid('Gust'), mid('Quick Attack')] };
+  const after = Object.assign({}, before, { pid: now.pid });
+  assert(LIVE.sameAsBefore(before, after), 'the same slot, a new personality: the same one');
+  assert(!LIVE.sameAsBefore(before, Object.assign({}, after, { exp: 3376 })), 'other experience: another one');
+  assert(!LIVE.sameAsBefore(before, Object.assign({}, after, { mv: [mid('Gust')] })), 'other moves: another one');
+  assert(!LIVE.sameAsBefore(before, before), 'the same personality: nothing changed');
+  // where both know where it was met, that decides
+  const born = [0x2222, 0x60, 9, 4];
+  assert(LIVE.sameMon(Object.assign({}, was, { born }), Object.assign({}, now, { ot: 0x2222, metAt: 0x60, metLv: 9, ball: 4, pid: pidWith(8, false, 1) })), 'met in the same place: the same, whatever the personality says');
+  assert(!LIVE.sameMon(Object.assign({}, was, { born }), Object.assign({}, now, { ot: 0x2222, metAt: 0x61, metLv: 9, ball: 4 })), 'met somewhere else: a different one');
+});
+
+test('live: copies logged before are merged into the one you have had longest; anything unsure is left alone', () => {
+  const s = sid('Oddish'), iv = [31, 31, 31, 31, 31, 31], ev = [0, 0, 0, 0, 0, 0];
+  const rec = (key, o) => Object.assign({ key, s, lv: 15, iv, ev, nick: '', box: 'box', died: null }, o);
+  const first = rec('mon-1', { pid: pidWith(24, false, 1), nat: 24, lv: 6, met: 'Starter', ord: 1 });
+  const second = rec('mon-2', { pid: pidWith(15, false, 1, first.pid + 1), nat: 15, met: 'Cerise Town (gift)', ord: 2 });
+  const inGame = rec('mon-3', { pid: pidWith(20, false, 1, second.pid + 1), nat: 20, met: 'Cerise Town (gift)', ord: 3, box: 'party' });
+  const other = rec('mon-4', { s: sid('Zubat'), pid: pidWith(3, false, 0), nat: 3, met: 'Route 9', ord: 4, box: 'party' });
+  const dead = rec('mon-5', { pid: pidWith(5, false, 1), nat: 5, met: 'Route 8', ord: 0, box: 'dead' });
+  const roster = [first, second, inGame, other, dead];
+  const party = new Set([inGame.pid, other.pid]), box = new Set();
+  const gone = LIVE.goneFrom(roster, party, box, true, new Set());
+  assert(gone.map(r => r.key).join() === 'mon-1,mon-2', 'gone from the game: ' + gone.map(r => r.key));
+  const groups = LIVE.copiesToMerge(roster, p => party.has(p) || box.has(p), gone, new Set());
+  assert(groups.length === 1 && groups[0].keep === first && groups[0].from === inGame && groups[0].drop.map(r => r.key).join() === 'mon-2,mon-3',
+    'one group, kept as the first record: ' + JSON.stringify(groups.map(g => [g.keep.key, g.from.key, g.drop.map(r => r.key)])));
+  // the one the game has, seen fresh (its personality new to the run): the records it was, oldest first
+  assert(LIVE.rerolledFrom(inGame, gone).map(r => r.key).join() === 'mon-1,mon-2', 'the records it was');
+  // before the PC is read, only one last seen in the party can be gone
+  const unread = LIVE.goneFrom(roster, party, box, false, new Set());
+  assert(unread.length === 0, 'PC not read, none last seen in the party: none gone');
+  // you said they're different: never merged
+  assert(LIVE.copiesToMerge(roster, p => party.has(p), LIVE.goneFrom(roster, party, box, true, new Set(['mon-1', 'mon-2'])), new Set()).length === 0, 'kept apart');
+  // a real catch (not logged as a gift) is never someone's copy
+  const caught = Object.assign({}, inGame, { met: 'Route 9' });
+  assert(LIVE.copiesToMerge([first, second, caught, other], p => party.has(p), gone, new Set()).length === 0, 'a catch stays its own');
+  // two in the game it could be: left alone
+  const twin = rec('mon-6', { pid: pidWith(20, false, 1, inGame.pid + 1), nat: 20, met: 'Cerise Town (gift)', ord: 5, box: 'party' });
+  const both = new Set([inGame.pid, twin.pid, other.pid]);
+  assert(LIVE.copiesToMerge(roster.concat(twin), p => both.has(p), gone, new Set()).length === 0, 'unsure: left alone');
+});
+

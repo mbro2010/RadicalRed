@@ -175,7 +175,7 @@
       route: Array.isArray(run.route) ? run.route.filter(m => m && typeof m === 'object' && m.at != null).map(m => Object.assign({}, m)) : [],
       sugOff: typeof run.sugOff === 'string' ? run.sugOff : null,
       encKeep: Array.isArray(run.encKeep) ? run.encKeep.slice() : [], loanKeep: Array.isArray(run.loanKeep) ? run.loanKeep.slice() : [],
-      goneKeep: Array.isArray(run.goneKeep) ? run.goneKeep.slice() : [],
+      goneKeep: Array.isArray(run.goneKeep) ? run.goneKeep.slice() : [], apart: Array.isArray(run.apart) ? run.apart.slice() : [],
       balls: run.balls || null };
   }
   // ---------------- whether the Coach can save to this person's Claude account ----------------
@@ -301,7 +301,7 @@
     async saveMon(m) {
       if (S.example) return;
       const body = { s: m.s, nick: m.nick || '', lv: m.lv, nat: m.nat, ab: m.ab, it: m.it || null, mv: m.mv, box: m.box, met: m.met || '', ord: m.ord || Date.now(), pid: m.pid || null, died: m.died || null, noEvo: !!m.noEvo,
-        iv: m.iv || null, ev: m.ev || null, ivGuess: !!m.ivGuess, statsAt: m.statsAt || null };
+        iv: m.iv || null, ev: m.ev || null, ivGuess: !!m.ivGuess, statsAt: m.statsAt || null, born: m.born || null };
       if (this.mode === 'db') { try { await this.put(m.key, plain(body)); } catch (e) { flash('Couldn’t save to your account (' + e.code + ').'); } }
       else this.saveLocal();
     },
@@ -339,7 +339,7 @@
         no: S.run.no || 1, started: S.run.started || null, starter: S.run.starter || null,
         skipped: S.run.skipped || [], passed: S.run.passed || [], variants: S.run.variants || {}, postgame: !!S.run.postgame, care: !!S.run.care, tr: S.run.tr || {}, at: S.run.at || null, mode: modeNow(),
         prep: S.run.prep != null ? S.run.prep : null, route: S.run.route || [], sugOff: S.run.sugOff || null, tmNo: S.run.tmNo || [],
-        encKeep: S.run.encKeep || [], loanKeep: S.run.loanKeep || [], goneKeep: S.run.goneKeep || [], balls: S.run.balls || null })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
+        encKeep: S.run.encKeep || [], loanKeep: S.run.loanKeep || [], goneKeep: S.run.goneKeep || [], apart: S.run.apart || [], balls: S.run.balls || null })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
       else this.saveLocal();
     },
   };
@@ -546,7 +546,7 @@
     const prev = GL.st;
     if (m.st) GL.st = LIVE.decodeStatus(m.st);
     const st = GL.st;
-    if (m.party) { GL.partyRaw = LIVE.party(new Uint8Array(m.party), st ? st.partyN : 6); GL.party = fieldOrder(GL.partyRaw); }
+    if (m.party) { GL.partyBefore = GL.partyRaw || null; GL.partyRaw = LIVE.party(new Uint8Array(m.party), st ? st.partyN : 6); GL.party = fieldOrder(GL.partyRaw); }
     if (m.enemy) GL.enemy = LIVE.enemyParty(new Uint8Array(m.enemy));
     if (m.mons) { const b = new Uint8Array(m.mons); GL.mons = [0, 1, 2, 3].map(k => LIVE.battler(b, k)); }
     if (m.bx) GL.bx = LIVE.battleExtras(new Uint8Array(m.bx));
@@ -911,7 +911,8 @@
     if (mons.some(g => GL.noFollow.has(g.pid))) { GL.decided = 'no'; return; }
     if (S.example || !S.roster.length) { GL.decided = 'follow'; return; }
     const pids = new Set(S.roster.map(m => m.pid).filter(Boolean));
-    if (mons.some(m => pids.has(m.pid))) { GL.decided = 'follow'; return; }
+    // or one of your run's under a new personality (a Nature Change), by where it was met
+    if (mons.some(m => pids.has(m.pid) || S.roster.some(r => r.born && r.box !== 'dead' && LIVE.sameMon(r, m)))) { GL.decided = 'follow'; return; }
     GL.decided = 'asking';
     const like = GL.party.filter(Boolean).filter(g => !isLoaner(g) && claimFor(g)).length;
     const names = alive().slice(0, 4).map(m => esc(monShort(m))).join(', ');
@@ -944,14 +945,16 @@
     const take = party.map(g => ({ g, where: 'party' })).concat(box.map(g => ({ g, where: 'box' })));
     // a game you played before the Coach followed it: everything comes in at once
     const importing = firstEver && (take.length > 1 || (st.badgeList || []).length > 0);
-    const partyPids = new Set(party.map(g => g.pid));
+    const partyPids = new Set(party.map(g => g.pid)), boxPids = new Set(box.map(g => g.pid));
     let added = 0;
     for (const { g, where } of take) {
       if (!g.pid || GL.ignore.pid.has(g.pid)) continue;
-      const fields = { s: g.s, lv: g.lv, nat: g.nat, ab: g.ab, it: g.it || null, mv: g.mv.slice(0, 4), nick: g.nick || '', iv: g.iv.slice(), ev: g.ev.slice(), ivGuess: false };
+      const fields = { s: g.s, lv: g.lv, nat: g.nat, ab: g.ab, it: g.it || null, mv: g.mv.slice(0, 4), nick: g.nick || '', iv: g.iv.slice(), ev: g.ev.slice(), ivGuess: false, born: LIVE.bornOf(g) };
       const stats = shownStats(g);
       let r = S.roster.find(x => x.pid === g.pid);
       if (!r && (r = claimFor(g))) { r.pid = g.pid; changed.add(r); }
+      // a Nature Change gives it a new personality: it's still the one you had
+      if (!r && !importing && !caughtNow(g) && (r = relinkRerolled(g, partyPids, boxPids))) changed.add(r);
       if (!r) {
         const met = importing ? 'From your game' : metFor(g, firstEver && !added);
         r = Object.assign({ key: 'mon-' + uid(), pid: g.pid, met, ord: Date.now() + added, box: where }, fields);
@@ -970,7 +973,7 @@
         if (where === 'party') natureNoteLater(g);
         continue;
       }
-      const sig = x => JSON.stringify([x.s, x.lv, x.nat, x.ab, x.it || null, x.mv, x.nick || '', x.box, x.iv || null, x.ev || null]);
+      const sig = x => JSON.stringify([x.s, x.lv, x.nat, x.ab, x.it || null, x.mv, x.nick || '', x.box, x.iv || null, x.ev || null, x.born || null]);
       const before = sig(r), evolvedFrom = r.s !== g.s && r.box !== 'dead' ? r.s : null;
       if (r.nat != null && g.nat !== r.nat && r.box !== 'dead' && D.natures[g.nat]) addNote(`${esc(monShort(r))} is ${esc(D.natures[g.nat].n)} now.`, null);
       Object.assign(r, fields);
@@ -980,15 +983,84 @@
       if (evolvedFrom != null) addNote(`${esc(spName(evolvedFrom))} evolved into ${esc(spName(r.s))}!`, null);
     }
     if (importing && added) addNote(`Added your ${added} Pokémon from the game to your run.`, null);
+    // copies logged before the Coach knew a Nature Change keeps the Pokémon (once the PC was read: none is still there)
+    if (GL.box && !lent.length && !importing) for (const r of mergeRerolled(partyPids, boxPids)) changed.add(r);
     noteBalls();
     reconcileEnc();
     // in the Coach's party but not in the game's: it's in the box now (not while a trial holds your team aside)
     if (!lent.length) for (const r of S.roster) if (r.box === 'party' && !(r.pid && partyPids.has(r.pid))) { r.box = 'box'; changed.add(r); }
     // out of battle, a Pokémon at 0 HP fainted too (poison on the way)
     if (!GL.battle && !lent.length && party.some(g => g.maxHp > 0 && g.hp === 0)) markFainted(null);
-    for (const r of changed) store.saveMon(r);
+    for (const r of changed) if (S.roster.includes(r)) store.saveMon(r);   // not a copy merged away just now
     if (changed.size) { if (S.screen === 'coach') renderStatus(); else render(); }
-    if (boxFresh && !lent.length) askGone(partyPids, new Set(box.map(g => g.pid)));
+    if (boxFresh && !lent.length) askGone(partyPids, boxPids);
+  }
+  /** One the game has just now from a battle: caught, not one of yours with a new personality. */
+  const caughtNow = g => !!((GL.battle && GL.battle.foePid === g.pid) || (GL.pendingCatch && GL.pendingCatch.pid === g.pid) || (GL.lastWild && GL.lastWild.pid === g.pid));
+  /** Your run's Pokémon the game no longer has: in neither its party nor its PC (before the PC is read: last seen in your
+   *  party, which is where the Nature Change takes them from). Not fainted ones, nor ones you said are different. */
+  function goneFromGame(partyPids, boxPids) {
+    return LIVE.goneFrom(S.roster.filter(x => !GL.ignore.pid.has(x.pid)), partyPids, boxPids, !!GL.box, new Set(S.run.apart || []));
+  }
+  /** Moves the game's fields of `from` (a Pokémon in the game) onto `keep` (the record you've had longest), and takes the
+   *  other copies off your run: their encounters point at `keep`. Returns how to put it all back. */
+  function mergeCopies(keep, from, drop) {
+    const before = plain(keep), encBefore = Object.assign({}, S.run.enc || {}), gone = drop.slice();
+    // the personalities the game no longer has (not the one `from` has now, when it's another record)
+    const keys = new Set(gone.map(x => x.key)), oldPids = new Set([keep.pid].concat(gone.map(x => x.pid)).filter(p => p && !(from !== keep && p === from.pid)));
+    if (from !== keep) {
+      for (const k of ['pid', 's', 'lv', 'nat', 'ab', 'it', 'mv', 'nick', 'iv', 'ev', 'ivGuess', 'statsAt', 'born', 'box', 'died']) if (from[k] !== undefined) keep[k] = plain(from[k]);
+      keep.noEvo = !!(keep.noEvo || from.noEvo);
+    }
+    S.roster = S.roster.filter(x => !keys.has(x.key));
+    for (const x of gone) store.deleteMon(x.key);
+    let encMoved = false;
+    for (const [area, e] of Object.entries(S.run.enc || {})) if (e && keys.has(e.key)) { S.run.enc = Object.assign({}, S.run.enc, { [area]: Object.assign({}, e, { key: keep.key }) }); encMoved = true; }
+    const keptBefore = (S.run.goneKeep || []).slice();
+    S.run.goneKeep = (S.run.goneKeep || []).filter(p => !oldPids.has(p));
+    if (encMoved || S.run.goneKeep.length !== keptBefore.length) store.saveRun();
+    return () => {
+      for (const k of Object.keys(keep)) if (k !== 'key') delete keep[k];
+      Object.assign(keep, before);
+      for (const x of gone) if (!S.roster.includes(x)) S.roster.push(x);
+      S.roster.sort((a, b) => (a.ord || 0) - (b.ord || 0));
+      S.run.enc = encBefore; S.run.goneKeep = keptBefore;
+      // you said they're different Pokémon: never merged again
+      S.run.apart = [...new Set((S.run.apart || []).concat(keep.key, gone.map(x => x.key)))];
+      store.saveMon(keep); for (const x of gone) store.saveMon(x);
+      render();
+    };
+  }
+  /** A Pokémon in the game with a personality your run doesn't know, that is one of yours the game no longer has (a
+   *  Nature Change rolled it a new one): that record, now following the new personality. Copies of it from before (each
+   *  change logged it again) go. Null when it isn't one of yours. */
+  function relinkRerolled(g, partyPids, boxPids) {
+    const gone = goneFromGame(partyPids, boxPids);
+    let was = LIVE.rerolledFrom(g, gone);
+    if (!was.length) {
+      // its party slot a moment ago: the same Pokémon by all a Nature Change leaves alone, under the personality it had
+      const raw = GL.partyRaw || [], i = raw.findIndex(x => x && x.pid === g.pid), prev = i >= 0 && GL.partyBefore ? GL.partyBefore[i] : null;
+      const r = prev && LIVE.sameAsBefore(prev, g) ? gone.find(x => x.pid === prev.pid) : null;
+      if (r) was = [r];
+    }
+    if (!was.length) return null;
+    const keep = was[0], drop = was.slice(1), oldPid = keep.pid;
+    const undo = mergeCopies(keep, keep, drop);
+    keep.pid = g.pid;
+    if (drop.length) addNote(`${esc(monShort(keep))}: ${drop.length + 1} copies in your run were the same Pokémon (each Nature Change gave it a new ID in the game). Merged into one.`, () => { undo(); keep.pid = oldPid; });
+    return keep;
+  }
+  /** Copies already in your run from before the Coach knew a Nature Change keeps the Pokémon: one the game has, logged
+   *  as new when its personality changed (a gift where you were, or "From your game"), and the records of it from
+   *  before, which the game no longer has. Each is merged into the one you've had longest, with an Undo. */
+  function mergeRerolled(partyPids, boxPids) {
+    const gone = goneFromGame(partyPids, boxPids), out = new Set(), merged = [], undos = [];
+    if (!gone.length) return out;
+    const groups = LIVE.copiesToMerge(S.roster, p => partyPids.has(p) || boxPids.has(p), gone, new Set(S.run.apart || []));
+    for (const { keep, from, drop } of groups) { undos.push(mergeCopies(keep, from, drop)); out.add(keep); merged.push(keep); }
+    if (merged.length) addNote(`Merged the copies of ${listAnd(merged.map(r => `<b>${esc(monShort(r))}</b>`))} into ${merged.length > 1 ? 'one each' : 'one'}: a Nature Change gives a Pokémon a new ID in the game, so the Coach had logged ${merged.length > 1 ? 'them' : 'it'} again as new.`,
+      () => undos.reverse().forEach(f => f()));
+    return out;
   }
   /** Where a new Pokémon came from: the wild battle it was caught in, your starter, or a gift where you are. */
   function metFor(g, first) {
