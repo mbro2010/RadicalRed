@@ -658,15 +658,16 @@
   }
   function roll(rng, p) { if (p >= 1) return true; if (p <= 0) return false; return rng.expected ? p >= 0.5 : rng() < p; }
 
-  function hitChance(st, user, target, mm) {
-    if (mm.acc === 0 || user.ability === 'No Guard' || target.ability === 'No Guard') return 1;
+  /** The chance that a move hits. raw: the number the game's AccuracyCalc gives the AI, uncapped and without the sure
+   *  hits (No Guard, Thunder in rain, Blizzard in hail, Toxic from a Poison type); a move that never misses still gives 1. */
+  function hitChance(st, user, target, mm, raw) {
+    if (mm.acc === 0) return 1;
     let acc = mm.acc;
     const w = wx(st) || '';
-    if ((mm.name === 'Thunder' || mm.name === 'Hurricane') && /Rain/.test(w)) return 1;
+    if (!raw && (user.ability === 'No Guard' || target.ability === 'No Guard' || ((mm.name === 'Thunder' || mm.name === 'Hurricane') && /Rain/.test(w))
+      || (mm.name === 'Blizzard' && /Snow|Hail/.test(w)) || (mm.name === 'Toxic' && hasType(user, 'Poison'))
+      || (user.ability === 'Fatal Precision' && E.typeEff(mm.type, target.types) > 1))) return 1;
     if ((mm.name === 'Thunder' || mm.name === 'Hurricane') && /Sun/.test(w)) acc = 50;
-    if (mm.name === 'Blizzard' && /Snow|Hail/.test(w)) return 1;
-    if (mm.name === 'Toxic' && hasType(user, 'Poison')) return 1;
-    if (user.ability === 'Fatal Precision' && E.typeEff(mm.type, target.types) > 1) return 1;
     let p = acc / 100 * ACC_STAGE(user.boosts.acc - target.boosts.eva);
     if (user.ability === 'Compound Eyes') p *= 1.3;
     if (user.ability === 'Illuminate') p *= 1.2;                 // Radical Red: "Raises accuracy by 20%"
@@ -675,7 +676,7 @@
     if (itemName(user) === 'Wide Lens') p *= 1.1;
     if (['BrightPowder', 'Bright Powder', 'Lax Incense'].includes(itemName(target))) p *= 0.9;
     if ((target.ability === 'Sand Veil' && w === 'Sand') || (target.ability === 'Snow Cloak' && /Snow|Hail/.test(w))) p *= 0.8;
-    return Math.min(1, p);
+    return raw ? p : Math.min(1, p);
   }
   function critChance(user, target, mm) {
     if (['Battle Armor', 'Shell Armor'].includes(target.ability)) return 0;

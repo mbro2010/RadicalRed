@@ -221,6 +221,45 @@
   }
 
   /** The 16 damage rolls for one hit. */
+  /** The target's Defense and Sp. Def for one hit, in the game's order: Protosynthesis or Quark Drive, its ability
+   *  (Marvel Scale, Grass Pelt, Fur Coat), its item (Metal Powder, Deep Sea Scale, Eviolite, Assault Vest), sand and snow,
+   *  the old Explosion halving, the attacker's Sword or Beads of Ruin, then the target's stat stages (not against Unaware
+   *  or a move that ignores them; a critical hit ignores raises). o.defIn/o.spdIn start from what the boss AI's shared
+   *  damage record holds instead of the stats themselves (see ai.js, pass). */
+  function defenses(att, def, move, o, crit) {
+    let defense = o.defIn != null ? o.defIn : def.st.def, spDefense = o.spdIn != null ? o.spdIn : def.st.spd;
+    if (def.qp === 'def') defense = mul(defense, 13, 10); else if (def.qp === 'spd') spDefense = mul(spDefense, 13, 10);
+    switch (def.ab) {
+      case 'Marvel Scale': if (anyStatus(def)) defense = mul(defense, 15, 10); break;
+      case 'Grass Pelt': if (o.terrain === 'Grassy') defense = mul(defense, 15, 10); break;
+      case 'Fur Coat': defense *= 2; break;
+    }
+    const dhe = heOf(def.it);
+    if (dhe === HE.METAL_POWDER && /^Ditto/.test(def.sp.n)) defense *= 2;
+    else if (dhe === HE.DEEP_SEA_SCALE && /^Clamperl/.test(def.sp.n)) spDefense *= 2;
+    else if (dhe === HE.EVIOLITE && def.sp.ce) { defense = mul(defense, 15, 10); spDefense = mul(spDefense, 15, 10); }
+    else if (dhe === HE.ASSAULT_VEST) spDefense = mul(spDefense, 15, 10);
+    if (o.weather === 'Sand' && def.types.includes('Rock')) spDefense = mul(spDefense, 15, 10);
+    if ((o.weather === 'Hail' || o.weather === 'Snow') && def.types.includes('Ice')) defense = mul(defense, 15, 10);   // Radical Red's hail works like snow
+    // the old Explosion: the target's defence counts half
+    if (move.f === 'Explosion' || move.f === 'Self-Destruct') defense = Math.floor(defense / 2);
+    else if (move.f === 'Misty Explosion') spDefense = Math.floor(spDefense / 2);
+    if (att.ab === 'Sword of Ruin' && def.ab !== 'Sword of Ruin') defense = mul(defense, 75, 100);
+    if (att.ab === 'Beads of Ruin' && def.ab !== 'Beads of Ruin') spDefense = mul(spDefense, 75, 100);
+    const defStage = def.b.def || 0, spdStage = def.b.spd || 0;
+    if (att.ab !== 'Unaware' && !has('ignoreStatChanges', move.i)) {
+      if (!crit || defStage < 0) defense = applyStage(defense, defStage);
+      if (!crit || spdStage < 0) spDefense = applyStage(spDefense, spdStage);
+    }
+    return [defense, spDefense];
+  }
+
+  /** defenses() on its own, with the ability-ignoring moves and abilities taken into account as rolls() does. */
+  function chain(att, def, move, o) {
+    if ((MOLD_BREAKERS.has(att.ab) || has('moldBreaker', move.i)) && BREAKABLE.has(def.ab)) def = Object.assign({}, def, { ab: null });
+    return defenses(att, def, move, o || {}, !!(o && o.crit));
+  }
+
   function rolls(att, def, move, o) {
     if (!move || move.k === 'X') return null;
     const notes = [];
@@ -245,8 +284,6 @@
     if (move.f === 'Body Press') { attack = att.st.def; spAttack = att.st.spd; atkStage = att.b.def || 0; spaStage = att.b.spd || 0; }
     else if (move.f === 'Foul Play') { attack = def.st.atk; spAttack = def.st.spa; atkStage = def.b.atk || 0; spaStage = def.b.spa || 0; }
     else { attack = att.st.atk; spAttack = att.st.spa; atkStage = att.b.atk || 0; spaStage = att.b.spa || 0; }
-    let defense = def.st.def, spDefense = def.st.spd;
-    const defStage = def.b.def || 0, spdStage = def.b.spd || 0;
 
     let power = basePower(att, def, move, o, moveType);
     power = adjustBasePower(att, def, move, o, power, ctx);
@@ -272,37 +309,16 @@
     }
     // Protosynthesis and Quark Drive, switched on: x1.3 to the highest stat (worked out when they switch on)
     if (att.qp === 'atk') attack = mul(attack, 13, 10); else if (att.qp === 'spa') spAttack = mul(spAttack, 13, 10);
-    if (def.qp === 'def') defense = mul(defense, 13, 10); else if (def.qp === 'spd') spDefense = mul(spDefense, 13, 10);
-    // defender abilities on stats
-    switch (def.ab) {
-      case 'Marvel Scale': if (anyStatus(def)) defense = mul(defense, 15, 10); break;
-      case 'Grass Pelt': if (o.terrain === 'Grassy') defense = mul(defense, 15, 10); break;
-      case 'Thick Fat': if (moveType === 'Fire' || moveType === 'Ice') { attack = Math.floor(attack / 2); spAttack = Math.floor(spAttack / 2); } break;
-      case 'Fur Coat': defense *= 2; break;
-    }
+    // the defender's Thick Fat halves the attacking stat
+    if (def.ab === 'Thick Fat' && (moveType === 'Fire' || moveType === 'Ice')) { attack = Math.floor(attack / 2); spAttack = Math.floor(spAttack / 2); }
     // attacker items on stats
     const ahe = heOf(att.it);
     if (ahe === HE.CHOICE) { if (hqOf(att.it) === 0) attack = mul(attack, 15, 10); else if (hqOf(att.it) === 1) spAttack = mul(spAttack, 15, 10); }
     else if (ahe === HE.THICK_CLUB && /^(Cubone|Marowak)/.test(att.sp.n)) attack *= 2;
     else if (ahe === HE.LIGHT_BALL && /^Pikachu/.test(att.sp.n)) { attack *= 2; spAttack *= 2; }
     else if (ahe === HE.DEEP_SEA_TOOTH && /^Clamperl/.test(att.sp.n)) spAttack *= 2;
-    // defender items on stats
     const dhe = heOf(def.it);
-    if (dhe === HE.METAL_POWDER && /^Ditto/.test(def.sp.n)) defense *= 2;
-    else if (dhe === HE.DEEP_SEA_SCALE && /^Clamperl/.test(def.sp.n)) spDefense *= 2;
-    else if (dhe === HE.EVIOLITE && def.sp.ce) { defense = mul(defense, 15, 10); spDefense = mul(spDefense, 15, 10); }
-    else if (dhe === HE.ASSAULT_VEST) spDefense = mul(spDefense, 15, 10);
-    if (o.weather === 'Sand' && def.types.includes('Rock')) spDefense = mul(spDefense, 15, 10);
-    if ((o.weather === 'Hail' || o.weather === 'Snow') && def.types.includes('Ice')) defense = mul(defense, 15, 10);   // Radical Red's hail works like snow
-    // the old Explosion: the target's defence counts half
-    if (move.f === 'Explosion' || move.f === 'Self-Destruct') defense = Math.floor(defense / 2);
-    else if (move.f === 'Misty Explosion') spDefense = Math.floor(spDefense / 2);
-    // the boss AI's estimate only: that halving stays behind for the moves listed after it (see ai.js, staleBoom)
-    if (o.halveDef > 0) defense = Math.floor(defense / (1 << o.halveDef));
-    if (o.halveSpd > 0) spDefense = Math.floor(spDefense / (1 << o.halveSpd));
     // the Ruin abilities lower everyone else's stat by a quarter
-    if (att.ab === 'Sword of Ruin' && def.ab !== 'Sword of Ruin') defense = mul(defense, 75, 100);
-    if (att.ab === 'Beads of Ruin' && def.ab !== 'Beads of Ruin') spDefense = mul(spDefense, 75, 100);
     if (def.ab === 'Tablets of Ruin' && att.ab !== 'Tablets of Ruin') attack = mul(attack, 75, 100);
     if (def.ab === 'Vessel of Ruin' && att.ab !== 'Vessel of Ruin') spAttack = mul(spAttack, 75, 100);
     // stages: a critical hit ignores the attacker's drops and the target's raises
@@ -310,10 +326,9 @@
       if (!crit || atkStage > 0) attack = applyStage(attack, atkStage);
       if (!crit || spaStage > 0) spAttack = applyStage(spAttack, spaStage);
     }
-    if (att.ab !== 'Unaware' && !has('ignoreStatChanges', move.i)) {
-      if (!crit || defStage < 0) defense = applyStage(defense, defStage);
-      if (!crit || spdStage < 0) spDefense = applyStage(spDefense, spdStage);
-    }
+    // the target's side, and what the boss AI's damage record is left holding (Radical Red changes it in place: see ai.js, pass)
+    const [defense, spDefense] = defenses(att, def, move, o, crit);
+    const defOut = defense, spdOut = spDefense;
 
     // the formula
     let damage = Math.floor(2 * att.lv / 5) + 2;
@@ -375,7 +390,7 @@
     if (teraShell(def)) for (let k = 0; k <= new Set(def.types.slice(0, 2)).size; k++) damage = Math.max(1, mul(damage, 5, 10));
     const out = [];
     for (let r = 85; r <= 100; r++) out.push(Math.max(1, mul(damage, r, 100)));
-    return { rolls: out, moveType, eff, stab, notes, contact: isContact(att, move), punch: has('punch', move.i), sound: has('sound', move.i) };
+    return { rolls: out, moveType, eff, stab, notes, contact: isContact(att, move), punch: has('punch', move.i), sound: has('sound', move.i), defOut, spdOut };
 
   }
 
@@ -429,5 +444,5 @@
     return { total, steps };
   }
 
-  return { rolls, has, lists: L, grounded };
+  return { rolls, chain, has, lists: L, grounded };
 });

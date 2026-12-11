@@ -20,6 +20,8 @@
   const { E, meta, usable, act, other, bench, alive, speed, priorityOf, canStatus, hitChance, specNow, fieldOpts, itemName, hasType, grounded, hazardDamage, actives } = H;
   const canSwitch = H.canSwitch || (() => true);
   const NO_TRACE = H.NO_TRACE || new Set();   // locked in, bound, trapped or kept in by an ability: no switching
+  /** The abilities the Pokemon had before the AI's temporary Mega Evolution (tempMega), while it's in place. */
+  const PRE_MEGA = new WeakMap();
   // doubles: bonus for the best attack by its knockout points (gDoublesDamageViabilityMapping), per doubles fighting style
   const DMAP = {
     dAllOut: [0, 9, 9, 9, 9, 10, 11, 11, 13, 14, 16, 17, 19], dSetup: [0, 4, 4, 4, 4, 9, 11, 11, 12, 13, 15, 16, 19],
@@ -150,6 +152,68 @@
   const willFaintResidual = (st, m) => { const r = residual(st, m); return r > 0 && m.hp <= r; };
   const takingResidual = (st, m) => residual(st, m) > 0;
 
+  // ---------------- CalcStrongestMove's tie-breaks ----------------
+  /** BadIdeaToMakeContactWith: touching the target hurts (Rough Skin, Iron Barbs, Rocky Helmet, Aftermath), can status
+   *  the attacker (Static, Poison Point, Flame Body, Effect Spore), slow it (Gooey, Tangling Hair), take its item
+   *  (Pickpocket) or its ability (Mummy, Wandering Spirit...), or the target has Spiky Shield, King's Shield, Baneful
+   *  Bunker or Obstruct to use. (Cute Charm needs genders, which aren't kept here.) */
+  function badIdeaToTouch(st, from, to) {
+    const guard = from.ability === 'Magic Guard';
+    let bad = false;
+    switch (to.ability) {
+      case 'Effect Spore': bad = ['psn', 'par', 'slp'].some(x => canStatus(st, from, x, '', null)); break;
+      case 'Poison Point': bad = canStatus(st, from, 'psn', '', null); break;
+      case 'Static': bad = canStatus(st, from, 'par', '', null); break;
+      case 'Flame Body': bad = canStatus(st, from, 'brn', '', null); break;
+      case 'Aftermath': bad = !guard && from.ability !== 'Damp' && to.ability !== 'Damp'; break;
+      case 'Tangling Hair': case 'Gooey': bad = (from.boosts.spe || 0) > -6 && from.ability !== 'Mirror Armor'; break;
+      case 'Iron Barbs': case 'Rough Skin': bad = !guard; break;
+      case 'Pickpocket': bad = from.ability !== 'Sticky Hold' && !!from.item && !(H.canLoseItem && !H.canLoseItem(from)); break;
+      case 'Mummy': case 'Wandering Spirit': case 'Cotton Down': case 'Perish Body': return true;
+    }
+    if (itemName(to) === 'Rocky Helmet' && !guard) bad = true;
+    if (!bad && usable(to, st).some(x => CONTACT_GUARDS.has(meta(x).name))) bad = true;
+    return bad;
+  }
+  const CONTACT_GUARDS = new Set(['Spiky Shield', "King's Shield", 'Baneful Bunker', 'Obstruct']);
+  /** IsEffectivePursuit: Pursuit while the target could switch out, and (against the player) the player has switched before. */
+  const pursuitWorks = (st, from, to, id) => meta(id).name === 'Pursuit' && canSwitch(st, to) && (to.side !== 'p' || !!(st.switchedTurn && st.switchedTurn.p != null));
+  const touches = (m, id) => meta(id).contact && m.ability !== 'Long Reach' && itemName(m) !== 'Protective Pads';
+  const recoils = id => !!meta(id).recoil || ['Struggle', 'Mind Blown', 'Steel Beam'].includes(meta(id).name);
+  const statDrop = id => meta(id).eff === 182 || meta(id).eff === 204;   // EFFECT_SUPERPOWER, EFFECT_OVERHEAT
+  /** Two moves tied on damage, priority and accuracy: a move that doesn't make contact when contact is a bad idea (or,
+   *  both making contact, one that isn't multi-hit), one without recoil, one without a stat drop. 'new', 'old', or null
+   *  when none of these settle it. */
+  function settleTie(from, old, cur, badTouch, recoilHurts) {
+    const pick = (o, c) => (o && !c ? 'new' : !o && c ? 'old' : null);
+    let r = null;
+    if (badTouch) {
+      const oc = touches(from, old), cc = touches(from, cur);
+      r = pick(oc, cc) || (oc && cc ? pick(meta(old).eff === 29, meta(cur).eff === 29) : null);
+      if (r) return r;
+    }
+    if (recoilHurts && (r = pick(recoils(old), recoils(cur)))) return r;
+    if (from.ability !== 'Contrary' && (r = pick(statDrop(old), statDrop(cur)))) return r;
+    return null;
+  }
+  const USEFUL_HIT = new Set([139, 138, 135, 110, 96, 140, 3, 8]);   // raises a stat, drains (MoveHasUsefulSecondaryEffectToKOWith)
+  /** PickMoveHumanLikelyToChoose: of two equal moves, the one a player would pick: a likely stat raise or drain, the move
+   *  that last landed, super effective, not resisted, STAB, more power; else either (the first one kept here). */
+  function humanPick(st, from, to, m1, m2) {
+    const useful = id => USEFUL_HIT.has(meta(id).eff) && (meta(id).ec || 0) * (from.ability === 'Serene Grace' ? 2 : 1) >= 50;
+    if (useful(m1)) { if (!USEFUL_HIT.has(meta(m2).eff)) return m1; } else if (useful(m2)) return m2;
+    if (from.lastMove && m1 === from.lastMove) return m1;
+    if (from.lastMove && m2 === from.lastMove) return m2;
+    const eff = id => { const r = E.rawRolls(specNow(from), specNow(to), id, fieldOpts(st, to.side)); return r ? r.eff : 1; };
+    const e1 = eff(m1), e2 = eff(m2);
+    if (e1 > 1) { if (!(e2 > 1)) return m1; } else if (e2 > 1) return m2;
+    if (e1 < 1) { if (!(e2 < 1)) return m2; } else if (e2 < 1) return m1;
+    const stab = id => hasType(from, meta(id).type);
+    if (stab(m1)) { if (!stab(m2)) return m1; } else if (stab(m2)) return m2;
+    if (meta(m1).power !== meta(m2).power) return meta(m1).power > meta(m2).power ? m1 : m2;
+    return m2;
+  }
+
   /** Per-decision context: AI damage numbers (93% roll), predictions and knockout checks, computed once. */
   function context(st, side, rng, meIn, foeIn, opt) {
     const me = meIn || act(st, side);
@@ -166,45 +230,106 @@
       return sp;
     };
     let zSet = null;   // moves the AI would turn into Z-Moves this turn
+    const zKey = from => (from === me && zSet ? [...zSet].join(',') : '');
+    const field = new Set(actives(st, 'p').concat(actives(st, 'a')));
+    const onField = (a, b) => a !== b && field.has(a) && field.has(b);
+    // the damage step for one move: Radical Red's AI counts a 2-5 hit move as two hits (CFRU says three), five with Skill
+    // Link (Loaded Dice doesn't count); rec: the target's defences as the shared damage record holds them (see pass)
+    function rollsOf(from, to, id, z, rec) {
+      const mm = meta(id);
+      const hits = z ? 0 : mm.multihit ? (from.ability === 'Skill Link' ? mm.multihit[1] : 2) : 0;
+      return E.rawRolls(specOf(from), specOf(to), id, Object.assign({ hits, crit: mm.alwaysCrit && !z, z }, fieldOpts(st, to.side),
+        rec ? { defIn: rec.def, spdIn: rec.spd } : {}));
+    }
+    // pct: the top roll x pct% (a Pokemon on the bench), else the 93% roll
+    const valueOf = (rr, pct) => !rr || !rr.rolls || !rr.rolls.length || rr.eff === 0 ? 0
+      : pct ? Math.floor(rr.rolls[rr.rolls.length - 1] * pct / 100) : rr.rolls[Math.min(8, rr.rolls.length - 1)];
     // pct: the AI's damage for a Pokemon on the bench (AI_CalcPartyDmg, AI_CalcMonDefDmg) is its top roll x 96%,
     // "more idealistic" than the 93% it takes between the two on the field
-    // fresh: a new calculation (CalculateMoveKnocksOutXHitsFresh), not the turn's cached numbers that staleBoom shapes
+    // fresh: a new calculation (CalculateMoveKnocksOutXHitsFresh), not the number the turn's pass kept
     function dmg(from, to, id, pct, fresh) {
+      if (!pct && !fresh && onField(from, to)) {
+        const k = keptOf(from, to);
+        if (k.has(id)) return k.get(id);
+      }
       const z = !!(zSet && from === me && zSet.has(id));
-      const sb = pct || fresh || !to ? null : staleBoom(from, to, id);
-      const k = from.key + '>' + to.key + ':' + id + (z ? 'Z' : '') + (pct ? '@' + pct : '') + (sb ? '#' + sb.def + '.' + sb.spd : '');
+      const k = from.key + '>' + to.key + ':' + id + (z ? 'Z' : '') + (pct ? '@' + pct : '');
       let v = cache.get(k);
       if (v != null) return v;
-      const mm = meta(id);
-      v = 0;
-      if (mm.cat !== 'X' && to && !to.fainted) {
-        // Radical Red's AI counts a 2-5 hit move as two hits (CFRU says three), five with Skill Link; Loaded Dice doesn't count
-        const hits = z ? 0 : mm.multihit ? (from.ability === 'Skill Link' ? mm.multihit[1] : 2) : 0;
-        const rr = E.rawRolls(specOf(from), specOf(to), id, Object.assign({ hits, crit: mm.alwaysCrit && !z, z }, fieldOpts(st, to.side),
-          sb ? { halveDef: sb.def, halveSpd: sb.spd } : {}));
-        if (rr && rr.rolls && rr.rolls.length && rr.eff !== 0) v = pct ? Math.floor(rr.rolls[rr.rolls.length - 1] * pct / 100) : rr.rolls[Math.min(8, rr.rolls.length - 1)];
-      }
+      v = meta(id).cat !== 'X' && to && !to.fainted ? valueOf(rollsOf(from, to, id, z), pct) : 0;
       cache.set(k, v);
       return v;
     }
-    // The turn's damage numbers come from CalcStrongestMove, which works out a Pokemon's moves in moveset order with
-    // one shared damage record, and Radical Red's old-Explosion rule halves the target's Defense in that record rather
-    // than in a copy: every move after Self-Destruct or Explosion is judged against half the Defense (a quarter after
-    // both), every move after Misty Explosion against half the Sp. Def. An exploding move the target is immune to (a
-    // Ghost type) or can't use this turn is never worked out, so it leaves nothing behind. Checked in the game's AI.
-    function staleBoom(from, to, id) {
-      const mv = from.moves || [];
-      const k = mv.indexOf(id);
-      if (k <= 0) return null;
-      let def = 0, spd = 0, can = null;
-      for (let i = 0; i < k; i++) {
-        const x = mv[i], n = meta(x).name;
-        if (n !== 'Self-Destruct' && n !== 'Explosion' && n !== 'Misty Explosion') continue;
-        if (!can) can = from === me || from === foe ? usable(from, st) : mv;
-        if (!can.includes(x) || (zSet && from === me && zSet.has(x)) || !dmg(from, to, x)) continue;
-        if (n === 'Misty Explosion') spd++; else def++;
+    /** CalcStrongestMove, the way Radical Red runs it. It works out a Pokemon's moves in moveset order with one shared
+     *  damage record, and changes the target's Defense and Sp. Def in that record in place: each move is worked out
+     *  against defences that every move worked out before it has already put through the target's stat stages, Eviolite,
+     *  Assault Vest, Fur Coat, Marvel Scale, sand, the old Explosion halving and the rest (Close Combat after Pyro Ball,
+     *  against a Pokemon at -1 Defense, sees -1 twice; a third move sees it three times). Moves it doesn't work out leave
+     *  the record alone: status moves, ones it can't use this turn, fixed-damage moves and ones the target is immune to.
+     *  The strongest move does the most damage, capped at the target's HP; ties go to priority, then accuracy, then to a
+     *  move that doesn't make contact when contact hurts (Rough Skin, Static, Rocky Helmet...), one without recoil, one
+     *  without a stat drop, then to the move a player would pick (the player's side) or a coin flip (kept as is here).
+     *  The engine keeps each number for the rest of the turn, except for a move whose tie is settled by contact, recoil or
+     *  a stat drop: it skips keeping that one, so it's worked out afresh when the AI asks for it later. Checked in the
+     *  game's AI (tools/game_ai.py). */
+    function pass(from, to, ignore) {
+      const pk = 'P|' + from.key + '>' + to.key + '|' + (ignore || '') + '|' + zKey(from);
+      let p = cache.get(pk);
+      if (p) return p;
+      p = { best: null, kept: new Map() };
+      cache.set(pk, p);
+      if (!to || to.fainted || to.hp <= 0) return p;
+      const can = usable(from, st);
+      const badTouch = badIdeaToTouch(st, from, to);
+      const recoilHurts = from.ability !== 'Magic Guard';
+      const lockable = /^Choice /.test(itemName(from) || '') || from.ability === 'Gorilla Tactics' || from.ability === 'Sage Power';
+      const human = from.side === 'p' || alive(st, to.side).length <= 1 || trapped(st, to);   // ShouldUseHumanLikelyMove
+      let rec = null, best = null, hd = 0, bestAcc = 0;
+      for (const id of from.moves || []) {
+        if (!id || id === ignore || !can.includes(id)) continue;
+        const mm = meta(id);
+        if (mm.cat === 'X' || !(mm.power > 0)) continue;
+        const z = !!(zSet && from === me && zSet.has(id));
+        if (mm.eff === 38) {
+          // a one-hit KO move goes through the damage step all the same (Radical Red's AI counts 1 HP for it)
+          const ch = E.defChain(specOf(from), specOf(to), id, Object.assign({}, fieldOpts(st, to.side), rec ? { defIn: rec.def, spdIn: rec.spd } : {}));
+          if (ch) rec = { def: ch.defOut, spd: ch.spdOut };
+          continue;
+        }
+        const rr = rollsOf(from, to, id, z, rec);
+        if (rr && rr.defOut != null && !rr.immune && rr.eff !== 0) rec = { def: rr.defOut, spd: rr.spdOut };
+        const d = valueOf(rr), dc = Math.min(d, to.hp);
+        let keep = true;
+        if (dc > hd) { best = id; hd = dc; bestAcc = 0; }
+        else if (dc === hd && best && mm.eff !== 89 && mm.eff !== 144 && mm.eff !== 148 && !pursuitWorks(st, from, to, best)) {
+          const tp = priorityOf(st, from, id), bp = priorityOf(st, from, best);
+          if (pursuitWorks(st, from, to, id)) { best = id; bestAcc = 0; }
+          else if (meta(best).eff === 148 || (tp > bp && mm.eff !== 148)) { best = id; bestAcc = 0; }
+          else if (tp === bp) {
+            const ca = aiAcc(from, to, id);
+            if (!bestAcc) bestAcc = aiAcc(from, to, best);
+            if (ca > bestAcc && bestAcc < 100) { best = id; bestAcc = ca; }
+            else if (ca === bestAcc || ca >= 100) {
+              if (!lockable) {
+                const r = settleTie(from, best, id, badTouch, recoilHurts);
+                if (r) { keep = false; if (r === 'new') best = id; }
+                else if (human) best = humanPick(st, from, to, id, best);
+              } else if (mm.power > meta(best).power) best = id;
+            }
+          }
+        }
+        if (keep) p.kept.set(id, d);
       }
-      return def || spd ? { def, spd } : null;
+      p.best = best;
+      return p;
+    }
+    // the numbers the AI goes on this turn: its pass's, and a later pass that leaves a move out (RecalcStrongestMoveIgnoringMove)
+    // writes over the ones it works out again
+    function keptOf(from, to) {
+      const kk = 'K|' + from.key + '>' + to.key + '|' + zKey(from);
+      let k = cache.get(kk);
+      if (!k) { k = new Map(pass(from, to, null).kept); cache.set(kk, k); }
+      return k;
     }
     // MoveKnocksOutXHits: a Substitute or Disguise takes one of the hits, so does a turn spent charging (no Power Herb,
     // no sun for Solar Beam, not charged yet) or recharging (Hyper Beam); Explosion only goes off once; Future Sight and
@@ -229,18 +354,44 @@
       if (zSet && from === me && zSet.has(id)) return 100;   // Z-Moves never miss
       return Math.round(100 * hitChance(st, from, to, meta(id)));
     };
-    /** The engine's strongest move (CalcStrongestMove): most damage, capped at the target's HP; ties go to priority, then accuracy. */
+    /** AccuracyCalc: the game's number, without the sure hits (No Guard, Thunder in rain...) but 65535 for a move that
+     *  never misses (and a Z-Move), and above 100 with accuracy boosts. With ai (CalcAIAccuracy): a move that has to
+     *  recharge counts as 49, a rampage or Rollout 1 less, Final Gambit 5 less. */
+    const rawAcc = (from, to, id, ai) => {
+      const mm = meta(id);
+      let a = mm.acc === 0 || (zSet && from === me && zSet.has(id)) ? 65535 : Math.floor(100 * hitChance(st, from, to, mm, true) + 1e-9);
+      if (ai) { if (mm.eff === 80) a = 49; else if (mm.eff === 27 || mm.eff === 117) a -= 1; else if (mm.name === 'Final Gambit') a -= 5; }
+      return a;
+    };
+    /** MoveWillHit: No Guard on either side or Lock-On on the target; else nothing reaches a target up in the air, under
+     *  ground or under water but the moves that can; else a move that never misses, a Z-Move, Stomp and the like on a
+     *  minimized target, Thunder or Hurricane in rain, or Toxic from a Poison type. */
+    const willHit = (from, to, id) => {
+      if (from.ability === 'No Guard' || to.ability === 'No Guard' || (from.lockOn && from.lockOn === to.key)) return true;
+      const mm = meta(id), L = E.D.moveLists || {}, has = (k, x) => (L[k] || []).includes(x);
+      if (to.invuln && !has(to.invulnKind === 'under' ? 'ignoreUnderground' : to.invulnKind === 'water' ? 'ignoreUnderwater' : 'ignoreInAir', id)) return false;
+      const rain = /Rain/.test(st.weather || '') && !actives(st, 'p').concat(actives(st, 'a')).some(m => m.ability === 'Cloud Nine' || m.ability === 'Air Lock');
+      return mm.acc === 0 || !!(zSet && from === me && zSet.has(id)) || (to.minimized && has('minimizeDouble', id)) || (rain && has('rainAlwaysHit', id))
+        || (mm.name === 'Toxic' && hasType(from, 'Poison'));
+    };
+    /** The accuracy the strongest-move picks compare (CalcStrongestMove, CalcStrongestMoveGoesFirst): 100 for a sure
+     *  hit, else CalcAIAccuracy (so Hyper Beam counts as 49 and Outrage loses a tie on accuracy to Dragon Claw). */
+    const aiAcc = (from, to, id) => (willHit(from, to, id) ? 100 : rawAcc(from, to, id, true));
+    /** The engine's strongest move (CalcStrongestMove; see pass). */
     function strongest(from, to, ignore) {
+      if (!onField(from, to)) return passFree(from, to, ignore);
+      const p = pass(from, to, ignore || null);
+      if (ignore) { const k = keptOf(from, to); for (const [id, v] of p.kept) k.set(id, v); }
+      return p.best;
+    }
+    // off the field: the most damage, capped at the target's HP; ties to priority, then accuracy
+    function passFree(from, to, ignore) {
       let best = null, bd = -1, bp = -99, ba = -1;
       for (const id of attacks(from)) {
-        if (id === ignore) continue;
-        const mm = meta(id);
-        if (mm.eff === 38) continue;   // one-hit KO moves only if they surely hit
+        if (id === ignore || meta(id).eff === 38) continue;
         const d = Math.min(dmg(from, to, id), to.hp);
-        const p = priorityOf(st, from, id), a = acc(from, to, id);
-        if (d > bd || (d === bd && d > 0 && (p > bp || (p === bp && a > ba) || (p === bp && a === ba && best && meta(best).recoil && !mm.recoil)))) {
-          best = id; bd = d; bp = p; ba = a;
-        }
+        const p = priorityOf(st, from, id), a = aiAcc(from, to, id);
+        if (d > bd || (d === bd && d > 0 && (p > bp || (p === bp && a > ba)))) { best = id; bd = d; bp = p; ba = a; }
       }
       return best;
     }
@@ -270,7 +421,7 @@
     };
     const hitsFirst = id => firstVs(me, foe, id, predicted);
     const c = {
-      st, side, rng, me, foe, dmg, kos, canKO, zSet, can2HKO, acc, strongest, myStrongest, foeStrongest, predicted, firstVs, hitsFirst, moves, attacks,
+      st, side, rng, me, foe, dmg, kos, canKO, zSet, can2HKO, acc, rawAcc, aiAcc, strongest, myStrongest, foeStrongest, predicted, firstVs, hitsFirst, moves, attacks,
       cls: doubles ? fightingStyleDoubles(st, me) : fightingStyle(st, me), doubles,
       meSpe: speed(st, me), foeSpe: speed(st, foe),
       predSwitch: pred.sw,
@@ -597,11 +748,21 @@
     if (b.acc > 0) return { stat: 'acc', limit: 6, boost: 2, good: true };
     return { good: false };
   }
+  /** IsBankIncapacitated: asleep, recharging or loafing (with FROSTBITE on, frostbite doesn't count). */
+  const isIncapacitated = m => m.status === 'slp' || !!m.recharge || (m.ability === 'Truant' && !!m.truantLoaf);
+  /** ShouldUseSubstitute: the foe can't act, or the move the AI expects from it (not a switch) does less than a quarter
+   *  of the AI's max HP when the Substitute goes up first, or leaves it above a quarter when the Substitute comes second. */
+  function subWorthIt(c, id) {
+    const { me, foe } = c;
+    if (isIncapacitated(foe)) return true;
+    if (!c.predicted) return false;
+    const d = c.dmg(foe, me, c.predicted), q = Math.floor(me.maxHp / 4);
+    return c.hitsFirst(id) ? d < Math.max(1, q) : me.hp - d > q;
+  }
   // ShouldRecover
   function shouldRecover(c, id, heal) {
     const { st, me, foe } = c;
-    // IsBankIncapacitated: asleep, recharging or loafing (with FROSTBITE on, frostbite doesn't count)
-    const incapacitated = foe.status === 'slp' || foe.recharge || (foe.ability === 'Truant' && foe.truantLoaf);
+    const incapacitated = isIncapacitated(foe);
     if (c.hitsFirst(id)) {
       if (c.foeCanKOMe && !koAfterHealing(c, heal, false)) return true;
       if (c.foeCan2HKOMe && !incapacitated && heal > me.hp && coin(c.rng, 0.5)) return true;
@@ -610,7 +771,7 @@
     return false;
   }
   /** CanKnockOutAfterHealing (one hit): does any of the foe's moves still knock it out once it heals? Worked out fresh,
-   *  so the turn's cached numbers (staleBoom) don't count here. Slower than the foe (firstHit), it takes that move's hit
+   *  so the turn's kept numbers (see pass) don't count here. Slower than the foe (firstHit), it takes that move's hit
    *  first, then heals, then gets its Leftovers-type healing and loses its poison-type damage at the end of the turn. */
   function koAfterHealing(c, heal, firstHit) {
     const { st, me, foe } = c;
@@ -665,8 +826,13 @@
    *  Pull; never a Ghost type or a Shed Shell holder. */
   function trapped(st, m) {
     if (hasType(m, 'Ghost') || itemName(m) === 'Shed Shell') return false;
-    if (m.bound || m.trappedBy) return true;
-    return actives(st, other(m.side)).some(f => (f.ability === 'Shadow Tag' && m.ability !== 'Shadow Tag') || (f.ability === 'Arena Trap' && grounded(m)) || (f.ability === 'Magnet Pull' && hasType(m, 'Steel')));
+    if (m.bound || m.trappedBy || m.ingrain) return true;
+    return actives(st, other(m.side)).some(f => {
+      // the trapper's own ability: a Shadow Tag that only the temporary Mega Evolution gives (Gengar holding its Mega
+      // Stone) doesn't count here (checked in the game: Ghost Curse +1, not +3), though its damage does use the Mega's
+      const ab = PRE_MEGA.has(f) ? PRE_MEGA.get(f) : f.ability;
+      return (ab === 'Shadow Tag' && m.ability !== 'Shadow Tag') || (ab === 'Arena Trap' && grounded(m)) || (ab === 'Magnet Pull' && hasType(m, 'Steel'));
+    });
   }
   /** IsAffectedByFocusSash / IsAffectedBySturdy / IsDamageHalvedDueToFullHP: at full HP behind a Sash, Sturdy, Multiscale
    *  (unless the attacker breaks the mold) or Shadow Shield. */
@@ -883,8 +1049,10 @@
       // IncreaseSleepViability
       let skip = badIdeaToStatus(c, 'slp');
       if (!skip && e === 187) {
-        if (c.iCanKO) skip = true;
-        else if (alive(st, me.side).length === 1 && !me.moves.some(x => meta(x).eff === 111)) skip = c.hitsFirst(id) ? (c.foeCanKOMe || (c.foeCan2HKOMe && !me.moves.some(x => HEAL_EFFECTS.has(meta(x).eff)))) : c.foeCan2HKOMe;
+        // just knock it out instead, unless the foe is expected to heal or to switch out
+        const predHeal = c.predicted && (HEAL_EFFECTS.has(meta(c.predicted).eff) || meta(c.predicted).eff === 37);
+        if (c.iCanKO && !predHeal && !c.predSwitch) skip = true;
+        else if (foe.ability !== 'Truant' && alive(st, me.side).length === 1 && !me.moves.some(x => meta(x).eff === 111)) skip = c.hitsFirst(id) ? (c.foeCanKOMe || (c.foeCan2HKOMe && !me.moves.some(x => HEAL_EFFECTS.has(meta(x).eff)))) : c.foeCan2HKOMe;
       }
       if (!skip) {
         const a80 = c.acc(me, foe, id) >= 80;
@@ -1024,6 +1192,21 @@
         if (n === 'Corrosive Gas') add(statusBonus(c, 2), 'Corrosive Gas');
         else if (!koWithout(c, id)) add(3, 'knocks off its item');
       }
+    } else if (e === 79) {
+      // IncreaseSubstituteViability, by fighting style, when ShouldUseSubstitute agrees (never behind one already)
+      if (!me.sub) {
+        const low = ['cleric', 'screens', 'setupScreens', 'phaze', 'hazards', 'dSetup', 'dTRattack', 'dTRsetup', 'dUtility', 'dPhaze', 'dSupport', 'dTotalSupport'];
+        const x = cls === 'setup' ? 8 : cls === 'baton' ? 4 : cls === 'status' || cls === 'stall' ? statusBonus(c, 2) : low.includes(cls) ? statusBonus(c, 1) : 0;
+        if (x && subWorthIt(c, id)) add(x, 'Substitute');
+      }
+    } else if (e === 128) {
+      // EFFECT_PURSUIT: a sweeper gets +3 against a foe it expects to switch out, or to pivot out first (U-turn, Volt
+      // Switch, Flip Turn, Parting Shot; not Baton Pass)
+      if (cls === 'kill' || cls === 'setup' || cls === 'status') {
+        const pivot = c.predicted && meta(c.predicted).eff === 127 && meta(c.predicted).name !== 'Baton Pass';
+        if (c.predSwitch) add(3, 'Pursuit: the foe is expected to switch');
+        else if (pivot && !c.hitsFirst(id)) add(3, 'Pursuit: the foe is expected to pivot out');
+      }
     }
     if (mm.cat !== 'X') {
       if (c.doubles) { const dk = doublesKilling(c); if (dk.id === id && dk.score > 0) add((DMAP[cls] || DMAP.dAllOut)[dk.score], `best attack here (${dk.score} knockout points)`); }
@@ -1047,14 +1230,18 @@
     const predSucker = predicted && meta(predicted).eff === 237;
     const okVsSucker = !predSucker || isDamager(cls) || (pri > 0 && c.meSpe > c.foeSpe);
     const hasProtect = me.moves.some(x => meta(x).eff === 111);
-    const koFirst = koBestAccuracy(c, id, true);
+    // no point going for the knockout when the foe is expected to switch out (IsPredictedToSwitch), either way; and a move
+    // under 70% accuracy (AccuracyCalc, sure hits aside) waits while the AI has a way to make it hit (Hone Claws, Coil,
+    // Lock-On, Mind Reader, Sweet Scent, Defog), unless the foe would knock it out anyway
+    const helpsHit = () => usable(me, st).some(x => ([15, 55, 24, 64, 94].includes(meta(x).eff) && meta(x).name !== 'Laser Focus') || ['Hone Claws', 'Coil', 'Defog'].includes(meta(x).name));
+    const koFirst = !c.predSwitch && koBestAccuracy(c, id, true) && (c.rawAcc(me, foe, id) >= 70 || !helpsHit() || c.foeCanKOMe);
     if (koFirst) {
       if (okVsSucker && (!foe.destinyBond || c.foeCanKOMe)) add(9, 'knocks out first');
       return;
     }
     const foeSelfFaint = willFaintResidual(st, foe);
     const predHeal = predicted && (HEAL_EFFECTS.has(meta(predicted).eff) || meta(predicted).eff === 37);
-    if (!hasProtect && !c.hitsFirst(id) && koBestAccuracy(c, id, false) && (!foeSelfFaint || predHeal || MOXIE.has(me.ability))) {
+    if (!c.predSwitch && !hasProtect && !c.hitsFirst(id) && koBestAccuracy(c, id, false) && (!foeSelfFaint || predHeal || MOXIE.has(me.ability))) {
       const last = alive(st, foe.side).length === 1;
       const slow = { kill: 8, setup: last ? 8 : 6, status: 8, stall: last ? 9 : 8, phaze: last ? 9 : 8,
         baton: last ? 9 : (!c.foeCan2HKOMe ? 3 : 8), cleric: last ? 9 : (!c.foeCan2HKOMe ? 6 : 7),
@@ -1117,20 +1304,67 @@
   }
   // MoveKnocksOutPossiblyGoesFirstWithBestAccuracy
   function koBestAccuracy(c, id, checkFirst) {
-    const { me, foe } = c;
-    const cands = c.attacks(me).filter(x => c.kos(me, foe, x, 1) && (!checkFirst || (c.hitsFirst(x) && meta(x).eff !== 148)));
-    if (!cands.includes(id)) return false;
-    const best = Math.max(...cands.map(x => c.acc(me, foe, x)));
-    return c.acc(me, foe, id) >= best;
+    const { st, me, foe } = c;
+    // MoveKnocksOutPossiblyGoesFirstWithBestAccuracy, in move-slot order: the most accurate moves win (CalcAIAccuracy:
+    // a move that never misses is above 100, but No Guard or Thunder in rain don't count), and among equally accurate
+    // ones (or all 100 and up) a later move with more priority, or a Pursuit that works, replaces the ones before it,
+    // while one with the same or less priority joins them. So with Drain Punch first and Mach Punch last, only Mach Punch
+    // counts. (Checked in the game: Lt. Surge's Pawmot; No Guard, Aura Sphere and Thunder in rain get no say of their
+    // own, unlike the public engine's "sure hit" set.)
+    let good = new Set(), bestAcc = 0, bestPri = 0, bestPursuit = false, goodNoTouch = false, nonMulti = false;
+    for (const x of c.attacks(me)) {
+      if (!c.kos(me, foe, x, 1) || (checkFirst && (!c.hitsFirst(x) || meta(x).eff === 148))) continue;
+      const pursuit = pursuitWorks(st, me, foe, x);
+      const a = c.rawAcc(me, foe, x, true), p = priorityOf(st, me, x);
+      const replace = () => { bestAcc = a; bestPri = p; good = new Set([x]); goodNoTouch = !touches(me, x); nonMulti = meta(x).eff !== 29; bestPursuit = pursuit; };
+      if (!good.size || (a > bestAcc && bestAcc < 100)) replace();
+      else if (a === bestAcc || a >= 100) {
+        if (pursuit || p > bestPri) { if (pursuit || !bestPursuit) replace(); }
+        else { good.add(x); goodNoTouch = goodNoTouch || !touches(me, x); nonMulti = nonMulti || meta(x).eff !== 29; bestPursuit = false; }
+      }
+    }
+    if (!good.has(id)) return false;
+    // when touching the foe is a bad idea, a contact move gives way to a best move that doesn't touch, and a multi-hit one
+    // to one that hits once
+    if (badIdeaToTouch(st, me, foe) && touches(me, id)) {
+      if (goodNoTouch) return false;
+      if (meta(id).eff === 29 && nonMulti) return false;
+    }
+    return true;
   }
-  // StrongestMoveGoesFirst
+  /** StrongestMoveGoesFirst (CalcStrongestMoveGoesFirst): of the moves that go first (not a charging turn, not Future
+   *  Sight), the one that does the most damage, capped at the target's HP; ties go to priority, then Pursuit, then
+   *  accuracy, then contact, recoil and stat drops as in the strongest-move pass, then the move a player would pick, or
+   *  a coin flip (either one counts here). */
   function strongestFirst(c, id) {
-    const { me, foe } = c;
-    const firsts = c.attacks(me).filter(x => c.hitsFirst(x));
-    if (!firsts.includes(id)) return false;
-    let best = null, bd = -1;
-    for (const x of firsts) { const d = Math.min(c.dmg(me, foe, x), foe.hp); if (d > bd) { bd = d; best = x; } }
-    return best === id || Math.min(c.dmg(me, foe, id), foe.hp) >= bd;
+    const { st, me, foe } = c;
+    if (!c.firstBest) {
+      const badTouch = badIdeaToTouch(st, me, foe), recoilHurts = me.ability !== 'Magic Guard';
+      const lockable = /^Choice /.test(itemName(me) || '') || me.ability === 'Gorilla Tactics' || me.ability === 'Sage Power';
+      const human = alive(st, foe.side).length <= 1 || trapped(st, foe);
+      let best = null, bd = 0, either = new Set();
+      const take = x => { best = x; either = new Set([x]); };
+      for (const x of c.attacks(me)) {
+        if (chargesFirst(st, me, x) || !c.hitsFirst(x) || meta(x).eff === 148) continue;
+        const d = Math.min(c.dmg(me, foe, x), foe.hp);
+        if (d > bd) { take(x); bd = d; continue; }
+        if (d !== bd || !best) continue;
+        const tp = priorityOf(st, me, x), bp = priorityOf(st, me, best);
+        if (tp !== bp) { if (tp > bp) take(x); continue; }
+        if (pursuitWorks(st, me, foe, x)) { take(x); continue; }
+        if (pursuitWorks(st, me, foe, best)) continue;
+        const ba = c.aiAcc(me, foe, best), ca = c.aiAcc(me, foe, x);
+        if (ca < ba) continue;
+        if (ca > ba && ba < 100) { take(x); continue; }
+        if (!lockable) {
+          const r = settleTie(me, best, x, badTouch, recoilHurts);
+          if (r === 'new') take(x);
+          else if (!r) { if (human) take(humanPick(st, me, foe, x, best)); else either.add(x); }
+        } else if (meta(x).power > meta(best).power) take(x);
+      }
+      c.firstBest = either;
+    }
+    return c.firstBest.has(id);
   }
 
   function scoreMoves(c, explain) {
@@ -1418,9 +1652,7 @@
     const side = me.side;
     if (!bench(st, side).length) return null;
     if (me.charging || me.rampage || me.recharge) return null;
-    if (!canSwitch(st, me)) return null;
-    if (['Shadow Tag', 'Arena Trap'].includes(foe.ability) && !hasType(me, 'Ghost') && (foe.ability !== 'Arena Trap' || grounded(me))) return null;
-    if (foe.ability === 'Magnet Pull' && hasType(me, 'Steel')) return null;
+    if (trapped(st, me)) return null;   // IsTrapped, the first thing ShouldSwitch checks
     // Radical Red's ShouldSwitch (0x090D824C) gives up on every check below a quarter of the time, right after the
     // trapping checks: if (AIRandom() % 4 == 0) return FALSE. The public engine source doesn't have this; the game's
     // own code, run in an emulator, does (tools/game_ai.py)
@@ -1563,6 +1795,7 @@
   function debugView(c) {
     const ranked = c.ranked || switchScores(c.st, c.side, c);
     return { predicted: c.predicted, predSwitch: c.predSwitch, myStrongest: c.myStrongest, foeStrongest: c.foeStrongest,
+      myDmg: c.me.moves.map(id => c.dmg(c.me, c.foe, id)), foeDmg: c.foe.moves.map(id => c.dmg(c.foe, c.me, id)),
       iCanKO: c.iCanKO, iCan2HKO: c.iCan2HKO, foeKOsMe: c.foeKOsMe, foeCanKOMe: c.foeCanKOMe, foeCan2HKOMe: c.foeCan2HKOMe,
       cls: c.cls, ranked: ranked.map(r => ({ i: r.i, score: r.score, flags: r.flags, hp: r.m.hp,
         hits: usable(c.foe, c.st).filter(id => meta(id).cat !== 'X').map(id => [id, c.dmg(c.foe, r.m, id)]),
@@ -1665,6 +1898,7 @@
         if (f && !f.fainted && f.ability && !NO_TRACE.has(f.ability)) ab = f.ability;
       }
       undo.push({ m, spec: m.spec, types: m.types, ability: m.ability, typesChanged: m.typesChanged, speRaw: m.speRaw, hadSpe: 'speRaw' in m });
+      PRE_MEGA.set(m, m.ability);
       const spe = m.speRaw || E.rawStats(m.spec).spe;   // the Speed it has now (a live battle's reading if there is one)
       m.spec = Object.assign({}, m.spec, { s: to, ab });
       m.types = s.t.slice(); m.typesChanged = false; m.ability = ab;
@@ -1674,6 +1908,7 @@
   }
   function undoTempMega(undo) {
     for (const u of undo.reverse()) {
+      PRE_MEGA.delete(u.m);
       Object.assign(u.m, { spec: u.spec, types: u.types, ability: u.ability, typesChanged: u.typesChanged });
       if (u.hadSpe) u.m.speRaw = u.speRaw; else delete u.m.speRaw;
     }

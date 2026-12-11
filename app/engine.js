@@ -234,7 +234,7 @@
     const hpRel = HP_SENSITIVE_MV.test(m.f) ? true : (HP_SENSITIVE_AB.has(attSpec.ab) || HP_SENSITIVE_AB.has(defSpec.ab)) ? 'roll' : false;
     const ds = o.defSide || null;
     const key = ['R', specKey(attSpec, hpRel), specKey(defSpec, hpRel), moveId, o.weather || '', o.terrain || '',
-      ds ? [ds.isReflect ? 1 : 0, ds.isLightScreen ? 1 : 0, ds.isAuroraVeil ? 1 : 0].join('') : '', o.crit ? 1 : 0, o.hits || 0, o.z ? 'Z' : '', o.bp || '', o.multi ? 'M' : '', o.halveDef || o.halveSpd ? (o.halveDef || 0) + '/' + (o.halveSpd || 0) : ''].join('|');
+      ds ? [ds.isReflect ? 1 : 0, ds.isLightScreen ? 1 : 0, ds.isAuroraVeil ? 1 : 0].join('') : '', o.crit ? 1 : 0, o.hits || 0, o.z ? 'Z' : '', o.bp || '', o.multi ? 'M' : '', o.defIn != null || o.spdIn != null ? o.defIn + '/' + o.spdIn : ''].join('|');
     return memo(key, () => {
       const fixed = fixedRolls(attSpec, defSpec, m);
       if (fixed) return fixed;
@@ -438,7 +438,7 @@
     if (m.f === 'Meteor Beam' || m.f === 'Electro Shot') att.b = Object.assign({}, att.b, { spa: Math.min(6, (att.b.spa || 0) + 1) });
     const fo = { weather: o.weather || null, terrain: o.terrain || null, crit: !!o.crit, bp: o.bp || 0, priority: priorityOfMove(attSpec, m),
       reflect: !!(ds && ds.isReflect), lightScreen: !!(ds && ds.isLightScreen), auroraVeil: !!(ds && ds.isAuroraVeil),
-      halveDef: o.halveDef || 0, halveSpd: o.halveSpd || 0 };
+      defIn: o.defIn, spdIn: o.spdIn };
     const first = rrd.rolls(att, def, m, fo);
     if (!first) return null;
     let hits = 1;
@@ -460,7 +460,18 @@
     if (attSpec.ab === 'Striker' && rrd.has('kick', m.i)) notes.push('Striker: kicking move ×1.3');
     if (attSpec.ab === 'Iron Fist' && first.punch) notes.push('Iron Fist: punching move ×1.3 (Radical Red)');
     return { rolls, eff: first.eff, type: first.moveType, hits, priority: m.r || 0, contact: first.contact, punch: first.punch, sound: first.sound, notes,
-      ...(first.immune ? { immune: first.immune } : {}) };
+      ...(first.immune ? { immune: first.immune } : {}), ...(first.defOut != null ? { defOut: first.defOut, spdOut: first.spdOut } : {}) };
+  }
+
+  /** The target's Defense and Sp. Def after one more pass through the damage step's defence changes, for a move the
+   *  boss AI works out without a damage number of its own (one-hit KO moves): see ai.js, pass. */
+  function defChain(attSpec, defSpec, moveId, o) {
+    if (!RRD) return null;
+    if (!rrd) rrd = RRD(D, (mt, dt) => typeEff(mt, [dt]), hiddenPowerType);
+    const att = rrBattler(attSpec), def = rrBattler(defSpec);
+    def.qp = qpStat(defSpec, o.weather, o.terrain);
+    const [defOut, spdOut] = rrd.chain(att, def, mv(moveId), { weather: o.weather || null, terrain: o.terrain || null, defIn: o.defIn, spdIn: o.spdIn });
+    return { defOut, spdOut };
   }
 
   function rollsOf(result) {
@@ -984,7 +995,7 @@
   }
 
   return { C, gen, D, sp, mv, itemName, hardcoreAbility, natureName, abilityInfo, buildMon, damage, damageDist, faintChance, speedOf, matchup,
-    evoWays, LEVEL_EVO, bossTeam, planBoss, teamWeather, learnable, upcoming, isBanned, suggestMoves, maxHP, rawStats, rawRolls, typeEff, hiddenPowerType, setMode, getMode, critChanceOf, accuracyOf, priorityOfMove, rampPowers, qpStat, canonAbility,
+    evoWays, LEVEL_EVO, bossTeam, planBoss, teamWeather, learnable, upcoming, isBanned, suggestMoves, maxHP, rawStats, rawRolls, defChain, typeEff, hiddenPowerType, setMode, getMode, critChanceOf, accuracyOf, priorityOfMove, rampPowers, qpStat, canonAbility,
     isMetronome, metronomePool, metronomeStandIn,
     STATUS_CODE, WEATHER_SETTERS, HIGH_CRIT, ALWAYS_CRIT, STAT_MULT, clearCache: () => cache.clear() };
 });
