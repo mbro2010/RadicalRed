@@ -51,7 +51,8 @@
     return 'dUtility';
   }
 
-  const BOOST_EFFECTS = new Set([10, 11, 12, 13, 14, 15, 16, 50, 51, 52, 53, 54, 55, 56, 198, 199, 200, 206, 208, 211, 212]);
+  // the stat-raising effects (Fickle Beam is effect 198 in this game, an attack)
+  const BOOST_EFFECTS = new Set([10, 11, 12, 13, 14, 15, 16, 50, 51, 52, 53, 54, 55, 56, 206, 208, 211, 212]);
   const HEAL_EFFECTS = new Set([32, 132, 162]);
   const STATUS_EFFECT = { 1: 'slp', 33: 'tox', 66: 'psn', 67: 'par', 167: 'brn' };
   const MOXIE = new Set(['Moxie', 'Beast Boost', 'Chilling Neigh', 'Grim Neigh', 'As One']);
@@ -109,7 +110,9 @@
     }
     void healing;
     if (cls) return cls;
-    if (screens >= 2 || veil) return attack >= 2 ? 'setupScreens' : 'screens';
+    // Radical Red: one screen move (or Aurora Veil while it isn't up) makes a screen setter, whatever else it knows; the
+    // public engine wants two and calls one with two attacks a set-up sweeper (checked against the game's own AI)
+    if (screens >= 1 || veil) return 'screens';
     if (hazards >= 1) return phazing ? 'phaze' : 'hazards';
     if (attack >= 3) return boosting ? 'setup' : (status > 0 || phazing) ? 'status' : 'kill';
     if (seed && protect) return 'stall';
@@ -120,6 +123,15 @@
   const isDamager = c => c === 'kill' || c === 'setup' || c === 'status' || c === 'setupScreens' || c === 'dAllOut' || c === 'dSetup' || c === 'dTRattack';
   const isScreener = c => c === 'screens' || c === 'setupScreens';
 
+  // AttacksThisTurn == 1: the move spends this turn charging (Skull Bash, Meteor Beam, Razor Wind, Sky Attack, Solar Beam,
+  // Fly, Dig and the like, Sky Drop, Bide, Geomancy), unless the charge is made already, Power Herb, or Solar Beam in sun
+  const CHARGE_FIRST = new Set([145, 39, 75, 151, 155, 242, 26]);
+  function chargesFirst(st, m, id) {
+    const mm = meta(id);
+    if (!CHARGE_FIRST.has(mm.eff) && mm.name !== 'Geomancy') return false;
+    if (m.charging || itemName(m) === 'Power Herb') return false;
+    return !(mm.eff === 151 && /Sun/.test(st.weather || ''));
+  }
   /** End-of-turn damage a Pokemon takes (poison, burn, Leech Seed, sandstorm), net of Leftovers. */
   function residual(st, m) {
     if (!m || m.ability === 'Magic Guard') return 0;
@@ -170,20 +182,20 @@
       cache.set(k, v);
       return v;
     }
-    // MoveKnocksOutXHits: Sturdy and Focus Sash hold at full HP, Disguise takes the first hit, a Substitute takes it instead
+    // MoveKnocksOutXHits: a Substitute or Disguise takes one of the hits, so does a turn spent charging (no Power Herb,
+    // no sun for Solar Beam, not charged yet) or recharging (Hyper Beam); Explosion only goes off once; Future Sight and
+    // Doom Desire never count; Sturdy and Focus Sash hold at full HP
     function kos(from, to, id, n) {
-      const d = dmg(from, to, id);
-      if (!d) return false;
       const mm = meta(id);
       const mold = MOLD.has(from.ability);
-      let hp = to.hp;
-      if (n === 1) {
-        if (to.hp === to.maxHp && !mm.multihit && ((to.ability === 'Sturdy' && !mold) || itemName(to) === 'Focus Sash')) return false;
-        if (to.disguise && !mold) return false;
-        if (to.sub && !mm.sound && from.ability !== 'Infiltrator') return false;
-      }
-      if (to.disguise && !mold) hp += 0;
-      return d * n >= hp;
+      if (n > 0 && ((to.sub && !mm.sound && from.ability !== 'Infiltrator') || (to.disguise && !mold))) n--;
+      if (n > 0 && chargesFirst(st, from, id)) n--;
+      if (mm.eff === 7) { if (n > 0) n = 1; } else if (mm.eff === 80 && n > 0) n--;
+      if (n <= 0 || mm.eff === 148) return false;
+      const d = dmg(from, to, id);
+      if (!d) return false;
+      if (n === 1 && to.hp === to.maxHp && !mm.multihit && ((to.ability === 'Sturdy' && !mold) || itemName(to) === 'Focus Sash')) return false;
+      return d * n >= to.hp;
     }
     const moves = m => (m === me || m === foe ? usable(m, st) : m.moves);
     const attacks = m => moves(m).filter(id => meta(id).cat !== 'X');
@@ -316,8 +328,194 @@
       default: return 0;
     }
   }
-  // ShouldTryToSetUpStat (singles)
+  // ---------------- setting up: Radical Red's own rules for single battles (decoded from the game's AI code) ----------------
+  /** HasUsedMoveWithEffect (HigherThanChance): a move this Pokemon has used since it came in. */
+  const usedEffect = (m, effs, minChance) => (m.usedMoves || []).some(id => { const x = meta(id); return effs.includes(x.eff) && (!minChance || (x.ec || 0) >= minChance); });
+  const isPhaze = id => !!id && [25, 28].includes(meta(id).eff);   // Haze, Roar and the like
+  /** BadIdeaToRaiseStatAgainst: the foe is expected to phaze or Haze, or to put the AI to sleep (a sure or 80%+ sleep
+   *  move or Yawn) after it sets up, it has phazed before, or it has Unaware and isn't about to faint. */
+  function badIdeaStat(c) {
+    const { st, me, foe } = c, p = c.predicted && meta(c.predicted);
+    if (p && (p.eff === 25 || p.eff === 28)) return true;
+    if (p && (p.eff === 1 || p.eff === 187) && c.acc(foe, me, c.predicted) >= 80 && c.foeSpe < c.meSpe) return true;
+    if (usedEffect(foe, [25, 28])) return true;
+    return foe.ability === 'Unaware' && !willFaintSecondary(st, foe);
+  }
+  // moves that lower a stat: [by 2, by 1, as a side effect of an attack]
+  const LOWERS = { atk: [58, 18, 68], def: [59, 19, 69], spa: [61, 21, 71], spd: [62, 22, 72], spe: [60, 20, 70], acc: [63, 23, 73], eva: [64, 24, 74] };
+  /** BadIdeaToRaise<stat>Against: as above, or the foe has used a move that lowers that stat (by 2; when raising it by
+   *  1, also by 1 or as a 75%+ side effect); for Speed, also Trick Room up beyond this turn. */
+  function badIdeaToRaise(c, stat, n) {
+    if (stat === 'spe' && c.st.trickRoom > 1) return true;
+    if (badIdeaStat(c)) return true;
+    const [two, one, hit] = LOWERS[stat];
+    if (usedEffect(c.foe, [two])) return true;
+    return n <= 1 && (usedEffect(c.foe, [one]) || usedEffect(c.foe, [hit], 75));
+  }
+  /** PhysicalMoveInMoveset: a usable physical attack other than Counter and Fake Out. */
+  const physical = (st, m) => usable(m, st).some(id => { const x = meta(id); return x.cat === 'P' && x.power > 0 && x.eff !== 89 && x.name !== 'Fake Out'; });
+  /** BankLikelyToUseMoveSplit: 'P' for an attacker (kill, set-up or status style) with a physical move and more raw Attack
+   *  than Sp. Atk; 'S' for one with no physical move but a special one and more Sp. Atk; else neither. */
+  function likelySplit(st, m) {
+    const cls = fightingStyle(st, m), sweeper = cls === 'kill' || cls === 'setup' || cls === 'status';
+    const s = E.rawStats(m.spec);
+    if (physical(st, m)) return sweeper && s.atk > s.spa ? 'P' : null;
+    if (special(st, m)) return sweeper && s.spa > s.atk ? 'S' : null;
+    return null;
+  }
+  const goodAtk = (c, n) => !badIdeaToRaise(c, 'atk', n) && realPhysical(c.st, c.me);
+  const goodSpAtk = (c, n) => !badIdeaToRaise(c, 'spa', n) && special(c.st, c.me);
+  const goodSpDef = (c, n) => !badIdeaToRaise(c, 'spd', n) && likelySplit(c.st, c.foe) === 'S';
+  const goodAcc = (c, n) => !badIdeaToRaise(c, 'acc', n) && usable(c.me, c.st).some(x => meta(x).cat !== 'X' && c.acc(c.me, c.foe, x) < 90);
+  /** GoodIdeaToRaiseDefenseAgainst: 1 when the foe will most likely attack physically, 2 when not but the AI has Body
+   *  Press, else 0. */
+  const defPlan = (c, n) => badIdeaToRaise(c, 'def', n) ? 0 : likelySplit(c.st, c.foe) === 'P' ? 1 : c.me.moves.some(x => meta(x).name === 'Body Press') ? 2 : 0;
+  /** GoodIdeaToRaiseSpeedAgainst (smart AI): not a bad idea, and someone on the foe's team (fainted or not) is at least as
+   *  fast as the AI now. */
+  function speedPlan(c, n) {
+    const { st, foe } = c;
+    if (!foe || foe.fainted || badIdeaToRaise(c, 'spe', n)) return false;
+    return st[foe.side].team.some(m => (m === foe ? c.foeSpe : speed(st, m)) >= c.meSpe);
+  }
+  /** The foe has a move that goes first: base priority +1, Extreme Speed, a draining attack with Triage, a Flying move with
+   *  Gale Wings or a Fire move with Blazing Soul at full HP. */
+  function hasPriority(st, f) {
+    return usable(f, st).some(id => {
+      const x = meta(id);
+      if (x.pri === 1 || x.name === 'Extreme Speed') return true;
+      if (f.ability === 'Triage' && x.eff === 3 && x.cat !== 'X') return true;
+      return f.hp >= f.maxHp && ((f.ability === 'Gale Wings' && x.type === 'Flying') || (f.ability === 'Blazing Soul' && x.type === 'Fire'));
+    });
+  }
+  /** WillBeFasterAfterMoveSpeedBuff: at least as fast as the foe after the boost (+2 for Agility and the like, Shell Smash
+   *  and Geomancy, else +1; doubled by Simple; at most +6). */
+  function fasterAfter(c, id) {
+    const { st, me } = c, mm = meta(id);
+    let up = mm.eff === 52 || mm.name === 'Shell Smash' || mm.name === 'Geomancy' ? 2 : 1;
+    if (me.ability === 'Simple') up *= 2;
+    const spe = Math.min(6, (me.boosts.spe || 0) + up);
+    return speed(st, Object.assign({}, me, { boosts: Object.assign({}, me.boosts, { spe }) })) >= c.foeSpe;
+  }
+  // ShouldTryToSetUpStat, Radical Red's version (single battles). Not into Unaware (unless Stored Power, Power Trip or
+  // Body Press makes the boost count), not when about to faint, not badly poisoned at 75% HP or less. A coin flip
+  // (Random() & 1) calls it off against a foe that can Haze, Topsy-Turvy or Psych Up, one that can phaze while the AI
+  // has others left, and one with a priority move that can 2HKO. Then, moving first: never into a knockout (counting the
+  // end-of-turn damage), always against a foe that is out of reach, else up to +3. Moving second: always when the foe
+  // will hide (Fly, Dig...), Speed when it makes the AI faster and the foe's move won't knock it out, never when the foe
+  // can 2HKO it, else up to +4. The stage limit the move cases pass doesn't count here.
   function shouldSetUp(c, id, stat, limit) {
+    if (c.doubles) return shouldSetUpDoubles(c, id, stat, limit);
+    const { st, me, foe } = c;
+    if (foe.ability === 'Unaware' && !me.moves.some(x => ['Stored Power', 'Power Trip'].includes(meta(x).name)) && !(stat === 'def' && me.moves.some(x => meta(x).name === 'Body Press'))) return false;
+    if (willFaintSecondary(st, me)) return false;
+    if (stat === 'all') return true;
+    if (me.status === 'tox' && !['Poison Heal', 'Magic Guard', 'Toxic Boost'].includes(me.ability) && me.hp * 100 / me.maxHp <= 75) return false;
+    let flip = null;   // Random() & 1 == 0, drawn once (with the expected dice it never calls set-up off)
+    const tails = () => (flip == null ? (flip = !c.rng.expected && c.rng() < 0.5) : flip);
+    const fm = foe.moves.map(meta);
+    if (fm.some(x => x.eff === 25 || x.eff === 143 || x.name === 'Topsy-Turvy') && tails()) return false;
+    if (fm.some(x => x.name === 'Roar' || x.name === 'Whirlwind' || (x.name === 'Dragon Tail' && !hasType(me, 'Fairy')) || (x.name === 'Circle Throw' && !hasType(me, 'Ghost')))
+        && alive(st, me.side).length > 1 && tails()) return false;
+    if (hasPriority(st, foe) && c.foeCan2HKOMe && tails()) return false;
+    const stage = me.boosts[stat] || 0;
+    if (c.hitsFirst(id)) {
+      if (c.foeCanKOMe || (c.foeStrongest && c.dmg(foe, me, c.foeStrongest) + residual(st, me) >= me.hp)) return false;
+      if (foe.invuln) return true;
+      return stage <= 2;
+    }
+    if (c.predicted && meta(c.predicted).eff === 155) return true;
+    if (stat === 'spe' && stage <= 2 && !(c.predicted && c.kos(foe, me, c.predicted, 1)) && fasterAfter(c, id)) return true;
+    if (c.foeCan2HKOMe) return false;
+    return stage <= 3;
+  }
+  // IncreaseStatViability, Radical Red's version: attackers and set-up sweepers get 3 + the move's bonus (an attacker
+  // still gets 1 for an attack that raises Attack or Sp. Atk); a Baton Passer goes by the stage alone (+5 for Attack, Sp.
+  // Atk, Speed, accuracy up to +3; +4 for the defences up to +3; +6 for evasion up to +5); the others score it as a minor
+  // status move, a phazer only without Haze of its own
+  function statBonus(c, id, stat, limit, boost) {
+    if (c.doubles) return statBonusDoubles(c, id, stat, limit, boost);
+    const ok = () => shouldSetUp(c, id, stat, limit);
+    const s = c.me.boosts[stat] || 0;
+    switch (c.cls) {
+      case 'kill': return ok() ? 3 + boost : (meta(id).cat !== 'X' && (stat === 'atk' || stat === 'spa') ? 1 : 0);
+      case 'setup': return ok() ? 3 + boost : 0;
+      case 'baton':
+        if (stat === 'eva') return s <= 5 ? 6 : 0;
+        if (stat === 'def' || stat === 'spd') return s <= 3 ? 4 : 0;
+        return ['atk', 'spa', 'spe', 'acc'].includes(stat) && s <= 3 ? 5 : 0;
+      case 'phaze': return !c.me.moves.some(x => meta(x).eff === 25) && ok() ? statusBonus(c, 1) : 0;
+      default: return ok() ? statusBonus(c, 1) : 0;
+    }
+  }
+  /** AIScript_Positives for the moves that raise the user's stats, Radical Red's cases: what the move is for and what
+   *  that's worth. null for a move that isn't one of them. */
+  function setupBonus(c, id) {
+    const { st, me, foe } = c, mm = meta(id), n = mm.name, e = mm.eff;
+    const isv = (stat, boost) => statBonus(c, id, stat, 2, boost);
+    const contrary = me.ability === 'Contrary';
+    // the move's chance to raise the stat (Serene Grace doubles it); the game wants 75% or better
+    const likely = () => Math.min(100, (mm.ec || 0) * (me.ability === 'Serene Grace' ? 2 : 1)) >= 75;
+    const cosmic = () => { const x = defPlan(c, 1); return x ? (x === 1 ? isv('atk', 2) : isv('def', 1)) : goodSpDef(c, 1) ? isv('spd', 1) : 0; };
+    switch (e) {
+      case 10:   // Howl, Meditate, Sharpen, Acupressure; Hone Claws: Attack, else accuracy
+        if (contrary) return 0;
+        if (n === 'Hone Claws') return realPhysical(st, me) && goodAtk(c, 1) ? isv('atk', 2) : goodAcc(c, 1) ? isv('acc', 2) : 0;
+        return goodAtk(c, 1) ? isv('atk', 2) : 0;
+      case 50: return !contrary && goodAtk(c, 2) ? isv('atk', 2) : 0;   // Swords Dance
+      case 11: case 51: {   // Defense +1, +2 (Iron Defense, Acid Armor, Barrier, Cotton Guard): against a physical foe the game checks Attack
+        if (contrary) return 0;
+        const x = defPlan(c, e === 11 ? 1 : 2);
+        return x === 1 ? isv('atk', 2) : x === 2 ? isv('def', 1) : 0;
+      }
+      case 96: if (!likely()) return 0;   // Flame Charge and the like: as Speed +1 when the boost is likely
+      // falls through
+      case 12: case 52: return !contrary && speedPlan(c, e === 52 ? 2 : 1) ? isv('spe', 3) : 0;   // Speed +1; Agility, Rock Polish, Autotomize
+      case 13:   // Growth, Work Up: Attack, else Sp. Atk; Rototiller, Gear Up: Sp. Atk
+        if (contrary) return 0;
+        if (n === 'Growth' || n === 'Work Up') return realPhysical(st, me) && goodAtk(c, 1) ? isv('atk', 2) : special(st, me) && goodSpAtk(c, 1) ? isv('spa', 2) : 0;
+        return goodSpAtk(c, 1) ? isv('spa', 2) : 0;
+      case 53: return !contrary && goodSpAtk(c, 2) ? isv('spa', 2) : 0;   // Nasty Plot, Tail Glow
+      case 14: case 54: return !contrary && goodSpDef(c, e === 14 ? 1 : 2) ? isv('spd', 1) : 0;   // Sp. Def +1; Amnesia
+      case 16: case 56: return 0;   // Double Team, Minimize
+      case 208:   // Bulk Up, Coil: Attack, else Defense
+        if (contrary) return 0;
+        return realPhysical(st, me) && goodAtk(c, 1) ? isv('atk', 2) : defPlan(c, 1) ? isv('def', 1) : 0;
+      case 211:   // Calm Mind, Take Heart, Geomancy: Sp. Atk, else Sp. Def; Quiver Dance tries Speed first
+        if (contrary) return 0;
+        if (n === 'Quiver Dance') { if (foe.ability === 'Dancer') return 0; if (speedPlan(c, 2)) return isv('spe', 3); }
+        return goodSpAtk(c, 1) ? isv('spa', 2) : goodSpDef(c, 1) ? isv('spd', 1) : 0;
+      case 212:   // Shell Smash: Speed, Attack, Sp. Atk (with Contrary it raises the defences: as Cosmic Power); Dragon Dance, Shift Gear, Tidy Up, Victory Dance: Speed, else Attack
+        if (n === 'Shell Smash') return contrary ? cosmic() : speedPlan(c, 2) ? isv('spe', 3) : goodAtk(c, 2) ? isv('atk', 2) : goodSpAtk(c, 2) ? isv('spa', 2) : 0;
+        if (contrary) return 0;
+        return speedPlan(c, 1) ? isv('spe', 3) : goodAtk(c, 1) ? isv('atk', 2) : 0;
+      case 206: return contrary ? 0 : cosmic();   // Cosmic Power, Defend Order: the defences
+      case 207: {   // No Retreat, Clangorous Soul: Attack, else Sp. Atk, else Speed
+        if (isPhaze(c.predicted)) return 0;
+        let b = realPhysical(st, me) ? isv('atk', 2) : 0;
+        if (!b && special(st, me)) b = isv('spa', 2);
+        return b || isv('spe', 3);
+      }
+      case 109:   // Curse: a Ghost's, as a status move (more on a trapped foe); else Attack, then Defense, up to +2
+        if (hasType(me, 'Ghost')) return statusBonus(c, trapped(st, foe) ? 3 : 1);
+        if (contrary || foe.ability === 'Magic Guard' || isPhaze(c.predicted)) return 0;
+        if (me.moves.some(x => meta(x).name === 'Gyro Ball')) return isv('atk', 4);
+        if ((me.boosts.spe || 0) <= -4) return 0;
+        if ((me.boosts.atk || 0) <= 1) return isv('atk', 2);
+        return (me.boosts.def || 0) <= 1 ? isv('def', 1) : 0;
+      case 139:   // Power-Up Punch, Metal Claw, Meteor Mash (when the boost is likely; twice with Parental Bond); Fell Stinger when it knocks out
+        if (contrary) return 0;
+        if (n === 'Fell Stinger') return (me.boosts.atk || 0) <= 5 && c.kos(me, foe, id, 1) ? (c.hitsFirst(id) ? 9 : 3) : 0;
+        if (me.ability === 'Parental Bond' && goodAtk(c, 2)) return isv('atk', 2);
+        return likely() && goodAtk(c, 1) ? isv('atk', 2) : 0;
+      case 142:   // Belly Drum, Fillet Away: Attack (more as a Z-Move)
+        if (contrary || !realPhysical(st, me) || badIdeaStat(c)) return 0;
+        return isv('atk', c.zSet && c.zSet.has(id) ? 5 : 2);
+      case 110: return 0;   // Charge Beam, Fiery Dance, Mystical Power, Torch Song: no case of their own
+      default: return null;
+    }
+  }
+  // ShouldTryToSetUpStat as the public engine has it, kept for double battles
+  function shouldSetUpDoubles(c, id, stat, limit) {
     const { st, me, foe } = c;
     if (foe.ability === 'Unaware' && !me.moves.some(x => ['Stored Power', 'Power Trip'].includes(meta(x).name)) && !(stat === 'def' && me.moves.some(x => meta(x).name === 'Body Press'))) return false;
     if (willFaintResidual(st, me)) return false;
@@ -341,13 +539,13 @@
         && !me.moves.some(x => meta(x).multihit && meta(x).cat === (stat === 'atk' ? 'P' : 'S')) && !foe.status) return false;
     return true;
   }
-  // IncreaseStatViability
-  function statBonus(c, id, stat, limit, boost) {
-    const ok = () => shouldSetUp(c, id, stat, limit);
+  // IncreaseStatViability for double battles
+  function statBonusDoubles(c, id, stat, limit, boost) {
+    const ok = () => shouldSetUpDoubles(c, id, stat, limit);
     switch (c.cls) {
       case 'kill': return ok() ? 3 + boost : (meta(id).cat !== 'X' && (stat === 'atk' || stat === 'spa') ? 1 : 0);
       case 'setup': return ok() ? 3 + boost : 0;
-      case 'baton': return shouldSetUp(c, id, stat, 4) ? (['atk', 'spa', 'spe'].includes(stat) ? 5 : 4) : 0;
+      case 'baton': return shouldSetUpDoubles(c, id, stat, 4) ? (['atk', 'spa', 'spe'].includes(stat) ? 5 : 4) : 0;
       default: return ok() ? statusBonus(c, 1) : 0;
     }
   }
@@ -358,7 +556,7 @@
     if ((me.boosts[stat] || 0) >= 6) return false;
     return me.moves.some(x => { const m = meta(x); return m.cat === cat && (m.power || 0) > 1; });
   }
-  /** Which stat a boosting move is mainly for, the stage limit and the bonus (AIScript_Positives' stat cases). */
+  /** Which stat a boosting move is mainly for, the stage limit and the bonus (double battles). */
   function boostPlan(c, id) {
     const { me } = c;
     const mm = meta(id), e = mm.eff;
@@ -531,6 +729,13 @@
       const b = H.SETUP[n] || H.EFFECT_BOOST[e] || {};
       const ups = Object.entries(b).filter(([, v]) => v > 0).map(([k]) => k);
       if (me.ability === 'Contrary') return -10;
+      // Radical Red's own cases for the one-stat raisers: Attack needs a physical attack, Sp. Atk a special one (Growth and
+      // Work Up either), Speed is no use under Trick Room; each stops at +6 of that stat
+      if (e === 10 || e === 50) return me.boosts.atk >= 6 || !realPhysical(st, me) ? -10 : 0;
+      if (e === 11 || e === 51) return me.boosts.def >= 6 ? -10 : 0;
+      if (e === 12 || e === 52) return me.boosts.spe >= 6 || st.trickRoom ? -10 : 0;
+      if (n === 'Growth' || n === 'Work Up') return (me.boosts.atk >= 6 && me.boosts.spa >= 6) || (!realPhysical(st, me) && !special(st, me)) ? -10 : 0;
+      if (e === 13 || e === 53) return me.boosts.spa >= 6 || !special(st, me) ? -10 : 0;
       if (ups.length && ups.every(k => (me.boosts[k] || 0) >= 6)) return -10;
       if (n === 'Stockpile' && (me.stockpile || 0) >= 3) return -10;
       return 0;
@@ -617,6 +822,7 @@
     const add = (x, why) => { v += x; if (out && x) out.push(`${x > 0 ? '+' : ''}${x} ${why}`); };
     const ec = mm.ec || 0;
     const blockedBySub = foe.sub && !mm.sound && me.ability !== 'Infiltrator';
+    let sb;   // the set-up cases' bonus
     let st0 = STATUS_EFFECT[e];
     if (!st0 && ec >= 75 && !blockedBySub) st0 = { 6: 'par', 4: 'brn', 2: 'psn', 209: 'tox', 5: 'frz' }[e];
     if (e === 1 || e === 187) {
@@ -655,6 +861,8 @@
         if (foePhys) add(statBonus(c, id, 'atk', 4, 2), 'Stockpile');
         else if (foe.moves.some(x => meta(x).cat === 'S')) add(statBonus(c, id, 'spd', 4, 1), 'Stockpile');
       }
+    } else if (!c.doubles && (sb = setupBonus(c, id)) !== null) {
+      if (sb) add(sb, mm.cat === 'X' ? 'set up' : e === 139 ? 'attack that raises Attack' : e === 96 ? 'attack that raises Speed' : 'attack that raises a stat');
     } else if (mm.cat !== 'X' && (e === 139 || e === 110 || e === 96) && (mm.ec || 100) >= 75) {
       // Attacks that raise the user's stats on hit (Power-Up Punch, Torch Song, Flame Charge): with a 75%+ chance they score
       // like setup moves, AI_ATTACK_PLUS / AI_SPEED_PLUS: INCREASE_STAT_VIABILITY(stat, +2 stages, 2 or 3)

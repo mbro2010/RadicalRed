@@ -227,7 +227,15 @@ test('sim: the planner sees a Rollout lock coming (Geodude against Flittle\'s Ca
     const opts = SIM.plannerPolicy().evaluate(st, 'p');
     const roll = opts.find(x => x.label === 'Use Rollout');
     assert(roll && roll.lock && roll.lock.turns >= 2, 'Rollout is played out locked in');
-    assert(opts[0].label !== 'Use Rollout', 'and not picked against a Calm Mind user: ' + opts.slice(0, 3).map(x => x.label).join(', '));
+    // Flittle uses Calm Mind until +3 when it moves first (the game's AI scores it 105 at +0, +1 and +2 here, then Psybeam
+    // 109), so the locked Rollout gets its hits in before Flittle attacks
+    const cm = [0, 1, 2, 3].map(k => {
+      const t = SIM.cloneState(st); t.policies = st.policies;
+      t.a.team[2].boosts.spa = k; t.a.team[2].boosts.spd = k;
+      return t.policies.a.choose(t, 'a', SIM.expectedDice(), true, true).scores.find(x => E.mv(x.id).f === 'Calm Mind').score;
+    }).join(' ');
+    assert(cm === '105 105 105 100', 'Calm Mind at +0..+3: ' + cm);
+    assert(roll.risk < 0.5, 'Rollout wins the race: risk ' + roll.risk + '; ' + opts.slice(0, 3).map(x => x.label).join(', '));
   } finally { E.setMode('hardcore'); }
 });
 test('sim: frostbite (Radical Red\'s freeze) never stops a move, chips 1/16 a turn, halves special hits, and Scald cures it', () => {
