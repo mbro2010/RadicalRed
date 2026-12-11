@@ -13,7 +13,7 @@ loaded; its header says how to wire it) and `tools/walking/worker-hooks.diff`.
 **Branch.** `nuzlocke-coach` on GitHub `mbro2010/radicalred` (GitHub may say the repository moved to
 `mbro2010/RadicalRed`; pushes work). No pull requests unless asked. A cloud session may be given its own
 `claude/...` branch to push to: start it from `origin/nuzlocke-coach`, push there, and ask the player before moving
-`nuzlocke-coach` to it (item 4 was pushed to `claude/confident-fermi-hyrhkj` this way).
+`nuzlocke-coach` to it (item 4 went through `claude/confident-fermi-hyrhkj` this way and is on `nuzlocke-coach`).
 
 **Setup in a fresh session.** From the repo root: `. tools/env.sh /path/to/the/rom` (installs @smogon/calc 0.12.0 into
 `node_modules` once, puts it and the container's Playwright on `NODE_PATH`, sets `RR_ROM`). The ROM, saves and
