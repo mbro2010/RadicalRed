@@ -1,0 +1,261 @@
+/* The new layout (next.html). The look is the old page's (base.css: Pixelify Sans, blue-edged boxes, the red bar);
+   this file is only the new arrangement: the start, the game with one panel that follows it, the touch pad, the ☰ menu
+   and the screens it opens over the paused game.
+   Shapes: upright, the game on top, the panel, the pad at the bottom. Sideways (a touch screen), the game at full height
+   on the left, the panel and A/B/R/Start on the right, the d-pad, L and Select over the game's left side and invisible
+   until a thumb is on them. A big screen with a mouse: the game and the panel side by side, no pad. */
+:root { --pad-key: #3b4352; --pad-edge: #232833; --pad-ink: #eef1f6; --pad-on: #c8423a; --pad-ab: #b33a4f; --pad-ab-edge: #6e2030; }
+
+/* ---------------- before a game: the title bar and the start ---------------- */
+body.nx { padding-bottom: 32px; }
+.nx-wrap { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.nx-top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); padding-block: 10px 2px; min-width: 0; }
+.nx-top .titlebar { flex-wrap: nowrap; min-width: 0; }
+.nx-top h1 { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nx-top .menu-btn { flex: none; }
+.nx-sub-title { color: inherit; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+@media (max-width: 540px) { .nx-sub-title { display: none; } }
+.play:not(.ingame) .play-coach, .play:not(.ingame) .pad-half { display: none; }
+.play-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; min-height: 0; }
+.play-msg { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 10px; font-size: 14px; }
+.play-msg.err { background: var(--lose-soft); color: var(--lose); }
+.play-msg.note { background: var(--ok-soft); color: var(--ink); }
+.nx-start { display: grid; gap: 12px; }
+.nx-go { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 104px; padding: 14px 18px; text-align: left; color: var(--ink);
+  background: var(--surface); border: 3px solid var(--box-edge); box-shadow: inset 0 0 0 2px var(--box-inner), 0 4px 0 var(--btn-shadow); border-radius: 14px; }
+.nx-go:active { transform: translateY(2px); box-shadow: inset 0 0 0 2px var(--box-inner), 0 2px 0 var(--btn-shadow); }
+.nx-go-text { display: grid; gap: 4px; min-width: 0; }
+.nx-go-big { font-family: var(--font-display); font-weight: 700; font-size: 30px; line-height: 1.05; }
+.nx-go-sub { font-size: 14px; color: var(--muted); }
+.nx-go-arrow { width: 0; height: 0; border-block: 13px solid transparent; border-left: 18px solid var(--accent); margin-right: 2px; }
+.nx-go-wait { cursor: default; grid-template-columns: minmax(0, 1fr); }
+.nx-party { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 2px; }
+.nx-pm { display: inline-flex; align-items: center; font-family: var(--font-display); font-weight: 700; font-size: 12px; color: var(--muted); }
+.nx-pm .ico { margin-right: -3px; }
+.nx-badges { font-size: 12.5px; color: var(--muted); margin-left: 4px; }
+.nx-others-btn { justify-self: center; font-size: 14px; padding: 8px 12px; min-height: 40px; }
+.nx-others { gap: 10px; }
+.nx-others h3 { margin: 4px 0 0; font-size: 14px; }
+.nx-pick h2 { margin: 0; font-family: var(--font-display); font-size: 22px; }
+.nx-pick p { margin: 0; }
+.nx-wide { width: 100%; min-height: 46px; font-size: 16px; }
+.nx-runline { margin: 0; text-align: center; color: var(--muted); }
+.play-opts { display: grid; gap: 8px; }
+.btn.big { display: grid; justify-items: start; gap: 2px; text-align: left; padding: 11px 14px; font-size: 16px; }
+.btn.big small { font-size: 12.5px; font-weight: 500; opacity: .85; }
+.linkbtn { border: 0; background: none; color: var(--accent); text-decoration: underline; padding: 0; font: inherit; }
+.play-saves { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.play-saves li { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.row.spread { justify-content: space-between; }
+.play-choice { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 2px solid var(--line); }
+
+/* ---------------- the game screen ---------------- */
+.play-screen { position: relative; background: #000; border: 3px solid var(--box-edge); border-radius: 10px; overflow: hidden; aspect-ratio: 3 / 2; width: 100%; justify-self: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.play-screen canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+.play-paused { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .45); }
+.play-toast { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); max-width: 92%; background: rgba(20, 24, 32, .86); color: #f4f6fa; font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.play-over { display: none !important; }
+.play-bar { display: none !important; }   /* its Stop, sound, full screen and Saves live in ☰ here; its speed line moves into the panel */
+.play-speed { font-size: 11.5px; font-weight: 600; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.play-speed:empty { display: none; }
+.play-speed.slow { color: var(--risky); }
+/* saves and settings: play.js's own panel, over the whole page (the game waits) */
+.play-panel { position: fixed; inset: 0; z-index: 36; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.play-panel .card { display: grid; gap: 10px; max-width: 640px; margin: 0 auto; }
+
+/* ---------------- with a game up: the page is exactly the screen ---------------- */
+body.ingame { margin: 0; padding: 0; overflow: hidden; }
+body.ingame .nx-wrap { max-width: none; gap: 0; }
+body.ingame .nx-top, body.ingame #nx-loading { display: none; }
+body.ingame .toast { pointer-events: none; bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 8px); transform: translate(-50%, -160%); }
+body.ingame .toast.on { transform: translate(-50%, 0); }
+.play.ingame { --vh: 100vh; --pt: max(6px, env(safe-area-inset-top, 0px)); --pb: max(6px, env(safe-area-inset-bottom, 0px)); --pl: max(6px, env(safe-area-inset-left, 0px)); --pr: max(6px, env(safe-area-inset-right, 0px));
+  --padh: 0px; height: var(--vh); display: grid; grid-template-rows: minmax(0, 1fr); padding: var(--pt) var(--pr) var(--pb) var(--pl); }
+@supports (height: 100dvh) { .play.ingame { --vh: 100dvh; } }
+.play.ingame .play-game { min-height: 0; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "screen screen" "coach coach" "left right"; gap: 8px 6px; }
+.play.ingame .play-stage { grid-area: screen; align-content: center; }
+.play.ingame .play-msg { position: absolute; z-index: 3; left: 6px; right: 6px; top: 6px; }
+/* upright: the game as wide as the screen, unless the panel (at least 190 px with its bar) and the pad need the height */
+.play.ingame .play-screen { width: min(100%, calc((var(--vh) - var(--pt) - var(--pb) - var(--padh) - 190px) * 1.5)); min-width: 240px; }
+.play.ingame .play-coach { grid-area: coach; min-height: 0; min-width: 0; display: grid; }
+/* folded away: the game stays on top with the Coach's one line under it; the pad keeps to the bottom */
+.play.ingame.nx-folded .play-game { grid-template-rows: auto auto minmax(0, 1fr); }
+
+/* ---------------- the touch pad: a touch screen, a game up, unless it's turned off or a controller is in ---------------- */
+.pad-half { display: none; gap: 8px; align-content: end; padding: 2px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+@media (pointer: coarse) {
+  .play.ingame:not(.nopad) { --padh: 222px; }
+  .play.ingame:not(.nopad) .pad-half { display: grid; }
+  body.nx-ctl .play.ingame { --padh: 0px; }
+  body.nx-ctl .play.ingame .pad-half { display: none; }
+}
+.pad-half.left { grid-area: left; justify-items: start; }
+.pad-half.right { grid-area: right; justify-items: end; }
+.pad-sh, .pad-sm, .pad-ab { display: grid; place-items: center; color: var(--pad-ink); font-family: var(--font-display); font-weight: 700; }
+.pad-sh { width: 84px; height: 34px; background: var(--pad-key); border: 2px solid var(--pad-edge); border-radius: 14px 14px 6px 6px; font-size: 15px; }
+.pad-sm { padding: 5px 12px; background: var(--pad-key); border: 2px solid var(--pad-edge); border-radius: 999px; font-size: 11px; letter-spacing: .06em; }
+.pad-half.left .pad-sm { justify-self: end; }
+.pad-half.right .pad-sm { justify-self: start; }
+.dpad { width: 142px; height: 142px; position: relative; margin-left: 4px; }
+.dpad i { position: absolute; background: var(--pad-key); border: 2px solid var(--pad-edge); }
+.dpad .u { left: 33.3%; top: 0; width: 33.4%; height: 36%; border-radius: 9px 9px 0 0; border-bottom: 0; }
+.dpad .d { left: 33.3%; bottom: 0; width: 33.4%; height: 36%; border-radius: 0 0 9px 9px; border-top: 0; }
+.dpad .l { top: 33.3%; left: 0; height: 33.4%; width: 36%; border-radius: 9px 0 0 9px; border-right: 0; }
+.dpad .r { top: 33.3%; right: 0; height: 33.4%; width: 36%; border-radius: 0 9px 9px 0; border-left: 0; }
+.dpad::after { content: ""; position: absolute; left: 33.3%; top: 33.3%; width: 33.4%; height: 33.4%; background: var(--pad-key); }
+.dpad.on-up .u, .dpad.on-down .d, .dpad.on-left .l, .dpad.on-right .r, .pad-sh.on, .pad-sm.on { background: var(--pad-on); }
+.pad-abs { position: relative; width: 150px; height: 126px; margin-right: 4px; }
+.pad-ab { position: absolute; width: 64px; height: 64px; border-radius: 50%; background: var(--pad-ab); border: 3px solid var(--pad-ab-edge); font-size: 20px; box-shadow: inset 0 -4px 0 rgba(0, 0, 0, .2); }
+.pad-ab.a { right: 0; top: 0; }
+.pad-ab.b { left: 0; bottom: 0; }
+.pad-ab.on { filter: brightness(1.35); box-shadow: none; transform: translateY(2px); }
+
+/* ---------------- the panel: one text box, a note, and the bar (action, speed, ☰) ---------------- */
+.nx-panel { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; gap: 6px; min-height: 0; min-width: 0; }
+.nx-box { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto auto minmax(0, 1fr); align-content: start; gap: 3px; min-height: 0; overflow: hidden;
+  padding: 6px 12px 10px; background: var(--surface); border: 3px solid var(--box-edge); box-shadow: inset 0 0 0 2px var(--box-inner); border-radius: 12px; touch-action: pan-y; }
+.nx-box[data-tone="go"] { border-color: var(--safe); }
+.nx-box[data-tone="fight"] { border-color: var(--accent); }
+.nx-box[data-tone="warn"] { border-color: var(--risky); }
+.nx-head { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; min-height: 30px; padding: 0; border: 0; background: none; text-align: left; color: var(--muted); font-size: 12.5px; font-weight: 600; touch-action: none; }
+.nx-ico { flex: none; width: 28px; height: 28px; display: grid; place-items: center; overflow: hidden; font-size: 17px; }
+.nx-ico .ico { width: 32px; height: 32px; flex: none; }
+.nx-head-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-fold { flex: none; width: 10px; height: 10px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translate(-2px, -2px); opacity: .7; }
+.nx-warn { display: flex; gap: 7px; align-items: center; padding: 4px 8px; border-radius: 8px; background: var(--lose-soft); color: var(--lose); font-size: 14px; font-weight: 700; line-height: 1.3; }
+.nx-bang { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--lose); color: var(--surface); font-family: var(--font-display); font-size: 13px; line-height: 1; }
+/* a drawn Poké Ball where there is no Pokémon to show (the title bar's, in the box's colours) */
+.nx-ball { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--box-edge); position: relative; background: linear-gradient(var(--accent) 0 44%, var(--box-edge) 44% 56%, var(--surface) 56%); }
+.nx-ball::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--surface); border: 2px solid var(--box-edge); }
+.nx-big { font-family: var(--font-display); font-weight: 700; font-size: 22px; line-height: 1.15; overflow-wrap: break-word; touch-action: none; }
+.nx-big:empty, .nx-sub:empty { display: none; }
+.nx-sub { font-size: 14px; line-height: 1.35; color: var(--ink); }
+.nx-pred { font-size: 13.5px; line-height: 1.35; color: var(--muted); }
+.nx-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; padding-top: 5px; }
+.nx-body:empty { display: none; }
+.nx-line { margin: 0; font-size: 13px; line-height: 1.4; }
+/* the game's own "more text" arrow: it bobs when the Coach has something new */
+.nx-cur { position: absolute; right: 12px; bottom: 7px; width: 0; height: 0; border-inline: 7px solid transparent; border-top: 9px solid var(--accent); opacity: 0; pointer-events: none; }
+.nx-box.nx-pop .nx-cur, .nx-box.nx-bob .nx-cur { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .nx-box.nx-pop { animation: nxIn .24s ease-out; }
+  .nx-box.nx-pop .nx-cur, .nx-box.nx-bob .nx-cur { animation: nxBob .5s steps(2, jump-none) 5; }
+}
+@keyframes nxIn { from { transform: translateY(8px); opacity: .5; } }
+@keyframes nxBob { 50% { transform: translateY(3px); } }
+.nx-note { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 10px; background: var(--ok-soft); border: 1px solid var(--line); font-size: 12.5px; line-height: 1.35; }
+.nx-note > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-note .btn { flex: none; min-height: 30px; padding: 3px 10px; }
+.nx-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: stretch; }
+.nx-acts { display: flex; gap: 6px; min-width: 0; }
+.nx-acts:empty { visibility: hidden; }
+.nx-acts .nx-acts { display: contents; }
+.nx-act, .nx-auto { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 6px 10px; font-size: 14px; line-height: 1.2; }
+.nx-auto-on { display: flex; flex: 1; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 10px; background: var(--ok-soft); min-height: 44px; }
+.nx-auto-what { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.3; font-weight: 600; }
+.nx-auto-on .btn { flex: none; min-height: 36px; }
+.nx-key { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 50px; min-height: 44px; padding: 0 9px; border: 2px solid var(--box-edge); border-radius: 10px; background: var(--surface); color: var(--ink);
+  font-family: var(--font-display); font-weight: 700; font-size: 15px; box-shadow: 0 3px 0 var(--btn-shadow); }
+.nx-key:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--btn-shadow); }
+.nx-key svg { width: 17px; height: 17px; }
+.nx-key[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--bar-edge); }
+.nx-menu-key .bars { width: 18px; height: 14px; background: linear-gradient(currentColor 0 3px, transparent 3px 5.5px, currentColor 5.5px 8.5px, transparent 8.5px 11px, currentColor 11px 14px); }
+.nx-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* folded away: only the box's first line (the one thing to do) and the bar */
+.nx-folded .nx-box { grid-template-rows: auto; padding-block: 4px; }
+.nx-folded .nx-box > :not(.nx-head) { display: none; }
+.nx-folded .nx-head { color: var(--ink); font-size: 14px; }
+.nx-folded .nx-fold { transform: rotate(-135deg) translate(-2px, -2px); }
+.nx-folded .nx-panel { grid-template-rows: auto auto auto; align-content: end; }
+
+/* what the panel shows: the run tracker, encounters, the checklist, the foes */
+.nx-track { display: grid; gap: 6px; }
+.nx-team, .nx-foes, .nx-encs { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: flex-end; }
+.nx-mon { position: relative; display: inline-grid; justify-items: center; gap: 1px; min-width: 34px; }
+.nx-mon small { font-family: var(--font-display); font-weight: 700; font-size: 11px; color: var(--muted); line-height: 1; }
+.nx-mon.out .ico { filter: grayscale(1); opacity: .45; }
+.nx-mon.over small { color: var(--lose); }
+.nx-hp { display: block; width: 32px; height: 5px; border-radius: 3px; background: var(--hp-track); overflow: hidden; }
+.nx-hp b { display: block; height: 100%; background: var(--hp-hi); }
+.nx-hp b.mid { background: var(--hp-mid); }
+.nx-hp b.lo { background: var(--hp-lo); }
+.nx-facts { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.nx-fact { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--chip); }
+.nx-fact.bad { background: var(--lose-soft); color: var(--lose); }
+.nx-grave .ico { width: 24px; height: 24px; filter: grayscale(1); opacity: .6; margin: -4px -4px -4px -2px; background-size: calc(24px * var(--icols, 40)) auto; background-position: calc(-24px * var(--x)) calc(-48px * var(--y)); }
+.nx-enc { display: inline-flex; align-items: center; gap: 1px; font-size: 12px; }
+.nx-enc.dupe { opacity: .55; }
+.nx-check { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 13px; line-height: 1.35; }
+.nx-check li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px; align-items: start; }
+.nx-check li > span:first-child { width: 14px; height: 14px; margin-top: 2px; border: 2px solid var(--box-edge); border-radius: 4px; display: grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1; color: var(--safe); }
+.nx-check li.ok > span:last-child, .nx-check li.info > span:last-child { color: var(--muted); }
+.nx-check li.ok > span:first-child { border-color: var(--safe); }
+.nx-check li.info > span:first-child { border: 0; color: var(--muted); }
+
+/* ---------------- sideways on a touch screen: the game at full height on the left ---------------- */
+@media (orientation: landscape) and (pointer: coarse) {
+  .play.ingame { --col: clamp(232px, 30vw, 380px); --gh: calc(var(--vh) - var(--pt) - var(--pb)); --gw: min(calc(var(--gh) * 1.5), calc(100vw - var(--pl) - var(--pr) - 10px - var(--col))); --padh: 0px; }
+  .play.ingame .play-game { grid-template-columns: var(--gw) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "screen coach" "screen right"; gap: 6px 10px; }
+  .play.ingame.nx-folded .play-game { grid-template-rows: minmax(0, 1fr) auto; }
+  .play.ingame .play-screen { width: 100%; min-width: 0; }
+  .nx-big { font-size: 19px; }
+  .nx-sub { font-size: 13.5px; }
+  .nx-act, .nx-auto { padding-inline: 7px; font-size: 13px; }
+  /* A, B, R and Start under the panel, for the right thumb */
+  .play.ingame:not(.nopad) .pad-half.right { grid-area: right; grid-template-columns: auto auto; grid-template-areas: "r ab" "st ab"; align-items: center; justify-content: end; gap: 8px 12px; padding: 0 2px 0 0; }
+  .play.ingame .pad-half.right .pad-sh { grid-area: r; justify-self: center; width: 72px; height: 32px; }
+  .play.ingame .pad-half.right .pad-sm { grid-area: st; justify-self: center; padding: 8px 14px; font-size: 12px; }
+  .play.ingame .pad-half.right .pad-abs { grid-area: ab; width: 124px; height: 112px; margin: 0; }
+  .play.ingame .pad-half.right .pad-ab { width: 58px; height: 58px; font-size: 19px; }
+  /* the d-pad, L and Select over the game's left side: invisible until a thumb is on them (and for a moment as the
+     game starts); hidden while the game is paused, so "Tap to carry on" can be reached */
+  .play.ingame:not(.nopad) .pad-half.left { grid-area: screen; z-index: 2; align-self: stretch; justify-self: start; padding: 10px; grid-template-columns: auto auto; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "l sel" "dpad dpad"; align-content: stretch; align-items: start; justify-items: start; gap: 6px 10px;
+    --pad-key: rgba(255, 255, 255, .22); --pad-edge: rgba(16, 20, 28, .55); --pad-on: rgba(255, 255, 255, .7); --pad-ink: #fff; opacity: 0; transition: opacity .25s; }
+  .play.ingame.nx-touch .pad-half.left, .play.ingame.nx-hint .pad-half.left { opacity: 1; transition-duration: .08s; }
+  .play.ingame .pad-half.left .pad-sh { grid-area: l; width: 64px; height: 28px; font-size: 13px; }
+  .play.ingame .pad-half.left .pad-sm { grid-area: sel; justify-self: start; align-self: center; padding: 4px 10px; }
+  .play.ingame .pad-half.left .pad-sh, .play.ingame .pad-half.left .pad-sm { text-shadow: 0 1px 2px rgba(0, 0, 0, .75); }
+  .play.ingame .pad-half.left .dpad { grid-area: dpad; align-self: end; margin: 0 0 4px; width: clamp(108px, calc(var(--gh) * .42), 160px); height: clamp(108px, calc(var(--gh) * .42), 160px); }
+  .play.paused .pad-half.left { visibility: hidden; }
+}
+@media (orientation: landscape) and (pointer: coarse) and (prefers-reduced-motion: reduce) { .play.ingame .pad-half.left { transition: none; } }
+
+/* ---------------- a big screen with a mouse: the game and the panel side by side ---------------- */
+@media (pointer: fine) and (min-width: 760px) {
+  .play.ingame .play-game { grid-template-columns: minmax(0, 1fr) clamp(300px, 30vw, 400px); grid-template-rows: minmax(0, 1fr); grid-template-areas: "screen coach"; gap: 14px; }
+  .play.ingame.nx-folded .play-game { grid-template-rows: minmax(0, 1fr); }
+  .play.ingame .play-stage { container-type: size; align-content: center; }
+  .play.ingame .play-screen { width: min(100cqw, 150cqh); }
+}
+
+/* ---------------- the ☰ menu and the screens it opens (over the paused game) ---------------- */
+.nx-menu { position: fixed; inset: 0; z-index: 35; display: grid; place-items: start center; overflow-y: auto; overscroll-behavior: contain; background: var(--scrim);
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.nx-menu-in { width: min(100%, 560px); display: grid; gap: 12px; padding: 12px 14px 14px; background: var(--surface); border: 3px solid var(--box-edge); box-shadow: inset 0 0 0 2px var(--box-inner); border-radius: 14px; }
+.nx-menu-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.nx-menu-top h2 { margin: 0; font-family: var(--font-display); font-size: 22px; }
+.nx-menu-top .btn { min-height: 40px; }
+.nx-status { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.nx-status-warn { color: var(--risky); font-weight: 600; }
+.nx-menu-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px; }
+.nx-menu-list button { position: relative; display: grid; gap: 1px; min-height: 48px; padding: 7px 8px 7px 22px; border: 0; border-radius: 8px; background: transparent; text-align: left; font-family: var(--font-display); font-weight: 700; font-size: 17px; line-height: 1.15; }
+.nx-menu-list button small { font-family: var(--font-body); font-weight: 500; font-size: 12px; color: var(--muted); }
+.nx-menu-list button::before { content: ""; position: absolute; left: 6px; top: 13px; border: 5px solid transparent; border-left: 7px solid var(--cursor); visibility: hidden; }
+.nx-menu-list button:hover, .nx-menu-list button:focus-visible { background: var(--surface-2); }
+.nx-menu-list button:hover::before, .nx-menu-list button:focus-visible::before { visibility: visible; }
+.nx-menu-game { display: flex; flex-wrap: wrap; gap: 6px; }
+.nx-menu-game .btn { min-height: 42px; }
+.nx-menu-in .lc-sec { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.nx-menu-in .lc-sec h4 { margin: 0; font-size: 14px; }
+.nx-menu-in .lc-sec p { margin: 0; }
+.nx-menu-in .lc-check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+.nx-menu-in .lc-log { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.nx-menu-in .lc-log li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nx-menu-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.nx-menu-foot .btn { min-height: 42px; text-decoration: none; color: var(--ink); display: inline-flex; align-items: center; }
+.nx-page { position: fixed; inset: 0; z-index: 34; overflow-y: auto; overscroll-behavior: contain; background: var(--bg) repeating-linear-gradient(135deg, var(--bg) 0 14px, var(--bg-stripe) 14px 28px);
+  padding: 0 max(14px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+.nx-page-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; max-width: 880px; margin: 0 auto 12px; padding: max(10px, env(safe-area-inset-top)) 0 8px; background: var(--bg); }
+.nx-page-bar h2 { margin: 0; font-family: var(--font-display); font-size: 20px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-page-bar .btn { flex: none; min-height: 42px; }
+.nx-page main { max-width: 880px; margin: 0 auto; display: grid; gap: 14px; }

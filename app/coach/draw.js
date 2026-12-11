@@ -10,6 +10,7 @@
     GL.timer = setTimeout(() => { GL.timer = 0; paintCoach(); }, Math.max(0, 300 - (Date.now() - GL.lastPaint)));
   }
   function paintCoach() {
+    if (window.RRNext) { if (D) RRNext.paint(); return; }   // the new layout (next.html) draws its own panel
     const d = DOCK; if (!d || !D) return;
     GL.lastPaint = Date.now();
     const showSheet = sheetShown();
@@ -446,9 +447,14 @@ ${lowOdds(res)}
     if (d) { PLAY.show(); paintTabs(); }
     const scr = d || S.screen !== 'coach' ? S.screen : 'run';
     document.querySelectorAll('#menu [data-go]').forEach(b => b.setAttribute('aria-current', b.dataset.go === scr ? 'page' : 'false'));
+    if (window.RRNext) { RRNext.render(scr); return; }   // the new layout opens screens over the game
     if (d && scr === 'coach') { main.hidden = true; d.sheet.hidden = false; GL.sheetHtml = ''; paintSoon(true); return; }
     if (d) { d.sheet.hidden = true; paintSoon(false); }
     main.hidden = false;
+    renderScreen(scr);
+  }
+  /** One of the Coach's screens, drawn into #main. */
+  function renderScreen(scr) {
     if (scr === 'run') renderRun();
     else if (scr === 'team') renderTeam();
     else if (scr === 'areas') renderRoutes();

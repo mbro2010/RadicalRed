@@ -9,6 +9,9 @@
 //   CONTINUE=1                 press B a few times and shoot the overworld (with a save)
 //   TABS=1 TABSHOTS=1          click every coach tab, print its text (and shoot each)
 //   SETTINGS=1                 shoot the settings panel
+//   PAGE=next                  the new layout (next.html) instead of the old page; there TABS does nothing, and
+//   MENU=1                     opens ☰, shoots it, opens each of its screens (over the paused game) and shoots it
+//   STATES=1                   (next only) shoots the panel in each game state, from made-up states (tools/next_states.js)
 // app/sprites/ is not in the repo: make it once with `RR_ROM=... python3 -I tools/extract_sprites.py app/sprites`,
 // or the pictures show as gaps. Never commit the ROM, saves or sprites.
 const { chromium } = require('playwright');
@@ -19,6 +22,7 @@ const path = require('path');
 const APP = path.join(__dirname, '..', 'app');
 const CALC = path.join(path.dirname(require.resolve('@smogon/calc/package.json')), 'dist');
 const OUT = process.argv[2], ROM = process.env.RR_ROM, SAV = process.argv[3] || null;
+const NEXT = process.env.PAGE === 'next';
 if (!OUT || !ROM || !fs.existsSync(ROM)) {
   console.log('usage: RR_ROM=/path/to/rom node tools/phone_check.js OUT_DIR [save.sav]');
   process.exit(2);
@@ -57,7 +61,7 @@ const srv = http.createServer((req, res) => {
     await page.route('https://fonts.googleapis.com/**', r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
     const shot = async tag => { const f = path.join(OUT, `${name}_${tag}.png`); await page.screenshot({ path: f }); console.log(name, tag, '->', f); };
     try {
-      await page.goto(`http://localhost:${port}/`, { waitUntil: 'load' });
+      await page.goto(`http://localhost:${port}/${NEXT ? 'next.html' : ''}`, { waitUntil: 'load' });
       await page.waitForSelector('[data-p="rom"]', { timeout: 20000 });
       const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-p="rom"]')]);
       await fc.setFiles(ROM);
@@ -70,6 +74,7 @@ const srv = http.createServer((req, res) => {
         await page.keyboard.press('Escape').catch(() => {});
       }
       if (SAV) {
+        if (NEXT) await page.click('[data-nx="others"]');
         const [fc2] = await Promise.all([page.waitForEvent('filechooser'), page.click('.play-opts [data-p="save"]')]);
         await fc2.setFiles(SAV);
         await page.waitForSelector('[data-p="preview-play"]', { timeout: 10000 });
@@ -79,7 +84,7 @@ const srv = http.createServer((req, res) => {
       }
       const t0 = Date.now();
       await page.waitForTimeout(+(process.env.WAIT || 7000));
-      const ask = await page.$('.lc-ask [data-pc="ask"].primary');
+      const ask = await page.$(NEXT ? '.nx-acts [data-pc="ask"].primary' : '.lc-ask [data-pc="ask"].primary');
       if (ask) { await ask.click(); await page.waitForTimeout(1500); }
       await shot('game');
       if (process.env.CONTINUE) {
@@ -87,7 +92,35 @@ const srv = http.createServer((req, res) => {
         await page.waitForTimeout(2500);
         await shot('overworld');
       }
-      if (process.env.TABS) {
+      if (NEXT && process.env.MENU) {
+        await page.click('.nx-bar [data-nx="menu"]');
+        await page.waitForTimeout(500);
+        await shot('menu');
+        const items = await page.$$eval('#nx-menu .nx-menu-list [data-go]', bs => bs.map(b => b.dataset.go));
+        for (const go of items) {
+          if (!(await page.isVisible('#nx-menu'))) await page.click('.nx-bar [data-nx="menu"]');
+          await page.click(`#nx-menu [data-go="${go}"]`);
+          await page.waitForTimeout(1500);
+          const txt = await page.evaluate(() => document.getElementById('main').innerText.replace(/\s+/g, ' ').slice(0, 120));
+          const held = await page.evaluate(() => document.querySelector('#play').classList.contains('paused'));
+          console.log('  ', go, held ? '(game paused)' : '(GAME RUNNING)', '->', txt);
+          await shot('page-' + go);
+          await page.click('[data-nx="back"]');
+          await page.waitForTimeout(400);
+        }
+      }
+      if (NEXT && process.env.STATES) {
+        await page.addScriptTag({ path: path.join(__dirname, 'next_states.js') });
+        const states = await page.evaluate(() => (window.nxCheckStates ? Object.keys(window.nxCheckStates) : []));
+        if (!states.length) console.log(name, 'STATES: tools/next_states.js gave no states');
+        for (const k of states) {
+          const r = await page.evaluate(k => window.nxCheckStates[k](), k);
+          await page.waitForTimeout(700);
+          console.log('  state', k, '->', r);
+          await shot('state-' + k);
+        }
+      }
+      if (process.env.TABS && !NEXT) {
         const tabs = await page.$$eval('.pc-tabs button, .pc-tabs [role="tab"]', bs => bs.map(b => b.innerText.trim()).filter(Boolean));
         console.log(name, 'tabs:', tabs.join(' | '));
         for (const t of tabs) {

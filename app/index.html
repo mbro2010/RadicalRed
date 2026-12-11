@@ -89,6 +89,7 @@ h1 .accent { color: inherit; opacity: .85; }
 .menu button::before { content: ""; position: absolute; left: 5px; top: 50%; margin-top: -5px; border: 5px solid transparent; border-left: 7px solid var(--cursor); visibility: hidden; }
 .menu button[aria-current="page"] { background: var(--surface-2); }
 .menu button[aria-current="page"]::before, .menu button:hover::before { visibility: visible; }
+.menu .menu-link { padding: 8px 6px 8px 18px; border-radius: 6px; font-family: var(--font-display); font-weight: 700; font-size: 16px; color: var(--accent); }
 /* the run: chapters of steps along a line */
 .runhead { gap: 8px; }
 .party-strip { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 2px; }
@@ -995,6 +996,7 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
       <button data-go="check">Quick check</button>
       <button data-go="runs">Past runs &amp; starters</button>
       <button data-go="newrun">Start a new run</button>
+      <a class="menu-link" href="next.html">Try the new layout</a>
     </nav>
     <div class="status" id="status"><span class="pill">Loading…</span></div>
   </header>

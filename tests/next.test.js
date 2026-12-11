@@ -1,0 +1,130 @@
+// The new layout (app/next.html, Phase 1 item 5), built beside the old page until the switch-over. These checks keep it
+// a true copy (the same scripts in the same order, the same styles) and check the one game-state signal: made-up game
+// states give the right panel mode, the panel's big line stays short, and the panel pops only for what matters.
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const C = require('@smogon/calc');
+const { test, assert } = require('./lib');
+const { baseCss, file: BASE_CSS } = require('../tools/next_css.js');
+const APP = path.join(__dirname, '..', 'app');
+const read = f => fs.readFileSync(path.join(APP, f), 'utf8');
+const localScripts = html => [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]).filter(s => !/^https?:/.test(s));
+const DECL = /^ {2}(?:async )?(?:function\*? |const |let |var )([A-Za-z_$][\w$]*)/gm;
+
+test('next: next.html loads the old page’s scripts in the same order, its own just before the boot', () => {
+  const old = localScripts(read('index.html')), now = localScripts(read('next.html'));
+  const own = now.filter(s => s.startsWith('next/'));
+  assert(JSON.stringify(now.filter(s => !s.startsWith('next/'))) === JSON.stringify(old), 'the same scripts in the same order:\n' + now.join(', '));
+  const onDisk = fs.readdirSync(path.join(APP, 'next')).filter(f => f.endsWith('.js')).map(f => 'next/' + f);
+  assert(own.length === onDisk.length && onDisk.every(f => own.includes(f)), 'every next/ script is loaded: ' + own.join(', '));
+  const runs = now.indexOf('coach/runs.js'), first = now.indexOf(own[0]);
+  assert(runs === now.length - 1 && first === runs - own.length && now.slice(first, runs).every(s => s.startsWith('next/')), 'next/ scripts sit right before coach/runs.js (the boot): ' + now.join(', '));
+  // the CDN scripts (the damage calculator) are the same too
+  const cdn = h => [...h.matchAll(/<script src="(https?:[^"]+)"><\/script>/g)].map(m => m[1]).join(' ');
+  assert(cdn(read('next.html')) === cdn(read('index.html')), 'the same damage calculator');
+  // the old page's one change: a way to the new layout
+  assert(/<a class="menu-link" href="next.html">/.test(read('index.html')), 'the old page links to the new layout');
+});
+
+test('next: base.css is the old page’s styles, copied (run node tools/next_css.js after changing index.html)', () => {
+  assert(fs.readFileSync(BASE_CSS, 'utf8') === baseCss(), 'app/next/base.css is out of date');
+  assert(!/url\((?!\.\.\/|data:|https?:)/.test(fs.readFileSync(BASE_CSS, 'utf8')), 'image paths reach up out of app/next/');
+  // the new layout's own classes start nx-, so they can't meet one of the old page's (its .pop is a damage number)
+  assert(!/\.nx-/.test(fs.readFileSync(BASE_CSS, 'utf8')), 'the old styles have no nx- classes');
+  for (const f of fs.readdirSync(path.join(APP, 'next')).filter(f => f.endsWith('.js')))
+    for (const m of read('next/' + f).matchAll(/classList\.(?:add|remove|toggle)\(([^)]*)\)/g))
+      for (const q of m[1].matchAll(/'([^']*)'/g)) assert(q[1].startsWith('nx-'), `next/${f} sets the class "${q[1]}": start it nx-`);
+});
+
+/** The page's scripts in one shared scope, with the game data loaded as boot() would and a stand-in for the page. */
+function nextPage() {
+  const files = localScripts(read('next.html')).filter(s => s.startsWith('coach/') || s.startsWith('next/'));
+  const any = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), set: () => true, apply: () => any, construct: () => any });
+  const box = { console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, requestAnimationFrame: () => 0,
+    document: any, navigator: any, location: any, localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, sessionStorage: any, matchMedia: any,
+    fetch: () => new Promise(() => {}), getComputedStyle: any, performance: any, history: any, screen: any, innerWidth: 400, innerHeight: 800, devicePixelRatio: 3, CSS: any,
+    addEventListener: () => {}, removeEventListener: () => {}, MutationObserver: any,
+    __D: JSON.parse(read('rrdata.json')), __C: C, __req: require, __APP: APP };
+  box.window = box; box.self = box; box.globalThis = box;
+  const ctx = vm.createContext(box);
+  const declared = new Map();
+  for (const f of files) {
+    const src = read(f);
+    for (const m of src.matchAll(DECL)) {
+      assert(!declared.has(m[1]) || declared.get(m[1]) === f, `${m[1]} is declared in ${declared.get(m[1])} and ${f}`);
+      declared.set(m[1], f);
+    }
+    if (f.startsWith('next/')) assert([...src.matchAll(DECL)].every(m => /^(nx|NX)/.test(m[1])), `${f}: its top-level names start nx`);
+    vm.runInContext(src, ctx, { filename: f });
+  }
+  vm.runInContext(`D = __D;
+    E = __req(__APP + '/engine.js')(__C, D); SIM = __req(__APP + '/sim.js')(E); ADV = __req(__APP + '/advice.js')(E, SIM);
+    FLOW = __req(__APP + '/flow.js')(D); SR = __req(__APP + '/save.js')(D); LIVE = __req(__APP + '/live.js')(D, SR); addRouteTrainers();
+    PLAY = { inGame: true, speed: 1, overlay() {} };
+    GL.st = { phase: 'overworld', balls: 5 };`, ctx);
+  const run = code => vm.runInContext(code, ctx);
+  return { run, ctx };
+}
+const words = html => String(html || '').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/g, 'x').split(/\s+/).filter(w => w && !/^[·:–—]$/.test(w)).length;
+
+test('next: the signal follows the game: the right panel mode for each made-up state, the big line short', () => {
+  const { run } = nextPage();
+  const at = (area, extra) => run(`(() => {
+    GL.area = ${JSON.stringify(area)}; GL.inArea = !!GL.area; GL.battle = null; GL.ask = null; GL.learn = null; GL.natureTalk = null;
+    ${extra || ''}
+    const s = nxSignal(), v = nxView(s); return { mode: s.mode, key: s.key, rank: s.rank, danger: !!s.danger, big: v.big, head: v.head, ico: v.ico, act: v.act || '' };
+  })()`);
+  const seen = [];
+  const check = (what, area, extra, mode) => {
+    const r = at(area, extra);
+    assert(r.mode === mode, `${what}: ${mode}, got ${r.mode} (${r.key})`);
+    assert(words(r.big) <= 9, `${what}: the big line is short: "${r.big}"`);
+    assert(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(r.ico + r.head + r.big), `${what}: no emoji: ${r.ico}`);
+    seen.push(r); return r;
+  };
+  run(`GL.party = [{ pid: 1, s: ${run(`D.species.find(x => x.n === 'Pikachu').i`)}, lv: 6, hp: 20, maxHp: 22, status: '' }];`);
+  check('no game up', null, `PLAY.inGame = false;`, 'start');
+  run('PLAY.inGame = true;');
+  check('the title screen', null, `GL.st = { phase: 'title' };`, 'title');
+  check('the game’s opening, before the world', null, `GL.st = { phase: 'other' }; GL.party = [];`, 'title');
+  run(`GL.party = [{ pid: 1, s: D.species.find(x => x.n === 'Pikachu').i, lv: 6, hp: 20, maxHp: 22, status: '' }];`);
+  check('walking in a town', 'Pallet Town', `GL.st = { phase: 'overworld', balls: 5 };`, 'walk');
+  const route = check('a new route with Poké Balls', 'Route 1', `GL.st = { phase: 'overworld', balls: 5 };`, 'route');
+  assert(/I missed it/.test(route.act), 'a new route offers "I missed it": ' + route.act);
+  check('a new route before Poké Balls', 'Route 1', `GL.st = { phase: 'overworld', balls: 0 };`, 'walk');
+  run(`S.run.enc['Route 1'] = { s: 1, r: 'caught' };`);
+  check('a route whose encounter is done', 'Route 1', `GL.st = { phase: 'overworld', balls: 5 };`, 'walk');
+  const boss = check('where a boss waits', 'Route 22', '', 'boss');
+  assert(/Full plan/.test(boss.act), 'a boss offers the full plan: ' + boss.act);
+  const name = run(`D.bosses[${run(`bossesHere('Route 22')[0].i`)}].n`);
+  run(`S.run.beaten.push(...bossesHere('Route 22').map(b => b.i));`);
+  assert(at('Route 22').mode !== 'boss' || !at('Route 22').head.includes(name), 'a beaten boss is no longer the subject');
+  // a trainer battle: death risk first, and danger pops
+  const foe = run(`D.species.find(x => x.n === 'Geodude').i`);
+  const battle = (risk) => `GL.st = { phase: 'battle' }; GL.enemy = [{ s: ${foe}, lv: 7, hp: 20, maxHp: 20 }];
+    GL.battle = { kind: 'trainer', started: 1, turn: 2, t: null, adv: { opts: [{ type: 'move', id: 1, label: 'Use Thunder Shock', risk: ${risk}, dmg: { lo: 20, hi: 24, pKO: 0, none: false } }], me: { name: 'Pikachu' }, predName: 'Tackle', predAlts: [] } };`;
+  const safe = check('a trainer battle, safe', 'Route 3', battle(0.01), 'battle');
+  assert(!safe.danger, 'a safe turn is not danger');
+  const risky = check('a trainer battle, risky', 'Route 3', battle(0.5), 'battle');
+  assert(risky.danger, 'a 50% faint risk is danger');
+  check('a wild Pokémon', 'Route 3', `GL.st = { phase: 'battle' }; GL.enemy = [{ s: ${foe}, lv: 5, hp: 18, maxHp: 18 }]; GL.battle = { kind: 'wild', started: 2, area: 'Route 3', adv: null };`, 'wild');
+  // a move on offer, then the Coach's question: each outranks what came before
+  const learn = check('a new move on offer', 'Route 3', `GL.learn = { pid: 1, id: 85, s: GL.party[0].s, who: 'Pikachu', stage: 'ask', adv: null, done: null };`, 'learn');
+  const ask = check('the Coach asks', 'Route 3', `GL.ask = { kind: 'match', html: 'Log this game into your run?', buttons: [['yes', 'Yes', true], ['no', 'No']] };`, 'ask');
+  assert(ask.rank > learn.rank && learn.rank > risky.rank && risky.rank > boss.rank && boss.rank > route.rank && route.rank > seen[3].rank, 'ask > learn > battle > boss > route > walk');
+});
+
+test('next: the panel pops only for what matters', () => {
+  const { run } = nextPage();
+  const kind = (prev, sig, bigChanged) => run(`nxPopKind(${JSON.stringify(prev)}, Object.assign({ rank: NX_RANK[${JSON.stringify(sig.mode)}] }, ${JSON.stringify(sig)}), ${!!bigChanged})`);
+  assert(kind(null, { mode: 'walk', key: 'walk:Route 1' }) === '', 'quiet when the game starts');
+  assert(kind({ key: 'route:Route 1' }, { mode: 'walk', key: 'walk:Route 1' }) === '', 'quiet stepping down to walking');
+  assert(kind({ key: 'walk:Route 1' }, { mode: 'walk', key: 'walk:Route 2' }) === '', 'quiet walking into another area');
+  assert(kind({ key: 'walk:Route 1' }, { mode: 'route', key: 'route:Route 2' }) === 'pop', 'a new route with an open encounter pops');
+  assert(kind({ key: 'walk:Route 22' }, { mode: 'boss', key: 'boss:1' }) === 'pop', 'a boss pops');
+  assert(kind({ key: 'walk:Route 3' }, { mode: 'battle', key: 'battle:9', urgent: true }) === 'pop', 'a battle pops');
+  assert(kind({ key: 'battle:9' }, { mode: 'battle', key: 'battle:9', urgent: true }, false) === '', 'the same turn stays quiet');
+  assert(kind({ key: 'battle:9' }, { mode: 'battle', key: 'battle:9', urgent: true }, true) === 'bob', 'a new pick in the same battle only bobs the cursor');
+  assert(kind({ key: 'battle:9', danger: false }, { mode: 'battle', key: 'battle:9', danger: true }, false) === 'pop', 'danger appearing pops');
+  assert(kind({ key: 'battle:9', danger: true }, { mode: 'battle', key: 'battle:9', danger: true }, true) === 'bob', 'danger that stays doesn’t pop again');
+  assert(kind({ key: 'boss:1' }, { mode: 'boss', key: 'boss:1' }, true) === '', 'a plan coming in stays quiet');
+});

@@ -1,0 +1,58 @@
+/* Made-up game states for the new layout's phone check (tools/phone_check.js with PAGE=next STATES=1): it adds this
+ * script to next.html once the game is up, then calls each window.nxCheckStates[name]() and takes a screenshot. Each
+ * one holds the game (so it doesn't overwrite the state), sets what the Coach follows (GL) as if the game had shown it,
+ * and draws the panel. Never part of the app: the page itself never loads this.
+ * The game is held, so the "paused" cover is hidden for the pictures. */
+(() => {
+  const css = document.createElement('style');
+  css.textContent = '.play-paused { display: none !important; } .play.paused .pad-half.left { visibility: visible !important; }';
+  document.head.appendChild(css);
+  const sp = n => D.species.find(x => x.n === n).i;
+  const mv = n => D.moves.find(m => m.f === n || m.n === n).i;
+  const mon = (n, lv, hp, max, more) => Object.assign({ pid: lv * 7 + n.length, s: sp(n), lv, hp, maxHp: max, status: '', mv: [], nat: 0 }, more);
+  function reset(area, phase) {
+    PLAY.hold(true);
+    GL.st = { phase: phase || 'overworld', balls: 5 };
+    GL.area = area; GL.inArea = !!area; GL.battle = null; GL.ask = null; GL.learn = null; GL.natureTalk = null; GL.notes = []; GL.enemy = [];
+    GL.party = [mon('Pikachu', 12, 33, 35), mon('Pidgey', 11, 30, 31), mon('Rattata', 11, 28, 30)];
+    nxFold(false, true);
+  }
+  function show() {
+    nxPaint();
+    const t = s => (document.querySelector('#play .nx-' + s) || {}).innerText || '';
+    return `${t('head-t')} | ${t('warn')} | ${t('big')} | ${t('sub')} | ${t('pred')} | bar: ${t('acts').replace(/\s+/g, ' ')}`;
+  }
+  const trainer = (risk, pred) => {
+    GL.enemy = [{ s: sp('Geodude'), lv: 12, hp: 30, maxHp: 34 }];
+    GL.battle = { kind: 'trainer', started: Date.now(), turn: 2, t: { b: D.bosses.find(b => b.n === 'Brock') }, mode: modeNow(),
+      adv: { opts: [{ type: 'move', id: mv('Thunder Shock'), label: 'Use Thunder Shock', risk, dmg: { lo: 18, hi: 22, pKO: 0, none: false } },
+        { type: 'switch', id: 1, label: 'Switch to Rattata', risk: 0.02, entryPct: 14 }], me: { name: 'Pikachu' }, predName: pred, predAlts: [{ name: 'Rock Throw' }] } };
+  };
+  window.nxCheckStates = {
+    walk() { reset('Pallet Town'); return show(); },
+    heal() { reset('Viridian City'); GL.party[0].hp = 9; S.run.enc['Viridian City'] = S.run.enc['Viridian City'] || { r: 'skipped' }; return show(); },
+    route() { reset('Route 1'); return show(); },
+    boss() { reset('Route 22'); return show(); },
+    battle() { reset('Pewter City', 'battle'); trainer(0.08, 'Tackle'); return show(); },
+    danger() { reset('Pewter City', 'battle'); trainer(0.52, 'Rock Tomb'); return show(); },
+    wild() {
+      reset('Route 2', 'battle');
+      GL.enemy = [{ s: sp('Caterpie'), lv: 4, hp: 17, maxHp: 17 }];
+      GL.battle = { kind: 'wild', started: Date.now(), area: 'Route 2', encOn: true, shiny: false,
+        adv: { catchMoves: [{ name: 'Quick Attack', lo: 30, hi: 36, safe: true }, { name: 'Thunder Shock', lo: 60, hi: 72, safe: false }] } };
+      return show();
+    },
+    learn() {
+      reset('Route 3');
+      GL.learn = { pid: GL.party[0].pid, id: mv('Thunderbolt'), s: GL.party[0].s, who: 'Pikachu', stage: 'ask', done: null,
+        adv: { learn: true, forget: mv('Growl'), short: 'it hits Brock’s team harder than anything you have' } };
+      return show();
+    },
+    ask() {
+      reset('Route 3');
+      GL.ask = { kind: 'match', html: 'This game isn’t in your run yet. Log what happens in it (catches, faints, badges) into your run?', buttons: [['yes', 'Log it', true], ['no', 'Not this game']] };
+      return show();
+    },
+    folded() { reset('Route 22'); nxFold(true, true); return show(); },
+  };
+})();

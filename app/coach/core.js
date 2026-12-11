@@ -445,7 +445,8 @@
   // ---------------- screens: your run, and the tools in the menu ----------------
   let PLAY = null;
   function ensurePlay() {
-    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay({ D, SR, onLive, onView, account, onPilot, onKeys }); } catch (e) { PLAY = null; } }
+    // the new layout (next.html, app/next/) adds its own options, such as how the start screen looks
+    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay(Object.assign({ D, SR, onLive, onView, account, onPilot, onKeys }, window.RRNext ? RRNext.playEnv : null)); } catch (e) { PLAY = null; } }
     return PLAY;
   }
   // ---------------- the Play page's panel: the live strip, the tabs, and the screen open in them ----------------
@@ -458,6 +459,7 @@
   let DOCK = null;
   /** The panel, made once: the strip, the tabs, and the body holding the Coach's sheet and the screens (#main). */
   function dock() {
+    if (window.RRNext) return RRNext.dock();   // the new layout (next.html) has its own panel
     if (DOCK) return DOCK;
     if (!ensurePlay()) return null;
     const el = PLAY.coachEl; if (!el) return null;
@@ -488,6 +490,7 @@
   /** The game screen came up or went away: the pad comes up with the game, and the panel says what fits now. */
   function onView(game) {
     GL.dock = false;
+    if (window.RRNext) { RRNext.onView(game); return; }
     if (!DOCK) return;
     paintTabs();
     paintSoon(true);

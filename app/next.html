@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Radical Red Nuzlocke Coach</title>
+<meta name="claude:search" content="A Nuzlocke coach for the Pokémon ROM hack Radical Red that plays the game in the page beside one quiet coaching panel. The panel follows the game: the next step while walking, the first encounter on a new route, a boss checklist with win chance, and the best move with death risk in battle. A game text box look with pixel type, a touch pad, and a menu for the run, team, areas and fight plans.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="next/base.css">
+<link rel="stylesheet" href="next/next.css">
+</head>
+<!-- The new layout (Phase 1, item 5), built beside the old page (index.html) until the switch-over checklist passes.
+     The same game and Coach; one panel that follows the game instead of tabs; everything else in the ☰ menu. -->
+<body class="nx">
+<div class="nx-wrap">
+  <header class="nx-top">
+    <div class="titlebar">
+      <span class="ball" aria-hidden="true"></span>
+      <h1>Nuzlocke Coach</h1>
+      <span class="small nx-sub-title" id="mode-line">Radical Red 4.1 · Hardcore</span>
+      <button class="menu-btn" data-nx="menu" aria-haspopup="dialog" aria-controls="nx-menu"><span class="bars" aria-hidden="true"></span>Menu</button>
+    </div>
+  </header>
+  <section class="play" id="play" hidden aria-label="Play Radical Red"></section>
+  <div class="empty" id="nx-loading">Loading game data and the damage calculator…</div>
+</div>
+<div class="nx-menu" id="nx-menu" role="dialog" aria-modal="true" aria-label="Menu" hidden></div>
+<div class="nx-page" id="nx-page" role="dialog" aria-modal="true" aria-labelledby="nx-page-title" hidden>
+  <div class="nx-page-bar"><button class="btn small" data-nx="back">‹ Back to the game</button><h2 id="nx-page-title"></h2></div>
+  <main id="main"></main>
+</div>
+<div class="sheet" id="sheet" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@smogon/calc@0.12.0/dist/data/production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@smogon/calc@0.12.0/dist/production.min.js"></script>
+<script src="damage.js"></script>
+<script src="engine.js"></script>
+<script src="ai.js"></script>
+<script src="sim.js"></script>
+<script src="save.js"></script>
+<script src="advice.js"></script>
+<script src="strategy.js"></script>
+<script src="flow.js"></script>
+<script src="replay.js"></script>
+<script src="stage.js"></script>
+<script src="emu/saves.js"></script>
+<script src="live.js"></script>
+<script src="play.js"></script>
+<script src="coach/core.js"></script>
+<script src="coach/follow.js"></script>
+<script src="coach/live.js"></script>
+<script src="coach/draw.js"></script>
+<script src="coach/team.js"></script>
+<script src="coach/care.js"></script>
+<script src="coach/plan.js"></script>
+<script src="coach/battle.js"></script>
+<script src="coach/turns.js"></script>
+<script src="coach/evolve.js"></script>
+<script src="coach/routes.js"></script>
+<script src="coach/run.js"></script>
+<script src="coach/extras.js"></script>
+<script src="next/signal.js"></script>
+<script src="next/panel.js"></script>
+<script src="next/shell.js"></script>
+<script src="coach/runs.js"></script>
+</body>
+</html>

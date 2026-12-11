@@ -107,6 +107,7 @@
     let confirmAsk = null;          // { text, yes, run }
     let toastTimer = null;
     let lastGame = null;            // whether the game screen was up at the last draw (the Coach is told when it changes)
+    let held = false;               // paused from outside (a page that covers the game, such as the new layout's menu)
 
     // ---------------- what a save holds, in a line ----------------
     function summarize(bytes) {
@@ -335,7 +336,7 @@
       host.querySelectorAll('[data-p="ff"]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === v ? 'true' : 'false'));
     }
     function setRunning(on) {
-      on = on && playing && visible && document.visibilityState !== 'hidden';
+      on = on && playing && visible && !held && document.visibilityState !== 'hidden';
       if (on === running) return;
       running = on;
       if (worker) worker.postMessage({ type: 'run', on });
@@ -619,7 +620,7 @@
       else if (visible && playing && !panelPauses()) setRunning(true);
     });
     root.addEventListener('pagehide', () => { if (playing) snapshot(); });
-    const panelPauses = () => !!panel;
+    const panelPauses = () => !!panel || held;
 
     // ---------------- drawing ----------------
     const ICON = {
@@ -706,11 +707,12 @@
     }
     async function drawSetup() {
       const el = host.querySelector('.play-setup');
-      if (loading) { el.innerHTML = '<div class="card play-card"><b>Starting the game…</b></div>'; return; }
+      if (loading) { const h = env.setupView ? env.setupView({ loading: true }) : null; el.innerHTML = h != null ? h : '<div class="card play-card"><b>Starting the game…</b></div>'; return; }
       if (!rom) {
         const rec = await store.get('rom').catch(() => null);
         if (rec) rom = { name: rec.name, size: rec.size, sha1: rec.sha1, known: rec.known, title: rec.title };
       }
+      if (!rom && env.setupView) { const h = env.setupView({ rom: null }); if (h != null) { el.innerHTML = h; return; } }
       if (!rom) {
         el.innerHTML = `<div class="card play-card">
           <h2>Play Radical Red here</h2>
@@ -725,6 +727,11 @@
       const saves = await allSaves().catch(() => []);
       const last = saves[0] || null;
       const romLine = `${esc(rom.known || rom.title || 'GBA game')} · ${esc(rom.name)}`;
+      // another layout can draw the start its own way, with the same buttons (data-p) and the same backups
+      if (env.setupView) {
+        const h = env.setupView({ rom, resume: resumeOk ? { at: resume.at, sum: resume.save ? summarize(new Uint8Array(resume.save)) : null } : null, last, saves, preview, confirm: confirmAsk, romLine, when, ago, partyLine, savesList });
+        if (h != null) { el.innerHTML = h; return; }
+      }
       let body;
       if (preview) {
         body = `<div class="play-choice">
@@ -940,6 +947,17 @@
       setOver(on) { settings.over = !!on; saveSettings(); paintOver(); },
       /** What shows over the game screen when that's on: the Coach's next step, as HTML ('' for nothing). */
       overlay(html) { html = html || ''; if (html === overHtml) return; overHtml = html; paintOver(); },
+      /** Pause the game while something covers it (on), carry on after (off): for another layout's pages over the game. */
+      hold(on) {
+        held = !!on;
+        if (held) { if (running) { setRunning(false); snapshot(); } }
+        else if (playing && visible && !panel) setRunning(true);
+      },
+      get held() { return held; },
+      get soundOn() { return !!settings.sound; },
+      /** The game speed picked (1, 2 or 3); fast-forward held down doesn't count. */
+      get speed() { return ff; },
+      setSpeed(v) { v = Math.round(+v); ff = v === 2 || v === 3 ? v : 1; sendSpeed(); showSpeed(); },
       /** The Coach battles for you: one goal for the game thread to carry out by pressing the game's buttons (a move, a
        *  switch, run, one press), or null to stop. Returns its id; the answer comes to env.onPilot. */
       pilot(goal) {

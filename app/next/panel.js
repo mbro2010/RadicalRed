@@ -1,0 +1,147 @@
+/* The new layout (next.html), 2 of 3: the panel. One box in the game's own text-box look that says what matters now,
+ * drawn from nxSignal() and nxView() (signal.js), and a bar under it (the action, the speed, ☰) where a thumb reaches.
+ * Quiet by default: it changes in place, and only pops (the box comes in, the game's ▼ cursor bobs) when the subject
+ * changes to something that matters, or danger appears. Swipe it away (down, or right when sideways) and it keeps
+ * only its first line; swipe it back, or tap that line. A question from the Coach always opens it.
+ * A classic script in the coach/ scripts' shared scope (after them, before coach/runs.js); top-level names start nx. */
+'use strict';
+  const NXP = { el: null, box: null, parts: {}, key: '', big: '', danger: false, hidden: false, popT: 0, wired: false };
+  const NX_HIDE_KEY = 'rrcoach:next-hide';
+  try { NXP.hidden = localStorage.getItem(NX_HIDE_KEY) === '1'; } catch (e) { NXP.hidden = false; }
+  const NX_FF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l8 6-8 6zM12 6l8 6-8 6z" fill="currentColor"/></svg>';
+  /** The panel, made once, in play.js's place for the Coach (.play-coach): the box, then the bar. */
+  function nxDock() {
+    if (NXP.el) return NXP;
+    if (!ensurePlay()) return null;
+    const el = PLAY.coachEl; if (!el) return null;
+    el.innerHTML = `<div class="nx-panel">
+      <div class="nx-box" aria-live="polite">
+        <button class="nx-head" data-nx="fold" aria-expanded="true" title="Swipe or tap to fold the Coach away">
+          <span class="nx-ico" aria-hidden="true"></span><span class="nx-head-t"></span><span class="nx-fold" aria-hidden="true"></span>
+        </button>
+        <div class="nx-warn" hidden></div>
+        <div class="nx-big"></div>
+        <div class="nx-sub"></div>
+        <div class="nx-pred" hidden></div>
+        <div class="nx-body"></div>
+        <span class="nx-cur" aria-hidden="true"></span>
+      </div>
+      <div class="nx-note" hidden></div>
+      <div class="nx-bar">
+        <div class="nx-acts"></div>
+        <button class="nx-key nx-ff" data-nx="ff" aria-pressed="false" title="Game speed: 1×, 2×, 3×">${NX_FF}<span>1×</span></button>
+        <button class="nx-key nx-menu-key" data-nx="menu" aria-haspopup="dialog" aria-controls="nx-menu" title="Menu: your run, team, plans, saves"><span class="bars" aria-hidden="true"></span><span class="nx-vh">Menu</span></button>
+      </div>
+    </div>`;
+    NXP.el = el;
+    NXP.box = el.querySelector('.nx-box');
+    for (const k of ['warn', 'big', 'sub', 'pred', 'body', 'note']) NXP.parts[k] = el.querySelector('.nx-' + k);
+    NXP.parts.ico = el.querySelector('.nx-ico'); NXP.parts.head = el.querySelector('.nx-head-t'); NXP.parts.acts = el.querySelector('.nx-acts');
+    // play.js's speed line (Saving…, or what a slow device manages) moves into the box's top line
+    const sp = document.querySelector('#play .play-speed'); if (sp) el.querySelector('.nx-head').insertBefore(sp, el.querySelector('.nx-fold'));
+    el.addEventListener('click', nxPanelClick);
+    el.addEventListener('change', onCoachChange);
+    nxBindSwipe(NXP.box);
+    nxFold(NXP.hidden, true);
+    return NXP;
+  }
+  function nxPanelClick(e) {
+    const b = e.target.closest('[data-pc],[data-nx]'); if (!b) return;
+    if (b.dataset.pc) { onCoachClick(e); return; }
+    const what = b.dataset.nx;
+    if (what === 'fold') nxFold(!NXP.hidden);
+    else if (what === 'setup') {
+      const bi = +b.dataset.bi, res = nxPlanOf(D.bosses[bi]).res;
+      if (res) { applyPlanSetup(res); flash('Your party in the Coach is set up like the plan. Do the same in your game: each step ticks itself off.'); }
+    }
+  }
+  /** Fold the box away to its first line (or open it again). */
+  function nxFold(on, quiet) {
+    NXP.hidden = !!on;
+    if (!quiet) { try { localStorage.setItem(NX_HIDE_KEY, NXP.hidden ? '1' : '0'); } catch (e) { /* this device only */ } }
+    const h = document.getElementById('play'); if (h) h.classList.toggle('nx-folded', NXP.hidden);
+    const head = NXP.el && NXP.el.querySelector('.nx-head'); if (head) head.setAttribute('aria-expanded', String(!NXP.hidden));
+    if (!quiet) { window.dispatchEvent(new Event('resize')); paintSoon(true); }   // the pad may move: play.js finds its buttons again
+  }
+  /** Down (upright) or right (sideways) folds it; up or left opens it. The box's top lines take the swipe; its body
+   *  scrolls as usual. */
+  function nxBindSwipe(box) {
+    let s = null;
+    box.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' || e.target.closest('.nx-body,.btn')) return; s = { x: e.clientX, y: e.clientY, id: e.pointerId }; });
+    box.addEventListener('pointerup', e => {
+      if (!s || e.pointerId !== s.id) return;
+      const dx = e.clientX - s.x, dy = e.clientY - s.y; s = null;
+      const side = matchMedia('(orientation: landscape)').matches, d = side ? dx : dy, other = side ? dy : dx;
+      if (Math.abs(d) < 36 || Math.abs(d) < 1.4 * Math.abs(other)) return;
+      nxFold(d > 0);
+      e.preventDefault();
+      NXP.swiped = Date.now();
+    });
+    box.addEventListener('pointercancel', () => { s = null; });
+    // a swipe ends with a click on the top line: that one isn't a tap
+    box.addEventListener('click', e => { if (NXP.swiped && Date.now() - NXP.swiped < 400 && e.target.closest('.nx-head')) { e.stopPropagation(); NXP.swiped = 0; } }, true);
+  }
+  function nxSet(k, html) {
+    const el = NXP.parts[k]; if (!el) return false;
+    html = html || '';
+    if (el._h === html) return false;
+    el._h = html; el.innerHTML = html;
+    if (k === 'warn' || k === 'pred' || k === 'note') el.hidden = !html;
+    return true;
+  }
+  /** The bar's speed key shows the speed it's on. */
+  function nxPaintBar() {
+    const b = NXP.el && NXP.el.querySelector('.nx-ff'); if (!b || !PLAY) return;
+    const v = PLAY.speed || 1;
+    b.setAttribute('aria-pressed', String(v > 1));
+    b.querySelector('span').textContent = v + '×';
+  }
+  /** Draw the panel from the signal: only the parts that changed, and a pop only for what matters. */
+  function nxPaint() {
+    if (!NXP.el && !nxDock()) return;
+    GL.lastPaint = Date.now();
+    let sig, v;
+    try { sig = nxSignal(); v = nxView(sig); }
+    catch (e) { sig = { mode: 'err', key: 'err', rank: 0 }; v = { ico: nxIco(null), head: 'The Coach', big: 'The Coach hit a snag', sub: esc(e && e.message || e) }; }
+    if (S.planning && !GL.planTick) GL.planTick = setTimeout(() => { GL.planTick = 0; paintSoon(true); }, 700);
+    const box = NXP.box;
+    if (sig.mode === 'ask' && NXP.hidden) nxFold(false, true);   // a question always opens the panel
+    box.dataset.mode = sig.mode;
+    box.dataset.tone = v.tone || '';
+    // folded away, the top line is the one thing to know (the big line), else what the box is about
+    nxSet('ico', v.ico || ''); nxSet('head', NXP.hidden ? (v.big || v.head || '').replace(/<br>/g, ' · ') : v.head || '');
+    nxSet('warn', v.warn ? `<b class="nx-bang" aria-hidden="true">!</b><span>${v.warn}</span>` : '');
+    const bigChanged = nxSet('big', v.big || '');
+    nxSet('sub', v.sub || ''); nxSet('pred', v.pred || ''); nxSet('body', v.body || '');
+    nxSet('acts', v.act || '');
+    // a note from following the game (logged a catch, a faint…) with its Undo, for a few seconds
+    const note = !GL.ask && GL.notes[0] && Date.now() - GL.notes[0].at < 12000 ? GL.notes[0] : null;
+    nxSet('note', note ? `<span>${note.html}</span>${note.undo ? `<button class="btn small ghost" data-pc="undo" data-id="${note.id}">Undo</button>` : ''}` : '');
+    if (note && !NXP.noteT) NXP.noteT = setTimeout(() => { NXP.noteT = 0; paintSoon(true); }, 12100 - (Date.now() - note.at));
+    const kind = nxPopKind(NXP.key ? { key: NXP.key, danger: NXP.danger } : null, sig, bigChanged);
+    if (kind) nxPop(kind);
+    if (sig.key !== NXP.key) box.querySelector('.nx-body').scrollTop = 0;
+    NXP.key = sig.key; NXP.danger = !!sig.danger;
+    nxPaintBar();
+    PLAY.overlay('');
+    nxMarkMove(sig);
+    // the Coach battling for you reads the same context the old panel gave it (its next step and what to press)
+    if (GL.pilot) { try { pilotStep(coachContext()); } catch (e) { pilotStop(`The Coach stopped battling for you (${esc(e && e.message || e)}).`); } }
+  }
+  /** How the panel shows a new signal, given the last one (null at the start): 'pop' (the box comes in and the cursor
+   *  bobs) for a new subject that matters (not a step down to walking) or danger appearing; 'bob' (the cursor only) for a
+   *  new line on the same battle, wild Pokémon or move; '' (quiet) for the rest. */
+  function nxPopKind(prev, sig, bigChanged) {
+    const keyNew = !prev || sig.key !== prev.key;
+    if (sig.danger && (keyNew || !prev.danger)) return 'pop';
+    if (!prev) return '';
+    if (keyNew) return sig.rank >= NX_RANK.route || sig.urgent ? 'pop' : '';
+    return bigChanged && (sig.mode === 'battle' || sig.mode === 'wild' || sig.mode === 'learn') ? 'bob' : '';
+  }
+  function nxPop(kind) {
+    const box = NXP.box;
+    box.classList.remove('nx-pop', 'nx-bob'); void box.offsetWidth; box.classList.add('nx-' + kind);
+    clearTimeout(NXP.popT); NXP.popT = setTimeout(() => box.classList.remove('nx-pop', 'nx-bob'), 2600);
+  }
+  /** Mark the Coach's move on the game's own fight menu (filled in by shell.js once the menu's place is known). */
+  function nxMarkMove() { /* drawn in a later step */ }
