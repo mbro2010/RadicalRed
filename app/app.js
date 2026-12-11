@@ -443,7 +443,7 @@
   // ---------------- screens: your run, and the tools in the menu ----------------
   let PLAY = null;
   function ensurePlay() {
-    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay({ D, SR, onLive, onView, account }); } catch (e) { PLAY = null; } }
+    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay({ D, SR, onLive, onView, account, onPilot, onKeys }); } catch (e) { PLAY = null; } }
     return PLAY;
   }
   // ---------------- the Play page's panel: the live strip, the tabs, and the screen open in them ----------------
@@ -569,6 +569,10 @@
         if (k && (!GL.fresh || k.kind === 'prompt') && onBattleText(k)) now = true;
       }
     }
+    if (st.phase === 'battle') {   // how long the battle has shown the same thing (the Coach's autopilot waits on it)
+      const seen = `${st.ctl}|${st.cb2}|${GL.textNow}`;
+      if (seen !== GL.seenKey) { GL.seenKey = seen; GL.seenAt = Date.now(); }
+    }
     if (m.ftext) {
       // the overworld's and party menu's message: Rare Candy and TM moves, the Move Relearner, the Nature Change
       const s = GL.ftextNow = LIVE.text(new Uint8Array(m.ftext));
@@ -606,7 +610,7 @@
   }
   function resetLive(stopped) {
     if (GL.battle && GL.battle.check && GL.battle.check.ctl && GL.battle.check.ctl.cancel) GL.battle.check.ctl.cancel();
-    Object.assign(GL, { st: null, party: [], partyRaw: null, bx: null, enemy: [], mons: [], box: null, fresh: true, battle: null, last: null, ask: null, decided: null, inArea: false, lastWild: null, pendingCatch: null,
+    Object.assign(GL, { st: null, party: [], partyRaw: null, bx: null, enemy: [], mons: [], box: null, fresh: true, battle: null, last: null, ask: null, decided: null, inArea: false, lastWild: null, pendingCatch: null, pilot: null, seenKey: '', seenAt: 0,
       learn: null, offered: new Map(), grew: new Map(), levels: new Map(), natureTalk: null, textNow: '', ftextNow: '', planPick: null });
     GL.ignore = { pid: new Set(), dead: new Set() };
     GL.loanPids = new Set(); GL.loanNoted = false; GL.goneAsked = new Set();
@@ -660,7 +664,7 @@
       closeTurn(B);
       if (GL.learn && GL.learn.done) GL.learn = null;   // the next turn's advice comes first now
       B.turn++;
-      B.prompt = { who: k.who, turn: B.turn };
+      B.prompt = { who: k.who, turn: B.turn, at: Date.now() };
       B.adv = null; B.lastMsg = null;
       refreshAdvice(true);
       return true;
@@ -1621,6 +1625,98 @@
       .then(res => { if (!live()) return; job.res = res; job.state = 'done'; paintSoon(true); })
       .catch(() => { if (live()) { job.state = 'failed'; paintSoon(false); } });
   }
+  // ---------------- the Coach battles for you ----------------
+  /** "Let the Coach battle": each time this battle waits on you, the Coach takes its own advice and presses the game's
+   *  buttons for it (the game thread presses: play-worker.js pilotKeys; LIVE.pilotRule says when and what): the turn's
+   *  pick once the played-out check is done (8 seconds at most), who to send in after a faint (the planner's pick), Run
+   *  from a wild Pokémon that doesn't count, and a B for messages that wait for a button. It pauses on a question that's
+   *  yours (a new move, a nickname) and carries on once you've answered; it stops when the battle ends, when you press a
+   *  button or Stop, and when the step is yours to take (a double battle, a Z-Move, throwing a ball), saying why. */
+  function pilotStart() {
+    const B = GL.battle; if (!B || !PLAY || !PLAY.inGame || B.double) return;
+    GL.pilot = { B, busy: null, tried: new Set(), paused: null, at: Date.now() };
+    GL.seenAt = Date.now();
+    if (!GL.pilotTimer) GL.pilotTimer = setInterval(() => { if (GL.pilot) paintSoon(false); else { clearInterval(GL.pilotTimer); GL.pilotTimer = 0; } }, 300);
+    paintSoon(true);
+  }
+  function pilotStop(why) {
+    const P = GL.pilot; if (!P) return;
+    GL.pilot = null;
+    if (P.busy && PLAY) PLAY.pilot(null);
+    if (why) addNote(why, null); else paintSoon(true);
+  }
+  const PILOT_WHY = { refused: 'the game didn’t take that choice', nomove: 'that move isn’t on your Pokémon', nomon: 'that Pokémon isn’t in your party',
+    stuck: 'a menu’s cursor didn’t move', slow: 'the game took too long', menu: 'a menu it didn’t expect came up', party: 'the party menu came up when it didn’t expect it' };
+  /** The game thread's answer to a goal. */
+  function onPilot(m) {
+    const P = GL.pilot; if (!P || !P.busy || P.busy.id !== m.id) return;
+    const g = P.busy.goal; P.busy = null;
+    if (g.kind === 'press') GL.seenAt = Date.now();   // the next press waits for the game to stay put again
+    if (m.ok) { paintSoon(true); return; }
+    if (m.why === 'replaced') return;
+    if (m.why === 'you') { pilotStop('You pressed a button, so the Coach stopped battling for you.'); return; }
+    pilotStop(`The Coach stopped battling for you: ${PILOT_WHY[m.why] || 'the game went a way it didn’t expect'}. Over to you.`);
+  }
+  /** You pressed a button on the pad or the keyboard: the controls are yours again (not while it waits on a question of yours). */
+  function onKeys() {
+    const P = GL.pilot; if (!P || P.paused) return;
+    pilotStop('You pressed a button, so the Coach stopped battling for you.');
+  }
+  /** One look at the battle: what to press now, if anything (after each repaint, and every 300 ms while it's on). */
+  function pilotStep(ctx) {
+    const P = GL.pilot; if (!P) return;
+    const B = GL.battle, st = GL.st;
+    if (!PLAY || !PLAY.inGame) { pilotStop(null); return; }
+    if (B !== P.B) { pilotStop(B ? null : 'The battle’s over, so the Coach handed the controls back.'); return; }
+    if (P.busy) { if (Date.now() - P.busy.at > 40000) pilotStop('The game didn’t answer, so the Coach stopped battling for you.'); return; }
+    if (!st || st.phase !== 'battle') return;
+    // the battle's own step (the strip can be showing a new move's advice for a few seconds after it's learned)
+    const bc = ctx.next && (ctx.next.act || ctx.next.sendIn) ? ctx : B.kind === 'wild' ? wildContext(B) : trainerContext(B);
+    const next = bc.next || {};
+    const wait = B.kind === 'trainer' && !!B.check && B.check.state === 'running' && !!B.prompt && Date.now() - B.prompt.at < 8000;
+    const r = LIVE.pilotRule({ ctl: st.ctl, cb2: st.cb2, text: GL.textNow, still: Date.now() - GL.seenAt, act: next.act || null, wait, sendIn: next.sendIn || null });
+    // the menu is up and no pick comes (the Coach couldn't read the turn): give it 10 seconds, then hand over
+    const atMenu = st.cb2 === LIVE.CB2.BATTLE && (st.ctl === LIVE.CTL.ACTION || st.ctl === LIVE.CTL.MOVE);
+    if (atMenu && !next.act) { if (!P.noPick) P.noPick = Date.now(); else if (Date.now() - P.noPick > 10000) { pilotStop('The Coach has no pick for this turn, so the controls are yours.'); return; } }
+    else P.noPick = 0;
+    if (!r) return;
+    if (r.pause) { if (P.paused !== r.pause) { P.paused = r.pause; paintSoon(true); } return; }
+    if (r.stop) { pilotStop(esc(r.stop)); return; }
+    const g = r.goal;
+    if (P.paused) { P.paused = null; paintSoon(true); }
+    if (g.kind !== 'press') {
+      // the same choice twice at the same menu in one turn: the game didn't take it the first time
+      const key = `${B.turn}:${st.cb2}:${g.kind}:${g.id || g.pid || ''}`;
+      if (P.tried.has(key)) { pilotStop(`The game didn’t take ${esc(g.label || 'the Coach’s pick')}, so the Coach stopped battling for you.`); return; }
+      P.tried.add(key);
+    }
+    const id = PLAY.pilot(g);
+    if (!id) { pilotStop(null); return; }
+    P.busy = { id, goal: g, at: Date.now() };
+  }
+  /** Who to send in when yours is down and the party menu asks: the planner's pick against the foe that's out. */
+  function sendInPick(B) {
+    const st = GL.st, me = GL.mons[0];
+    if (!st || st.cb2 !== LIVE.CB2.PARTY || st.ctl !== LIVE.CTL.PARTY || !me || !me.s || me.hp > 0 || B.double) return null;
+    const key = `${B.turn}|${GL.party.map(g => (g ? `${g.pid}:${g.hp}` : '-')).join(',')}|${GL.enemy.map(g => g.hp).join(',')}`;
+    if (B.sendIn && B.sendIn.key === key) return B.sendIn.pick;
+    let pick = null;
+    try {
+      const sim = gameBattle(), to = sim ? sim.policies.p.replace(sim, 'p', SIM.mulberry32(1), 'faint', 0) : null;
+      const g = to != null ? GL.party.filter(Boolean)[to] : null;
+      if (g && g.hp > 0) pick = { pid: g.pid, s: g.s, name: gameName(g) };
+    } catch (e) { pick = null; }
+    B.sendIn = { key, pick };
+    return pick;
+  }
+  /** The autopilot's bar: the button that starts it, or what it's doing and Stop. */
+  function pilotHTML(cls) {
+    const B = GL.battle, P = GL.pilot;
+    if (!B || !PLAY || !PLAY.inGame || B.double) return '';
+    const wrap = h => (cls ? `<section class="${cls}">${h}</section>` : h);
+    if (!P) return wrap(`<div class="nx-acts"><button class="btn primary nx-auto" data-pc="pilot">▶ Let the Coach battle</button></div>`);
+    return wrap(`<div class="nx-acts nx-auto-on" role="status"><span class="nx-auto-what">${P.paused ? `⏸ Your call: ${esc(P.paused)} The Coach carries on after.` : '🤖 The Coach is battling for you. Any button takes over.'}</span><button class="btn small" data-pc="pilot-stop">Stop</button></div>`);
+  }
   /** The played-out check's pick when it overrules the planner's (null otherwise). */
   function checkedPick(B) {
     const j = B.check, adv = B.adv;
@@ -1641,11 +1737,13 @@
     const d = DOCK; if (!d || !D) return;
     GL.lastPaint = Date.now();
     const showSheet = sheetShown();
-    let live, sheet = null, next = null;
+    let live, sheet = null, next = null, ctx = null;
     try {
-      const ctx = coachContext();
+      ctx = coachContext();
       live = liveHTML(ctx);
       next = ctx.next || null;
+      // in a battle the hand-over button sits right under the card's top line, so it shows without scrolling
+      if (next && GL.battle) next = Object.assign({}, next, { lead: pilotHTML() });
       if (showSheet) sheet = `${ctx.sheet ? ctx.sheet() : ''}${followHTML()}`;
     } catch (e) {
       live = `<div class="lc"><div class="lc-strip"><span class="lc-text"><span class="lc-l1">The Coach hit a snag: ${esc(e && e.message || e)}</span></span></div></div>`;
@@ -1655,14 +1753,21 @@
     if (live !== GL.html) { d.live.innerHTML = live; GL.html = live; }
     // the next step: a card in the panel's free space while the pad is up in portrait, and over the game when that's on
     const card = next && padMode() && !GL.dock ? nextHTML(next) : '';
-    if (card !== GL.nextHtml) { d.next.innerHTML = card; d.next.hidden = !card; GL.nextHtml = card; }
+    if (card !== GL.nextHtml) {
+      d.next.innerHTML = card; d.next.hidden = !card; GL.nextHtml = card;
+      // a new step starts at its top line, even if the last one was scrolled
+      const big = next ? next.big : '';
+      if (big !== GL.nextBig) { d.next.scrollTop = 0; GL.nextBig = big; }
+    }
     PLAY.overlay(next && PLAY.inGame ? overHTML(next) : '');
     if (sheet != null && sheet !== GL.sheetHtml) { d.sheet.innerHTML = sheet; GL.sheetHtml = sheet; }
+    if (GL.pilot && ctx) { try { pilotStep(ctx); } catch (e) { pilotStop(`The Coach stopped battling for you (${esc(e && e.message || e)}).`); } }
   }
   /** The next step as a card: what to do in big letters, why under it. */
   function nextHTML(n) {
     return `<div class="nx${n.tone ? ' ' + n.tone : ''}">
       <div class="nx-top"><span class="nx-kick">${n.kicker || 'Next step'}</span><button class="nx-over" data-pc="over" aria-pressed="${!!PLAY.overOn}" title="Show the next step on the game screen too">On the game</button></div>
+      ${n.lead || ''}
       <button class="nx-main" data-pc="sheet">${n.icon ? `<span class="nx-ico" aria-hidden="true">${n.icon}</span>` : ''}<span class="nx-text"><span class="nx-big">${n.big}</span>${n.small ? `<span class="nx-small">${n.small}</span>` : ''}</span></button>
       ${n.extra || ''}
     </div>`;
@@ -1873,7 +1978,9 @@ ${lowOdds(res)}
         : hit.length ? `no safe attack left (${risky.slice(0, 2).map(x => `${esc(x.name)} KOs ${fmtPct(x.pKO)}`).join(', ')}): throw a ball` : '';
     } else if (call.kind === 'noballs') l2 = 'Your encounters start once Oak gives you Poké Balls. Run, or knock it out for experience.';
     else if (call.kind === 'dupe' || call.kind === 'done') l2 = 'Run, or knock it out for experience.';
-    return { l1: `${name} · ${verdict}`, l2, icon: icon(foe.s), tone: call.kind === 'first' || call.kind === 'shiny' ? 'go' : '', sheet: () => battleSheet(B), next: wildNext(B, call, foe) };
+    const down = sendInPick(B);
+    const next = down ? { kicker: `Wild ${esc(spName(foe.s))} Lv ${foe.lv}`, big: `Send in <b>${esc(down.name)}</b>`, small: 'The Coach’s pick against it.', icon: icon(down.s), sendIn: down } : wildNext(B, call, foe);
+    return { l1: `${name} · ${verdict}`, l2, icon: icon(foe.s), tone: call.kind === 'first' || call.kind === 'shiny' ? 'go' : '', sheet: () => battleSheet(B), next };
   }
   /** A wild Pokémon's next step: catch it (weaken it first with a move that can't knock it out), or run. */
   function wildNext(B, call, foe) {
@@ -1883,12 +1990,14 @@ ${lowOdds(res)}
       const pct = foe.maxHp > 0 ? Math.round(100 * foe.hp / foe.maxHp) : 100, safe = hit.filter(x => x.safe).sort((x, y) => y.hi - x.hi);
       const weaken = pct > 50 && safe.length ? safe[0] : null;
       return { kicker: `${k} · ${call.kind === 'shiny' ? 'shiny!' : 'your encounter'}`, big: weaken ? `Weaken it: <b>${esc(weaken.name)}</b>` : 'Throw a Poké Ball', tone: 'go', icon: ic,
-        small: weaken ? `${weaken.lo}–${weaken.hi}% a hit, never a knockout · then throw a ball` : `It has ${pct}% HP${hit.length && !safe.length ? ' and every attack could knock it out' : ''}: catch it now` };
+        small: weaken ? `${weaken.lo}–${weaken.hi}% a hit, never a knockout · then throw a ball` : `It has ${pct}% HP${hit.length && !safe.length ? ' and every attack could knock it out' : ''}: catch it now`,
+        act: weaken ? { kind: 'move', id: weaken.id, label: `Use ${weaken.name}` } : { kind: 'you', why: 'Time to throw a Poké Ball: that one’s yours (the Coach doesn’t open the bag yet).' } };
     }
-    if (call.kind === 'noballs') return { kicker: k, big: 'Run', small: 'It doesn’t count: your encounters start once you have Poké Balls.', icon: ic };
-    if (call.kind === 'dupe') return { kicker: k, big: 'Run', small: 'A dupe: it doesn’t count, so you can skip it (or knock it out for experience).', icon: ic };
-    if (call.kind === 'done') return { kicker: k, big: 'Run', small: 'Not your encounter here: you’ve had yours (or knock it out for experience).', icon: ic };
-    return { kicker: k, big: 'Run, or knock it out for experience', small: '', icon: ic };
+    const run = { kind: 'run', label: 'Run' };
+    if (call.kind === 'noballs') return { kicker: k, big: 'Run', small: 'It doesn’t count: your encounters start once you have Poké Balls.', icon: ic, act: run };
+    if (call.kind === 'dupe') return { kicker: k, big: 'Run', small: 'A dupe: it doesn’t count, so you can skip it (or knock it out for experience).', icon: ic, act: run };
+    if (call.kind === 'done') return { kicker: k, big: 'Run', small: 'Not your encounter here: you’ve had yours (or knock it out for experience).', icon: ic, act: run };
+    return { kicker: k, big: 'Run, or knock it out for experience', small: '', icon: ic, act: run };
   }
   function trainerContext(B) {
     const t = B.t ? B.t.b : null;
@@ -1910,9 +2019,17 @@ ${lowOdds(res)}
     } else if (!B.prompt) l2 = B.mode && B.mode !== modeNow() ? `This team is the ${B.mode === 'normal' ? 'Normal' : 'Hardcore'} mode one; your Coach is set to ${modeNow() === 'normal' ? 'Normal' : 'Hardcore'}.` : 'Advice comes when you pick your move.';
     const fi = ((GL.st && GL.st.idx) || [])[1] || 0, foe = GL.enemy[fi] || GL.enemy[0];
     let next;
-    const kick = `vs ${who}${B.turn ? ` · turn ${B.turn}` : ''}`;
-    if (adv && adv.recs) next = { kicker: kick, big: adv.recs.map(x => `${esc(x.who)}: <b>${esc(x.label)}</b>`).join('<br>'), small: 'In double battles the Coach looks one turn ahead.', tone: 'fight' };
-    else if (adv && adv.opts && adv.opts[0]) { const pick = checkedPick(B) || adv.opts[0]; next = { kicker: kick, big: esc(pick.label), small: l2, tone: 'fight', icon: pick.type === 'switch' && pick.to != null && GL.party.filter(Boolean)[pick.to] ? icon(GL.party.filter(Boolean)[pick.to].s) : foe ? icon(foe.s) : '' }; }
+    const kick = `vs ${who}${B.turn ? ` · turn ${B.turn}` : ''}`, down = sendInPick(B);
+    if (down) next = { kicker: kick, big: `Send in <b>${esc(down.name)}</b>`, small: foe ? `The Coach’s pick against ${esc(spName(foe.s))}.` : '', tone: 'fight', icon: icon(down.s), sendIn: down };
+    else if (adv && adv.recs) next = { kicker: kick, big: adv.recs.map(x => `${esc(x.who)}: <b>${esc(x.label)}</b>`).join('<br>'), small: 'In double battles the Coach looks one turn ahead.', tone: 'fight',
+      act: { kind: 'you', why: 'Double battles are yours to play for now: the Coach shows its picks for both of yours.' } };
+    else if (adv && adv.opts && adv.opts[0]) {
+      const pick = checkedPick(B) || adv.opts[0], sw = pick.type === 'switch' && pick.to != null ? GL.party.filter(Boolean)[pick.to] : null;
+      next = { kicker: kick, big: esc(pick.label), small: l2, tone: 'fight', icon: sw ? icon(sw.s) : foe ? icon(foe.s) : '',
+        act: pick.type === 'switch' ? (sw ? { kind: 'switch', pid: sw.pid, label: pick.label } : null)
+          : pick.z ? { kind: 'you', why: 'The Coach’s pick here is a Z-Move: use it yourself (the Coach doesn’t press for Z-Moves yet).' }
+          : { kind: 'move', id: pick.id, label: pick.label } };
+    }
     else next = { kicker: kick, big: adv && adv.err ? 'The Coach couldn’t read this turn' : 'Your move comes when you pick it', small: l2, tone: 'fight', icon: foe ? icon(foe.s) : '' };
     return { l1, l2, icon: foe ? icon(foe.s) : '', tone: 'fight', sheet: () => battleSheet(B), next };
   }
@@ -1928,7 +2045,7 @@ ${lowOdds(res)}
   }
   function battleSheet(B) {
     const adv = B.adv;
-    let h = '';
+    let h = pilotHTML('lc-sec');
     if (adv && adv.opts) {
       const pick = checkedPick(B);
       h += `<section class="lc-sec"><h4>Turn ${B.turn}: your options</h4>${adv.opts.map((o, k) => {
@@ -1953,6 +2070,8 @@ ${lowOdds(res)}
     const b = e.target.closest('[data-pc]'); if (!b || b.tagName === 'INPUT') return;
     const what = b.dataset.pc;
     if (what === 'over') { PLAY.setOver(!PLAY.overOn); GL.nextHtml = null; paintSoon(true); return; }
+    if (what === 'pilot') { pilotStart(); return; }
+    if (what === 'pilot-stop') { pilotStop('Stopped: the controls are yours.'); return; }
     if (what === 'sheet') {   // the strip: the Coach's tab (in portrait, again: back to the pad)
       if (padMode() && GL.dock && S.screen === 'coach') { GL.dock = false; paintTabs(); paintSoon(true); }
       else go('coach');

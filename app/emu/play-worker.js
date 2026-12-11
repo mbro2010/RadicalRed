@@ -68,7 +68,7 @@ function flushAudio(rate) {
 
 function runOne() {
   const t = performance.now();
-  core.frame(keys);
+  core.frame(pilot ? keys | pilotKeys() : keys);
   const s = core.audio();
   if (s.length && audioOn && speed === 1 && !maxSpeed && !saving) { audioChunks.push(s.slice()); audioLen += s.length; }
   if (core.savesSettled()) { const save = core.save(); post({ type: 'saved', save: save.buffer, frame: core.frameCount() }, [save.buffer]); }
@@ -173,6 +173,7 @@ function liveSample(force) {
       idx: [0, 2, 4, 6].map(o => idx[o] | idx[o + 1] << 8), wx: rd16(LA.WEATHER), terrain: rd(LA.TERRAIN, 1)[0],
       sides: [rd16(LA.SIDES), rd16(LA.SIDES + 2)], badges: sb1Ok ? rd(sb1 + 0xEE0 + 0x104, 1)[0] : 0,
       st3: battle ? [0, 1, 2, 3].map(k => rd32(LA.STATUS3 + 4 * k)) : [0, 0, 0, 0], balls: ballIds(), xf: rd16(LA.TRIAL_FLAGS),
+      ctl: battle ? rd32(PA.CTRL) : 0,   // what your side's battle controller is doing: the action menu, the move menu, a message
     };
     const key = JSON.stringify(st);
     if (key !== L.sent.st) { L.sent.st = key; out.st = st; }
@@ -184,6 +185,84 @@ function liveSample(force) {
     if (sp >= 0x02000000 && sp + BOX_BYTES <= 0x02040000) changed('box', rd(sp, BOX_BYTES));
   }
   if (Object.keys(out).length) post(Object.assign({ type: 'live', frame: core.frameCount(), battle }, out), keep);
+}
+
+// ---------------- the Coach battles for you: the buttons it presses ----------------
+// The page sends one goal at a time: a move, a switch (or who to send in after a faint), run, or one press to move a
+// message on. Each frame this reads which of the battle's menus is up and where its cursor is, presses the next button
+// for 2 frames, lets 8 go by, and looks again; it tells the page once the game has taken the choice, or why it stopped.
+// Any button you press stops it at once. Addresses (Radical Red 4.1, checked in the game): your battler's controller
+// (gBattlerControllerFuncs[0]) is 0x0802E439 while the action menu takes input and 0x0802EA11 in the move menu; the
+// action menu's cursor (Fight 0, Bag 1, Pokemon 2, Run 3) and the move menu's (the four moves, two by two) are
+// gActionSelectionCursor and gMoveSelectionCursor; the battle's party menu (gMain's callback 0x0811EBA1) lays the party
+// out in two columns, keeps it in RAM in the menu's order while it's open, and its cursor is gPartyMenu.slotId (7 is
+// Cancel); picking a Pokemon there opens a small menu with Shift first.
+const PA = {
+  CTRL: 0x03004FE0, ACT_CUR: 0x02023FF8, MOVE_CUR: 0x02023FFC, PARTY_SLOT: 0x0203B0A9,
+  ACT_MENU: 0x0802E439, MOVE_MENU: 0x0802EA11, CB2_BATTLE: 0x08011101, CB2_PARTY: 0x0811EBA1,
+  K: { A: 1, B: 2, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128 },
+};
+let pilot = null;   // { id, goal, hold, gap, key, frames, presses, moves, ... } while a goal is being carried out
+function pilotEnd(ok, why) {
+  const p = pilot; if (!p) return;
+  pilot = null;
+  post({ type: 'pilot', id: p.id, ok, why: why || null, presses: p.presses });
+}
+/** One step on a grid of two columns toward `want`: the column first, then the row. */
+function gridKey(at, want) {
+  if ((at & 1) !== (want & 1)) return (want & 1) > (at & 1) ? PA.K.RIGHT : PA.K.LEFT;
+  return (want >> 1) > (at >> 1) ? PA.K.DOWN : PA.K.UP;
+}
+/** The party slot holding the Pokemon with this personality (the party menu's slot while it's open), or -1. */
+function partySlotOf(pid) {
+  const n = Math.min(6, rd(LA.PARTY_N, 1)[0]);
+  for (let s = 0; s < n; s++) if (rd32(LA.PARTY + 100 * s) === pid >>> 0) return s;
+  return -1;
+}
+/** The keys to hold this frame for the goal (0 while it waits for the game). */
+function pilotKeys() {
+  const p = pilot, K = PA.K, g = p.goal;
+  p.frames++;
+  if (p.hold > 0) { p.hold--; return p.key; }
+  if (p.gap > 0) { p.gap--; return 0; }
+  if (p.frames > 60 * 30) { pilotEnd(false, 'slow'); return 0; }
+  const press = (k, gap) => { p.key = k; p.hold = 2; p.gap = gap || 8; p.presses++; return k; };
+  if (g.kind === 'press') { if (p.presses) { pilotEnd(true); return 0; } return press(K[g.key] || K.B, 6); }
+  const cb2 = rd32(LA.CB2), ctl = rd32(PA.CTRL), menu = ctl === PA.ACT_MENU || ctl === PA.MOVE_MENU;
+  // the choice is in: once the battle carries on (your controller out of its menus for a moment), the game has taken it
+  if (p.chosen && cb2 === PA.CB2_BATTLE && !menu) { if (++p.out >= 12) pilotEnd(true); return 0; }
+  if (cb2 === PA.CB2_BATTLE && ctl === PA.ACT_MENU) {
+    if (p.chosen) { pilotEnd(false, 'refused'); return 0; }
+    const want = { move: 0, switch: 2, run: 3 }[g.kind];
+    if (want == null) { pilotEnd(false, 'menu'); return 0; }
+    const at = rd(PA.ACT_CUR, 1)[0];
+    if (at !== want) { if (++p.moves > 10) { pilotEnd(false, 'stuck'); return 0; } return press(gridKey(at, want)); }
+    if (g.kind === 'run') p.chosen = true;
+    return press(K.A, 12);
+  }
+  if (cb2 === PA.CB2_BATTLE && ctl === PA.MOVE_MENU) {
+    if (p.chosen) { pilotEnd(false, 'refused'); return 0; }
+    if (g.kind !== 'move') return press(K.B, 12);   // the move menu, but the goal is a switch or run: back out first
+    const mv = rd(LA.MONS + 0x0C, 8), slot = [0, 1, 2, 3].findIndex(i => (mv[2 * i] | mv[2 * i + 1] << 8) === g.id);
+    if (slot < 0) { pilotEnd(false, 'nomove'); return 0; }
+    const at = rd(PA.MOVE_CUR, 1)[0];
+    if (at !== slot) { if (++p.moves > 10) { pilotEnd(false, 'stuck'); return 0; } return press(gridKey(at, slot)); }
+    p.chosen = true;
+    return press(K.A, 12);
+  }
+  if (cb2 === PA.CB2_PARTY) {
+    if (g.kind !== 'switch') { pilotEnd(false, 'party'); return 0; }
+    if (!p.inParty) { p.inParty = true; p.gap = 30; return 0; }   // let the menu fade in and order the party
+    if (p.chosen) { if (++p.wait > 150) pilotEnd(false, 'refused'); return 0; }   // still open well after Shift: it said no
+    if (p.picked) { p.chosen = true; return press(K.A, 20); }   // the small menu: Shift is first
+    const slot = partySlotOf(g.pid);
+    if (slot < 0) { pilotEnd(false, 'nomon'); return 0; }
+    const at = rd(PA.PARTY_SLOT, 1)[0];
+    if (at !== slot) { if (++p.moves > 12) { pilotEnd(false, 'stuck'); return 0; } return press(at > 5 ? K.UP : gridKey(at, slot)); }
+    p.picked = true;
+    return press(K.A, 40);
+  }
+  return 0;   // a message, a fade, someone else's turn: wait
 }
 
 /** The loop: the display's own rhythm where workers have one (requestAnimationFrame), else a short timer. */
@@ -230,7 +309,11 @@ self.onmessage = async ev => {
         if (live) liveSample(true);
         break;
       }
-      case 'keys': keys = m.keys | 0; break;
+      case 'keys': keys = m.keys | 0; if (keys && pilot) pilotEnd(false, 'you'); break;
+      case 'pilot':
+        if (pilot) pilotEnd(false, 'replaced');
+        if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0 };
+        break;
       case 'run': setRunning(!!m.on); break;
       case 'speed':
         maxSpeed = m.speed === 'max';

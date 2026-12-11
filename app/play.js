@@ -270,6 +270,7 @@
         case 'snapshot': case 'save': if (pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } break;
         case 'note': note(m.message); break;
         case 'live': if (env.onLive) { try { env.onLive(m); } catch (e) { /* the Coach's trouble never stops the game */ } } break;
+        case 'pilot': if (env.onPilot) { try { env.onPilot(m); } catch (e) { /* see above */ } } break;
         case 'error':
           if (m.where === 'init') failed(new Error(m.message));
           else if (m.where === 'load') { loading = false; if (pending.has('load')) { pending.get('load')({ error: m.message }); pending.delete('load'); } }
@@ -320,7 +321,10 @@
     // ---------------- running and pausing ----------------
     function sendKeys() {
       const k = (padKeys | kbKeys | gpKeys) & 0x3FF;
-      if (k !== sentKeys && worker) { sentKeys = k; worker.postMessage({ type: 'keys', keys: k }); }
+      if (k !== sentKeys && worker) {
+        sentKeys = k; worker.postMessage({ type: 'keys', keys: k });
+        if (k && env.onKeys) { try { env.onKeys(k); } catch (e) { /* the Coach's own business */ } }   // you pressed something: the Coach stops battling for you
+      }
     }
     /** The speed the game runs at: the one you picked, or 2x while fast-forward is held. Always a fixed 2x or 3x, never
      *  "as fast as it goes" (that changes with what else the phone is doing). */
@@ -932,6 +936,14 @@
       setOver(on) { settings.over = !!on; saveSettings(); paintOver(); },
       /** What shows over the game screen when that's on: the Coach's next step, as HTML ('' for nothing). */
       overlay(html) { html = html || ''; if (html === overHtml) return; overHtml = html; paintOver(); },
+      /** The Coach battles for you: one goal for the game thread to carry out by pressing the game's buttons (a move, a
+       *  switch, run, one press), or null to stop. Returns its id; the answer comes to env.onPilot. */
+      pilot(goal) {
+        if (!worker || view !== 'game') return 0;
+        const id = ++snapId;
+        worker.postMessage({ type: 'pilot', id, goal: goal || null });
+        return id;
+      },
     };
   }
 

@@ -457,3 +457,27 @@ test('live: copies logged before are merged into the one you have had longest; a
   assert(LIVE.copiesToMerge(roster.concat(twin), p => both.has(p), gone, new Set()).length === 0, 'unsure: left alone');
 });
 
+
+test('live: the Coach battling for you: what it does at each point of a battle', () => {
+  const { CB2, CTL } = LIVE;
+  const at = o => LIVE.pilotRule(Object.assign({ cb2: CB2.BATTLE, ctl: CTL.IDLE, text: '', still: 0 }, o));
+  const act = { kind: 'move', id: 33, label: 'Use Tackle' };
+  // the action and move menus: the Coach's pick, once its played-out check is done
+  assert(at({ ctl: CTL.ACTION, act }).goal === act, 'the pick at the action menu');
+  assert(at({ ctl: CTL.MOVE, act }).goal === act, 'the pick at the move menu');
+  assert(at({ ctl: CTL.ACTION, act, wait: true }) === null, 'waits for the check');
+  assert(at({ ctl: CTL.ACTION }) === null, 'no pick yet: nothing pressed');
+  assert(at({ ctl: CTL.ACTION, act: { kind: 'you', why: 'Throw a ball.' } }).stop === 'Throw a ball.', 'hands back what it does not do');
+  // the party menu after a faint: who goes in
+  assert(LIVE.pilotRule({ cb2: CB2.PARTY, ctl: CTL.PARTY, sendIn: { pid: 7 } }).goal.pid === 7, 'sends in the pick');
+  assert(LIVE.pilotRule({ cb2: CB2.PARTY, ctl: CTL.PARTY }) === null, 'no pick: waits');
+  // messages go on with B once they have stood still a moment
+  assert(at({ text: 'Tackle missed!', still: 600 }) === null, 'not yet');
+  assert(at({ text: 'Tackle missed!', still: 1500 }).goal.key === 'B', 'B to go on');
+  // questions are yours, except keeping your Pokémon in when theirs faints
+  assert(at({ text: 'Delete a move to make room for Tackle?' }).pause, 'a new move is your call');
+  assert(at({ text: 'Give a nickname to the caught Mew?', still: 5000 }).pause, 'so is a nickname');
+  assert(at({ text: 'Will you change Pokémon?', still: 300 }) === null && at({ text: 'Will you change Pokémon?', still: 600 }).goal.key === 'B', 'stays in');
+  // outside a battle it does nothing
+  assert(LIVE.pilotRule({ cb2: CB2.OVERWORLD, ctl: 0, text: 'Hello!', still: 9000, act }) === null, 'not in a battle');
+});

@@ -33,6 +33,11 @@
   /** What the game is doing (gMain.callback2). */
   const CB2 = { TITLE: 0x08078B9D, MAIN_MENU: 0x0800C2D5, OVERWORLD: 0x080565B5, BATTLE: 0x08011101, PARTY: 0x0811EBA1 };
   const FLAG = { DOUBLE: 0x1, LINK: 0x2, TRAINER: 0x8, SAFARI: 0x80, OLD_MAN: 0x200, GHOST: 0x8000 };
+  /** What your side's battle controller does (gBattlerControllerFuncs[0], the status's `ctl`): takes input in the action
+   *  menu (Fight, Bag, Pokemon, Run), takes input in the move menu, waits on the party menu (gMain's callback is then
+   *  CB2.PARTY), sits idle (between messages, and under some messages that wait for a button: "X fainted!"), shows a
+   *  message (and stays there while some wait for a button: "The wild X fainted!", "gained Exp. Points!"). */
+  const CTL = { ACTION: 0x0802E439, MOVE: 0x0802EA11, PARTY: 0x08030685, IDLE: 0x0802E3B5, MSG: 0x08030611 };
   /** gBattleOutcome. */
   const OUTCOME = { 1: 'won', 2: 'lost', 3: 'drew', 4: 'ran', 5: 'teleported', 6: 'fled', 7: 'caught', 8: 'no-balls', 9: 'forfeited', 10: 'mon-teleported' };
   const MON_SIZE = 0x58, PARTY_SIZE = 100, BOX_MON = 80, BOXES = 14, PER_BOX = 30;
@@ -81,6 +86,33 @@
     // a move name the fight menu wrote over the start of the prompt ("Scratcill Aaaa do?")
     if (/ do\?$/.test(s)) return null;
     return { kind: 'msg', text: s };
+  }
+
+  // ---------------- the Coach battles for you ----------------
+  /** What the autopilot does now in a battle, from what the game shows. v: { ctl, cb2 (your battle controller and gMain's
+   *  callback), text (the battle's message now), still (ms since ctl, cb2 and text last changed, or since its last press),
+   *  act (the next step at the action menu: { kind: 'move', id } | { kind: 'switch', pid } | { kind: 'run' } |
+   *  { kind: 'you', why } when it's yours to take; null while the advice is worked out), wait (the advice may still change:
+   *  the played-out check is running), sendIn ({ pid } when yours is down and the party menu asks who's next) }.
+   *  Returns { goal } for the game thread to carry out, { pause: question } when the game asks something that's yours to
+   *  answer (a new move, a nickname), { stop: why } when the step is yours, or null to wait. A message the game leaves
+   *  up for 1.5 seconds (it waits for a button: "X fainted!", the level-up box, the end of the battle) gets a B, which
+   *  only moves messages on: the game's questions end with "?" and get none, except "Will you change Pokémon?" when a
+   *  trainer sends the next one in (no: the next turn's advice covers switching). */
+  function pilotRule(v) {
+    const ctl = v.ctl, cb2 = v.cb2, text = v.text || '', still = v.still || 0;
+    if (cb2 === CB2.BATTLE && (ctl === CTL.ACTION || ctl === CTL.MOVE)) {
+      if (!v.act || v.wait) return null;
+      if (v.act.kind === 'you') return { stop: v.act.why };
+      return { goal: v.act };
+    }
+    if (cb2 === CB2.PARTY && ctl === CTL.PARTY) return v.sendIn ? { goal: { kind: 'switch', pid: v.sendIn.pid } } : null;
+    if (cb2 !== CB2.BATTLE) return null;
+    if (/\?$/.test(text) && !/ do\?$/.test(text)) {
+      if (/change Pokémon\?$/.test(text)) return still >= 600 ? { goal: { kind: 'press', key: 'B' } } : null;
+      return { pause: text };
+    }
+    return still >= 1500 ? { goal: { kind: 'press', key: 'B' } } : null;
   }
 
   // ---------------- a new move, and the Nature Change ----------------
@@ -471,7 +503,7 @@
   }
 
   return {
-    ADDR, CB2, FLAG, OUTCOME, TRIAL, MON_SIZE, PARTY_SIZE,
+    ADDR, CB2, CTL, FLAG, OUTCOME, TRIAL, MON_SIZE, PARTY_SIZE, pilotRule,
     text, battleLine, learnLine, natureLine, natureOf, status1, weather, terrain, areaAt, phase, badges, partyMon, party,
     enemyParty, boxes, checksumOk, battler, battleExtras, volatileOf, battleOrder, TYPE_NAME, trainerFor, decodeStatus, loans, lentSet, u16, u32, s16,
     familyOf, bornOf, genderOf, sameMon, sameAsBefore, goneFrom, rerolledFrom, copiesToMerge,
