@@ -85,8 +85,20 @@
     catch (e) { L.adv = { err: String((e && e.message) || e) }; }
     if (GL.learn === L) paintSoon(true);
   }
+  /** A level-up move decision, kept with the run (the last 100): the move, what it knew, the Coach's advice with its why
+   *  code and deciding fight, and what you did. The coach's own runs (Phase 3) tune its weights from these. */
+  function logMoveChoice(s, lv, id, mvBefore, adv, did, forgot) {
+    if (S.example) return;
+    const a = adv && !adv.err ? adv : null;
+    S.run.moveLog = (S.run.moveLog || []).concat([{ t: Date.now(), s, lv, id, mv: (mvBefore || []).slice(), learn: a ? !!a.learn : null,
+      forget: a && a.forget != null ? a.forget : null, why: a && a.why ? a.why : null, boss: a && a.boss != null ? a.boss : null,
+      did, forgot: forgot != null ? forgot : null }]).slice(-100);
+    store.saveRun();
+  }
   function endLearn(L, how) {
     L.done = how; L.doneAt = Date.now();
+    const lg = GL.party.find(x => x && x.pid === L.pid);
+    logMoveChoice(L.s, lg ? lg.lv : null, L.id, L.mvBefore, L.adv, how, L.forgot);
     const a = L.adv && !L.adv.err ? L.adv : null, nm = esc(L.who), mn = esc(mvName(L.id));
     let txt;
     if (how === 'learned') {
@@ -150,11 +162,13 @@
     if (!a) return { l1: `📘 ${nm} wants to learn <b>${mn}</b>`, l2: 'Weighing it against your next big fights…', icon: ic, tone: 'go', sheet };
     if (a.err) return { l1: `📘 ${nm} wants to learn <b>${mn}</b>`, l2: 'The Coach couldn’t weigh this move.', icon: ic, sheet };
     const l1 = a.learn ? `📘 Learn <b>${mn}</b>${fg ? `, forget <b>${fg}</b>` : ''}` : `📘 Skip <b>${mn}</b>: keep ${nm}’s moves`;
+    // why, in a few words (the full reason is in the sheet)
+    const why = a.short ? esc(a.short.charAt(0).toUpperCase() + a.short.slice(1)) : esc(firstSentence(a.reason));
     const say = L.stage === 'forget' ? (a.learn ? (fg ? `Pick ${fg} to forget.` : '') : 'Press B to keep its moves.')
       : L.stage === 'stop' ? (a.learn ? `Say NO, then YES${fg ? ` and pick ${fg}` : ''}.` : 'Say YES.')
       : (a.learn ? `Say YES${fg ? `, then pick ${fg}` : ''}.` : 'Say NO, then YES.');
-    const next = { kicker: `${nm}’s new move`, big: say || (a.learn ? `Learn ${mn}` : `Skip ${mn}`), small: `${a.learn ? `Learn <b>${mn}</b>${fg ? `, forget <b>${fg}</b>` : ''}` : `Keep its moves`}: ${esc(firstSentence(a.reason))}`, icon: ic, tone: 'go' };
-    return { l1, l2: `${say} ${esc(firstSentence(a.reason))}`.trim(), icon: ic, tone: 'go', sheet, next };
+    const next = { kicker: `${nm}’s new move`, big: say || (a.learn ? `Learn ${mn}` : `Skip ${mn}`), small: `${a.learn ? `Learn <b>${mn}</b>${fg ? `, forget <b>${fg}</b>` : ''}` : `Keep its moves`}: ${a.short ? esc(a.short) : esc(firstSentence(a.reason))}`, icon: ic, tone: 'go' };
+    return { l1, l2: `${say} ${why}`.trim(), icon: ic, tone: 'go', sheet, next };
   }
   function learnSheet(L) {
     const a = L.adv;

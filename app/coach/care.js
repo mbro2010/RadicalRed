@@ -113,13 +113,15 @@
     const adv = ADV.learnAdvice(specOf(m), id, nextBoss(), { relearner: hasRelearner() });
     const answer = await ask(`<div class="cele-kicker">${esc(nm)} wants to learn ${esc(mv.f)}</div>
       <div class="moves" style="width:100%">${moveChip(id, when)}</div>
-      <p class="small" style="margin:0;text-align:left"><b>${adv.learn ? `Coach: learn it and forget ${esc(E.mv(adv.forget).f)}.` : 'Coach: skip it.'}</b> ${esc(adv.reason)}</p>
+      <p class="small" style="margin:0;text-align:left"><b>Coach: ${esc(adv.line || (adv.learn ? `learn it and forget ${E.mv(adv.forget).f}.` : 'skip it.'))}</b> ${esc(adv.reason)}</p>
       <div class="lbl" style="justify-self:start">Forget which move?</div>
       <div class="cmd-moves" style="width:100%">${m.mv.map(x => { const k = E.mv(x); if (!k) return ''; const pick = adv.learn && adv.forget === x;
         return `<button class="mvbtn${pick ? ' pick' : ''}" data-answer="${x}" style="--t:${TYPE_COLORS[k.t] || '#888888'}"><span class="mvn">${esc(k.f)}</span><span class="mvm">${esc(k.t)} · ${k.k === 'X' ? 'status' : (k.p > 1 ? k.p : '—')}</span>${pick ? '<span class="cp">Coach pick</span>' : ''}</button>`; }).join('')}</div>
       <button class="btn${adv.learn ? '' : ' primary'}" data-answer="skip">Don't learn ${esc(mv.f)}</button>`);
-    if (answer === 'skip') { flash(`${nm} did not learn ${mv.f}.`); return; }
+    const before = m.mv.slice();
+    if (answer === 'skip') { logMoveChoice(m.s, m.lv, id, before, adv, 'skipped', null); flash(`${nm} did not learn ${mv.f}.`); return; }
     const forget = +answer;
+    logMoveChoice(m.s, m.lv, id, before, adv, 'learned', forget);
     m.mv = m.mv.map(x => (x === forget ? id : x));
     flash(`${nm} forgot ${E.mv(forget).f} and learned ${mv.f}!`);
   }

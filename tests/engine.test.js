@@ -34,6 +34,13 @@ test('engine: a one-on-one matchup is played with the attack that wins it, not j
   assert(m.risk <= onlyJet.risk + 1e-9, `adding moves never makes a matchup worse (${m.risk} vs ${onlyJet.risk})`);
   assert(m.best && m.best.moveName === 'Aqua Jet' && m.meFirst, 'picks Aqua Jet and moves first: ' + (m.best && m.best.moveName));
 });
+test('engine: a turn spent recharging (Hyper Beam) or charging (Solar Beam outside the sun) is a free hit for them', () => {
+  const me = mon('Venusaur', 50, { moves: ['Solar Beam'] }), foe = mon('Snorlax', 50, { moves: ['Body Slam'] });
+  const sun = E.matchup(me, foe, { weather: 'Sun' }), clear = E.matchup(me, foe, { weather: null });
+  assert(sun.toKOthem === clear.toKOthem && clear.hitsTaken === sun.hitsTaken + clear.toKOthem, `a charge turn before each hit: ${sun.hitsTaken} in the sun, ${clear.hitsTaken} without`);
+  const hb = E.matchup(mon('Snorlax', 50, { moves: ['Hyper Beam'] }), mon('Blissey', 50, { moves: ['Seismic Toss'] }), { weather: null });
+  assert(hb.toKOthem > 1 && hb.hitsTaken >= 2 * hb.toKOthem - 2, `a recharge after each hit but the last: ${hb.toKOthem} hits, ${hb.hitsTaken} taken`);
+});
 test('advice: level-up move prompt (learn Bite over Scratch or Rage, keep Leer; skip a move that adds nothing)', () => {
   const { ADV } = require('./lib');
   const rival = D.bosses.findIndex(b => b.n === 'Terry');

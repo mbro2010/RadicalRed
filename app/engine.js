@@ -858,6 +858,16 @@
       if (x.status === 'slp') return hits + sleepNow(x);
       return drowsy(x) && hits > 1 ? hits + 2 : hits;
     };
+    // turns my move spends not hitting, each one a free attack for them: a recharge after every hit but the last (Hyper
+    // Beam; the last one's recharge goes to whoever comes in next), a charge turn before every hit (Solar Beam and Solar
+    // Blade outside the sun, Electro Shot outside the rain, Sky Attack, Razor Wind, Meteor Beam; Power Herb skips one)
+    const idleTurns = (h, hits) => {
+      const e = h.move.e;
+      if (e === 80) return Math.max(0, hits - 1);
+      if (![151, 145, 75, 39].includes(e)) return 0;
+      if ((e === 151 && /Sun/.test(weather || '')) || (h.move.f === 'Electro Shot' && /Rain/.test(weather || ''))) return 0;
+      return Math.max(0, hits - (itemName(me.it) === 'Power Herb' ? 1 : 0));
+    };
     // each of my attacks played out: how many hits it needs, who moves first (priority, then Speed), and the chance of
     // losing my Pokemon before it wins (their best move every turn they're awake, all rolls, hit counts, crits, my
     // accuracy, the turns I sleep through, and what a status takes from either of us at the end of each turn)
@@ -871,7 +881,7 @@
       }
       if (h.sashed && toKO === 1) toKO = 2;
       const first = threat ? (h.priority > threat.priority || (h.priority === threat.priority && mySpeed > theirSpeed)) : mySpeed > theirSpeed;
-      const turns = turnsFor(me, toKO);
+      const turns = turnsFor(me, toKO) + (isFinite(toKO) ? idleTurns(h, toKO) : 0);
       // their attacks before my last hit: one each turn they're awake, none on that turn if I move first
       const theirTurns = n => Math.max(0, n - sleptTurns(them, n));
       const taken = !isFinite(turns) ? Infinity : theirTurns(first ? turns - 1 : turns);

@@ -182,3 +182,51 @@ test('moves: Brave Bird and the other third-recoil moves cost a third of the dam
   const st = battle([spec('Fletchling', 5, ['Brave Bird'])], [spec('Timburr', 5, ['Splash'], { key: 'Foe' })], { p: ['Brave Bird'], a: ['Splash'] }, { dice: NEVER, setup: s => { A(s).hp = 16; } });
   assert(P(st).maxHp - P(st).hp === Math.floor(16 / 3), 'recoil ' + (P(st).maxHp - P(st).hp));
 });
+
+// ---- choosing level-up moves (PHASES.md, Phase 1 item 4): the cases in tools/move_cases.js and what they rest on ----
+test('moves: level-up choices: every case in tools/move_cases.js (healing, answers to set-up, hazards, misses, duplicates)', () => {
+  const { CASES, runCase } = require('../tools/move_cases.js');
+  const bad = [];
+  for (const c of CASES) {
+    const { ok, got, r } = runCase(c);
+    if (!ok) bad.push(`${c[0]}: ${got}`);
+    // every answer says why in a code, a fight where it matters (or none) and a few words
+    assert(/^(HEAL|SETUP_ANSWER|PRIORITY|PIVOT|HAZARDS|COVERAGE|RELIABLE|DUPLICATE|FIGHT|DEAD)$/.test(r.why), `${c[0]}: why code ${r.why}`);
+    assert(r.line && r.line.split(/\s+/).length <= 12 && r.short && r.line.endsWith(r.short), `${c[0]}: a short line: ${r.line}`);
+  }
+  assert(!bad.length, bad.join('; '));
+});
+
+test('moves: what a move does besides damage, and where it counts (hazard clearing only against a setter)', () => {
+  const { ADV } = require('./lib');
+  const want = { Recover: 'heal', Synthesis: 'heal', Roost: 'heal', Wish: 'heal', Whirlwind: 'answer', Roar: 'answer', 'Dragon Tail': 'answer', Haze: 'answer',
+    'Clear Smog': 'answer', Encore: 'answer', 'U-turn': 'pivot', Teleport: 'pivot', 'Rapid Spin': 'spin', Defog: 'spin', 'Knock Off': 'knock',
+    'Fake Out': 'fakeout', 'Quick Attack': 'priority', 'Sucker Punch': 'priority', Counter: 'counter', Tackle: null, Growl: null };
+  for (const [n, r] of Object.entries(want)) assert(ADV.roleOf(mid(n)) === r, `${n}: ${ADV.roleOf(mid(n))}`);
+  const { mon } = require('./lib');
+  const spinner = mon('Blastoise', 68, { moves: ['Scald', 'Ice Beam', 'Bite', 'Rapid Spin'] });
+  let withSetter = 0, without = 0;
+  for (const bi of ADV.upcomingMajor(0, 999)) {
+    const team = E.bossTeam(bi, D.bosses[bi].cap), sets = team.some(t => (t.mv || []).some(id => E.mv(id).e === 112) || t.ab === 'Toxic Debris');
+    const f = ADV.fightValue(Object.assign({}, spinner, { lv: D.bosses[bi].cap }), team, spinner.mv);
+    assert(!!f.roles.spin === sets, `${D.bosses[bi].n}: Rapid Spin counts only where hazards are set (${JSON.stringify(f.roles)})`);
+    if (sets) withSetter++; else without++;
+    if (withSetter && without > 3) break;
+  }
+  assert(withSetter && without, 'both kinds of fight seen');
+});
+
+test('moves: healing once is played only against Pokémon whose hits take under half, and never makes a matchup worse', () => {
+  const { ADV, mon } = require('./lib');
+  let used = 0;
+  for (const name of ['Morty', 'Erika', 'Whitney']) {
+    const bi = D.bosses.findIndex(b => b.n === name && (b.ms || b.cat === 'gym'));
+    for (const foe of E.bossTeam(bi, D.bosses[bi].cap)) {
+      const me = mon('Venusaur', D.bosses[bi].cap, { moves: ['Giga Drain', 'Sludge Bomb', 'Sleep Powder', 'Synthesis'] });
+      const P = ADV.duelPlan(me, foe, me.mv), base = E.matchup(me, foe);
+      assert(P.risk <= base.risk + 1e-9 || P.via != null, 'a plan is never worse than attacking');
+      if (P.via === mid('Synthesis')) { used++; assert(base.threat && base.threat.maxPct < 45, `healed against ${E.sp(foe.s).n}, whose hit takes ${base.threat && base.threat.maxPct}%`); }
+    }
+  }
+  assert(used > 0, 'it heals somewhere');
+});
