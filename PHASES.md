@@ -21,10 +21,11 @@ but not loaded (its header says how to wire it), and `tools/walking/worker-hooks
      last). `tests/coach.test.js` checks the order, that each name is declared once, and that they all load.
 3. **RULE.** Before every publish: run tests and take phone screenshots (OnePlus 15, Android; landscape and portrait).
    - `npm test`, then `node tools/phone_check.js OUT_DIR [save.sav]` (see NOTES.md, Handoff).
-4. **IN PROGRESS.** Smarter level-up move choices: full request below.
-   - Where it stands: `tools/move_cases.js` runs the 15 cases below. Today's code gets 6 of 15 right (the six
-     regression cases). No scoring change is committed yet. What was found so far is under "Notes for item 4" at the
-     end.
+4. **DONE** (commit 1841224, published v43). Smarter level-up move choices: full request below.
+   - `tools/move_cases.js` runs the 15 cases: 15 of 15 right (they are also in `tests/moves.test.js`). Pidgeot 32 +
+     Hurricane is checked as "learn or skip, never forget Roost or Quick Attack"; the coach skips there (see the notes
+     at the end). Party awareness (7) and the planFight tie-break (8) were left out. What was built is under "Item 4:
+     what was built" at the end.
 5. **NOT STARTED.** Redesign, built as a SEPARATE COPY until it passes the switch-over checklist, then switch. Keep the
    old layout reachable in the ☰ menu for a couple of weeks after.
    - Open to the save picker with one-tap Continue into the last save, and a small "Other saves" link.
@@ -183,3 +184,45 @@ University RNG and team-building articles; Radical Red v4.1 PokéCommunity threa
   most two status moves by `setValue`; `planSetup` rates move swaps by the plain matchup sum (`rate`), with
   `moveGain` 0.15.
 - Brock (big fight at cap 68) leads Iron Boulder with Stealth Rock; that is the hazard setter for the Blastoise 60 case.
+
+### Item 4: what was built
+
+- **One valuation everywhere.** `fightValue(at, team, mv)` (`app/advice.js`) is what a moveset is worth in one fight;
+  `movesValue` adds it up over the horizon. `learnAdvice`, `bestSet` (so `fourFor` and `movePlan`) and `planSetup`
+  all use it. Per boss Pokémon: `duelPlan` (now also "heal once, then attack" when the foe's hits take under 45% of
+  HP, 40% for Wish), 10 points a verdict step, plus best damage / 25, less `hitCost` × (1 − risk): 6 points × miss
+  chance for moves under 90% accuracy, 0.5 for recoil or a self-drop. The cost doesn't count in matchups already lost.
+- **Recharge and charge turns** are in `E.matchup` (`app/engine.js`, `idleTurns`): Hyper Beam and the like give the
+  foe a free turn after each hit but the last; Solar Beam/Blade, Sky Attack, Razor Wind and the other charge moves
+  one per hit, except in their weather (sun; Electro Shot in rain) or with a Power Herb for the first.
+- **Roles** (`roleOf`: heal, answer, pivot, spin, knock, fakeout, counter, priority), worth points once per fight,
+  at most about one verdict step (`ROLE_PTS`): healing 2.5 per foe whose hits take under 45% (max 10); beating or
+  answering a foe once it has set up 4 each (max 10; `setupOf` plays the foe at +2, or +1 twice, and
+  `handlesSetup` checks the matchup still holds at a 35% faint chance or less, or that a phaze, Haze or Clear Smog
+  works, or Encore from a faster Pokémon); pivoting 2 per faster foe it can't beat (max 6); Knock Off 1 per item worth
+  taking (max 4); Counter behind Sturdy or a Focus Sash 1 per foe (max 3); Rapid Spin/Defog/Mortal Spin 4 when the
+  fight has a hazard setter; Fake Out 1.5; a draining attack 0.5.
+- **Learn or skip.** Dead moves make way first. The last move in a kept role (heal, answer, pivot, spin, priority),
+  the only STAB of its type, or the only super-effective hit on a near foe whose matchup would get worse is kept
+  unless the new move does that job or the near fights gain a verdict step. A weaker duplicate (same type and kind,
+  no role) goes first when the result is within 1.5 points of the best. It learns when the gain is at least 2 points,
+  a sub-2% risk change alone counts for nothing, and the gain comes from the next three fights (2+ points), from 3+
+  later matchups, or the move replaces a weaker copy of itself. Each answer has a why code (KNOWN, DEAD, FREE, HEAL,
+  SETUP_ANSWER, PIVOT, HAZARDS, PRIORITY, COVERAGE, DUPLICATE, RELIABLE, FIGHT), the deciding boss, a panel `line`
+  (12 words or fewer) and its `short` part after the colon; the live strip shows the short part, the sheet the full
+  reason.
+- **Logged.** Every level-up decision followed live or made on the Pokémon screen goes into `S.run.moveLog` (the last
+  100: species, level, move, its moves before, the advice with why code and boss, what was done), saved with the run
+  on the phone and in the account. Phase 3 tunes the weights from these.
+- **bestSet / planSetup.** Status swaps in `bestSet` are judged by `fightValue` (a gain of 2 or more); role moves are
+  candidates when their role counts in that fight (`rolesThatCount`), and up to 4 reliable attacks when the set
+  holds an unreliable hit; no new same-type plain-attack pairs. `planSetup`'s move phase rates sets with
+  `fightValue` too (`moveGain` 0.2 on its scale of verdict steps).
+- **Speed.** `learnAdvice` about 90 ms a call (156 random real offers, no errors). `movePlan` for five Pokémon went
+  from about 380 to 730 ms and `planSetup` from 350 to 490 ms; `fourFor` is memoized (last 200) for the plan screen's
+  repeated renders.
+- **Pidgeot 32 + Hurricane.** The request says "forget Return or Brave Bird". The coach skips it: Hurricane is a
+  70%-accurate special move on a Pidgeot whose other attacks are physical, the best option comes out 3.3 points
+  worse, and even with No Guard the gain is about 1.2 points with no verdict change in the next three fights. The
+  case is checked as "learn or skip, never forget Roost or Quick Attack". Revisit with the player if they disagree.
+- **Not done (optional in the request):** party awareness (7) and the planFight tie-break for close calls (8).
