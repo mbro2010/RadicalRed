@@ -234,7 +234,7 @@
     const hpRel = HP_SENSITIVE_MV.test(m.f) ? true : (HP_SENSITIVE_AB.has(attSpec.ab) || HP_SENSITIVE_AB.has(defSpec.ab)) ? 'roll' : false;
     const ds = o.defSide || null;
     const key = ['R', specKey(attSpec, hpRel), specKey(defSpec, hpRel), moveId, o.weather || '', o.terrain || '',
-      ds ? [ds.isReflect ? 1 : 0, ds.isLightScreen ? 1 : 0, ds.isAuroraVeil ? 1 : 0].join('') : '', o.crit ? 1 : 0, o.hits || 0, o.z ? 'Z' : '', o.bp || '', o.multi ? 'M' : ''].join('|');
+      ds ? [ds.isReflect ? 1 : 0, ds.isLightScreen ? 1 : 0, ds.isAuroraVeil ? 1 : 0].join('') : '', o.crit ? 1 : 0, o.hits || 0, o.z ? 'Z' : '', o.bp || '', o.multi ? 'M' : '', o.halveDef || o.halveSpd ? (o.halveDef || 0) + '/' + (o.halveSpd || 0) : ''].join('|');
     return memo(key, () => {
       const fixed = fixedRolls(attSpec, defSpec, m);
       if (fixed) return fixed;
@@ -437,7 +437,8 @@
     // Meteor Beam and Electro Shot raise Sp. Atk on the charge turn, before they hit (callers that already raised it take one off)
     if (m.f === 'Meteor Beam' || m.f === 'Electro Shot') att.b = Object.assign({}, att.b, { spa: Math.min(6, (att.b.spa || 0) + 1) });
     const fo = { weather: o.weather || null, terrain: o.terrain || null, crit: !!o.crit, bp: o.bp || 0, priority: priorityOfMove(attSpec, m),
-      reflect: !!(ds && ds.isReflect), lightScreen: !!(ds && ds.isLightScreen), auroraVeil: !!(ds && ds.isAuroraVeil) };
+      reflect: !!(ds && ds.isReflect), lightScreen: !!(ds && ds.isLightScreen), auroraVeil: !!(ds && ds.isAuroraVeil),
+      halveDef: o.halveDef || 0, halveSpd: o.halveSpd || 0 };
     const first = rrd.rolls(att, def, m, fo);
     if (!first) return null;
     let hits = 1;

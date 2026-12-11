@@ -297,6 +297,9 @@
     // the old Explosion: the target's defence counts half
     if (move.f === 'Explosion' || move.f === 'Self-Destruct') defense = Math.floor(defense / 2);
     else if (move.f === 'Misty Explosion') spDefense = Math.floor(spDefense / 2);
+    // the boss AI's estimate only: that halving stays behind for the moves listed after it (see ai.js, staleBoom)
+    if (o.halveDef > 0) defense = Math.floor(defense / (1 << o.halveDef));
+    if (o.halveSpd > 0) spDefense = Math.floor(spDefense / (1 << o.halveSpd));
     // the Ruin abilities lower everyone else's stat by a quarter
     if (att.ab === 'Sword of Ruin' && def.ab !== 'Sword of Ruin') defense = mul(defense, 75, 100);
     if (att.ab === 'Beads of Ruin' && def.ab !== 'Beads of Ruin') spDefense = mul(spDefense, 75, 100);

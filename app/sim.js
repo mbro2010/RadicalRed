@@ -190,6 +190,17 @@
   const alive = (st, side) => st[side].team.filter(m => !m.fainted);
   const bench = (st, side) => st[side].team.filter((m, i) => !m.fainted && !st[side].slots.includes(i));
   function itemName(m) { return m.item ? E.itemName(m.item) : null; }
+  /** CanTransferItem: an item the holder can lose (Knock Off, Thief): not a Z-Crystal, not a Mega Stone of a Pokemon that
+   *  Mega Evolves with it or is a Mega already, nor the orb, plate, drive, memory or rusted weapon of its own Pokemon. */
+  function canLoseItem(m) {
+    const it = itemName(m);
+    if (!it || / Z$/.test(it)) return false;
+    const sp = (E.sp(m.spec.s) || {}).n || '';
+    if (/ite( [XY])?$/.test(it) && (megaTarget(m) || /-Mega/.test(sp))) return false;
+    return !((/^(Red|Blue) Orb$/.test(it) && /^(Groudon|Kyogre)/.test(sp)) || (it === 'Griseous Orb' && /^Giratina/.test(sp))
+      || (/ Plate$/.test(it) && /^Arceus/.test(sp)) || (/ Memory$/.test(it) && /^Silvally/.test(sp)) || (/ Drive$/.test(it) && /^Genesect/.test(sp))
+      || (it === 'Rusted Sword' && /^Zacian/.test(sp)) || (it === 'Rusted Shield' && /^Zamazenta/.test(sp)));
+  }
   /** The weather as it acts right now: none while a Cloud Nine or Air Lock Pokemon is out (it stays on the field). */
   function wx(st) {
     if (!st.weather) return null;
@@ -1157,7 +1168,7 @@
     }
     if (user.fainted || target.fainted || zk) return { dealt, hit: true };
     // knock off
-    if (mm.eff === 188 && target.item && target.ability !== 'Sticky Hold') { log(st, `${target.name}'s ${tItem} is knocked off`); consume(target); }
+    if (mm.eff === 188 && target.item && target.ability !== 'Sticky Hold' && canLoseItem(target)) { log(st, `${target.name}'s ${tItem} is knocked off`); consume(target); }
     // item moves: Thief and Covet take it (if the user has none), Bug Bite and Pluck eat a berry, Incinerate burns a berry or a Gem
     if (mm.eff === 105 && target.item && !user.item && target.ability !== 'Sticky Hold' && !/ Z$|ite$|ium Z$/.test(tItem || '')) {
       user.item = target.item; target.item = null; if (target.ability === 'Unburden') target.unburden = true; log(st, `${user.name} stole ${target.name}'s ${tItem}`);
@@ -2413,7 +2424,7 @@
   // ---------------- the boss AI, ported from the engine (ai.js) ----------------
   const AI = (typeof createAI === 'function' ? createAI : require('./ai.js'))({
     E, meta, usable, act, other, bench, alive, speed, priorityOf, canStatus, hitChance, specNow, fieldOpts, itemName, hasType, grounded,
-    hazardDamage, expectedDice, SETUP, EFFECT_BOOST, EFFECT_DROP, zKind, SELF_DROP, actives, canSwitch, NO_TRACE });
+    hazardDamage, expectedDice, SETUP, EFFECT_BOOST, EFFECT_DROP, zKind, SELF_DROP, actives, canSwitch, NO_TRACE, megaTarget, canLoseItem });
   function bossPolicy(opts) { return AI.policy(opts); }
 
   // ---------------- running battles ----------------

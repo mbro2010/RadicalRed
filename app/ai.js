@@ -132,8 +132,9 @@
     if (m.charging || itemName(m) === 'Power Herb') return false;
     return !(mm.eff === 151 && /Sun/.test(st.weather || ''));
   }
-  /** End-of-turn damage a Pokemon takes (poison, burn, Leech Seed, sandstorm), net of Leftovers. */
-  function residual(st, m) {
+  /** End-of-turn damage a Pokemon takes (poison, burn, Leech Seed, sandstorm unless it ends this turn), net of Leftovers
+   *  (gross: before it). */
+  function residual(st, m, gross) {
     if (!m || m.ability === 'Magic Guard') return 0;
     let d = 0;
     if (m.ability !== 'Poison Heal') {
@@ -142,8 +143,8 @@
     }
     if (m.status === 'brn') d += m.maxHp / 16;
     if (m.seeded) d += m.maxHp / 8;
-    if (st.weather === 'Sand' && !['Rock', 'Ground', 'Steel'].some(t => hasType(m, t)) && !['Sand Veil', 'Sand Rush', 'Sand Force', 'Overcoat'].includes(m.ability) && itemName(m) !== 'Safety Goggles') d += m.maxHp / 16;
-    if (itemName(m) === 'Leftovers') d -= m.maxHp / 16;
+    if (st.weather === 'Sand' && st.weatherTurns !== 1 && !['Rock', 'Ground', 'Steel'].some(t => hasType(m, t)) && !['Sand Veil', 'Sand Rush', 'Sand Force', 'Overcoat'].includes(m.ability) && itemName(m) !== 'Safety Goggles') d += m.maxHp / 16;
+    if (itemName(m) === 'Leftovers' && !gross) d -= m.maxHp / 16;
     return Math.floor(d);
   }
   const willFaintResidual = (st, m) => { const r = residual(st, m); return r > 0 && m.hp <= r; };
@@ -167,20 +168,43 @@
     let zSet = null;   // moves the AI would turn into Z-Moves this turn
     // pct: the AI's damage for a Pokemon on the bench (AI_CalcPartyDmg, AI_CalcMonDefDmg) is its top roll x 96%,
     // "more idealistic" than the 93% it takes between the two on the field
-    function dmg(from, to, id, pct) {
+    // fresh: a new calculation (CalculateMoveKnocksOutXHitsFresh), not the turn's cached numbers that staleBoom shapes
+    function dmg(from, to, id, pct, fresh) {
       const z = !!(zSet && from === me && zSet.has(id));
-      const k = from.key + '>' + to.key + ':' + id + (z ? 'Z' : '') + (pct ? '@' + pct : '');
+      const sb = pct || fresh || !to ? null : staleBoom(from, to, id);
+      const k = from.key + '>' + to.key + ':' + id + (z ? 'Z' : '') + (pct ? '@' + pct : '') + (sb ? '#' + sb.def + '.' + sb.spd : '');
       let v = cache.get(k);
       if (v != null) return v;
       const mm = meta(id);
       v = 0;
       if (mm.cat !== 'X' && to && !to.fainted) {
-        const hits = z ? 0 : mm.multihit ? (from.ability === 'Skill Link' ? mm.multihit[1] : 3) : 0;
-        const rr = E.rawRolls(specOf(from), specOf(to), id, Object.assign({ hits, crit: mm.alwaysCrit && !z, z }, fieldOpts(st, to.side)));
+        // Radical Red's AI counts a 2-5 hit move as two hits (CFRU says three), five with Skill Link; Loaded Dice doesn't count
+        const hits = z ? 0 : mm.multihit ? (from.ability === 'Skill Link' ? mm.multihit[1] : 2) : 0;
+        const rr = E.rawRolls(specOf(from), specOf(to), id, Object.assign({ hits, crit: mm.alwaysCrit && !z, z }, fieldOpts(st, to.side),
+          sb ? { halveDef: sb.def, halveSpd: sb.spd } : {}));
         if (rr && rr.rolls && rr.rolls.length && rr.eff !== 0) v = pct ? Math.floor(rr.rolls[rr.rolls.length - 1] * pct / 100) : rr.rolls[Math.min(8, rr.rolls.length - 1)];
       }
       cache.set(k, v);
       return v;
+    }
+    // The turn's damage numbers come from CalcStrongestMove, which works out a Pokemon's moves in moveset order with
+    // one shared damage record, and Radical Red's old-Explosion rule halves the target's Defense in that record rather
+    // than in a copy: every move after Self-Destruct or Explosion is judged against half the Defense (a quarter after
+    // both), every move after Misty Explosion against half the Sp. Def. An exploding move the target is immune to (a
+    // Ghost type) or can't use this turn is never worked out, so it leaves nothing behind. Checked in the game's AI.
+    function staleBoom(from, to, id) {
+      const mv = from.moves || [];
+      const k = mv.indexOf(id);
+      if (k <= 0) return null;
+      let def = 0, spd = 0, can = null;
+      for (let i = 0; i < k; i++) {
+        const x = mv[i], n = meta(x).name;
+        if (n !== 'Self-Destruct' && n !== 'Explosion' && n !== 'Misty Explosion') continue;
+        if (!can) can = from === me || from === foe ? usable(from, st) : mv;
+        if (!can.includes(x) || (zSet && from === me && zSet.has(x)) || !dmg(from, to, x)) continue;
+        if (n === 'Misty Explosion') spd++; else def++;
+      }
+      return def || spd ? { def, spd } : null;
     }
     // MoveKnocksOutXHits: a Substitute or Disguise takes one of the hits, so does a turn spent charging (no Power Herb,
     // no sun for Solar Beam, not charged yet) or recharging (Hyper Beam); Explosion only goes off once; Future Sight and
@@ -576,14 +600,33 @@
   // ShouldRecover
   function shouldRecover(c, id, heal) {
     const { st, me, foe } = c;
-    const foeD = c.foeStrongest ? c.dmg(foe, me, c.foeStrongest) : 0;
     // IsBankIncapacitated: asleep, recharging or loafing (with FROSTBITE on, frostbite doesn't count)
     const incapacitated = foe.status === 'slp' || foe.recharge || (foe.ability === 'Truant' && foe.truantLoaf);
     if (c.hitsFirst(id)) {
-      if (c.foeCanKOMe && !(foeD >= Math.min(me.maxHp, me.hp + heal))) return true;
+      if (c.foeCanKOMe && !koAfterHealing(c, heal, false)) return true;
       if (c.foeCan2HKOMe && !incapacitated && heal > me.hp && coin(c.rng, 0.5)) return true;
-    } else if (!c.foeCanKOMe && !incapacitated && c.foeCan2HKOMe && !(foeD >= Math.min(me.maxHp, me.hp - foeD + heal))) return true;
+    } else if (!c.foeCanKOMe && !incapacitated && c.foeCan2HKOMe && !koAfterHealing(c, heal, true)) return true;
     void st;
+    return false;
+  }
+  /** CanKnockOutAfterHealing (one hit): does any of the foe's moves still knock it out once it heals? Worked out fresh,
+   *  so the turn's cached numbers (staleBoom) don't count here. Slower than the foe (firstHit), it takes that move's hit
+   *  first, then heals, then gets its Leftovers-type healing and loses its poison-type damage at the end of the turn. */
+  function koAfterHealing(c, heal, firstHit) {
+    const { st, me, foe } = c;
+    if (foe.status === 'slp' && !foe.moves.some(x => meta(x).name === 'Snore')) return false;
+    if (foe.status === 'slp' || foe.recharge || (foe.ability === 'Truant' && foe.truantLoaf)) return false;
+    // GetAmountToRecoverBy(MOVE_PROTECT): Leftovers, unless the end-of-turn damage is at least as much; then that damage
+    const lose = residual(st, me, true), lefties = itemName(me) === 'Leftovers' ? Math.max(1, Math.floor(me.maxHp / 16)) : 0;
+    const end = lefties > lose ? lefties : 0;
+    for (const x of usable(foe, st)) {
+      if (meta(x).cat === 'X') continue;
+      const d = c.dmg(foe, me, x, 0, true);
+      if (!firstHit) { if (d >= Math.min(me.maxHp, me.hp + heal)) return true; continue; }
+      if (d >= me.hp) return true;
+      const hp = Math.min(me.maxHp, Math.max(0, me.hp - d + heal + end - lose));
+      if (d >= hp) return true;
+    }
     return false;
   }
   function healAmount(c, id) {
@@ -723,7 +766,12 @@
       && n !== 'Healing Wish' && n !== 'Lunar Dance') || n === 'Parting Shot';
     if (foeTargeted && foe.ability === 'Magic Bounce' && !mold) return -10;
     if (foeTargeted && foe.sub && !mm.sound && me.ability !== 'Infiltrator' && e !== 28) return -10;
-    if (STATUS_EFFECT[e]) return canStatus(st, foe, STATUS_EFFECT[e], n, me) ? 0 : -10;
+    if (STATUS_EFFECT[e]) {
+      if (!canStatus(st, foe, STATUS_EFFECT[e], n, me)) return -10;
+      // Radical Red: a status move that paralyses a foe that's slower already loses 2 (Thunder Wave, Glare; Nuzzle and the
+      // other attacks don't). Found by running the game's AI (tools/game_ai.py)
+      return e === 67 && c.foeSpe < c.meSpe ? -2 : 0;
+    }
     if (e === 187) return !foe.status && !foe.yawn && canStatus(st, foe, 'slp', n, me) ? 0 : -10;
     if (BOOST_EFFECTS.has(e) || H.SETUP[n]) {
       const b = H.SETUP[n] || H.EFFECT_BOOST[e] || {};
@@ -757,7 +805,13 @@
       if (foe.sub && me.ability !== 'Infiltrator') return -10;
       return foe.boosts.atk <= -6 && foe.boosts.spa <= -6 ? -10 : 0;
     }
-    if (HEAL_EFFECTS.has(e) || n === 'Strength Sap') return me.hp >= me.maxHp ? -10 : 0;
+    if (n === 'Strength Sap') return me.hp >= me.maxHp ? -10 : 0;
+    if (HEAL_EFFECTS.has(e)) {
+      // the very smart AI heals at full HP to stall out a foe that takes damage every turn or is confused (singles)
+      const pct = Math.floor(me.hp * 100 / me.maxHp);
+      if (!c.doubles && (residual(st, foe, true) > 0 || foe.confused)) return pct >= 100 ? -1 : 0;
+      return pct >= 100 ? -10 : pct >= 90 ? -9 : 0;
+    }
     if (e === 37) return me.hp >= me.maxHp || ['Insomnia', 'Vital Spirit', 'Comatose', 'Purifying Salt'].includes(me.ability) || (st.terrain === 'Electric' && grounded(me)) ? -10 : 0;
     if (e === 112) {
       const hz = st[foe.side].hazards;
@@ -949,7 +1003,27 @@
         if (!otherKO && (c.foeCanKOMe || (me.hp <= me.maxHp / 4 && itemName(me) === 'Custap Berry'))) add(4, 'explode (would faint anyway)');
       }
     } else if (e === 31 && mm.cat !== 'X') {
-      if (c.hitsFirst(id) && ec >= 30 && foe.ability !== 'Inner Focus' && !blockedBySub && isDamager(cls) === false) add(statusBonus(c, 3), 'flinch');
+      // EFFECT_FLINCH_HIT (Radical Red): only if it can flinch (no Inner Focus, Shield Dust or Covert Cloak, it moves
+      // first, no Substitute) and it's worth flinching (not asleep without Sleep Talk or Snore). With Serene Grace, or
+      // against a foe that is paralysed, infatuated or confused: +3 (by fighting style) when the flinch chance is 60%+ or
+      // it can't 2HKO; otherwise only Double Iron Bash gets the +3
+      const canFlinch = !['Inner Focus', 'Shield Dust'].includes(foe.ability) && itemName(foe) !== 'Covert Cloak' && c.hitsFirst(id) && !blockedBySub;
+      const useful = !(foe.status === 'slp' && !foe.moves.some(x => ['Sleep Talk', 'Snore'].includes(meta(x).name)));
+      if (canFlinch && useful) {
+        if (me.ability === 'Serene Grace' || foe.status === 'par' || foe.infatuated || foe.confused) {
+          const chance = Math.min(100, (ec || 0) * (me.ability === 'Serene Grace' ? 2 : 1));
+          if (chance >= 60 || !c.iCan2HKO) add(statusBonus(c, 3), 'flinch');
+        } else if (n === 'Double Iron Bash') add(statusBonus(c, 3), 'flinch');
+      }
+    } else if (e === 188) {
+      // EFFECT_KNOCK_OFF: an item it can take away (not Iron Ball, Lagging Tail or Sticky Barb, which the foe is glad to
+      // lose) and no Poltergeist (which needs the item there): Corrosive Gas +2 (by fighting style); Knock Off +3 unless
+      // another move already knocks out
+      const it = itemName(foe);
+      if (H.canLoseItem && H.canLoseItem(foe) && !['Iron Ball', 'Lagging Tail', 'Sticky Barb'].includes(it) && !me.moves.some(x => meta(x).eff === 185)) {
+        if (n === 'Corrosive Gas') add(statusBonus(c, 2), 'Corrosive Gas');
+        else if (!koWithout(c, id)) add(3, 'knocks off its item');
+      }
     }
     if (mm.cat !== 'X') {
       if (c.doubles) { const dk = doublesKilling(c); if (dk.id === id && dk.score > 0) add((DMAP[cls] || DMAP.dAllOut)[dk.score], `best attack here (${dk.score} knockout points)`); }
@@ -1562,12 +1636,62 @@
     return res;
   }
 
+  /** TryTempMegaEvolveAllBanks: while the engine's AI thinks (its switch check and its move choice, predictions
+   *  included), every Pokemon on the field it expects to Mega Evolve counts as already Mega Evolved: the Mega's
+   *  Attack, Defense, Sp. Atk and Sp. Def, ability (Trace copies the foe's) and types, but in Radical Red still the
+   *  Speed of the form it's in now (checked in the game: who moves first, and who's faster for Speed boosts). The
+   *  boss's own always: Radical Red lets every trainer Mega Evolve, Mega Ring or not (checked too). Yours only on its
+   *  first turn out and only when the Mega keeps its types (ShouldPredictBankToMegaEvolve), never Necrozma's Ultra
+   *  Burst. Undone once it has chosen. */
+  function tempMega(st, side) {
+    const undo = [];
+    if (!H.megaTarget) return undo;
+    for (const sd of [side, other(side)]) for (const m of actives(st, sd)) {
+      if (!m || m.fainted || m.orig) continue;
+      const to = H.megaTarget(m);
+      if (!to) continue;
+      const ultra = /ium Z$/.test(itemName(m) || '');
+      if (ultra ? m.ultra : st[sd].megaUsed) continue;
+      const s = E.sp(to);
+      if (!s) continue;
+      if (sd !== side) {
+        const two = t => [t[0], t[1] || t[0]].join('/');
+        if (ultra || !m.firstTurn || two(s.t) !== two(m.types || [])) continue;
+      }
+      let ab = (s.a || []).find(Boolean) || m.ability;
+      if (sd === 'p' && E.hardcoreAbility) ab = E.hardcoreAbility(ab, to);
+      if (ab === 'Trace') {
+        const f = act(st, other(sd));
+        if (f && !f.fainted && f.ability && !NO_TRACE.has(f.ability)) ab = f.ability;
+      }
+      undo.push({ m, spec: m.spec, types: m.types, ability: m.ability, typesChanged: m.typesChanged, speRaw: m.speRaw, hadSpe: 'speRaw' in m });
+      const spe = m.speRaw || E.rawStats(m.spec).spe;   // the Speed it has now (a live battle's reading if there is one)
+      m.spec = Object.assign({}, m.spec, { s: to, ab });
+      m.types = s.t.slice(); m.typesChanged = false; m.ability = ab;
+      m.speRaw = spe;
+    }
+    return undo;
+  }
+  function undoTempMega(undo) {
+    for (const u of undo.reverse()) {
+      Object.assign(u.m, { spec: u.spec, types: u.types, ability: u.ability, typesChanged: u.typesChanged });
+      if (u.hadSpe) u.m.speRaw = u.speRaw; else delete u.m.speRaw;
+    }
+  }
+  /** Runs one AI decision with the temporary Mega Evolutions in place. */
+  function asMega(st, side, fn) {
+    const undo = tempMega(st, side);
+    if (!undo.length) return fn();
+    try { return fn(); } finally { undoTempMega(undo); }
+  }
+
   function policy(opts) {
     const o = opts || {};
-    return {
+    const pol = {
       kind: 'cfru',
       /** Returns { type: 'move', id } or { type: 'switch', to }, plus the scores when explain is set. */
-      choose(st, side, rng, explain, peek, slot) {
+      choose(st, side, rng, explain, peek, slot) { return asMega(st, side, () => pol.chooseNow(st, side, rng, explain, peek, slot)); },
+      chooseNow(st, side, rng, explain, peek, slot) {
         if (st.size > 1) return chooseDoubles(st, side, rng, slot || 0, new Set(), explain || o.explain, peek);
         const me = act(st, side);
         const forced = usable(me, st);
@@ -1612,7 +1736,8 @@
         return res;
       },
       /** Doubles: both slots, the first slot first so the second knows which foe its partner is knocking out. */
-      chooseAll(st, side, rng, peek, explain) {
+      chooseAll(st, side, rng, peek, explain) { return asMega(st, side, () => pol.chooseAllNow(st, side, rng, peek, explain)); },
+      chooseAllNow(st, side, rng, peek, explain) {
         const out = [];
         const handled = new Set();
         st[side].slots.forEach((idx, slot) => {
@@ -1645,6 +1770,7 @@
         return i >= 0 ? i : null;
       },
     };
+    return pol;
   }
 
   return { policy, fightingStyle, fightingStyleDoubles, switchScores, switchChoices, residual, STYLE_NAMES: {

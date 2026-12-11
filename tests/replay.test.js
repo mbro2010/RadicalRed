@@ -49,10 +49,10 @@ test('replay: a battle log replays turn by turn with no mismatches when nothing 
 });
 test('replay: a changed HP, a move the AI wouldn\'t pick and the wrong side moving first are caught', () => {
   const doc = brockLog();
-  // their Pokemon took far less than the lowest roll on the first turn something hit it
-  const k = doc.turns.findIndex((t, i) => t.hp.a.some((v, j) => v < (i ? doc.turns[i - 1].hp.a[j] : 100)));
+  // their Pokemon took far less than the lowest roll on the first turn something hit it (and nothing healed it after)
+  const k = doc.turns.findIndex((t, i) => !t.lines.some(l => / restores /.test(l)) && t.hp.a.some((v, j) => v > 0 && v < (i ? doc.turns[i - 1].hp.a[j] : 100)));
   assert(k >= 0, 'a turn where they take damage');
-  const j = doc.turns[k].hp.a.findIndex((v, jj) => v < (k ? doc.turns[k - 1].hp.a[jj] : 100));
+  const j = doc.turns[k].hp.a.findIndex((v, jj) => v > 0 && v < (k ? doc.turns[k - 1].hp.a[jj] : 100));
   const hurt = JSON.parse(JSON.stringify(doc));
   hurt.turns[k].hp.a[j] = Math.min(100, (k ? doc.turns[k - 1].hp.a[j] : 100));
   const r1 = R.check(hurt);
