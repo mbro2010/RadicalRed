@@ -4,7 +4,7 @@ const { SIM, E, D, test, assert, mon, bossSpecs } = require('./lib');
 const R = require('../app/replay.js')(E, SIM);
 const short = n => String(n || '').replace(/ \(.*\)$/, '');
 
-/** Play a battle with average luck, as the live battle does, and log it the way app.js does (fightHead, turnRecord). */
+/** Play a battle with average luck, as the live battle does, and log it the way the coach/ scripts do (fightHead, turnRecord). */
 function logOf(mine, foes, maxTurns) {
   const st0 = SIM.newBattle(mine, foes, { lead: 0, record: true });
   st0.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };

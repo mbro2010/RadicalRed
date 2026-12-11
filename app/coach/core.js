@@ -1,0 +1,505 @@
+/* Nuzlocke Coach UI (1 of 14): constants, small helpers, difficulty, storage, account saves, messages, screens, the Play page's panel.
+ * The coach/*.js files are one program split into plain scripts that share one scope, loaded in order by index.html
+ * (core.js first, runs.js last, which boots it). Data: rrdata.json (from the ROM). Math: engine.js + @smogon/calc. */
+'use strict';
+  const TYPE_COLORS = { Normal: '#a8a77a', Fire: '#ee8130', Water: '#6390f0', Electric: '#f7d02c', Grass: '#7ac74c', Ice: '#96d9d6',
+    Fighting: '#c22e28', Poison: '#a33ea1', Ground: '#e2bf65', Flying: '#a98ff3', Psychic: '#f95587', Bug: '#a6b91a', Rock: '#b6a136',
+    Ghost: '#735797', Dragon: '#6f35fc', Dark: '#705746', Steel: '#b7b7ce', Fairy: '#d685ad', '???': '#68a090' };
+  const STATS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
+  const STAT_LABEL = { hp: 'HP', atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe' };
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const main = $('#main');
+  const sheet = $('#sheet');
+
+  let D = null, E = null, SIM = null, ADV = null, SR = null, FLOW = null, STR = null, RP = null;
+  /** A fresh run's state: beaten bosses, skipped fights, areas moved past, the team picked in fights with versions. */
+  function newRun(no, keep) {
+    keep = keep || {};
+    return { beaten: [], tms: [], enc: {}, dupes: keep.dupes !== false, checks: [], tutors: !!keep.tutors, no, started: null, starter: null,
+      aiChecks: keep.aiChecks || null, bag: [], skipped: [], passed: [], variants: {}, postgame: false, care: !!keep.care, tr: {}, at: null,
+      mode: keep.mode === 'normal' ? 'normal' : 'hardcore', prep: keep.prep != null ? keep.prep : null, route: [], sugOff: null, tmNo: [] };
+  }
+  let SPR = null;   // sprite index (sprites/index.json); without it the page simply shows no sprites
+  const S = {
+    roster: [], run: newRun(1), history: [], screen: 'coach', routeFilter: 'todo', openArea: null, encTime: null, planBoss: null, example: false, plans: {}, planning: null,
+    battle: { boss: null, them: 0, me: null, themHp: 100, meHp: 100, themBoost: {}, meBoost: {}, weather: 'auto', themStatus: '', meStatus: '' },
+  };
+
+  // ---------------- small helpers ----------------
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  function textOn(hex) { const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16); return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#1b1b1b' : '#ffffff'; }
+  function typeChip(t) { const c = TYPE_COLORS[t] || '#888888'; return `<span class="type" style="background:${c};color:${textOn(c)}">${esc(t)}</span>`; }
+  function typesHTML(ts) { return `<span class="types">${ts.map(typeChip).join('')}</span>`; }
+  function sprEntry(sid) {
+    if (!SPR) return null;
+    let e = SPR.species[sid];
+    if (!e) { const sp = E.sp(sid); const base = sp && D.species.find(x => x.g === sp.g && SPR.species[x.i]); e = base ? SPR.species[base.i] : null; }
+    return e;
+  }
+  function icon(sid, cls) {
+    const e = sprEntry(sid); if (!e || e.i == null) return '';
+    const c = SPR.iconCols;
+    return `<span class="ico ${cls || ''}" style="--x:${e.i % c};--y:${Math.floor(e.i / c)};--icols:${c}" aria-hidden="true"></span>`;
+  }
+  function front(sid, cls) {
+    const e = sprEntry(sid); if (!e || e.f == null) return '';
+    const c = SPR.frontCols;
+    return `<span class="spr ${cls || ''}" style="--x:${e.f % c};--y:${Math.floor(e.f / c)};--fcols:${c}" aria-hidden="true"></span>`;
+  }
+  const tmName = t => (t < 120 ? `TM${String(t + 1).padStart(2, '0')}` : `HM${String(t - 119).padStart(2, '0')}`);
+  const tmOfItem = id => { const m = /^(TM|HM)(\d+)$/.exec(E.itemName(id) || ''); return m ? (m[1] === 'TM' ? +m[2] - 1 : 119 + +m[2]) : null; };
+  const HOW_LABEL = { found: 'found', hidden: 'hidden', gift: 'given', shop: 'sold' };
+  function tmWhere(t, max) {
+    const list = (D.tmWhere || {})[t] || [];
+    if (!list.length) return '';
+    const shown = list.slice(0, max || 3).map(([a, how]) => `${a}${how && how !== 'found' ? ' (' + (HOW_LABEL[how] || how) + ')' : ''}`);
+    return shown.join(', ') + (list.length > shown.length ? ` +${list.length - shown.length}` : '');
+  }
+  const NOTABLE_ITEM = /ite$|ite [XY]$| Z$|Stone$|^(Leftovers|Life Orb|Choice |Focus Sash|Eviolite|Assault Vest|Rocky Helmet|Expert Belt|Muscle Band|Wise Glasses|Light Clay|Heavy-Duty Boots|Black Sludge|Air Balloon|Weakness Policy|Sitrus Berry|Lum Berry|Scope Lens|Razor Claw|King's Rock|Quick Claw|Shell Bell|Mystic Water|Charcoal|Miracle Seed|Magnet|Never-Melt Ice|Black Belt|Poison Barb|Soft Sand|Sharp Beak|Twisted Spoon|SilverPowder|Hard Stone|Spell Tag|Dragon Fang|BlackGlasses|Metal Coat|Silk Scarf|Pixie Plate|Loaded Dice|Punch Glove|Mega Ring|Ability|Exp\. Share|Covert Cloak|Clear Amulet)/;
+  function hpBar(p) { p = Math.max(0, Math.min(100, p)); return `<div class="hp"><span>HP</span><div class="track"><i class="${p <= 20 ? 'lo' : p <= 50 ? 'mid' : ''}" style="width:${p}%"></i></div></div>`; }
+  function pct(x) { return x >= 99.95 ? '100' : x.toFixed(x < 10 ? 1 : 0); }
+  function fmtRisk(r) { if (r <= 0) return '0%'; if (r < 0.001) return '<0.1%'; return (100 * r).toFixed(r < 0.1 ? 1 : 0) + '%'; }
+  function uid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
+  function natureText(i) { const n = D.natures[i]; if (!n) return ''; return n.u ? `${n.n} (+${STAT_LABEL[n.u]} −${STAT_LABEL[n.d]})` : `${n.n} (neutral)`; }
+  function monName(m) { const s = E.sp(m.s); return m.nick ? `${m.nick} (${s.n})` : s.n; }
+  function verdictBadge(m) {
+    if (m.verdict === 'safe') return '<span class="verdict v-safe">Safe</span>';
+    if (m.verdict === 'ok') return `<span class="verdict v-ok">${fmtRisk(m.risk)} risk</span>`;
+    if (m.verdict === 'risky') return `<span class="verdict v-risky">${fmtRisk(m.risk)} risk</span>`;
+    return '<span class="verdict v-lose">Loses</span>';
+  }
+  function moveChip(id, extra) {
+    const m = E.mv(id); if (!m) return '';
+    const c = TYPE_COLORS[m.t] || '#888888';
+    const cat = { P: 'Phys', S: 'Spec', X: 'Status' }[m.k];
+    return `<div class="mv"><span class="bar" style="background:${c}"></span><span class="txt"><span class="nm">${esc(m.f)}</span><span class="meta">${esc(m.t)} · ${cat}${m.p ? ' · ' + (m.p === 1 ? 'var' : m.p) : ''}${extra ? ' · ' + extra : ''}</span></span></div>`;
+  }
+  // your Pokemon battle with Hardcore's ability changes applied
+  function specOf(m, extra) {
+    const o = { key: m.key, s: m.s, lv: m.lv, nat: m.nat, ab: E.canonAbility(E.hardcoreAbility(m.ab, m.s)), it: m.it || null, mv: (m.mv || []).filter(Boolean) };
+    if (Array.isArray(m.iv) && m.iv.length === 6) o.iv = m.iv.slice();
+    if (Array.isArray(m.ev) && m.ev.length === 6 && m.ev.some(Boolean)) o.ev = m.ev.slice();
+    if (m.statsAt) o.exact = true;
+    if (m.noEvo) o.noEvo = true;
+    return Object.assign(o, extra || {});
+  }
+  function alive() { return S.roster.filter(m => m.box !== 'dead'); }
+  function party() { return S.roster.filter(m => m.box === 'party'); }
+  function milestonesDone() { return D.bosses.filter(b => b.ms && S.run.beaten.includes(b.i)).length; }
+  function capNow() { return D.caps[modeNow()][Math.min(milestonesDone(), 17)]; }
+  // ---------------- difficulty: Hardcore Mode, or Normal Mode with Minimal Grinding (nuzlocke rules either way) ----------------
+  const modeNow = () => (S.run && S.run.mode === 'normal' ? 'normal' : 'hardcore');
+  const MODE_NAME = { hardcore: 'Hardcore', normal: 'Normal · Minimal Grinding' };
+  let appliedMode = null, appliedRoute = null;
+  /** Put the difficulty's boss teams, level caps and rules in place: Normal Mode builds its bosses from the regular
+   *  trainer table (b.np), Hardcore from its own table (b.party as loaded); caps by milestone (b.mi). */
+  function syncMode() {
+    const mode = modeNow(), key = mode + (S.run && S.run.postgame ? '+' : '');
+    const rkey = JSON.stringify((S.run && S.run.route) || []);
+    if (!D || (appliedMode === key && appliedRoute === rkey)) return;
+    if (appliedMode !== key) syncDifficulty(mode, key);
+    // the run's own order (run.route): a fight it moves is fought at the cap of the chapter it moves to
+    appliedRoute = rkey;
+    FLOW = window.createFlow(D, mode, (S.run && S.run.route) || []);
+    const caps = D.caps[mode];
+    for (const b of D.bosses) if (!b.route) b.cap = caps[b.mi];
+    for (const st of FLOW.steps) if (st.kind === 'fight' && !st.g.ms && !st.post) { const c = FLOW.chapters[st.ch]; if (c) for (const i of st.g.members) D.bosses[i].cap = c.cap; }
+    ADV.setOrder(FLOW.steps.filter(st => st.kind === 'fight').map(st => ({ m: st.g.members, post: !!st.post, g: st.g })), e => fightOf(e.g));
+    // matchups and catch advice worked out for fights at other caps or in another order
+    ANSWERS.clear(); CANDS.clear(); CATCH.clear(); PREPV.clear(); planCache = { key: '', plan: null };
+  }
+  function syncDifficulty(mode, key) {
+    if (appliedMode && appliedMode.replace('+', '') !== mode && S.live) dropLive('ended');   // a battle set up for the other difficulty
+    appliedMode = key;
+    E.setMode(mode, !!(S.run && S.run.postgame));
+    const caps = D.caps[mode];
+    for (const b of D.bosses) {
+      if (b.route) continue;
+      if (!b.hp) {
+        b.hp = b.party; b.hdbl = b.dbl; b.hv = b.v;
+        // the regular trainer table leaves some natures and abilities to the game (a fixed personality value, a random
+        // slot): neutral nature and the first ability, as for route trainers
+        if (b.np) b.np = b.np.filter(m => E.sp(m.s)).map(m => Object.assign({}, m, { nat: m.nat != null ? m.nat : 0, ab: m.ab || E.sp(m.s).a[0],
+          iv: m.iv || [31, 31, 31, 31, 31, 31], mv: (m.mv || []).filter(id => E.mv(id)) }));
+      }
+      b.party = mode === 'normal' && b.np && b.np.length ? b.np : b.hp;
+      b.dbl = mode === 'normal' && b.np && b.np.length ? b.ndbl : b.hdbl;
+      if (b.cat === 'rival') b.v = mode === 'normal' ? (b.nv || b.hv) : b.hv;
+      b.cap = caps[b.mi];
+      if (b.ms) b.capAfter = caps[b.mi + 1];
+    }
+    // everything worked out for the other difficulty
+    CATCH.clear(); CANDS.clear(); CARE = null; planCache = { key: '', plan: null }; S.plans = {};
+    TIERS = null; tiersLoading = null;
+  }
+  /** The next fight on the path (in the run's order): the first you haven't beaten or skipped. */
+  function nextBoss() {
+    const skipped = new Set(S.run.skipped || []), beaten = new Set(S.run.beaten);
+    if (FLOW) {
+      const st = FLOW.steps.find(s => s.kind === 'fight' && !s.g.members.some(i => beaten.has(i)) && !skipped.has(s.g.first));
+      if (st) return st.g.members.find(i => !beaten.has(i));
+    }
+    const b = D.bosses.find(b => !b.route && !beaten.has(b.i) && !(FLOW && skipped.has((FLOW.groupOf(b.i) || {}).first)));
+    return b ? b.i : D.routeStart - 1;
+  }
+  /** The Move Relearner in your party menu (won for good in the Cerulean trial): true once the run has passed the trainer
+   *  that opens the trial's house, false before, null when the world data can't tell. */
+  function hasRelearner() {
+    if (!FLOW || !FLOW.sideList) return null;
+    const t = (FLOW.sideList().trials || []).find(x => x.tr === 6);
+    if (!t || !t.open) return null;
+    if (t.open.after === 'start') return true;
+    return S.run.beaten.some(i => D.bosses[i].id === t.open.after);
+  }
+  /** Versions of one fight (the rival's three teams, a leader's alternates); separate Grunts stay separate (flow.js). */
+  function variantsOf(i) { return FLOW ? FLOW.variantsOf(i) : [i]; }
+  function bossLabel(b) { return `${b.n} (${b.cls})${b.v ? ' · has ' + b.v : ''}${b.dbl ? ' · double' : ''}`; }
+
+  // ---------------- storage: your account (db), or this device ----------------
+  const LS_KEY = 'rrcoach:v1';
+  /** A stable string for a document body (key order doesn't matter), to recognize the echo of this page's own write. */
+  function canon(v) {
+    if (Array.isArray(v)) return '[' + v.map(x => canon(x === undefined ? null : x)).join(',') + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  /** Database snapshots are frozen: the app only ever keeps its own plain copies. */
+  const plain = v => (v == null ? v : JSON.parse(JSON.stringify(v)));
+  function runFromDoc(run, histLen) {
+    return { beaten: Array.isArray(run.beaten) ? run.beaten.slice() : [], tms: Array.isArray(run.tms) ? run.tms.slice() : [], tmNo: Array.isArray(run.tmNo) ? run.tmNo.slice() : [],
+      enc: run.enc && typeof run.enc === 'object' ? Object.assign({}, run.enc) : {}, dupes: run.dupes !== false, checks: Array.isArray(run.checks) ? run.checks.slice(-50) : [], tutors: !!run.tutors,
+      no: run.no || (histLen + 1), started: run.started || null, starter: run.starter || null, aiChecks: run.aiChecks || null, bag: Array.isArray(run.bag) ? run.bag.slice() : [],
+      skipped: Array.isArray(run.skipped) ? run.skipped.slice() : [], passed: Array.isArray(run.passed) ? run.passed.slice() : [],
+      variants: run.variants && typeof run.variants === 'object' ? Object.assign({}, run.variants) : {}, postgame: !!run.postgame, care: run.care != null ? !!run.care : run.anyItems !== false,
+      tr: run.tr && typeof run.tr === 'object' ? Object.assign({}, run.tr) : {}, at: run.at || null, mode: run.mode === 'normal' ? 'normal' : 'hardcore',
+      prep: Number.isInteger(run.prep) ? run.prep : null,
+      route: Array.isArray(run.route) ? run.route.filter(m => m && typeof m === 'object' && m.at != null).map(m => Object.assign({}, m)) : [],
+      sugOff: typeof run.sugOff === 'string' ? run.sugOff : null,
+      encKeep: Array.isArray(run.encKeep) ? run.encKeep.slice() : [], loanKeep: Array.isArray(run.loanKeep) ? run.loanKeep.slice() : [],
+      goneKeep: Array.isArray(run.goneKeep) ? run.goneKeep.slice() : [], apart: Array.isArray(run.apart) ? run.apart.slice() : [],
+      balls: run.balls || null };
+  }
+  // ---------------- whether the Coach can save to this person's Claude account ----------------
+  /** The owner always can, and so can people it's shared with as Editors. Someone it's shared with by link, or as a
+   *  Viewer, can use it but not save to their account (a write there is refused), so the Coach keeps their runs and
+   *  game saves in their browser instead. The platform says which where it can; where it says nothing (people from
+   *  outside the owner's account), one small write to their own private space tells. */
+  let accountP = null;
+  const REFUSED = ['invalid_argument', 'not_granted', 'permission_denied', 'unauthenticated', 'not_writer'];
+  function account() {
+    if (!accountP) accountP = (async () => {
+      let db = null, user = null;
+      try { if (window.claude && claude.use) { [db, user] = await Promise.all([claude.use('db'), claude.use('user')]); } } catch (e) { db = null; }
+      const id = user ? await user.id().catch(() => null) : null;
+      if (!db || !id) return { db: null, id: null, writable: false, why: db || user ? 'none' : null };
+      try {
+        if (typeof user.isOwner === 'function' && await user.isOwner()) return { db, id, writable: true };
+        if (typeof user.can === 'function' && (await user.can('data.write')) === true) return { db, id, writable: true };
+      } catch (e) { /* no answer: the write below decides */ }
+      const writable = await canWriteOwn(db, id);
+      return { db, id, writable, why: writable ? null : 'view' };
+    })();
+    return accountP;
+  }
+  async function canWriteOwn(db, id) {
+    const ref = db.doc('data/users/' + id + '/probe');
+    try { await Promise.race([ref.set({ at: Date.now() }), new Promise((res, rej) => setTimeout(() => rej({ code: 'timeout' }), 8000))]); }
+    catch (e) { return !(e && REFUSED.includes(e.code)); }   // anything else (offline, busy) isn't a no: try as before
+    await ref.delete().catch(() => {});
+    return true;
+  }
+  const store = {
+    mode: 'loading', ready: false, col: null, unsub: null, timer: null, note: '', why: null,
+    loaded: false,
+    mine: new Map(),   // document id -> canon() of this page's last write to it (null: deleted)
+    async init() {
+      const a = await account();
+      if (a.writable) {
+        this.mode = 'db';
+        this.col = a.db.collection('data/users/' + a.id);
+        this.timer = setTimeout(() => { this.note = 'Your saved team hasn’t loaded yet. Check your connection.'; renderStatus(); }, 10000);
+        this.unsub = this.col.onSnapshot(snap => {
+          clearTimeout(this.timer); this.note = '';
+          if (!this.loaded) {
+            // the first load (and a copy cached from an earlier visit before it): take everything, unless the page
+            // has already saved something since
+            if (!this.mine.size) this.applyAll(snap);
+            if (!snap.metadata || !snap.metadata.fromCache) this.loaded = true;
+            this.ready = true;
+            render();
+            dropLoaners();
+            return;
+          }
+          // after that, what's on the page is the truth: the echoes of its own saves are ignored (replacing the run
+          // mid-way through starting a new one, or a battle turn, broke both), and only changes made elsewhere,
+          // such as on another device, are applied, one document at a time
+          let changed = false;
+          for (const ch of snap.docChanges()) {
+            const d = ch.doc;
+            if (d.metadata && d.metadata.hasPendingWrites) continue;
+            const body = ch.type === 'removed' ? null : d.data();
+            if (this.mine.has(d.id) && this.mine.get(d.id).includes(body == null ? null : canon(body))) continue;   // one of its own recent saves, even an older one arriving late
+            if (this.applyDoc(d.id, body)) changed = true;
+          }
+          if (changed) render();
+        }, err => { clearTimeout(this.timer); this.ready = true; this.note = 'Saving to your account stopped working (' + err.code + '). Reload to try again.'; render(); });
+      } else {
+        this.mode = 'local'; this.why = a.why;
+        this.ready = true;
+        try { const v = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); if (v) { S.roster = v.roster || []; S.history = v.history || []; S.run = Object.assign(newRun(S.history.length + 1), v.run || {}); ADV.setOptions({ tutors: S.run.tutors }); } } catch (e) { /* storage blocked */ }
+        render();
+        dropLoaners();
+      }
+    },
+    applyAll(snap) {
+      const roster = [], history = [];
+      let run = { beaten: [] };
+      snap.docs.forEach(d => {
+        const v = plain(d.data()); if (!v) return;
+        if (d.id === 'run') run = Object.assign(run, v);
+        else if (d.id.startsWith('mon-')) roster.push(Object.assign(v, { key: d.id }));
+        else if (d.id.startsWith('hist-')) history.push(Object.assign(v, { id: d.id.slice(5) }));
+      });
+      S.history = history.sort((a, b) => (b.ended || 0) - (a.ended || 0));
+      roster.sort((a, b) => (a.ord || 0) - (b.ord || 0));
+      if (!S.example || roster.length) { S.roster = roster; S.example = false; }
+      S.run = runFromDoc(run, history.length);
+      ADV.setOptions({ tutors: S.run.tutors });
+    },
+    /** A change made elsewhere to one document: the run, one Pokemon or one past run. Returns whether anything changed. */
+    applyDoc(id, body) {
+      if (id === 'run') { if (!body) return false; S.run = runFromDoc(plain(body), S.history.length); ADV.setOptions({ tutors: S.run.tutors }); return true; }
+      if (id.startsWith('mon-')) {
+        const i = S.roster.findIndex(m => m.key === id);
+        if (!body) { if (i < 0) return false; S.roster.splice(i, 1); return true; }
+        const m = Object.assign(plain(body), { key: id });
+        if (i >= 0) S.roster[i] = m; else { S.roster.push(m); S.roster.sort((a, b) => (a.ord || 0) - (b.ord || 0)); }
+        return true;
+      }
+      if (id.startsWith('hist-')) {
+        const hid = id.slice(5), i = S.history.findIndex(h => h.id === hid);
+        if (!body) { if (i < 0) return false; S.history.splice(i, 1); return true; }
+        const h = Object.assign(plain(body), { id: hid });
+        if (i >= 0) S.history[i] = h; else S.history.push(h);
+        S.history.sort((a, b) => (b.ended || 0) - (a.ended || 0));
+        return true;
+      }
+      return false;
+    },
+    /** Write one document, remembering what was written so its echo isn't mistaken for a change from elsewhere. */
+    remember(id, v) { const a = (this.mine.get(id) || []).concat([v]).slice(-12); this.mine.set(id, a); },
+    async put(id, body) { this.remember(id, canon(body)); await this.col.doc(id).set(body); },
+    async drop(id) { this.remember(id, null); await this.col.doc(id).delete(); },
+    saveLocal() { try { localStorage.setItem(LS_KEY, JSON.stringify({ roster: S.roster, run: S.run, history: S.history })); } catch (e) { this.note = 'This browser blocked saving.'; } },
+    async saveHist(h) {
+      if (this.mode === 'db') { try { const body = plain(Object.assign({}, h, { id: undefined })); await this.put('hist-' + h.id, body); } catch (e) { flash('Couldn’t save the run to your history (' + e.code + ').'); } }
+      else this.saveLocal();
+    },
+    async deleteHist(id) {
+      if (this.mode === 'db') { try { await this.drop('hist-' + id); } catch (e) { flash('Couldn’t delete (' + e.code + ').'); } }
+      else this.saveLocal();
+    },
+    async saveMon(m) {
+      if (S.example) return;
+      const body = { s: m.s, nick: m.nick || '', lv: m.lv, nat: m.nat, ab: m.ab, it: m.it || null, mv: m.mv, box: m.box, met: m.met || '', ord: m.ord || Date.now(), pid: m.pid || null, died: m.died || null, noEvo: !!m.noEvo,
+        iv: m.iv || null, ev: m.ev || null, ivGuess: !!m.ivGuess, statsAt: m.statsAt || null, born: m.born || null };
+      if (this.mode === 'db') { try { await this.put(m.key, plain(body)); } catch (e) { flash('Couldn’t save to your account (' + e.code + ').'); } }
+      else this.saveLocal();
+    },
+    async deleteMon(key) {
+      if (S.example) return;
+      if (this.mode === 'db') { try { await this.drop(key); } catch (e) { flash('Couldn’t delete (' + e.code + ').'); } }
+      else this.saveLocal();
+    },
+    /** The battle logs: a folder of their own under your account (logs/fights), so the page doesn't load them on every
+     *  visit. One document per live battle, rewritten after each turn you report; one write at a time. */
+    fq: Promise.resolve(), fightNote: false,
+    fightsCol() { return this.col.doc('logs').collection('fights'); },
+    saveFight(doc) {
+      if (S.example) return this.fq;
+      if (this.mode !== 'db') {
+        try { const k = LS_KEY + ':fights', all = JSON.parse(localStorage.getItem(k) || '[]').filter(d => d.key !== doc.key); all.push(doc); localStorage.setItem(k, JSON.stringify(all.slice(-25))); } catch (e) { /* storage blocked */ }
+        return this.fq;
+      }
+      const body = plain(doc);
+      this.fq = this.fq.then(() => this.fightsCol().doc(doc.key).set(body)).catch(e => {
+        if (!this.fightNote) { this.fightNote = true; flash('Couldn’t save this battle’s log (' + ((e && e.code) || 'error') + ').'); }
+      });
+      return this.fq;
+    },
+    /** Your saved battle logs, newest first. */
+    async loadFights() {
+      if (this.mode !== 'db') { try { return JSON.parse(localStorage.getItem(LS_KEY + ':fights') || '[]').reverse(); } catch (e) { return []; } }
+      const snap = await this.fightsCol().orderBy('started', 'desc').limit(100).get();
+      return snap.docs.map(d => Object.assign(plain(d.data()), { key: d.id }));
+    },
+    async saveRun() {
+      if (S.example) return;
+      if (!S.run.started && S.roster.length) S.run.started = Math.min(...S.roster.map(m => m.ord || Date.now()));
+      if (this.mode === 'db') { try { await this.put('run', plain({ beaten: S.run.beaten, tms: S.run.tms || [], enc: S.run.enc || {}, dupes: S.run.dupes !== false, checks: (S.run.checks || []).slice(-50), tutors: !!S.run.tutors, aiChecks: S.run.aiChecks || null, bag: S.run.bag || [],
+        no: S.run.no || 1, started: S.run.started || null, starter: S.run.starter || null,
+        skipped: S.run.skipped || [], passed: S.run.passed || [], variants: S.run.variants || {}, postgame: !!S.run.postgame, care: !!S.run.care, tr: S.run.tr || {}, at: S.run.at || null, mode: modeNow(),
+        prep: S.run.prep != null ? S.run.prep : null, route: S.run.route || [], sugOff: S.run.sugOff || null, tmNo: S.run.tmNo || [],
+        encKeep: S.run.encKeep || [], loanKeep: S.run.loanKeep || [], goneKeep: S.run.goneKeep || [], apart: S.run.apart || [], balls: S.run.balls || null })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
+      else this.saveLocal();
+    },
+  };
+  // ---------------- messages and celebrations ----------------
+  const REDUCE = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let toastTimer = null;
+  /** Overlays (the Pokémon sheet, messages, celebrations, questions) go where they can be seen: inside whatever is full
+   *  screen (the Play page, which holds every screen), else the page. */
+  const overlayRoot = () => document.fullscreenElement || document.body;
+  function homeOverlays() { const root = overlayRoot(); for (const id of ['sheet', 'toast', 'cele', 'ask']) { const el = document.getElementById(id); if (el && el.parentNode !== root) root.appendChild(el); } }
+  document.addEventListener('fullscreenchange', homeOverlays);
+  /** A message in a game-style text box that slides up from the bottom, then goes away. */
+  function flash(msg) {
+    let el = $('#toast');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; el.setAttribute('role', 'status');
+      el.onclick = () => el.classList.remove('on');
+      overlayRoot().appendChild(el);
+    }
+    el.textContent = msg;
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 4500);
+  }
+  let celeTimer = null;
+  /** A moment worth marking (a catch, a win, the Hall of Fame), over the page; tap or wait to go on. */
+  function celebrate(html, ms, cls) {
+    let el = $('#cele');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'cele'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-live', 'polite');
+      el.onclick = () => closeCele();
+      overlayRoot().appendChild(el);
+    }
+    el.className = 'cele ' + (cls || '');
+    el.innerHTML = `<div class="cele-card">${html}<span class="cele-tap">Tap to continue</span></div>`;
+    el.hidden = false; void el.offsetWidth; el.classList.add('on');
+    clearTimeout(celeTimer); celeTimer = setTimeout(closeCele, REDUCE ? Math.min(ms, 2600) : ms);
+  }
+  let celeWaiters = [];
+  function closeCele() {
+    const el = $('#cele'); if (!el) return;
+    el.classList.remove('on'); clearTimeout(celeTimer);
+    setTimeout(() => { if (!el.classList.contains('on')) { el.hidden = true; el.innerHTML = ''; } }, 260);
+    const w = celeWaiters; celeWaiters = []; setTimeout(() => w.forEach(f => f()), 280);
+  }
+  /** Resolves once no celebration is on screen. */
+  function afterCele() { const el = $('#cele'); return el && el.classList.contains('on') ? new Promise(r => celeWaiters.push(r)) : Promise.resolve(); }
+  function celebrateCatch(sid, how) {
+    const sp = E.sp(sid); if (!sp) return;
+    const line = how === 'starter' ? `You chose ${sp.n}!` : how === 'gift' ? `You received ${sp.n}!` : `Gotcha! ${sp.n} was caught!`;
+    const sub = how === 'starter' ? 'Your partner for this run.' : how === 'box' ? 'Sent to your box.' : 'Added to your party.';
+    celebrate(`<div class="catch-scene"><div class="catch-mon">${front(sid, 'x2')}</div><div class="pball" aria-hidden="true"><i></i></div>
+        <div class="stars" aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(k => `<i style="--k:${k}"></i>`).join('')}</div></div>
+      <div class="cele-text">${esc(line)}</div><div class="cele-sub">${esc(sub)}</div>`, 3600, 'is-catch');
+  }
+  function celebrateWin(b, capBefore, capAfter, dead) {
+    const badge = b.ms && /Badge/.test(b.ms) ? b.ms : null;
+    celebrate(`<div class="cele-kicker">${esc(b.cls)} ${esc(b.n)} was defeated!</div>
+      ${badge ? `<div class="badge-big">${badgeSVG(badge)}</div><div class="cele-text">You earned the ${esc(badge)}!</div>` : `<div class="cele-text">${b.ms ? 'Milestone cleared!' : 'Victory!'}</div>`}
+      ${capAfter !== capBefore ? `<div class="capchg">Level cap <b class="from">${capBefore}</b> → <b class="to">${capAfter}</b></div>` : ''}
+      ${dead.length ? `<div class="lost">${dead.map(m => `<span class="t">${icon(m.s)}<span>${esc(monShort(m))}</span></span>`).join('')}<span class="small muted">fainted</span></div>` : '<div class="cele-sub">No losses.</div>'}`,
+    badge || capAfter !== capBefore ? 4400 : 2600, 'is-win');
+  }
+  function celebrateHoF() {
+    const team = party().length ? party() : alive().slice(0, 6);
+    celebrate(`<div class="cele-kicker">Welcome to the Hall of Fame!</div>
+      <div class="hof">${team.map((m, k) => `<span class="hof-mon" style="--k:${k}">${front(m.s)}<span>${esc(monShort(m))}<small>Lv ${m.lv}</small></span></span>`).join('')}</div>
+      <div class="cele-text">Run #${S.run.no || S.history.length + 1} beat the Champion.</div>`, 7000, 'is-hof');
+  }
+  /** The eight gym badges as small shapes in their colors (off: an outline). */
+  function badgeSVG(name, off) {
+    const k = BADGES.indexOf(name);
+    const star = (n, r1, r2) => Array.from({ length: n * 2 }, (_, i) => { const a = Math.PI * i / n - Math.PI / 2, r = i % 2 ? r2 : r1; return `${(12 + r * Math.cos(a)).toFixed(1)},${(12 + r * Math.sin(a)).toFixed(1)}`; }).join(' ');
+    const shapes = [
+      '<path d="M8 2h8l6 6v8l-6 6H8l-6-6V8z"/>',
+      '<path d="M12 2c4 6 7 9.5 7 13a7 7 0 0 1-14 0c0-3.5 3-7 7-13z"/>',
+      `<polygon points="${star(8, 11, 5)}"/>`,
+      '<circle class="p1" cx="12" cy="6.5" r="5"/><circle class="p2" cx="17.5" cy="12" r="5"/><circle class="p3" cx="12" cy="17.5" r="5"/><circle class="p4" cx="6.5" cy="12" r="5"/><circle class="c" cx="12" cy="12" r="3"/>',
+      '<path d="M12 21C5 15 2 11.5 2 8a5 5 0 0 1 10-1 5 5 0 0 1 10 1c0 3.5-3 7-10 13z"/>',
+      '<circle cx="12" cy="12" r="10"/><circle class="c" cx="12" cy="12" r="4.5"/>',
+      '<path d="M12 1c2.5 4.5 7 7.5 7 13a7 7 0 0 1-14 0c0-3 1.4-5.2 3-6.8.3 2 1.3 3.2 2.4 3.6C9.6 7.6 10.5 4 12 1z"/>',
+      '<path d="M12 1l9 11-9 11-9-11z"/>',
+    ];
+    return `<svg viewBox="0 0 24 24" class="badge b${k}${off ? ' off' : ''}" role="img" aria-label="${esc(name)}${off ? ' (not yet)' : ''}">${shapes[k] || '<circle cx="12" cy="12" r="10"/>'}</svg>`;
+  }
+  function badgesHTML() {
+    const got = new Set(D.bosses.filter(b => b.ms && /Badge/.test(b.ms) && S.run.beaten.includes(b.i)).map(b => b.ms));
+    return `<div class="badges" aria-label="Badges: ${got.size} of 8">${BADGES.map(n => badgeSVG(n, !got.has(n))).join('')}</div>`;
+  }
+
+  function renderStatus() {
+    const el = $('#status'); if (!el || !D) return;
+    const nb = D.bosses[nextBoss()];
+    const where = S.example ? '<span class="pill warn">Example team, not saved</span>'
+      : store.mode === 'db' ? '<span class="pill">Saved to your account</span>'
+      : store.mode === 'local' ? `<span class="pill warn">${store.why === 'view' ? 'Saved in this browser only (view access)' : 'Saved on this device only'}</span>` : '<span class="pill">Loading…</span>';
+    const ml = $('#mode-line'); if (ml) ml.textContent = `Radical Red 4.1 · ${MODE_NAME[modeNow()]}`;
+    el.innerHTML = `<span class="pill cap">Cap ${capNow()}</span><span class="pill">${modeNow() === 'normal' ? 'Normal' : 'Hardcore'}</span><span class="pill">Next: ${esc(nb.n)}</span>${where}` +
+      (store.note ? `<span class="pill warn">${esc(store.note)}</span>` : '');
+  }
+
+  // ---------------- screens: your run, and the tools in the menu ----------------
+  let PLAY = null;
+  function ensurePlay() {
+    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay({ D, SR, onLive, onView, account, onPilot, onKeys }); } catch (e) { PLAY = null; } }
+    return PLAY;
+  }
+  // ---------------- the Play page's panel: the live strip, the tabs, and the screen open in them ----------------
+  // The Play page is the Coach's only page: the game (or how to start it) and this panel, under the game in portrait,
+  // beside it in landscape. The strip on top follows the game; the tabs open every screen of the Coach in the panel, so
+  // the game stays where it is. In portrait on a phone a screen takes the touch pad's place while it's open; 🎮, or
+  // tapping the open tab again, brings the pad back.
+  const TABS = [['pad', '🎮'], ['coach', 'Coach'], ['run', 'Run'], ['team', 'Team'], ['areas', 'Areas'], ['fight', 'Fights'], ['more', 'More']];
+  const MORE_SCREENS = ['side', 'check', 'runs'];
+  let DOCK = null;
+  /** The panel, made once: the strip, the tabs, and the body holding the Coach's sheet and the screens (#main). */
+  function dock() {
+    if (DOCK) return DOCK;
+    if (!ensurePlay()) return null;
+    const el = PLAY.coachEl; if (!el) return null;
+    el.innerHTML = '<div class="pc-live"></div><nav class="pc-tabs" aria-label="The Coach"></nav><div class="pc-next" hidden></div><div class="pc-body"><div class="pc-sheet" hidden></div></div>';
+    const body = el.querySelector('.pc-body');
+    body.appendChild(main);
+    DOCK = { el, live: el.querySelector('.pc-live'), tabs: el.querySelector('.pc-tabs'), next: el.querySelector('.pc-next'), body, sheet: el.querySelector('.pc-sheet') };
+    el.dataset.wired = '1';
+    el.addEventListener('click', onCoachClick);
+    el.addEventListener('change', onCoachChange);
+    const mq = window.matchMedia ? matchMedia('(orientation: portrait)') : null;
+    // turning the phone upright brings the pad back (in landscape it's always there)
+    if (mq && mq.addEventListener) mq.addEventListener('change', () => { if (mq.matches) GL.dock = false; paintTabs(); paintSoon(true); });
+    return DOCK;
+  }
+  /** Portrait on a phone with a game up: the panel's screens and the touch pad take turns. */
+  function padMode() { return !!(PLAY && PLAY.inGame && PLAY.padOn && window.matchMedia && matchMedia('(orientation: portrait) and (pointer: coarse)').matches); }
+  const tabOf = scr => (MORE_SCREENS.includes(scr) ? 'more' : scr);
+  /** Whether the Coach's sheet is on screen (its tab is open, and in portrait the pad isn't up instead). */
+  const sheetShown = () => S.screen === 'coach' && (!padMode() || GL.dock);
+  function paintTabs() {
+    const d = DOCK; if (!d) return;
+    const pm = padMode(), cur = pm && !GL.dock ? 'pad' : tabOf(S.screen);
+    const html = TABS.filter(([k]) => k !== 'pad' || pm).map(([k, label]) => `<button class="pc-tab${k === 'pad' ? ' pad' : ''}" data-pc="tab" data-tab="${k}" aria-pressed="${k === cur}"${k === 'pad' ? ' aria-label="Touch pad" title="Back to the touch pad"' : ''}>${label}</button>`).join('');
+    if (d.tabs.innerHTML !== html) d.tabs.innerHTML = html;
+    PLAY.dockOpen(!!GL.dock);
+  }
+  /** The game screen came up or went away: the pad comes up with the game, and the panel says what fits now. */
+  function onView(game) {
+    GL.dock = false;
+    if (!DOCK) return;
+    paintTabs();
+    paintSoon(true);
+    if (!game && S.screen === 'coach') { main.hidden = true; DOCK.sheet.hidden = false; }
+  }
+  /** The More tab: the Coach's other screens. */
+  function renderMore() {
+    main.innerHTML = `<section class="card more-list">
+      <h2 style="margin:0">More</h2>
+      <button class="btn big" data-go="side">Side quests &amp; services<small>trials, gifts, tutors and services, and where they are</small></button>
+      <button class="btn big" data-go="check">Quick check<small>any matchup: damage both ways and who moves first</small></button>
+      <button class="btn big" data-go="runs">Past runs &amp; starters<small>your runs so far and how each starter does</small></button>
+      <button class="btn big" data-go="newrun">Start a new run<small>end this run and start over</small></button>
+      ${PLAY && PLAY.inGame ? '<button class="btn big" data-p="saves">Saves &amp; settings<small>your backups, a save for My Boy, sound and the touch pad</small></button>' : ''}
+    </section>`;
+  }

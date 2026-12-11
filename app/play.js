@@ -633,7 +633,7 @@
       if (built) return;
       built = true;
       // one page for everything: the game (or, before it starts, how to start it), the touch pad and the Coach's panel
-      // (app.js fills .play-coach with the live strip and every screen of the Coach). The layout is CSS: in portrait the
+      // (the coach/ scripts fill .play-coach with the live strip and every screen of the Coach). The layout is CSS: in portrait the
       // panel sits between the game and the pad, in landscape beside the game with the pad at the screen's edges.
       host.innerHTML = `
         <div class="play-game">
@@ -921,7 +921,7 @@
       get padOn() { return !!settings.pad; },
       /** For checks: the core's last speed report. */
       get stats() { return stats; },
-      /** The Coach's panel on this page: the live strip and every screen (app.js fills it). */
+      /** The Coach's panel on this page: the live strip and every screen (the coach/ scripts fill it). */
       get coachEl() { if (!built) build(); return host.querySelector('.play-coach'); },
       /** In portrait the panel's screens take the touch pad's place while one is open (the pad comes back when it
        *  closes); in landscape the pad stays at the screen's edges either way. */

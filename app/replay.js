@@ -1,4 +1,4 @@
-/* Replay a saved battle log (app.js fightDoc) through the simulator, one turn at a time from where the battle stood:
+/* Replay a saved battle log (fightDoc in the coach/ scripts) through the simulator, one turn at a time from where the battle stood:
  *  - the AI: how likely the boss AI, as ported now, was to do what the boss did;
  *  - damage: whether each Pokemon's HP after the turn is inside the simulator's range for what happened (the lowest
  *    to the highest damage roll, with the misses, critical hits and turns lost that you reported);
