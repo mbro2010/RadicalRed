@@ -95,7 +95,7 @@
     let playing = false, running = false, wantRun = false, loading = false;
     let padKeys = 0, kbKeys = 0, gpKeys = 0, sentKeys = -1;
     let ff = 1, ffHold = false;      // the game speed you picked (1, 2 or 3); held fast-forward (Space, a pad's R2) is 2x
-    const settings = { sound: true, volume: 0.8, pad: true };
+    const settings = { sound: true, volume: 0.8, pad: true, over: false };
     let actx = null, anode = null;
     let stats = null, lastSnapshot = 0, snapTimer = null, pendingSnap = null, snapId = 0;
     let known = null;               // the content hashes of saves already backed up
@@ -656,6 +656,7 @@
             <div class="play-setup"></div>
             <div class="play-screen" hidden>
               <canvas width="240" height="160" aria-label="Game screen"></canvas>
+              <div class="play-over" hidden aria-live="polite"></div>
               <div class="play-paused" hidden><button class="btn primary" data-p="resume">Tap to carry on</button></div>
               <div class="play-toast" hidden></div>
             </div>
@@ -772,6 +773,7 @@
           <div class="row spread"><b>Settings</b><button class="btn small" data-p="close">Close</button></div>
           <label class="row">Volume <input type="range" min="0" max="1" step="0.05" value="${settings.volume}" data-s="volume"></label>
           <label class="row"><input type="checkbox" data-s="pad"${settings.pad ? ' checked' : ''}> Show the touch buttons</label>
+          <label class="row"><input type="checkbox" data-s="over"${settings.over ? ' checked' : ''}> Show the Coach’s next step on the game screen</label>
           ${stats ? `<p class="small muted">This device runs a frame in ${stats.msPerFrame.toFixed(1)} ms (the game needs one every ${(1000 / GBA_FPS).toFixed(1)} ms).</p>` : ''}
           <p class="small muted">Keys: arrows, X = A, Z = B, A = L, S = R, Enter = Start, Backspace = Select, hold Space for 2×, Tab for 1×, 2× or 3×.</p>
         </div>`;
@@ -871,11 +873,21 @@
       const k = t.dataset.s;
       if (k === 'volume') { settings.volume = +t.value; if (anode) anode.port.postMessage({ volume: settings.volume }); }
       else if (k === 'pad') { settings.pad = t.checked; host.classList.toggle('nopad', !settings.pad); zones = null; if (env.onView) { try { env.onView(view === 'game'); } catch (err) { /* the Coach's own business */ } } }
+      else if (k === 'over') { settings.over = t.checked; paintOver(); if (env.onView) { try { env.onView(view === 'game'); } catch (err) { /* the Coach's own business */ } } }
       saveSettings();
     });
     host.addEventListener('input', e => { const t = e.target.closest('[data-s="volume"]'); if (t && anode) anode.port.postMessage({ volume: +t.value }); });
     function saveSettings() { store.put('settings', Object.assign({}, settings)).catch(() => {}); }
-    store.get('settings').then(v => { if (v && typeof v === 'object') { Object.assign(settings, v); delete settings.ffSpeed; } }).catch(() => {});
+    /** The Coach's next step over the top of the game screen, when that's on (the Coach hands it over as HTML). */
+    let overHtml = '';
+    function paintOver() {
+      if (!built) return;
+      const el = host.querySelector('.play-over'); if (!el) return;
+      const on = !!(settings.over && overHtml);
+      if (el.innerHTML !== overHtml) el.innerHTML = overHtml;
+      el.hidden = !on;
+    }
+    store.get('settings').then(v => { if (v && typeof v === 'object') { Object.assign(settings, v); delete settings.ffSpeed; paintOver(); } }).catch(() => {});
 
     return {
       /** The Play screen comes into view: build it, carry on if a game is going. */
@@ -915,6 +927,11 @@
       },
       /** Whether the game screen is up (a game running or paused here). */
       get inGame() { return view === 'game'; },
+      /** Whether the Coach's next step shows over the game screen (a setting). */
+      get overOn() { return !!settings.over; },
+      setOver(on) { settings.over = !!on; saveSettings(); paintOver(); },
+      /** What shows over the game screen when that's on: the Coach's next step, as HTML ('' for nothing). */
+      overlay(html) { html = html || ''; if (html === overHtml) return; overHtml = html; paintOver(); },
     };
   }
 

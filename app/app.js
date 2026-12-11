@@ -459,10 +459,10 @@
     if (DOCK) return DOCK;
     if (!ensurePlay()) return null;
     const el = PLAY.coachEl; if (!el) return null;
-    el.innerHTML = '<div class="pc-live"></div><nav class="pc-tabs" aria-label="The Coach"></nav><div class="pc-body"><div class="pc-sheet" hidden></div></div>';
+    el.innerHTML = '<div class="pc-live"></div><nav class="pc-tabs" aria-label="The Coach"></nav><div class="pc-next" hidden></div><div class="pc-body"><div class="pc-sheet" hidden></div></div>';
     const body = el.querySelector('.pc-body');
     body.appendChild(main);
-    DOCK = { el, live: el.querySelector('.pc-live'), tabs: el.querySelector('.pc-tabs'), body, sheet: el.querySelector('.pc-sheet') };
+    DOCK = { el, live: el.querySelector('.pc-live'), tabs: el.querySelector('.pc-tabs'), next: el.querySelector('.pc-next'), body, sheet: el.querySelector('.pc-sheet') };
     el.dataset.wired = '1';
     el.addEventListener('click', onCoachClick);
     el.addEventListener('change', onCoachChange);
@@ -1266,7 +1266,8 @@
     const say = L.stage === 'forget' ? (a.learn ? (fg ? `Pick ${fg} to forget.` : '') : 'Press B to keep its moves.')
       : L.stage === 'stop' ? (a.learn ? `Say NO, then YES${fg ? ` and pick ${fg}` : ''}.` : 'Say YES.')
       : (a.learn ? `Say YES${fg ? `, then pick ${fg}` : ''}.` : 'Say NO, then YES.');
-    return { l1, l2: `${say} ${esc(firstSentence(a.reason))}`.trim(), icon: ic, tone: 'go', sheet };
+    const next = { kicker: `${nm}’s new move`, big: say || (a.learn ? `Learn ${mn}` : `Skip ${mn}`), small: `${a.learn ? `Learn <b>${mn}</b>${fg ? `, forget <b>${fg}</b>` : ''}` : `Keep its moves`}: ${esc(firstSentence(a.reason))}`, icon: ic, tone: 'go' };
+    return { l1, l2: `${say} ${esc(firstSentence(a.reason))}`.trim(), icon: ic, tone: 'go', sheet, next };
   }
   function learnSheet(L) {
     const a = L.adv;
@@ -1332,7 +1333,9 @@
     const l1 = want.length ? `🔁 Nature Change: ${want.slice(0, 3).map(x => `${esc(gameName(x.g))} → <b>${esc(D.natures[x.t.nat].n)}</b>`).join(' · ')}`
       : busy ? '🔁 Nature Change: the Coach is weighing your team’s natures…' : '🔁 Nature Change: keep your natures, they’re already the best ones';
     const l2 = want.length ? `${want.slice(0, 2).map(x => `${esc(D.natures[x.t.nat].n)}: ${esc(natureText(x.t.nat).replace(/^\S+ \((.*)\)$/, '$1'))}`).join(' · ')}${want.length < party.length ? ' · keep the rest' : ''}` : '';
-    return { l1, l2, icon: want[0] ? icon(want[0].g.s) : party[0] ? icon(party[0].s) : '', tone: want.length ? 'go' : '', sheet: () => natureSheet() + overworldSheet(GL.area ? D.areas.find(x => x.n === GL.area) : null) };
+    const next = want.length ? { kicker: 'Nature Change', big: `${esc(gameName(want[0].g))}: pick <b>${esc(D.natures[want[0].t.nat].n)}</b>`, small: `${esc(natureText(want[0].t.nat))}${want.length > 1 ? ` · then ${want.slice(1, 3).map(x => `${esc(gameName(x.g))} → ${esc(D.natures[x.t.nat].n)}`).join(', ')}` : ''}`, icon: icon(want[0].g.s), tone: 'go' }
+      : { kicker: 'Nature Change', big: busy ? 'Weighing your team’s natures…' : 'Keep your natures', small: busy ? '' : 'They’re already the best ones for your next fights: say no.' };
+    return { l1, l2, icon: want[0] ? icon(want[0].g.s) : party[0] ? icon(party[0].s) : '', tone: want.length ? 'go' : '', sheet: () => natureSheet() + overworldSheet(GL.area ? D.areas.find(x => x.n === GL.area) : null), next };
   }
   function natureSheet() {
     const party = GL.party.filter(Boolean); if (!party.length) return '';
@@ -1638,10 +1641,11 @@
     const d = DOCK; if (!d || !D) return;
     GL.lastPaint = Date.now();
     const showSheet = sheetShown();
-    let live, sheet = null;
+    let live, sheet = null, next = null;
     try {
       const ctx = coachContext();
       live = liveHTML(ctx);
+      next = ctx.next || null;
       if (showSheet) sheet = `${ctx.sheet ? ctx.sheet() : ''}${followHTML()}`;
     } catch (e) {
       live = `<div class="lc"><div class="lc-strip"><span class="lc-text"><span class="lc-l1">The Coach hit a snag: ${esc(e && e.message || e)}</span></span></div></div>`;
@@ -1649,8 +1653,22 @@
     }
     if (S.planning && !GL.planTick) GL.planTick = setTimeout(() => { GL.planTick = 0; paintSoon(true); }, 700);
     if (live !== GL.html) { d.live.innerHTML = live; GL.html = live; }
+    // the next step: a card in the panel's free space while the pad is up in portrait, and over the game when that's on
+    const card = next && padMode() && !GL.dock ? nextHTML(next) : '';
+    if (card !== GL.nextHtml) { d.next.innerHTML = card; d.next.hidden = !card; GL.nextHtml = card; }
+    PLAY.overlay(next && PLAY.inGame ? overHTML(next) : '');
     if (sheet != null && sheet !== GL.sheetHtml) { d.sheet.innerHTML = sheet; GL.sheetHtml = sheet; }
   }
+  /** The next step as a card: what to do in big letters, why under it. */
+  function nextHTML(n) {
+    return `<div class="nx${n.tone ? ' ' + n.tone : ''}">
+      <div class="nx-top"><span class="nx-kick">${n.kicker || 'Next step'}</span><button class="nx-over" data-pc="over" aria-pressed="${!!PLAY.overOn}" title="Show the next step on the game screen too">On the game</button></div>
+      <button class="nx-main" data-pc="sheet">${n.icon ? `<span class="nx-ico" aria-hidden="true">${n.icon}</span>` : ''}<span class="nx-text"><span class="nx-big">${n.big}</span>${n.small ? `<span class="nx-small">${n.small}</span>` : ''}</span></button>
+      ${n.extra || ''}
+    </div>`;
+  }
+  /** The next step over the game screen: one short line. */
+  function overHTML(n) { return `<span class="po-kick">${n.kicker || 'Next'}</span> <span class="po-big">${n.big}</span>`; }
   function liveHTML(ctx) {
     const note = !GL.ask && GL.notes[0] && Date.now() - GL.notes[0].at < 12000 ? GL.notes[0] : null;
     const open = sheetShown(), chev = padMode() ? (open ? '▴' : '▾') : open ? '' : '›';
@@ -1697,7 +1715,31 @@
     const hurt = party.filter(g => g.maxHp > 0 && g.hp > 0 && g.hp / g.maxHp < 0.5);
     if (hurt.length) bits.push(`heal ${esc(gameName(hurt[0]))} (${hurt[0].hp}/${hurt[0].maxHp} HP)`);
     const last = GL.last && Date.now() - GL.last.at < 9000 ? lastLine(GL.last) : '';
-    return { l1: last || l1, l2: bits.join(' · '), icon: party[0] ? icon(party[0].s) : '', sheet: () => overworldSheet(a) };
+    return { l1: last || l1, l2: bits.join(' · '), icon: party[0] ? icon(party[0].s) : '', sheet: () => overworldSheet(a), next: overworldNext(a, party, pb || here[0] || D.bosses[nextBoss()], pkey, pres) };
+  }
+  /** The one thing to do next out in the world: heal, your encounter here, then the next fight: each thing its plan
+   *  needs set up, one at a time as the plan lists them (each ticks itself off when the game shows it done), then go. */
+  function overworldNext(a, party, fight, pkey, pres) {
+    const fname = fight ? `${fight.route ? esc(fight.cls) + ' ' : ''}${esc(fight.n)}` : '';
+    const at = fight ? ((fight.route ? fight.areas : fight.loc) || [])[0] : null;
+    const hurt = party.filter(g => g.maxHp > 0 && g.hp > 0 && (g.hp / g.maxHp < 0.5 || g.status));
+    if (hurt.length) return { kicker: 'Next step', big: 'Heal your team', small: `${hurt.slice(0, 3).map(g => `${esc(gameName(g))} ${g.status ? esc(g.status.toUpperCase()) : `${g.hp}/${g.maxHp} HP`}`).join(' · ')} · Pokémon Centers heal for free`, icon: icon(hurt[0].s) };
+    if (a && GL.inArea && !a.fo && areaSpecies(a).length && !(S.run.enc || {})[a.n] && encountersOn())
+      return { kicker: `${esc(a.n)} · your encounter`, big: 'Find your encounter here', small: 'The first wild Pokémon you meet here is the one that counts: the Coach says whether to catch it.', tone: 'go' };
+    if (!fight) return null;
+    if (S.planning && S.planning.key === pkey) return { kicker: `Next: ${fname}`, big: `Planning the fight… ${Math.round(100 * (S.planning.frac || 0))}%`, small: 'Your team as it is now, at the level cap.' };
+    if (pres && pres.odds) {
+      const items = prepItems(pres).filter(x => !x.info), todo = items.filter(x => !x.ok), p = pres.odds.pWin, win = `you win ${Math.round(100 * p)}%`;
+      if (todo.length) return { kicker: `Get ready for ${fname} · ${items.length - todo.length + 1} of ${items.length}`, big: todo[0].txt, small: `Set up as the plan says, ${win}.${p < 0.6 ? ' Even then it’s risky: open the plan.' : ''} Each step ticks itself off when your game shows it.` };
+      if (p < 0.6) {
+        const top = topLoss(pres);
+        return { kicker: `${fname}: you win only ${Math.round(100 * p)}%`, big: 'Get stronger before this fight', tone: 'warn',
+          small: `${top ? `Most losses come from ${esc(top[0])}. ` : ''}Catch help or train up to the level cap (${capNow()}), then plan again.` };
+      }
+      const lead = S.roster.find(r => r.key === planOrder(pres)[0]);
+      return { kicker: `Ready for ${fname}`, big: `Go fight ${fname}${at ? ` <small>(${esc(at)})</small>` : ''}`, small: `${win}${lead ? ` · lead with ${esc(monShort(lead))}` : ''}`, tone: 'go' };
+    }
+    return { kicker: 'Next fight', big: `${fname}${at ? ` <small>(${esc(at)})</small>` : ''}`, small: following() ? 'Its plan comes a few seconds after your team stops changing.' : 'Open Fights to plan it.' };
   }
   function lastLine(L) {
     const t = L.t ? L.t.b : null;
@@ -1775,11 +1817,16 @@ ${lowOdds(res)}
       <div class="lc-team">${team.map(t => `<span>${icon(t.s)}<small>${esc(spName(t.s))} ${t.lv}</small></span>`).join('')}</div>${why}${plan}</section>`;
   }
   /** When the plan loses more often than not: what beats you most, and what to do before walking in. */
+  /** What knocks your team out most often in the plan's played-out battles ("Rollout", say), or null. */
+  function topLoss(res) {
+    const by = new Map();
+    for (const [k, n] of Object.entries((res.odds && res.odds.causes) || {})) { const c = k.replace(/^[^:]*: /, '').replace(/ \(critical hit\)$/, ''); by.set(c, (by.get(c) || 0) + n); }
+    const top = [...by].sort((a, b) => b[1] - a[1])[0];
+    return top || null;
+  }
   function lowOdds(res) {
     if (!res.odds || res.odds.pWin >= 0.6) return '';
-    const by = new Map();
-    for (const [k, n] of Object.entries(res.odds.causes || {})) { const c = k.replace(/^[^:]*: /, '').replace(/ \(critical hit\)$/, ''); by.set(c, (by.get(c) || 0) + n); }
-    const top = [...by].sort((a, b) => b[1] - a[1])[0];
+    const top = topLoss(res);
     return `<p class="small lc-warn">⚠️ ${res.odds.pWin < 0.3 ? 'You’d likely lose this' : 'This is close'}${top ? `: most losses come from ${esc(top[0])}` : ''}. Catch help or train up (cap ${capNow()}) before you walk in, then plan again.</p>`;
   }
   /** Your highest level in the game's party: trainers' levels follow it (planTop when the game hasn't said yet; the level
@@ -1811,7 +1858,8 @@ ${lowOdds(res)}
     const call = encounterCall(B.area, foe.s, B.shiny, B.encOn);
     const name = `Wild <b>${esc(spName(foe.s))}</b> Lv ${foe.lv}`;
     // knocked out: the battle still runs on (experience, level-ups, new moves) but there's nothing to catch
-    if (foe.maxHp > 0 && foe.hp === 0) return { l1: `${name} · fainted`, l2: call.kind === 'first' || call.kind === 'shiny' ? 'That was your encounter here.' : '', icon: icon(foe.s), sheet: () => battleSheet(B) };
+    if (foe.maxHp > 0 && foe.hp === 0) return { l1: `${name} · fainted`, l2: call.kind === 'first' || call.kind === 'shiny' ? 'That was your encounter here.' : '', icon: icon(foe.s), sheet: () => battleSheet(B),
+      next: { kicker: `Wild ${esc(spName(foe.s))}`, big: 'It fainted', small: call.kind === 'first' || call.kind === 'shiny' ? 'That was your encounter here.' : 'Not your encounter here: nothing lost.', icon: icon(foe.s) } };
     const verdict = call.kind === 'first' ? '<span class="lc-good">your encounter here: catch it!</span>'
       : call.kind === 'shiny' ? '<span class="lc-good">shiny! Catch it (shiny clause)</span>'
       : call.kind === 'dupe' ? 'a dupe: you can skip it'
@@ -1825,7 +1873,22 @@ ${lowOdds(res)}
         : hit.length ? `no safe attack left (${risky.slice(0, 2).map(x => `${esc(x.name)} KOs ${fmtPct(x.pKO)}`).join(', ')}): throw a ball` : '';
     } else if (call.kind === 'noballs') l2 = 'Your encounters start once Oak gives you Poké Balls. Run, or knock it out for experience.';
     else if (call.kind === 'dupe' || call.kind === 'done') l2 = 'Run, or knock it out for experience.';
-    return { l1: `${name} · ${verdict}`, l2, icon: icon(foe.s), tone: call.kind === 'first' || call.kind === 'shiny' ? 'go' : '', sheet: () => battleSheet(B) };
+    return { l1: `${name} · ${verdict}`, l2, icon: icon(foe.s), tone: call.kind === 'first' || call.kind === 'shiny' ? 'go' : '', sheet: () => battleSheet(B), next: wildNext(B, call, foe) };
+  }
+  /** A wild Pokémon's next step: catch it (weaken it first with a move that can't knock it out), or run. */
+  function wildNext(B, call, foe) {
+    const k = `Wild ${esc(spName(foe.s))} Lv ${foe.lv}`, ic = icon(foe.s);
+    if (call.kind === 'first' || call.kind === 'shiny') {
+      const adv = B.adv, hit = adv && adv.catchMoves ? adv.catchMoves.filter(x => !x.status && !x.none) : [];
+      const pct = foe.maxHp > 0 ? Math.round(100 * foe.hp / foe.maxHp) : 100, safe = hit.filter(x => x.safe).sort((x, y) => y.hi - x.hi);
+      const weaken = pct > 50 && safe.length ? safe[0] : null;
+      return { kicker: `${k} · ${call.kind === 'shiny' ? 'shiny!' : 'your encounter'}`, big: weaken ? `Weaken it: <b>${esc(weaken.name)}</b>` : 'Throw a Poké Ball', tone: 'go', icon: ic,
+        small: weaken ? `${weaken.lo}–${weaken.hi}% a hit, never a knockout · then throw a ball` : `It has ${pct}% HP${hit.length && !safe.length ? ' and every attack could knock it out' : ''}: catch it now` };
+    }
+    if (call.kind === 'noballs') return { kicker: k, big: 'Run', small: 'It doesn’t count: your encounters start once you have Poké Balls.', icon: ic };
+    if (call.kind === 'dupe') return { kicker: k, big: 'Run', small: 'A dupe: it doesn’t count, so you can skip it (or knock it out for experience).', icon: ic };
+    if (call.kind === 'done') return { kicker: k, big: 'Run', small: 'Not your encounter here: you’ve had yours (or knock it out for experience).', icon: ic };
+    return { kicker: k, big: 'Run, or knock it out for experience', small: '', icon: ic };
   }
   function trainerContext(B) {
     const t = B.t ? B.t.b : null;
@@ -1846,7 +1909,12 @@ ${lowOdds(res)}
       if (d && !d.status) l2 += `${l2 ? ' · ' : ''}${d.none ? `${esc(d.name)} has no effect` : `${esc(d.name)} does ${d.lo}–${d.hi}%${d.pKO >= 0.995 ? ', a KO' : d.pKO > 0.005 ? `, KO ${fmtPct(d.pKO)}` : ''}`}`;
     } else if (!B.prompt) l2 = B.mode && B.mode !== modeNow() ? `This team is the ${B.mode === 'normal' ? 'Normal' : 'Hardcore'} mode one; your Coach is set to ${modeNow() === 'normal' ? 'Normal' : 'Hardcore'}.` : 'Advice comes when you pick your move.';
     const fi = ((GL.st && GL.st.idx) || [])[1] || 0, foe = GL.enemy[fi] || GL.enemy[0];
-    return { l1, l2, icon: foe ? icon(foe.s) : '', tone: 'fight', sheet: () => battleSheet(B) };
+    let next;
+    const kick = `vs ${who}${B.turn ? ` · turn ${B.turn}` : ''}`;
+    if (adv && adv.recs) next = { kicker: kick, big: adv.recs.map(x => `${esc(x.who)}: <b>${esc(x.label)}</b>`).join('<br>'), small: 'In double battles the Coach looks one turn ahead.', tone: 'fight' };
+    else if (adv && adv.opts && adv.opts[0]) { const pick = checkedPick(B) || adv.opts[0]; next = { kicker: kick, big: esc(pick.label), small: l2, tone: 'fight', icon: pick.type === 'switch' && pick.to != null && GL.party.filter(Boolean)[pick.to] ? icon(GL.party.filter(Boolean)[pick.to].s) : foe ? icon(foe.s) : '' }; }
+    else next = { kicker: kick, big: adv && adv.err ? 'The Coach couldn’t read this turn' : 'Your move comes when you pick it', small: l2, tone: 'fight', icon: foe ? icon(foe.s) : '' };
+    return { l1, l2, icon: foe ? icon(foe.s) : '', tone: 'fight', sheet: () => battleSheet(B), next };
   }
   /** Why the Coach says switch: the one you have out is asleep or about to be, or staying in could cost it. */
   function switchWhy(adv, pick) {
@@ -1884,6 +1952,7 @@ ${lowOdds(res)}
   async function onCoachClick(e) {
     const b = e.target.closest('[data-pc]'); if (!b || b.tagName === 'INPUT') return;
     const what = b.dataset.pc;
+    if (what === 'over') { PLAY.setOver(!PLAY.overOn); GL.nextHtml = null; paintSoon(true); return; }
     if (what === 'sheet') {   // the strip: the Coach's tab (in portrait, again: back to the pad)
       if (padMode() && GL.dock && S.screen === 'coach') { GL.dock = false; paintTabs(); paintSoon(true); }
       else go('coach');
