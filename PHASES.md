@@ -1,0 +1,185 @@
+# Phases: the plan for the Nuzlocke Coach
+
+The plan as it was handed over, with where each item stands. Status: **DONE**, **IN PROGRESS**, **NOT STARTED**,
+**HOLD** (don't start yet), **RULE** (applies all the time). The plan's wording is kept; "the player" stands in for
+the person it was written for. How to run things and how to publish: the Handoff section at the top of `NOTES.md`.
+
+## Set aside
+
+The walking-coach work: kept unpublished; it moves to Phase 3. **DONE (parked).** `app/emu/hands.js` is in the repo
+but not loaded (its header says how to wire it), and `tools/walking/worker-hooks.diff` holds the worker hooks it needs.
+
+## Phase 1 (do now, in this order)
+
+1. **DONE** (commit a2f28f4, published v41). Berry bug: the coach recommends no held item over healing berries. Fix it.
+   - Matchups now count Leftovers, Black Sludge, Poison Heal, Sitrus/Oran/pinch berries and Berry Juice (Ripen,
+     Gluttony, Cheek Pouch; Unnerve and Klutz stop them), for both sides (`app/engine.js`: `healOf`,
+     `faintChanceHeal`). The fight setup now hands over a Sitrus Berry where it helps.
+2. **DONE** (commit bfe1727, published v42). Split app.js (~532 KB) into smaller modules first, so each later change
+   costs less usage.
+   - `app/coach/*.js`: 14 classic scripts sharing one scope, loaded in order by `app/index.html` (core first, runs
+     last). `tests/coach.test.js` checks the order, that each name is declared once, and that they all load.
+3. **RULE.** Before every publish: run tests and take phone screenshots (OnePlus 15, Android; landscape and portrait).
+   - `npm test`, then `node tools/phone_check.js OUT_DIR [save.sav]` (see NOTES.md, Handoff).
+4. **IN PROGRESS.** Smarter level-up move choices: full request below.
+   - Where it stands: `tools/move_cases.js` runs the 15 cases below. Today's code gets 6 of 15 right (the six
+     regression cases). No scoring change is committed yet. What was found so far is under "Notes for item 4" at the
+     end.
+5. **NOT STARTED.** Redesign, built as a SEPARATE COPY until it passes the switch-over checklist, then switch. Keep the
+   old layout reachable in the ☰ menu for a couple of weeks after.
+   - Open to the save picker with one-tap Continue into the last save, and a small "Other saves" link.
+   - Then game + coach panel. One game-state signal drives what the panel shows, no tabs, no manual switching or
+     scrolling:
+     - Walking: next step, run tracker (party HP, graveyard, level cap).
+     - New route: first-encounter preview.
+     - Near a boss: boss checklist, win chance, "Set up my party like this" button, and a Full plan sheet that opens
+       over the paused game.
+     - Battle: death-risk warning first, enemy's likely move, best move + damage, "Let the Coach battle" button. Drop
+       the "other moves" list.
+   - Quiet panel by default; it only changes or pops on new important info. Lines under about 8 words.
+   - On-screen fast-forward button. Swipe to hide the panel. Tap buttons at the bottom of the panel for thumb reach.
+   - Mark the recommended move on the game's own fight menu (check whether the overlay already does).
+   - Phone sideways: game on the left at full height, panel as a strip on the right. Portrait: game on top, panel in
+     the middle, touch pad at the bottom. Touch pad hidden when a controller is connected. Tablet shows both.
+   - ☰ menu holds everything else.
+   - Use the frontend-design, code-review and UI Design Review skills for the redesign and reviews.
+6. **NOT STARTED.** Switch-over checklist (the new layout replaces the old only when all pass on the player's phone,
+   sideways and upright):
+   1. Saves load, back up to phone and account, and resume where the player left off.
+   2. Plan for this fight gives the same advice as today (now in boss checklist + Full plan).
+   3. Live battle best move, damage and death risk match the old screen.
+   4. Let the Coach battle still wins fights like the Brock one.
+   5. Run tracking stays correct: party, graveyard, level cap, route catches incl. dupes and Nature Change.
+   6. Touch pad, fast-forward and controller all work.
+   7. Intro skip, instant text and faster battles still on. (Intro skip and instant text are in since a2f28f4:
+      Play page settings, on by default.)
+   8. The player plays a real stretch (e.g. a gym) and approves.
+
+## Coach rules (apply wherever the coach decides or plays)
+
+- **Catches:** first encounter per route only, 1 per route; dupes clause and shiny clause apply.
+- **Risk:** always try; losing and resetting is fine.
+- **Cheats:** always use EZCatch, Woyaopp, SO2Toxic; use Rare Candies to bring Pokémon to the level cap immediately.
+- **Learning** is general: mechanics, enemy strategy and teams, move set priorities, held items, whether an encounter
+  should have been skipped.
+
+Plugins (asked with the plan): the frontend-design, code-review and UI Design Review skills are available. UI Design
+Review's optional UXKIN server doesn't connect: the cloud environment's network settings block its host (allow it
+under Network access in the environment's settings to use it; the skills work without it).
+
+## HOLD for later (don't start)
+
+**Phase 2 (HOLD):**
+- Install as app. Icon: Venusaur's sprite from sprites/front.png, large and centered on a dark background with red
+  glow, shaded RR ball bottom-right.
+- Auto party setup by pressing buttons in-game: party order, items, Rare Candies anywhere; PC swaps, heal, nature
+  changer right of Nurse Joy at a Pokémon Center; verify by reading the game; tap-to-stop banner; the player walks to
+  the Center themselves.
+- A "Level to cap" button after each catch on the player's own runs.
+- EZCatch support.
+
+**Phase 3 (HOLD):**
+- Walking coach (see "Set aside").
+- Self-learning runs: record predicted vs actual each turn, deaths with cause, boss results; apply lessons
+  automatically and show a droppable "lessons learned" card after each run.
+- A random real first name for the trainer each run (max 7 letters) and fitting nicknames for catches (max 10).
+- Auto level-to-cap after catches on coach runs.
+- Run alerts.
+- Progress chart.
+
+## Item 4: the move choice request
+
+**What the coach does today:** `ADV.learnAdvice(spec, newId, fromBoss, opts)` in `advice.js` decides every level-up
+prompt. It learns into a free slot; skips known or dead moves; builds a horizon of the next 3 big fights (full
+weight) plus up to 8 later ones (shared weight 1.5) at their level caps, evolved; scores each 4-move set with
+`movesValue` (per boss Pokémon a one-on-one `duelPlan`, 10 points per verdict step, plus best damage / 25); tries
+every forget/learn option and learns only if gain > 0.5 (0.3 with Move Relearner).
+
+**Blind spots:**
+- Recovery is worth zero: `duelPlan` skips `fx.heal` moves (Synthesis, Roost, Recover, Moonlight, Wish, Slack Off,
+  Soft-Boiled).
+- Utility is worth zero: Whirlwind/Roar/Dragon Tail/Circle Throw, Haze/Clear Smog, Encore, Rapid Spin/Defog, pivots
+  (U-turn, Volt Switch, Flip Turn, Parting Shot, Teleport), Knock Off item removal, Fake Out, Counter/Mirror Coat with
+  Sturdy or Sash.
+- Boss setup isn't scored: `E.matchup` never meets a boosted foe. 129 of 356 boss Pokémon in the 62 big fights carry
+  a setup move; 58 of 62 fights have one. Hardcore bans the player's own setup, Protect, Sub, Taunt, hazards,
+  screens, weather (`D.bans.moves`), so answers to setup matter most.
+- The 0.3–0.5 threshold is tiny on a scale where one verdict step is 10.
+- No role protection (drops only recovery/priority/coverage for a duplicate).
+- Party-blind.
+- `bestSet` / `fourFor` / `planSetup` share this scoring; fix them too.
+
+**Cases (relearner on): Today -> Should be**
+- Venusaur 45 (Giga Drain, Sludge Bomb, Sleep Powder, Double-Edge) + Synthesis: Skip -> Learn, forget Double-Edge
+- Venusaur 45 (Giga Drain, Sludge Bomb, Sleep Powder, Growl) + Synthesis: Skip -> Learn, forget Growl
+- Pidgeot 26 No Guard (Hurricane, Air Slash, Return, Quick Attack) + Roost: Skip -> Learn, forget Air Slash
+- Pidgeot 32 (Brave Bird, Return, Roost, Quick Attack) + Hurricane: forget Roost -> forget Return or Brave Bird; keep
+  Roost and Quick Attack
+- Pidgeot 17 (Gust, Quick Attack, Feather Dance, Tackle) + Whirlwind: Skip -> Learn, forget Tackle
+- Charizard 56 (Flamethrower, Air Slash, Dragon Claw, Ancient Power) + Inferno: forget Dragon Claw -> Skip (the code
+  today forgets Ancient Power; Skip is the target either way)
+- Blastoise 60 (Scald, Ice Beam, Bite, Rapid Spin) + Hydro Pump: forget Rapid Spin -> forget Bite (Brock leads Iron
+  Boulder with Stealth Rock)
+- Gardevoir 70 (Moonblast, Psychic Noise, Magical Leaf, Draining Kiss) + Recover: Skip -> Learn, forget Magical Leaf
+- Gardevoir 14 (Confusion, Disarming Voice, Teleport, Growl) + Wish: Skip -> Learn, forget Growl
+
+**Regression cases that must stay right:** Blastoise 44 (Scald, Water Pulse, Bite, Rapid Spin) + Ice Beam: forget
+Water Pulse. Scizor 50 Technician (Bullet Punch, X-Scissor, Night Slash, Metal Claw) + Iron Head: forget Metal Claw.
+Gyarados 54 (Aqua Tail, Ice Fang, Crunch, Bounce) + Hyper Beam: skip. Lucario 26 (Aura Sphere, Mach Punch, Metal
+Claw, Bone Rush) + Extreme Speed: forget Bone Rush. Charizard 47 (Flame Burst, Air Slash, Dragon Claw, Thunder Punch)
++ Flamethrower: forget Flame Burst. Gengar 22 (Shadow Punch, Hypnosis, Confuse Ray, Night Shade) + Sucker Punch:
+forget Confuse Ray.
+
+Run with Node 22, @smogon/calc 0.12.0, `createEngine(calc, D)`, `createSim(E)`, `createAdvice(E, SIM)`,
+`learnAdvice(spec, id, fromBoss, { relearner: true })`, fromBoss = first big fight with cap >= level, Hardcore, no
+held item. Add these as Node tests. (`tools/move_cases.js` does exactly this.)
+
+**What to build (advice.js unless noted), in priority order:**
+1. Hard filters (keep): Hardcore bans, dead moves, already known, free slot.
+2. Reliability penalty: under 90% accuracy adds a flat penalty per matchup where it's the chosen hit; recharge moves
+   and charge moves outside their weather count the extra turn as a free foe hit; recoil and self-drops cost a little.
+3. Role values in `movesValue` (one bonus per role per fight, about one verdict step, tune with tests):
+   - Recovery (heal effects 32, 132, Wish, Roost, Shore Up etc. Hardcore allows; Strength Sap banned): credit per foe
+     whose strongest hit does under ~45% when we survive two hits. Model in `duelPlan` as "heal once, then attack".
+   - Answers to setup: for each foe with a SETUP or EFFECT_BOOST move, run a second matchup with the foe at +1/+2;
+     credit moves that win it (priority, phazing, Haze/Clear Smog, Encore, burn vs physical, paralysis vs fast, speed
+     control).
+   - Hazard removal (Rapid Spin, Defog, Mortal Spin): credit per upcoming fight with a hazard setter.
+   - Pivoting: credit when slower than a foe it can't beat (Set mode).
+   - Knock Off vs Leftovers, Sitrus, Choice items, Eviolite etc.
+   - Fake Out; Counter/Mirror Coat/Metal Burst with Sturdy or Focus Sash: small credit.
+4. Role protection: never forget the last move in a role (only recovery, priority, phaze/Haze, pivot, hazard removal,
+   only STAB of a type, only super-effective hit on a near-fight boss Pokémon) unless the new move fills the role or
+   the gain is at least one verdict step in a near fight.
+5. Prefer forgetting duplicates (Air Slash with Hurricane, Water Pulse with Scald, Flame Burst with Flamethrower).
+6. Real-gain threshold: learn only when gain >= 2 points and comes from the next 3 fights or from 3+ later matchups.
+   A sub-2% risk change alone never swaps a move.
+7. Party awareness (optional second pass): unhandled boss Pokémon count double, handled ones half.
+8. Close calls (top two within ~1 point): break the tie with `SIM.planFight`/simulate against the next big fight.
+
+Apply the same valuation in `bestSet`, `fourFor`, `movePlan` and `planSetup` so all panels agree. The coach's own runs
+(Phase 3) use the same function.
+
+**What the player sees:** one short panel line under ~8 words, full reason in the sheet, e.g. "Learn Synthesis,
+forget Double-Edge: it heals." / "Skip Inferno: misses half the time." / "Learn Whirlwind, forget Tackle: stops setup
+sweepers." / "Keep Rapid Spin: Brock sets Stealth Rock." Have `learnAdvice` return a why code (HEAL, SETUP_ANSWER,
+PRIORITY, PIVOT, HAZARDS, COVERAGE, RELIABLE, DUPLICATE, FIGHT) with the deciding boss, and log each decision with its
+code so Phase 3 self-learning can tune weights.
+
+**Sources:** the app's rrdata.json, advice.js, engine.js, sim.js; Smogon "An Introduction to Nuzlockes"; Nuzlocke
+University RNG and team-building articles; Radical Red v4.1 PokéCommunity thread.
+
+### Notes for item 4 (what was found before the handoff)
+
+- Baseline from `node tools/move_cases.js`: 6 of 15 right. Each `learnAdvice` call takes about 80–200 ms.
+- `E.matchup` (`app/engine.js`, `matchupRaw`, `outcome()`) already adds risk for a miss, but only for one miss
+  (`pMiss = 1 - acc^hits`, one extra foe turn), so a 50% move like Inferno is under-priced. It doesn't model recharge
+  turns (Hyper Beam) at all; the simulator does (`sim.js`: `user.recharge`).
+- Constants in `app/sim.js`: `SETUP` (line 24) and `EFFECT_BOOST` (line 29) are the setup moves to look for on boss
+  Pokémon; `EFFECT_DROP` (line 32); effect ids `RECHARGE = 80, CHARGE = 145, SOLAR = 151, SEMI_INV = 155, PIVOT = 127,
+  TELEPORT = 153, FAKE_OUT = 158, SUCKER = 237` (line 36); `HEAL_HALF = 32, HEAL_WEATHER = 132` (line 43).
+  `SIM.statusEffect(id)` returns `{ heal: 0.5 }` for those heal moves, and `duelPlan` skips anything with `fx.heal`.
+- `bestSet` keeps "useful" status moves by effect id (`USEFUL`: 1, 33, 66, 67, 167, 187, 84, 32, 132) and swaps in at
+  most two status moves by `setValue`; `planSetup` rates move swaps by the plain matchup sum (`rate`), with
+  `moveGain` 0.15.
+- Brock (big fight at cap 68) leads Iron Boulder with Stealth Rock; that is the hazard setter for the Blastoise 60 case.

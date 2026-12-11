@@ -1,0 +1,112 @@
+// Phone check before every publish: the Play page on a OnePlus 15 (Android, Chrome), upright and sideways. It serves
+// app/ locally, loads your ROM, then either continues a save (the 2nd argument) or starts a new game, and takes
+// screenshots of each step. Console errors are printed at the end of each shape: "errors: none" is the goal.
+//
+// How to run (from the repo root, after `npm install`; Playwright and Chromium come with the cloud container):
+//   RR_ROM=/path/to/radicalred.gba node tools/phone_check.js OUT_DIR [path/to/test.sav]
+// Options (environment):
+//   SHAPE=portrait|landscape   one shape only            WAIT=7000   ms to let the game run before the first shot
+//   CONTINUE=1                 press B a few times and shoot the overworld (with a save)
+//   TABS=1 TABSHOTS=1          click every coach tab, print its text (and shoot each)
+//   SETTINGS=1                 shoot the settings panel
+// app/sprites/ is not in the repo: make it once with `RR_ROM=... python3 -I tools/extract_sprites.py app/sprites`,
+// or the pictures show as gaps. Never commit the ROM, saves or sprites.
+const { chromium } = require('playwright');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const APP = path.join(__dirname, '..', 'app');
+const CALC = path.join(path.dirname(require.resolve('@smogon/calc/package.json')), 'dist');
+const OUT = process.argv[2], ROM = process.env.RR_ROM, SAV = process.argv[3] || null;
+if (!OUT || !ROM || !fs.existsSync(ROM)) {
+  console.log('usage: RR_ROM=/path/to/rom node tools/phone_check.js OUT_DIR [save.sav]');
+  process.exit(2);
+}
+fs.mkdirSync(OUT, { recursive: true });
+const TYPES = { '.json': 'application/json', '.js': 'text/javascript', '.png': 'image/png', '.wasm': 'application/wasm', '.txt': 'text/plain', '.css': 'text/css' };
+const srv = http.createServer((req, res) => {
+  let p = decodeURIComponent(req.url.split('?')[0]);
+  if (p === '/') p = '/index.html';
+  const f = path.join(APP, p);
+  if (!f.startsWith(APP) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+  let body = fs.readFileSync(f);
+  // the artifact viewer wraps index.html in a document skeleton; do the same here
+  if (p === '/index.html') body = Buffer.from('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>' + body.toString() + '</body></html>');
+  if (p === '/worker.js') body = Buffer.from(body.toString().replace(/https:\/\/cdn\.jsdelivr\.net/g, ''));
+  res.writeHead(200, { 'content-type': TYPES[path.extname(p)] || 'text/html; charset=utf-8' });
+  res.end(body);
+}).listen(0, async () => {
+  const port = srv.address().port;
+  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  // OnePlus 15: 1272 x 2772 at density 3 is 424 x 924 CSS px; the browser's own bars take some of it
+  const UA = 'Mozilla/5.0 (Linux; Android 16; OnePlus 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36';
+  const shapes = [['portrait', { width: 424, height: 860 }], ['landscape', { width: 900, height: 396 }]];
+  const only = process.env.SHAPE || '';
+  for (const [name, viewport] of shapes) {
+    if (only && only !== name) continue;
+    const errors = [];
+    const ctx = await browser.newContext({ viewport, screen: name === 'portrait' ? { width: 424, height: 924 } : { width: 924, height: 424 },
+      deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: UA, reducedMotion: 'reduce' });
+    const page = await ctx.newPage();
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', e => errors.push(String(e)));
+    // the page loads @smogon/calc from a CDN; serve the installed copy instead (no network needed)
+    await page.route('https://cdn.jsdelivr.net/npm/@smogon/calc@0.12.0/dist/**', route => route.fulfill({ status: 200, contentType: 'text/javascript',
+      body: fs.readFileSync(path.join(CALC, route.request().url().split('/dist/')[1])) }));
+    await page.route('https://fonts.googleapis.com/**', r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    const shot = async tag => { const f = path.join(OUT, `${name}_${tag}.png`); await page.screenshot({ path: f }); console.log(name, tag, '->', f); };
+    try {
+      await page.goto(`http://localhost:${port}/`, { waitUntil: 'load' });
+      await page.waitForSelector('[data-p="rom"]', { timeout: 20000 });
+      const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-p="rom"]')]);
+      await fc.setFiles(ROM);
+      await page.waitForSelector('[data-p="new"]', { timeout: 30000 });
+      await shot('start');
+      if (process.env.SETTINGS) {
+        await page.click('.play-opts [data-p="settings"]').catch(() => {});
+        await page.waitForTimeout(600);
+        await shot('settings');
+        await page.keyboard.press('Escape').catch(() => {});
+      }
+      if (SAV) {
+        const [fc2] = await Promise.all([page.waitForEvent('filechooser'), page.click('.play-opts [data-p="save"]')]);
+        await fc2.setFiles(SAV);
+        await page.waitForSelector('[data-p="preview-play"]', { timeout: 10000 });
+        await page.click('[data-p="preview-play"]');
+      } else {
+        await page.click('[data-p="new"]');
+      }
+      const t0 = Date.now();
+      await page.waitForTimeout(+(process.env.WAIT || 7000));
+      const ask = await page.$('.lc-ask [data-pc="ask"].primary');
+      if (ask) { await ask.click(); await page.waitForTimeout(1500); }
+      await shot('game');
+      if (process.env.CONTINUE) {
+        for (let i = 0; i < 3; i++) { await page.keyboard.down('x'); await page.waitForTimeout(120); await page.keyboard.up('x'); await page.waitForTimeout(1500); }
+        await page.waitForTimeout(2500);
+        await shot('overworld');
+      }
+      if (process.env.TABS) {
+        const tabs = await page.$$eval('.pc-tabs button, .pc-tabs [role="tab"]', bs => bs.map(b => b.innerText.trim()).filter(Boolean));
+        console.log(name, 'tabs:', tabs.join(' | '));
+        for (const t of tabs) {
+          const btn = page.locator('.pc-tabs button, .pc-tabs [role="tab"]').filter({ hasText: t }).first();
+          await btn.click().catch(e => console.log('  could not click', t, e.message.split('\n')[0]));
+          await page.waitForTimeout(1200);
+          const txt = await page.evaluate(() => (document.querySelector('.pc-body') || document.body).innerText.replace(/\s+/g, ' ').slice(0, 140));
+          console.log('  ', t, '->', txt);
+          if (process.env.TABSHOTS) await shot('tab-' + t.replace(/\W+/g, ''));
+        }
+      }
+      console.log(name, 'seconds:', ((Date.now() - t0) / 1000).toFixed(1));
+    } catch (e) {
+      console.log(name, 'STOPPED:', e.message);
+      await shot('fail');
+    }
+    console.log(name, 'errors:', errors.length ? errors.slice(0, 8).join('\n') : 'none');
+    await ctx.close();
+  }
+  await browser.close();
+  srv.close();
+});

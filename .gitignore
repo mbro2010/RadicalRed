@@ -16,3 +16,6 @@ __pycache__/
 
 node_modules/
 app/sprites/
+
+# npm install writes this; CI installs from package.json
+package-lock.json

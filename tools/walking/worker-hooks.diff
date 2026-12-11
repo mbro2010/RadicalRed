@@ -1,0 +1,107 @@
+diff --git a/app/emu/play-worker.js b/app/emu/play-worker.js
+index 36b0027..03cc44b 100644
+--- a/app/emu/play-worker.js
++++ b/app/emu/play-worker.js
+@@ -6,6 +6,7 @@
+  * again after handing it over, and nothing here goes over the network except fetching mgba.wasm. */
+ 'use strict';
+ self.importScripts('core.js');
++self.importScripts('hands.js');
+ const { GBACore, W, H } = self.RRCore;
+ const FRAME_MS = 1000 / 59.7275;
+ 
+@@ -68,11 +69,14 @@ function flushAudio(rate) {
+ 
+ function runOne() {
+   const t = performance.now();
+-  core.frame(pilot ? keys | pilotKeys() : keys);
++  const hk = hands && hands.busy() ? hands.keys() : 0;
++  core.frame((pilot ? keys | pilotKeys() : keys) | hk);
++  if (hands) { const r = hands.take(); if (r) post(Object.assign({ type: 'hands' }, r)); }
+   const s = core.audio();
+   if (s.length && audioOn && speed === 1 && !maxSpeed && !saving) { audioChunks.push(s.slice()); audioLen += s.length; }
+   if (core.savesSettled()) { const save = core.save(); post({ type: 'saved', save: save.buffer, frame: core.frameCount() }, [save.buffer]); }
+   if (live) liveSample(false);
++  if (textPatch && (core.frameCount() & 31) === 0) keepInstantText();
+   framesThisSecond++;
+   emuMs += performance.now() - t;
+ }
+@@ -101,6 +105,37 @@ function tick(now) {
+   }
+ }
+ 
++// ---------------- Coach plays: the hands (hands.js) walk, talk and answer a goal at a time ----------------
++let hands = null;
++function handsMemory() {
++  return { rd8: a => core.read(a, 1)[0], rd16: a => rd16(a), rd32: a => rd32(a), read: (a, n) => core.read(a, n) };
++}
++
++// ---------------- speed patches (the ROM file itself is never changed) ----------------
++// Skip the intro: when the copyright screen ends it sets the main callback to the intro (CB2_SetUpIntro, 0x080EC5B9,
++// the literal at ROM 0xEC81C); in the copy of the ROM the emulator runs, that word points to the main menu's start
++// (CB2_InitMainMenu, 0x0800C301, what the title screen goes to), so the game opens on Continue / New Game about 3 s
++// after it starts instead of 33. Only done when the word is what Radical Red 4.1 has there.
++// Instant text: Radical Red's text speeds are Slow, Mid and Instant (SaveBlock2 + 0x14, bits 0-2: 0, 1, 2); the game's
++// own Instant setting is kept on (checked twice a second, never while the game writes its save). Move animations
++// are left as they are.
++let textPatch = false;
++function skipIntro(rom) {
++  const at = 0xEC81C;
++  if (rom.length < at + 4) return false;
++  const v = (rom[at] | rom[at + 1] << 8 | rom[at + 2] << 16 | rom[at + 3] << 24) >>> 0;
++  if (v !== 0x080EC5B9) return false;
++  rom[at] = 0x01; rom[at + 1] = 0xC3; rom[at + 2] = 0x00; rom[at + 3] = 0x08;
++  return true;
++}
++function keepInstantText() {
++  if (!core || core.saveBusy()) return;
++  const p = rd32(0x0300500C);
++  if (p < 0x02000000 || p > 0x0203FF00) return;
++  const e = core.ewram(), o = p - 0x02000000 + 0x14;
++  if ((e[o] & 7) !== 2) e[o] = (e[o] & ~7) | 2;
++}
++
+ // ---------------- the live Coach: what the game shows, read from its memory ----------------
+ // The Coach follows the game from a few reads of Radical Red's memory after each frame (addresses: app/live.js): what
+ // the game is doing, where you are, your party and PC boxes, the battle (both sides, the field, how it ended) and the
+@@ -301,7 +336,11 @@ self.onmessage = async ev => {
+         const module = await boot();
+         if (core) { try { core.x.emu_unload(); } catch (e) { /* a fresh core below */ } }
+         core = await GBACore.create(module);
+-        core.load(new Uint8Array(m.rom), m.save ? new Uint8Array(m.save) : null);
++        hands = null;
++        const rom = new Uint8Array(m.rom);
++        textPatch = !!(m.patches && m.patches.text);
++        if (m.patches && m.patches.intro) skipIntro(rom);
++        core.load(rom, m.save ? new Uint8Array(m.save) : null);
+         let resumed = false;
+         if (m.state) { try { core.loadState(new Uint8Array(m.state)); resumed = true; } catch (e) { post({ type: 'note', message: 'The resume point did not fit this game, so it starts from the save.' }); } }
+         present();
+@@ -309,12 +348,26 @@ self.onmessage = async ev => {
+         if (live) liveSample(true);
+         break;
+       }
+-      case 'keys': keys = m.keys | 0; if (keys && pilot) pilotEnd(false, 'you'); break;
++      case 'keys': keys = m.keys | 0; if (keys && pilot) pilotEnd(false, 'you'); if (keys && hands && hands.busy()) hands.stop('you'); break;
++      case 'hands':
++        if (!core) { post({ type: 'hands', id: m.id, ok: false, why: 'nogame' }); break; }
++        if (!hands) hands = self.createHands(handsMemory());
++        if (m.goal) hands.start(Object.assign({ id: m.id }, m.goal)); else hands.stop('stopped');
++        break;
++      case 'look': {
++        if (!core) { post({ type: 'look', id: m.id, me: null }); break; }
++        if (!hands) hands = self.createHands(handsMemory());
++        let out = { me: null, people: [] };
++        try { out = { me: hands.me(), people: hands.people() }; } catch (e) { /* not in the overworld */ }
++        post(Object.assign({ type: 'look', id: m.id }, out));
++        break;
++      }
+       case 'pilot':
+         if (pilot) pilotEnd(false, 'replaced');
+         if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0 };
+         break;
+       case 'run': setRunning(!!m.on); break;
++      case 'patches': textPatch = !!m.text; break;
+       case 'speed':
+         maxSpeed = m.speed === 'max';
+         speed = maxSpeed ? 1 : Math.max(1, Math.min(8, m.speed | 0 || 1));
