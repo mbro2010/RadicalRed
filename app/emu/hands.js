@@ -1,0 +1,437 @@
+/* The Coach's hands in the overworld ("Coach plays"). NOT LOADED YET: the walking Coach comes in a later phase.
+ * Wiring, when it does: play-worker.js imports this file; each frame ORs hands.keys() into the buttons while
+ * hands.busy() and posts hands.take() reports as {type:'hands'}; the player's own key press calls hands.stop('you');
+ * messages {type:'hands', id, goal} start or stop a goal and {type:'look', id} answers with me() and people().
+ * It is meant to run in the game thread next to the emulator: it reads where the player is, the map and the people on it from Radical Red's memory every frame, and
+ * carries out one goal at a time (walk to a place on any map, talk to someone, look at a tile, get through what the
+ * game says), pressing the buttons a player would. The page decides the goals (app/bot.js); battles are the battle
+ * autopilot's.
+ *
+ * Memory (FireRed 1.0, which Radical Red keeps for all of these; checked in the emulator):
+ *   gSaveBlock1Ptr 0x03005008 -> +0 x, +2 y (s16, map tiles), +4 map group, +5 map number; flags from +0xEE0
+ *   gObjectEvents 0x02036E38, 16 x 0x24: +0 flags (bit 0 active), +5 graphics, +6 movement type, +7 trainer type,
+ *     +8 local id, +9 map number, +0xA map group, +0xB elevation (low nibble), +0x10 x, +0x12 y (map tiles + 7),
+ *     +0x14 the tile it left, +0x18 facing (low nibble: 1 south, 2 north, 3 west, 4 east), +0x1D sight range
+ *   gPlayerAvatar 0x02037078: +0 flags (8 surfing), +4 the player's object
+ *   gMapHeader 0x02036DFC: +0 layout, +4 events, +0xC connections (ROM pointers, see tools/world_maps.py)
+ *   gBackupMapLayout 0x03005040: width, height, tiles (u16: metatile 0-9, collision 10-11, elevation 12-15), the map
+ *     with 7 tiles of the maps next to it around it, so (x, y) on the map is (x + 7, y + 7) here
+ *   the script engine: 0x03000EA8 status (0 running, 1 waiting, 2 done), 0x03000F9C 1 while the player can't move
+ *   gTasks 0x03005090, 16 x 40: +0 function, +4 active
+ *   gMapGroups: the ROM word at 0x0805524C points to it
+ * The walking rules are the world walker's (tools/world_logic.py), which follow pokefirered's field_player_avatar.c:
+ * collision bits, elevation, walls on one side of a tile, one-way ledges, water, doors and stairs, map seams. */
+(function (root) {
+  'use strict';
+
+  const A = {
+    SB1: 0x03005008, OBJ: 0x02036E38, OBJ_SIZE: 0x24, AVATAR: 0x02037078, HEADER: 0x02036DFC, VMAP: 0x03005040,
+    SCRIPT: 0x03000EA8, LOCKED: 0x03000F9C, TASKS: 0x03005090, CB2: 0x030030F4, MAP_GROUPS: 0x0805524C,
+    CB2_OVERWORLD: 0x080565B5,
+  };
+  const KEY = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
+  const DIRS = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] };
+  const OPP = { N: 'S', S: 'N', W: 'E', E: 'W' };
+  const DKEY = { N: KEY.UP, S: KEY.DOWN, W: KEY.LEFT, E: KEY.RIGHT };
+  const FACE = { 1: 'S', 2: 'N', 3: 'W', 4: 'E' };
+  const SURFABLE = new Set([0x10, 0x11, 0x12, 0x15, 0x50, 0x51, 0x52, 0x53]);
+  const WATERFALL = 0x13;
+  const LEDGE = { 0x38: 'E', 0x39: 'W', 0x3A: 'N', 0x3B: 'S', 0x3E: 'S', 0x3F: 'S' };
+  const WALL = { N: new Set([0x32, 0x34, 0x35]), S: new Set([0x33, 0x36, 0x37]), E: new Set([0x30, 0x34, 0x36]), W: new Set([0x31, 0x35, 0x37]) };
+  const WARP_BEH = new Set([0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0x71]);
+  const ARROW = { 0x62: 'E', 0x63: 'W', 0x64: 'N', 0x65: 'S' };
+  const GRASS = new Set([0x02, 0x03, 0x07]);
+  const CONN = { 1: 'S', 2: 'N', 3: 'W', 4: 'E' };
+  const WANDERS = new Set([2, 3, 4, 5, 6]);
+  for (let k = 0x19; k < 0x35; k++) WANDERS.add(k);
+  const UNDEF = 0x3FF;
+
+  function createHands(mem) {
+    const { rd8, rd16, rd32 } = mem;
+    const s16 = v => (v << 16) >> 16;
+    const s8 = v => (v << 24) >> 24;
+
+    // ---------------- the maps, from the ROM ----------------
+    const maps = new Map();
+    const attrCache = new Map();
+    function attrs(ts, count) {
+      if (!ts) return null;
+      const k = ts + ':' + count;
+      if (attrCache.has(k)) return attrCache.get(k);
+      const p = rd32(ts + 0x14), out = new Uint16Array(count);
+      if (p >= 0x08000000) for (let i = 0; i < count; i++) out[i] = rd32(p + 4 * i) & 0x1FF;
+      attrCache.set(k, out);
+      return out;
+    }
+    function headerOf(g, n) {
+      const groups = rd32(A.MAP_GROUPS);
+      const grp = rd32(groups + 4 * g);
+      return grp >= 0x08000000 ? rd32(grp + 4 * n) : 0;
+    }
+    /** One map as the ROM has it: size, tiles with their behavior, people, doors, triggers, signs, seams. */
+    function mapOf(g, n) {
+      const key = g * 256 + n;
+      if (maps.has(key)) return maps.get(key);
+      const h = headerOf(g, n);
+      if (!(h >= 0x08000000)) { maps.set(key, null); return null; }
+      const lay = rd32(h), w = rd32(lay), ht = rd32(lay + 4), data = rd32(lay + 12);
+      const prim = attrs(rd32(lay + 16), 640), sec = attrs(rd32(lay + 20), 384);
+      const tiles = new Uint16Array(w * ht), beh = new Uint16Array(w * ht);
+      for (let i = 0; i < w * ht; i++) {
+        const t = rd16(data + 2 * i), mt = t & 0x3FF;
+        tiles[i] = t;
+        beh[i] = mt < 640 ? (prim ? prim[mt] : 0) : (sec ? sec[mt - 640] || 0 : 0);
+      }
+      const ev = rd32(h + 4);
+      const nObj = rd8(ev), nWarp = rd8(ev + 1), nCoord = rd8(ev + 2), nBg = rd8(ev + 3);
+      const objects = [], warps = [], coords = [], bgs = [];
+      for (let k = 0, p = rd32(ev + 4); k < Math.min(nObj, 64); k++) {
+        const o = p + 24 * k;
+        objects.push({ id: rd8(o), gfx: rd8(o + 1), x: s16(rd16(o + 4)), y: s16(rd16(o + 6)), elev: rd8(o + 8), move: rd8(o + 9), trainer: rd16(o + 0xC), sight: rd16(o + 0xE), script: rd32(o + 0x10), flag: rd16(o + 0x14) });
+      }
+      for (let k = 0, p = rd32(ev + 8); k < Math.min(nWarp, 64); k++) {
+        const o = p + 8 * k;
+        warps.push({ x: s16(rd16(o)), y: s16(rd16(o + 2)), elev: rd8(o + 4), toWarp: rd8(o + 5), to: [rd8(o + 7), rd8(o + 6)] });
+      }
+      for (let k = 0, p = rd32(ev + 12); k < Math.min(nCoord, 64); k++) {
+        const o = p + 16 * k;
+        coords.push({ x: s16(rd16(o)), y: s16(rd16(o + 2)), elev: rd8(o + 4), v: rd16(o + 6), value: rd16(o + 8), script: rd32(o + 12) });
+      }
+      for (let k = 0, p = rd32(ev + 16); k < Math.min(nBg, 64); k++) {
+        const o = p + 12 * k;
+        bgs.push({ x: s16(rd16(o)), y: s16(rd16(o + 2)), elev: rd8(o + 4), kind: rd8(o + 5), data: rd32(o + 8) });
+      }
+      const connections = [];
+      const con = rd32(h + 12);
+      if (con >= 0x08000000) {
+        const cnt = rd32(con), arr = rd32(con + 4);
+        if (cnt < 16 && arr >= 0x08000000) for (let k = 0; k < cnt; k++) {
+          const e = arr + 12 * k;
+          connections.push({ dir: CONN[rd32(e)], offset: rd32(e + 4) | 0, to: [rd8(e + 8), rd8(e + 9)] });
+        }
+      }
+      const warpAt = new Map();
+      warps.forEach((wp, i) => warpAt.set(wp.x + ',' + wp.y, i));
+      const m = { g, n, w, h: ht, tiles, beh, objects, warps, coords, bgs, connections, warpAt };
+      maps.set(key, m);
+      return m;
+    }
+
+    // ---------------- where the player is, and what's around ----------------
+    function flag(f) {
+      const sb1 = rd32(A.SB1);
+      if (f >= 0x900 || !(sb1 >= 0x02000000)) return false;
+      return !!(rd8(sb1 + 0xEE0 + (f >> 3)) >> (f & 7) & 1);
+    }
+    function playerObj() { return A.OBJ + A.OBJ_SIZE * (rd8(A.AVATAR + 4) & 15); }
+    /** The player: map, tile (where it stands or is stepping to), height, facing, surfing, and whether it can move. */
+    function me() {
+      const sb1 = rd32(A.SB1), o = playerObj();
+      return {
+        g: s8(rd8(sb1 + 4)), n: s8(rd8(sb1 + 5)),
+        x: s16(rd16(o + 0x10)) - 7, y: s16(rd16(o + 0x12)) - 7, px: s16(rd16(o + 0x14)) - 7, py: s16(rd16(o + 0x16)) - 7,
+        z: rd8(o + 0xB) & 15, face: FACE[rd8(o + 0x18) & 15] || 'S', surf: !!(rd8(A.AVATAR) & 8),
+        moving: !!(rd32(o) & 0x40) && !(rd32(o) & 0x80),
+        free: rd32(A.CB2) === A.CB2_OVERWORLD && !rd8(A.LOCKED) && rd8(A.SCRIPT) === 2,
+      };
+    }
+    /** The people on the map now (not the player): where they stand, the tile they just left, which way they face. */
+    function people() {
+      const out = [], po = playerObj();
+      for (let i = 0; i < 16; i++) {
+        const a = A.OBJ + A.OBJ_SIZE * i;
+        if (a === po || !(rd32(a) & 1)) continue;
+        out.push({ slot: i, id: rd8(a + 8), gfx: rd8(a + 5), move: rd8(a + 6), trainer: rd8(a + 7), g: rd8(a + 0xA), n: rd8(a + 9),
+          x: s16(rd16(a + 0x10)) - 7, y: s16(rd16(a + 0x12)) - 7, px: s16(rd16(a + 0x14)) - 7, py: s16(rd16(a + 0x16)) - 7,
+          z: rd8(a + 0xB) & 15, face: FACE[rd8(a + 0x18) & 15] || 'S', sight: rd8(a + 0x1D), hidden: !!(rd32(a) & 0x2000) });
+      }
+      return out;
+    }
+    /** The map as the game has it in memory now (setmetatile changes, the seams with the maps next to it). */
+    function liveGrid() {
+      const w = rd32(A.VMAP), h = rd32(A.VMAP + 4), p = rd32(A.VMAP + 8);
+      const lay = rd32(A.HEADER);
+      const prim = attrs(rd32(lay + 16), 640), sec = attrs(rd32(lay + 20), 384);
+      const raw = mem.read(p, 2 * w * h), tiles = new Uint16Array(w * h), beh = new Uint16Array(w * h);
+      for (let i = 0; i < w * h; i++) {
+        const t = raw[2 * i] | raw[2 * i + 1] << 8, mt = t & 0x3FF;
+        tiles[i] = t;
+        beh[i] = mt === UNDEF ? 0 : mt < 640 ? (prim ? prim[mt] : 0) : (sec ? sec[mt - 640] || 0 : 0);
+      }
+      return { w, h, tiles, beh };
+    }
+
+    // ---------------- finding the way ----------------
+    // A place is (map, x, y, height). The search goes tile by tile on this map (as the game has it in memory) and on
+    // the maps beyond (as the ROM has them), through doors, stairs and seams, like the world walker.
+    function trainerOf(m, id) {
+      const t = m && m.objects.find(o => o.id === id);
+      if (!t || !(t.script >= 0x08000000)) return null;
+      return rd8(t.script) === 0x5C ? rd16(t.script + 2) : null;
+    }
+    /** Tiles the undefeated trainers here can see: stepping on one starts their battle. */
+    function sightTiles(m, here, grid, avoid) {
+      const out = new Map();
+      for (const p of people()) {
+        if (!p.trainer || !p.sight) continue;
+        const tid = trainerOf(m, p.id);
+        if (tid != null && flag(0x500 + tid)) continue;
+        const [dx, dy] = DIRS[p.face];
+        for (let k = 1; k <= Math.min(p.sight, 8); k++) {
+          const x = p.x + dx * k, y = p.y + dy * k, vi = (x + 7) + (y + 7) * grid.w;
+          if (x + 7 < 0 || y + 7 < 0 || x + 7 >= grid.w || y + 7 >= grid.h || (grid.tiles[vi] >> 10 & 3)) break;
+          out.set(x + ',' + y, { id: p.id, tid });
+        }
+      }
+      return out;
+    }
+    /** Every way out of a tile: [direction, map, x, y, height, kind] (kind: step, jump, door, seam). */
+    function exits(ctx, mk, x, y, z, surf) {
+      const out = [];
+      const m = ctx.map(mk);
+      if (!m) return out;
+      const here = ctx.tile(mk, x, y);
+      for (const d of 'NSWE') {
+        const [dx, dy] = DIRS[d];
+        let nk = mk, nx = x + dx, ny = y + dy, kind = 'step';
+        let nm = m;
+        if (!ctx.inside(mk, nx, ny)) {
+          // over the seam into the next map
+          const c = m.connections.find(cn => cn.dir === d);
+          if (!c) continue;
+          const t = ctx.map(c.to[0] * 256 + c.to[1]);
+          if (!t) continue;
+          let tx, ty;
+          if (d === 'S') { tx = nx - c.offset; ty = 0; } else if (d === 'N') { tx = nx - c.offset; ty = t.h - 1; } else if (d === 'W') { tx = t.w - 1; ty = ny - c.offset; } else { tx = 0; ty = ny - c.offset; }
+          if (tx < 0 || ty < 0 || tx >= t.w || ty >= t.h) continue;
+          nk = c.to[0] * 256 + c.to[1]; nx = tx; ny = ty; nm = t; kind = 'seam';
+        }
+        const nt = ctx.tile(nk, nx, ny);
+        if (!nt || nt.mt === UNDEF) continue;
+        if (WALL[d].has(here.beh) || WALL[OPP[d]].has(nt.beh)) continue;
+        if (LEDGE[nt.beh] === d && !surf) {
+          const jx = nx + dx, jy = ny + dy;
+          if (!ctx.inside(nk, jx, jy) || ctx.blocked(nk, jx, jy)) continue;
+          const jt = ctx.tile(nk, jx, jy);
+          if (jt.col) continue;
+          out.push([d, nk, jx, jy, jt.elev !== 0 && jt.elev !== 15 ? jt.elev : z, 'jump', false]);
+          continue;
+        }
+        const warpHere = nm.warpAt.has(nx + ',' + ny) && WARP_BEH.has(nt.beh);
+        if (ctx.blocked(nk, nx, ny)) continue;
+        const water = SURFABLE.has(nt.beh) || nt.beh === WATERFALL;
+        if (water) {
+          if (!ctx.canSurf || nt.beh === WATERFALL) continue;
+          out.push([d, nk, nx, ny, 1, kind, true]);
+          continue;
+        }
+        if (nt.col && !warpHere) continue;
+        if (surf) { if (nt.elev !== 3) continue; }
+        else if (z !== 0 && z !== 15 && nt.elev !== 0 && nt.elev !== 15 && nt.elev !== z) continue;
+        const nz = nt.elev === 15 ? z : nt.elev;
+        if (warpHere) {
+          // a door or stairs: you come out at the warp it names
+          const wp = nm.warps[nm.warpAt.get(nx + ',' + ny)];
+          const dk = wp.to[0] * 256 + wp.to[1], dm = ctx.map(dk);
+          if (wp.to[0] !== 127 && dm && wp.toWarp < dm.warps.length) {
+            const dw = dm.warps[wp.toWarp], dt = ctx.tile(dk, dw.x, dw.y);
+            out.push([d, dk, dw.x, dw.y, dt && dt.elev !== 0 && dt.elev !== 15 ? dt.elev : 3, 'door', false, { k: nk, x: nx, y: ny, arrow: ARROW[nt.beh] || null }]);
+            continue;
+          }
+        }
+        out.push([d, nk, nx, ny, nz, kind, false]);
+      }
+      return out;
+    }
+    /** What the search needs: tiles and who stands where, from memory for the map you're on and the ROM elsewhere. */
+    function searchContext(opts) {
+      const p = me(), mk = p.g * 256 + p.n, grid = liveGrid(), m = mapOf(p.g, p.n);
+      const here = people(), occupied = new Set();
+      for (const q of here) { occupied.add(q.x + ',' + q.y); if (q.px !== q.x || q.py !== q.y) occupied.add(q.px + ',' + q.py); }
+      const sights = opts.trainers === 'fight' ? new Map() : sightTiles(m, p, grid, opts);
+      const ctx = {
+        canSurf: !!opts.surf, sights, occupied, grid, home: mk,
+        map: k => (k === mk ? { w: m.w, h: m.h, warps: m.warps, warpAt: m.warpAt, connections: m.connections, live: true } : mapOf(k >> 8, k & 255)),
+        inside(k, x, y) {
+          if (k === mk) return x + 7 >= 0 && y + 7 >= 0 && x + 7 < grid.w && y + 7 < grid.h && x >= -7 && y >= -7;
+          const mm = mapOf(k >> 8, k & 255); return !!mm && x >= 0 && y >= 0 && x < mm.w && y < mm.h;
+        },
+        tile(k, x, y) {
+          if (k === mk) {
+            if (x < 0 || y < 0 || x >= m.w || y >= m.h) return null;   // the strips of the maps next door: crossed as seams
+            const i = (x + 7) + (y + 7) * grid.w, t = grid.tiles[i];
+            return { mt: t & 0x3FF, col: t >> 10 & 3, elev: t >> 12, beh: grid.beh[i] };
+          }
+          const mm = mapOf(k >> 8, k & 255);
+          if (!mm || x < 0 || y < 0 || x >= mm.w || y >= mm.h) return null;
+          const i = x + y * mm.w, t = mm.tiles[i];
+          return { mt: t & 0x3FF, col: t >> 10 & 3, elev: t >> 12, beh: mm.beh[i] };
+        },
+        blocked(k, x, y) {
+          if (k === mk) return occupied.has(x + ',' + y);
+          const mm = mapOf(k >> 8, k & 255);
+          return !!mm && mm.objects.some(o => o.x === x && o.y === y && !WANDERS.has(o.move) && !(o.flag && o.flag < 0x900 && flag(o.flag)));
+        },
+      };
+      // the map you're on: its own size for "inside" (the seams are found through connections)
+      const inside = ctx.inside;
+      ctx.inside = (k, x, y) => (k === mk ? x >= 0 && y >= 0 && x < m.w && y < m.h : inside(k, x, y));
+      return { ctx, p, mk };
+    }
+    /** The cheapest way from where the player is to any place `done` accepts (A*-less Dijkstra: maps are small).
+     *  Steps cost 1; a trainer's sight costs 40 (avoid unneeded fights), grass 2 (wild Pokémon), a trigger tile 8. */
+    function findWay(done, opts = {}) {
+      const { ctx, p, mk } = searchContext(opts);
+      const start = [mk, p.x, p.y, p.z, p.surf];
+      const key = s => s[0] + ':' + s[1] + ':' + s[2] + ':' + s[3] + ':' + (s[4] ? 1 : 0);
+      const dist = new Map([[key(start), 0]]), prev = new Map();
+      // a small binary heap
+      const heap = [[0, start]];
+      const push = it => { heap.push(it); let i = heap.length - 1; while (i) { const j = (i - 1) >> 1; if (heap[j][0] <= heap[i][0]) break; [heap[i], heap[j]] = [heap[j], heap[i]]; i = j; } };
+      const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let s = i; if (l < heap.length && heap[l][0] < heap[s][0]) s = l; if (r < heap.length && heap[r][0] < heap[s][0]) s = r; if (s === i) break; [heap[i], heap[s]] = [heap[s], heap[i]]; i = s; } } return top; };
+      let found = null, expanded = 0;
+      while (heap.length && expanded < (opts.budget || 60000)) {
+        const [c, s] = pop();
+        const k = key(s);
+        if (c > dist.get(k)) continue;
+        expanded++;
+        if (done(s[0], s[1], s[2], s)) { found = s; break; }
+        for (const e of exits(ctx, s[0], s[1], s[2], s[3], s[4])) {
+          const [d, nk, nx, ny, nz, kind, surf, via] = e;
+          let cost = kind === 'jump' ? 2 : 1;
+          if (nk === mk) {
+            if (ctx.sights.has(nx + ',' + ny)) cost += 40;
+            const t = ctx.tile(nk, nx, ny);
+            if (t && GRASS.has(t.beh)) cost += opts.grass == null ? 2 : opts.grass;
+            const mm = mapOf(nk >> 8, nk & 255);
+            if (mm.coords.some(cv => cv.x === nx && cv.y === ny)) cost += 8;
+          }
+          const ns = [nk, nx, ny, nz, surf];
+          const nkey = key(ns), nc = c + cost;
+          if (!dist.has(nkey) || nc < dist.get(nkey)) { dist.set(nkey, nc); prev.set(nkey, [k, s, d, kind, via]); push([nc, ns]); }
+        }
+      }
+      if (!found) return null;
+      // back to the start: the steps on this map until the first door or seam
+      const steps = [];
+      let k = key(found);
+      while (prev.has(k)) { const [pk, ps, d, kind, via] = prev.get(k); steps.unshift({ d, kind, via, from: ps }); k = pk; }
+      return { steps, end: found, cost: dist.get(key(found)) };
+    }
+
+    // ---------------- goals ----------------
+    // goal kinds (from the page): { kind: 'go', g, n, x, y } stand on a tile; { kind: 'go', g, n, near: [x, y] } next to
+    // a tile, facing it; { kind: 'talk', id } talk to a person here; { kind: 'look', x, y } press A at a tile next to you;
+    // { kind: 'press', key }; { kind: 'wait', frames }. Each ends with { ok, why } (why: 'arrived', 'blocked', 'noway',
+    // 'script' when the game took over on the way, 'slow').
+    let goal = null, held = 0, gap = 0, tap = 0, report = null;
+    function end(ok, why, extra) { const g = goal; goal = null; held = 0; report = Object.assign({ id: g && g.id, ok, why, at: where() }, extra || {}); }
+    function where() { try { const p = me(); return { g: p.g, n: p.n, x: p.x, y: p.y, face: p.face }; } catch (e) { return null; } }
+    function start(g) { goal = Object.assign({ frames: 0, still: 0, plan: null, idx: 0, tries: 0, last: null, phase: 'go' }, g); held = 0; gap = 0; tap = 0; }
+    function take() { const r = report; report = null; return r; }
+
+    function targetOf(gl) {
+      const mk = gl.g * 256 + gl.n;
+      if (gl.near) {
+        const [tx, ty] = gl.near;
+        return (k, x, y) => k === mk && Math.abs(x - tx) + Math.abs(y - ty) === 1;
+      }
+      return (k, x, y) => k === mk && x === gl.x && y === gl.y;
+    }
+    function replan(gl, p) {
+      const done = targetOf(gl);
+      const way = findWay(done, gl.opts || {});
+      if (!way) return false;
+      gl.plan = way.steps; gl.idx = 0; gl.planAt = p.g * 256 + p.n;
+      return true;
+    }
+    /** The keys to press this frame (0 = none), and the goal moves on. */
+    function keys() {
+      if (!goal) return 0;
+      const gl = goal;
+      gl.frames++;
+      if (gl.frames > (gl.limit || 60 * 120)) { end(false, 'slow'); return 0; }
+      if (gap > 0) { gap--; return 0; }
+      if (tap > 0) { tap--; return held; }
+      let p;
+      try { p = me(); } catch (e) { end(false, 'read'); return 0; }
+      if (gl.kind === 'press') { held = KEY[gl.key] || 0; tap = 3; gap = gl.gap || 10; gl.kind = 'pressed'; return held; }
+      if (gl.kind === 'pressed') { end(true, 'pressed'); return 0; }
+      if (gl.kind === 'wait') { if (gl.frames >= (gl.n || 60)) end(true, 'waited'); return 0; }
+      if (!p.free) {
+        // the game has taken over: through a door that's expected (wait for the next map); anything else is the page's
+        held = 0;
+        if (gl.doorAt && gl.frames - gl.doorAt < 240) return 0;
+        if (gl.started || ++gl.still > 30) { end(false, 'script'); }
+        return 0;
+      }
+      gl.started = true;
+      if (gl.kind === 'talk' || gl.kind === 'look') return facing(gl, p);
+      return walking(gl, p);
+    }
+    /** One frame of walking a goal: hold the key for the step that starts on the tile the player is on (or stepping
+     *  to, so the next step's key is down as this one ends and the walk doesn't stop at corners); let go before the
+     *  last tile so you don't walk past it. */
+    function walking(gl, p) {
+      const mk = p.g * 256 + p.n, done = targetOf(gl);
+      if (done(mk, p.x, p.y)) {
+        if (p.moving) { held = 0; return 0; }
+        if (gl.near) {
+          const d = dirTo(p, gl.near[0], gl.near[1]);
+          if (p.face !== d) { held = DKEY[d]; tap = 1; gap = 6; return held; }
+        }
+        end(true, 'arrived'); return 0;
+      }
+      if (!gl.plan || gl.planAt !== mk) {
+        if (gl.tries++ > 40) { end(false, 'blocked'); return 0; }
+        if (!replan(gl, p)) { end(false, 'noway'); return 0; }
+      }
+      let d = null, step = null;
+      const i = gl.plan.findIndex(s => s.from[0] === mk && s.from[1] === p.x && s.from[2] === p.y);
+      if (i >= 0) { step = gl.plan[i]; d = step.d; }
+      else {
+        // on a door mat on the way out: press toward its arrow
+        const door = gl.plan.find(s => s.kind === 'door' && s.via && s.via.k === mk && s.via.x === p.x && s.via.y === p.y);
+        if (door) { step = door; d = door.via.arrow || door.d; }
+        else if (p.moving) return held;
+        else { gl.plan = null; held = 0; return 0; }
+      }
+      if (step.kind === 'door') gl.doorAt = gl.frames;
+      // the same tile for a while with a key down: someone stepped in the way; plan again
+      const at = mk + ':' + p.x + ',' + p.y;
+      if (at === gl.last) gl.still++; else { gl.still = 0; gl.last = at; }
+      if (gl.still > 45) { gl.still = 0; gl.plan = null; held = 0; gap = 12; gl.tries++; return 0; }
+      held = DKEY[d];
+      return held;
+    }
+    function dirTo(p, x, y) { return x > p.x ? 'E' : x < p.x ? 'W' : y > p.y ? 'S' : 'N'; }
+    /** Talk to a person or look at a tile: get next to it, face it, press A once; then the game's script runs. */
+    function facing(gl, p) {
+      let tx = gl.x, ty = gl.y;
+      if (gl.kind === 'talk') {
+        const who = people().find(q => q.id === gl.id);
+        if (!who) { end(false, 'nobody'); return 0; }
+        tx = who.x; ty = who.y;
+      }
+      if (Math.abs(p.x - tx) + Math.abs(p.y - ty) !== 1) {
+        // walk next to it first
+        if (!gl.sub || gl.sub.tx !== tx || gl.sub.ty !== ty) gl.sub = { tx, ty, kind: 'go', g: p.g, n: p.n, near: [tx, ty], plan: null, idx: 0, tries: 0, still: 0, opts: gl.opts };
+        if (gl.sub.tries > 40) { end(false, 'blocked'); return 0; }
+        const k = walking(gl.sub, p);
+        if (!goal) { goal = gl; if (report && !report.ok) { const r = report; report = null; end(false, r.why); } else report = null; }
+        return k;
+      }
+      const d = dirTo(p, tx, ty);
+      if (p.moving) return 0;
+      if (p.face !== d) { held = DKEY[d]; tap = 2; gap = 8; return held; }
+      if (gl.pressedA) { end(true, 'talked'); return 0; }
+      gl.pressedA = true; held = KEY.A; tap = 3; gap = 4;
+      return held;
+    }
+
+    return { start, keys, take, me, people, mapOf, findWay, liveGrid, flag, busy: () => !!goal, stop: why => { if (goal) end(false, why || 'stopped'); } };
+  }
+
+  root.createHands = createHands;
+  if (typeof module === 'object' && module.exports) module.exports = createHands;
+})(typeof self !== 'undefined' ? self : this);

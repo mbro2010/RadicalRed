@@ -734,6 +734,34 @@
     return memo(key, () => matchupRaw(mine, theirs, o));
   }
   const NO_REST = Object.freeze(new Array(41).fill(0));
+  const PINCH_HEAL = new Set(['Figy Berry', 'Wiki Berry', 'Mago Berry', 'Aguav Berry', 'Iapapa Berry']);
+  /** faintChance() for a Pokemon whose item gives HP back (heal from healOf in matchupRaw): heal.regen at the end of the
+   *  turn before each hit after the first, its berry once a hit leaves it at or under the berry's threshold. */
+  function faintChanceHeal(dist, hp, n, heal) {
+    if (n <= 0) return 0;
+    const pts = [];
+    for (let d = 0; d < dist.length; d++) if (dist[d] > 1e-12) pts.push(d, dist[d]);
+    const berry = heal.berry;
+    let cur = new Map([[Math.round(hp) * 2 + (berry ? 0 : 1), 1]]);   // HP left x 2 + 1 once the berry is gone
+    let dead = 0;
+    for (let k = 0; k < n; k++) {
+      const next = new Map();
+      for (const [key, pa] of cur) {
+        const ate = key & 1, h0 = k > 0 ? Math.min(heal.max, (key >> 1) + heal.regen) : key >> 1;
+        for (let i = 0; i < pts.length; i += 2) {
+          let v = h0 - pts[i], a = ate;
+          const p = pa * pts[i + 1];
+          if (v <= 0) { dead += p; continue; }
+          if (!a && v <= berry.at) { v = Math.min(heal.max, v + berry.heal); a = 1; }
+          const nk = v * 2 + a;
+          next.set(nk, (next.get(nk) || 0) + p);
+        }
+      }
+      cur = next;
+      if (!cur.size) break;
+    }
+    return Math.min(1, dead);
+  }
   const SLEEPLESS = new Set(['Insomnia', 'Vital Spirit', 'Sweet Veil', 'Comatose', 'Purifying Salt']);
   function matchupRaw(mine, theirs, { weather: forced, entry = true } = {}) {
     // Intimidate: theirs arrives after a KO (set mode) and lowers my Attack; mine lowers theirs when I switch in
@@ -754,27 +782,64 @@
     const theirMax = threat ? threat.max : 0;
     // what a status takes at the end of each turn of the race: rest[k] is the total after k turns (poison 1/8, bad
     // poison 1/16 more each turn from where its count is, burn and frostbite 1/16; none with Magic Guard or Poison Heal)
+    // (Black Sludge on a Pokemon that isn't Poison type takes an eighth each turn too)
+    const typesOf = x => x.types || sp(x.s).t;
     const restOf = x => {
       const s = x.status || '';
-      if (!s || s === 'par' || s === 'slp') return NO_REST;
+      const sludge = x.ab !== 'Magic Guard' && x.ab !== 'Klutz' && itemName(x.it) === 'Black Sludge' && !typesOf(x).includes('Poison');
+      if ((!s || s === 'par' || s === 'slp') && !sludge) return NO_REST;
       const out = [0], mx = maxHP(x);
-      const per = k => (x.ab === 'Magic Guard' || ((s === 'psn' || s === 'tox') && x.ab === 'Poison Heal')) ? 0
+      const per = k => ((x.ab === 'Magic Guard' || ((s === 'psn' || s === 'tox') && x.ab === 'Poison Heal')) ? 0
         : s === 'psn' ? Math.max(1, Math.floor(mx / 8)) : s === 'tox' ? Math.max(1, Math.floor(mx * Math.min(15, (x.toxic || 0) + k) / 16))
-        : (s === 'brn' || s === 'frz') ? Math.max(1, Math.floor(mx / 16)) : 0;
+        : (s === 'brn' || s === 'frz') ? Math.max(1, Math.floor(mx / 16)) : 0) + (sludge ? Math.max(1, Math.floor(mx / 8)) : 0);
       for (let k = 1; k <= 40; k++) out.push(out[k - 1] + per(k));
       return out;
     };
     const myRest = restOf(me), theirRest = restOf(them);
-    const restAt = (arr, k) => arr[Math.max(0, Math.min(arr.length - 1, k))];
-    // the hits it takes to knock out hp when the target also loses rest[k] by the end of turn k (hit t lands after t-1 turn ends)
-    const hitsFor = (per, hp, rest) => {
-      if (!(per > 0)) return Infinity;
-      if (!rest[rest.length - 1]) return Math.ceil(hp / per);
-      let t = 1;
-      while (t < 60 && t * per + restAt(rest, t - 1) < hp) t++;
-      return t;
+    // what its held item gives back, as the simulator plays it: Leftovers (Black Sludge on a Poison type) a sixteenth at
+    // the end of each turn, Poison Heal an eighth while poisoned; a berry once it falls to half HP (Sitrus a quarter, Oran
+    // 10 HP, Berry Juice 20) or to a quarter, half with Gluttony (Figy, Wiki, Mago, Aguav, Iapapa: a third), twice as
+    // much with Ripen, a third more with Cheek Pouch. No berry against Unnerve, no item with Klutz.
+    const healOf = (x, foe) => {
+      const it = (x.ab === 'Klutz' ? null : itemName(x.it)) || '', mx = maxHP(x), r = x.ab === 'Ripen' ? 2 : 1;
+      const out = { max: mx, regen: 0, berry: null };
+      if (it === 'Leftovers' || (it === 'Black Sludge' && typesOf(x).includes('Poison'))) out.regen += Math.max(1, Math.floor(mx / 16));
+      if ((x.status === 'psn' || x.status === 'tox') && x.ab === 'Poison Heal') out.regen += Math.max(1, Math.floor(mx / 8));
+      if (/Berry$/.test(it) && /^(Unnerve|As One)/.test(foe.ab || '')) return out;
+      const pouch = x.ab === 'Cheek Pouch' ? Math.floor(mx / 3) : 0;
+      if (it === 'Sitrus Berry') out.berry = { at: mx / 2, heal: Math.floor(r * mx / 4) + pouch };
+      else if (it === 'Oran Berry') out.berry = { at: mx / 2, heal: 10 * r + pouch };
+      else if (it === 'Berry Juice') out.berry = { at: mx / 2, heal: 20 };
+      else if (PINCH_HEAL.has(it)) out.berry = { at: mx / (x.ab === 'Gluttony' ? 2 : 4), heal: Math.floor(r * mx / 3) + pouch };
+      return out;
     };
-    let toKOme = theirMax > 0 ? hitsFor(theirMax, myHP, myRest) : Infinity;
+    const myHeal = healOf(me, them), theirHeal = healOf(them, me);
+    const myHealing = myHeal.regen > 0 || !!myHeal.berry;
+    const restAt = (arr, k) => arr[Math.max(0, Math.min(arr.length - 1, k))];
+    // the hits it takes to knock out hp when the target also loses rest[k] by the end of turn k (hit t lands after t-1
+    // turn ends), gets heal.regen back at each turn's end and eats its berry once it falls to the berry's threshold
+    // (healing that outlasts the hits: it never goes down)
+    const hitsFor = (per, hp, rest, heal) => {
+      if (!(per > 0)) return Infinity;
+      if (!heal || (!heal.regen && !heal.berry)) {
+        if (!rest[rest.length - 1]) return Math.ceil(hp / per);
+        let t = 1;
+        while (t < 60 && t * per + restAt(rest, t - 1) < hp) t++;
+        return t;
+      }
+      let left = hp, ate = !heal.berry;
+      const eat = () => { if (!ate && left > 0 && left <= heal.berry.at) { left = Math.min(heal.max, left + heal.berry.heal); ate = true; } };
+      for (let t = 1; t < 60; t++) {
+        left -= per;
+        if (left <= 0) return t;
+        eat();
+        left = Math.min(heal.max, left + heal.regen) - (restAt(rest, t) - restAt(rest, t - 1));
+        if (left <= 0) return t + 1;
+        eat();
+      }
+      return Infinity;
+    };
+    let toKOme = theirMax > 0 ? hitsFor(theirMax, myHP, myRest, myHeal) : Infinity;
     const hpInt = Math.max(1, Math.round(myHP));
     let dist = null;
     // turns lost to sleep. Asleep now: the turns it still sleeps through (a battle's spec says sleepLeft: the game's
@@ -797,7 +862,7 @@
     // losing my Pokemon before it wins (their best move every turn they're awake, all rolls, hit counts, crits, my
     // accuracy, the turns I sleep through, and what a status takes from either of us at the end of each turn)
     const outcome = h => {
-      let toKO = h.min > 0 ? hitsFor(h.min, h.cur, theirRest) : Infinity;
+      let toKO = h.min > 0 ? hitsFor(h.min, h.cur, theirRest, theirHeal) : Infinity;
       if (h.seq && h.min > 0) {   // Rollout and friends: add up the growing hits (after five, Rollout starts over)
         let sum = 0, k = 0;
         // a move that changes a stat each use (Fire Lash, Overheat): its fifth use stands for the ones after
@@ -814,12 +879,13 @@
       const hpBy = t => Math.max(0, hpInt - restAt(myRest, t));
       let r = 1;
       if (isFinite(turns) && threat) {
-        if (!dist) dist = damageDist(them, me, threat.move.i, weather, hpInt);
-        r = hpBy(turns) <= 0 ? 1 : faintChance(dist, hpBy(turns), taken);
+        if (!dist) dist = damageDist(them, me, threat.move.i, weather, myHealing ? Math.max(hpInt, myHeal.max) : hpInt);
+        const faint = (hp, n) => (myHealing ? faintChanceHeal(dist, hp, n, myHeal) : faintChance(dist, hp, n));
+        r = hpBy(turns) <= 0 ? 1 : faint(hpBy(turns), taken);
         const myAcc = h.acc === 0 ? 1 : Math.min(1, h.acc / 100);
         if (myAcc < 1) {                                  // one miss gives them one more attack (and my status one more turn)
           const pMiss = 1 - Math.pow(myAcc, toKO);
-          r = r + pMiss * ((hpBy(turns + 1) <= 0 ? 1 : faintChance(dist, hpBy(turns + 1), theirTurns(first ? turns : turns + 1))) - r);
+          r = r + pMiss * ((hpBy(turns + 1) <= 0 ? 1 : faint(hpBy(turns + 1), theirTurns(first ? turns : turns + 1))) - r);
         }
       } else if (isFinite(turns) && !threat) r = hpBy(turns) <= 0 ? 1 : 0;
       return { h, toKO, turns, first, taken, r };
@@ -834,8 +900,20 @@
     const hitsTaken = pick ? pick.taken : Infinity;
     // what my status takes over the race, the turn of the knockout included
     const restTaken = isFinite(myTurns) ? restAt(myRest, myTurns) : 0;
-    const dmgTaken = hitsTaken === Infinity ? Infinity : hitsTaken * theirMax + restTaken;
-    const critTaken = hitsTaken === Infinity ? Infinity : (hitsTaken > 0 && threat ? threat.critMax + (hitsTaken - 1) * theirMax : 0) + restTaken;
+    // with an item that heals: what's left after those hits (the first one given), healing between them
+    const healedTaken = firstHit => {
+      let left = myHP, ate = !myHeal.berry;
+      for (let k = 0; k < hitsTaken; k++) {
+        if (k > 0) left = Math.min(myHeal.max, left + myHeal.regen);
+        left -= k === 0 ? firstHit : theirMax;
+        if (left <= 0) return Infinity;
+        if (!ate && left <= myHeal.berry.at) { left = Math.min(myHeal.max, left + myHeal.berry.heal); ate = true; }
+      }
+      return myHP - left + restTaken;
+    };
+    const dmgTaken = hitsTaken === Infinity ? Infinity : myHealing ? healedTaken(theirMax) : hitsTaken * theirMax + restTaken;
+    const critTaken = hitsTaken === Infinity ? Infinity : myHealing ? healedTaken(hitsTaken > 0 && threat ? threat.critMax : 0)
+      : (hitsTaken > 0 && threat ? threat.critMax + (hitsTaken - 1) * theirMax : 0) + restTaken;
     const risk = pick ? pick.r : 1;
     let verdict;
     if (!best || !isFinite(toKOthem)) verdict = 'lose';

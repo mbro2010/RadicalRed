@@ -1,4 +1,4 @@
-const { E, D, test, assert, mon, bossSpecs, mid, sid } = require('./lib');
+const { E, D, ADV, test, assert, mon, bossSpecs, mid, sid } = require('./lib');
 test('engine: type chart and damage', () => {
   assert(E.typeEff('Water', ['Fire']) === 2 && E.typeEff('Electric', ['Ground']) === 0, 'type chart');
   const sq = mon('Squirtle', 16, { nature: 'Modest', moves: ['Water Gun'] });
@@ -208,4 +208,31 @@ test('engine: turns asleep and Yawn count in a matchup (asleep longer is riskier
   assert(E.matchup(Object.assign({}, ins, { yawn: 1 }), foe).risk === E.matchup(ins, foe).risk, 'Insomnia: Yawn does nothing');
   const vsSleeper = E.matchup(base, Object.assign({}, foe, { status: 'slp', sleepLeft: 2 }));
   assert(vsSleeper.hitsTaken < awake.hitsTaken, 'a sleeping foe lands fewer hits: ' + vsSleeper.hitsTaken);
+});
+
+test('engine: healing items count in a matchup: berries and Leftovers lower the risk, Unnerve and Klutz stop them', () => {
+  const VS = { safe: 3, ok: 2, risky: 1, lose: 0 };
+  const team = bossSpecs(110);
+  const score = (m, foes) => foes.reduce((s, t) => { const mu = E.matchup(Object.assign({}, m, { entry: true }), Object.assign({}, t, { entry: true })); return s + VS[mu.verdict] - mu.risk; }, 0);
+  const none = score(mon('Charmeleon', 27), team), sitrus = score(mon('Charmeleon', 27, { item: 'Sitrus Berry' }), team);
+  const oran = score(mon('Charmeleon', 27, { item: 'Oran Berry' }), team);
+  assert(sitrus > none + 1 && oran > none && sitrus > oran, `Sitrus ${sitrus.toFixed(2)} > Oran ${oran.toFixed(2)} > none ${none.toFixed(2)}`);
+  // a foe with Unnerve keeps the berry uneaten; Klutz can't use it
+  const unnerved = team.map(t => Object.assign({}, t, { ab: 'Unnerve' })), plain = team.map(t => Object.assign({}, t, { ab: 'Pressure' }));
+  assert(Math.abs(score(mon('Charmeleon', 27, { item: 'Sitrus Berry' }), unnerved) - score(mon('Charmeleon', 27), unnerved)) < 1e-9, 'Unnerve: no berry');
+  assert(score(mon('Charmeleon', 27, { item: 'Sitrus Berry' }), plain) > score(mon('Charmeleon', 27), plain), 'without Unnerve it helps');
+  const klutz = Object.assign(mon('Lopunny', 40, { item: 'Leftovers' }), { ab: 'Klutz' }), noItem = Object.assign(mon('Lopunny', 40), { ab: 'Klutz' });
+  const foe = Object.assign(mon('Machoke', 40), { entry: true });
+  assert(E.matchup(Object.assign({}, klutz, { entry: true }), foe).risk === E.matchup(Object.assign({}, noItem, { entry: true }), foe).risk, 'Klutz: no Leftovers');
+  // the foe's own Leftovers take more hits to get through
+  const me = Object.assign(mon('Blastoise', 40, { moves: ['Water Gun'] }), { entry: true });
+  const bare = E.matchup(me, Object.assign(mon('Golem', 40), { entry: true })), lefties = E.matchup(me, Object.assign(mon('Golem', 40, { item: 'Leftovers' }), { entry: true }));
+  assert(lefties.toKOthem >= bare.toKOthem && lefties.toKOthem > 0, `Leftovers: ${bare.toKOthem} -> ${lefties.toKOthem} hits`);
+});
+
+test('advice: the fight setup hands over a healing berry where it helps instead of leaving it empty-handed', () => {
+  const id = n => +Object.keys(D.items).find(k => D.items[k].n === n);
+  const team = bossSpecs(110);
+  const plan = ADV.planSetup([Object.assign({ key: 'a' }, mon('Charmeleon', 27))], team, [[id('Sitrus Berry'), 1]], {});
+  assert(plan.info[0].it === id('Sitrus Berry') && plan.info[0].gIt > 1, 'Sitrus Berry given, gain ' + plan.info[0].gIt.toFixed(2));
 });

@@ -73,6 +73,7 @@ function runOne() {
   if (s.length && audioOn && speed === 1 && !maxSpeed && !saving) { audioChunks.push(s.slice()); audioLen += s.length; }
   if (core.savesSettled()) { const save = core.save(); post({ type: 'saved', save: save.buffer, frame: core.frameCount() }, [save.buffer]); }
   if (live) liveSample(false);
+  if (textPatch && (core.frameCount() & 31) === 0) keepInstantText();
   framesThisSecond++;
   emuMs += performance.now() - t;
 }
@@ -99,6 +100,31 @@ function tick(now) {
     post({ type: 'stats', fps: framesThisSecond * 1000 / (now - secondStart), msPerFrame: framesThisSecond ? emuMs / framesThisSecond : 0, slow: slowTicks, speed: maxSpeed ? 'max' : speed, saving });
     framesThisSecond = 0; slowTicks = 0; emuMs = 0; secondStart = now;
   }
+}
+
+// ---------------- speed patches (the ROM file itself is never changed) ----------------
+// Skip the intro: when the copyright screen ends it sets the main callback to the intro (CB2_SetUpIntro, 0x080EC5B9,
+// the literal at ROM 0xEC81C); in the copy of the ROM the emulator runs, that word points to the main menu's start
+// (CB2_InitMainMenu, 0x0800C301, what the title screen goes to), so the game opens on Continue / New Game about 3 s
+// after it starts instead of 33. Only done when the word is what Radical Red 4.1 has there.
+// Instant text: Radical Red's text speeds are Slow, Mid and Instant (SaveBlock2 + 0x14, bits 0-2: 0, 1, 2); the game's
+// own Instant setting is kept on (checked twice a second, never while the game writes its save). Move animations
+// are left as they are.
+let textPatch = false;
+function skipIntro(rom) {
+  const at = 0xEC81C;
+  if (rom.length < at + 4) return false;
+  const v = (rom[at] | rom[at + 1] << 8 | rom[at + 2] << 16 | rom[at + 3] << 24) >>> 0;
+  if (v !== 0x080EC5B9) return false;
+  rom[at] = 0x01; rom[at + 1] = 0xC3; rom[at + 2] = 0x00; rom[at + 3] = 0x08;
+  return true;
+}
+function keepInstantText() {
+  if (!core || core.saveBusy()) return;
+  const p = rd32(0x0300500C);
+  if (p < 0x02000000 || p > 0x0203FF00) return;
+  const e = core.ewram(), o = p - 0x02000000 + 0x14;
+  if ((e[o] & 7) !== 2) e[o] = (e[o] & ~7) | 2;
 }
 
 // ---------------- the live Coach: what the game shows, read from its memory ----------------
@@ -301,7 +327,10 @@ self.onmessage = async ev => {
         const module = await boot();
         if (core) { try { core.x.emu_unload(); } catch (e) { /* a fresh core below */ } }
         core = await GBACore.create(module);
-        core.load(new Uint8Array(m.rom), m.save ? new Uint8Array(m.save) : null);
+        const rom = new Uint8Array(m.rom);
+        textPatch = !!(m.patches && m.patches.text);
+        if (m.patches && m.patches.intro) skipIntro(rom);
+        core.load(rom, m.save ? new Uint8Array(m.save) : null);
         let resumed = false;
         if (m.state) { try { core.loadState(new Uint8Array(m.state)); resumed = true; } catch (e) { post({ type: 'note', message: 'The resume point did not fit this game, so it starts from the save.' }); } }
         present();
@@ -315,6 +344,7 @@ self.onmessage = async ev => {
         if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0 };
         break;
       case 'run': setRunning(!!m.on); break;
+      case 'patches': textPatch = !!m.text; break;
       case 'speed':
         maxSpeed = m.speed === 'max';
         speed = maxSpeed ? 1 : Math.max(1, Math.min(8, m.speed | 0 || 1));

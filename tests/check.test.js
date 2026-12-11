@@ -102,11 +102,18 @@ test('check: an action clearly behind gets no more battles; the last round is th
     SIM.begin(st, SIM.expectedDice());
     const cands = SIM.candidateActions(st, 'p');
     assert(cands.length >= 3, 'a few to check: ' + cands.map(c => c.label).join(', '));
+    // as it runs: one clearly behind after a round stops there; the pick played the most battles
     const res = SIM.checkActionsSync(st, cands, { rounds: [6, 6, 12] });
-    const ns = res.list.map(x => x.n);
-    assert(Math.max(...ns) === 24 && res.list.filter(x => x.n === 24).length <= 2, 'at most two get the last round: ' + ns.join(','));
+    const ns = res.list.map(x => x.n), most = Math.max(...ns);
+    assert(res.list.find(x => x.label === res.pick.label).n === most, 'the pick played the most: ' + ns.join(','));
+    assert(res.list.filter(x => x.n === 24).length <= 2, 'at most two get the last round: ' + ns.join(','));
     assert(res.list.every(x => x.pWin >= 0 && x.pWin <= 1 && x.pNoLoss <= x.pWin + 1e-9 && x.expLosses >= 0), 'odds are odds');
     assert(res.battles === ns.reduce((a, b) => a + b, 0), 'battles counted: ' + res.battles);
+    // with no early stop, every action plays the first two rounds and exactly two play the last: the best so far and
+    // the planner's own pick (or the runner-up)
+    const all = SIM.checkActionsSync(st, cands, { rounds: [6, 6, 12], z: 99 });
+    const n2 = all.list.map(x => x.n);
+    assert(n2.filter(n => n === 24).length === 2 && n2.every(n => n === 24 || n === 12), 'two get the last round: ' + n2.join(','));
   } finally { E.setMode('hardcore', false); }
 });
 

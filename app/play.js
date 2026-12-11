@@ -95,7 +95,7 @@
     let playing = false, running = false, wantRun = false, loading = false;
     let padKeys = 0, kbKeys = 0, gpKeys = 0, sentKeys = -1;
     let ff = 1, ffHold = false;      // the game speed you picked (1, 2 or 3); held fast-forward (Space, a pad's R2) is 2x
-    const settings = { sound: true, volume: 0.8, pad: true, over: false };
+    const settings = { sound: true, volume: 0.8, pad: true, over: false, skipIntro: true, instantText: true };
     let actx = null, anode = null;
     let stats = null, lastSnapshot = 0, snapTimer = null, pendingSnap = null, snapId = 0;
     let known = null;               // the content hashes of saves already backed up
@@ -368,7 +368,7 @@
         if (save && from.state) await backup(save.slice(), 'game').catch(() => null);
         const res = await new Promise(resolve => {
           pending.set('load', resolve);
-          const msg = { type: 'load', rom: romBuf, save: save ? save.buffer : null, state: from.state || null };
+          const msg = { type: 'load', rom: romBuf, save: save ? save.buffer : null, state: from.state || null, patches: { intro: !!settings.skipIntro, text: !!settings.instantText } };
           worker.postMessage(msg, [romBuf].concat(save ? [save.buffer] : []));
         });
         if (res.error) throw new Error(res.error);
@@ -778,6 +778,8 @@
           <label class="row">Volume <input type="range" min="0" max="1" step="0.05" value="${settings.volume}" data-s="volume"></label>
           <label class="row"><input type="checkbox" data-s="pad"${settings.pad ? ' checked' : ''}> Show the touch buttons</label>
           <label class="row"><input type="checkbox" data-s="over"${settings.over ? ' checked' : ''}> Show the Coach’s next step on the game screen</label>
+          <label class="row"><input type="checkbox" data-s="instantText"${settings.instantText ? ' checked' : ''}> Instant text (the game’s own Instant text speed, kept on)</label>
+          <label class="row"><input type="checkbox" data-s="skipIntro"${settings.skipIntro ? ' checked' : ''}> Skip the intro: straight to Continue or New Game (from the next start)</label>
           ${stats ? `<p class="small muted">This device runs a frame in ${stats.msPerFrame.toFixed(1)} ms (the game needs one every ${(1000 / GBA_FPS).toFixed(1)} ms).</p>` : ''}
           <p class="small muted">Keys: arrows, X = A, Z = B, A = L, S = R, Enter = Start, Backspace = Select, hold Space for 2×, Tab for 1×, 2× or 3×.</p>
         </div>`;
@@ -878,6 +880,8 @@
       if (k === 'volume') { settings.volume = +t.value; if (anode) anode.port.postMessage({ volume: settings.volume }); }
       else if (k === 'pad') { settings.pad = t.checked; host.classList.toggle('nopad', !settings.pad); zones = null; if (env.onView) { try { env.onView(view === 'game'); } catch (err) { /* the Coach's own business */ } } }
       else if (k === 'over') { settings.over = t.checked; paintOver(); if (env.onView) { try { env.onView(view === 'game'); } catch (err) { /* the Coach's own business */ } } }
+      else if (k === 'instantText') { settings.instantText = t.checked; if (worker) worker.postMessage({ type: 'patches', text: settings.instantText }); }
+      else if (k === 'skipIntro') settings.skipIntro = t.checked;
       saveSettings();
     });
     host.addEventListener('input', e => { const t = e.target.closest('[data-s="volume"]'); if (t && anode) anode.port.postMessage({ volume: +t.value }); });
