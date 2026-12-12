@@ -53,7 +53,7 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v46 is live: version `1797039832-4f83`; the new
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v47 is live: version `1797039991-d59f`, published from 5ba9206; v46 `1797039832-4f83` had only the game-thread fixes; the new
   layout is its `next.html`, opened from the old page's ☰ menu). Its slug for the tools is
   `c2e0d825-cf82-4cac-9691-ca1cf7ea114d`; it is a multi-file artifact published from `app/`.
 - With the `claude-artifacts` tools: read `guide` (topic pages) once per session, then `get_artifact` for the live
