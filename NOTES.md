@@ -13,7 +13,7 @@ in Chromium. Left: the player's own stretch on the phone (item 6.8), then the sw
 are on hold. The walking coach is parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and
 `tools/walking/worker-hooks.diff`.
 
-**Fixed after v45 (the player's report: garbled player and box names after a catch at 3x, then a black screen).**
+**Fixed in v46 (the player's report: garbled player and box names after a catch at 3x, then a black screen).**
 The intro skip (v42-v45) bypassed the title screen, where Radical Red loads the save and sets the PC pointer, so every
 session started that way had junk PC boxes in memory, and an in-game save wrote them into the save file. Not caused by
 v44, not by fast-forward, and not by the app's one memory write (instant text). Now the emulator presses Start through
@@ -22,7 +22,7 @@ with v42-v45 have a damaged PC** (party, bag, badges and progress are fine): the
 before the first v42 session, are the last good ones. The save-file import (`app/save.js`) can't decode Radical Red's
 PC either way: its box Pokémon are packed (species at +0x1C, not the 80-byte FireRed layout); the live Coach reads the
 PC from memory, which is the 80-byte layout.
-Also after v45: fast-forward was jittery (2, 3 or 4 frames a picture); it now shows the same number of frames in every
+Also in v46 (only `emu/play-worker.js` changed): fast-forward was jittery (2, 3 or 4 frames a picture); it now shows the same number of frames in every
 picture (see "The game thread"), tested on made-up 60, 90 and 120 Hz screens in `tests/worker.test.js`.
 
 **Branch.** `nuzlocke-coach` on GitHub `mbro2010/radicalred` (GitHub may say the repository moved to
@@ -53,7 +53,7 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v45 is live: version `1797036938-d288`; the new
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v46 is live: version `1797039832-4f83`; the new
   layout is its `next.html`, opened from the old page's ☰ menu). Its slug for the tools is
   `c2e0d825-cf82-4cac-9691-ca1cf7ea114d`; it is a multi-file artifact published from `app/`.
 - With the `claude-artifacts` tools: read `guide` (topic pages) once per session, then `get_artifact` for the live
