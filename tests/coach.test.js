@@ -103,7 +103,8 @@ test('coach: ending a run and starting a fresh one (v53): the old run goes to th
   assert(at('backup(') > 0 && at('backup(') < at("type: 'unload'") && at("type: 'unload'") < at('await between()') && at('await between()') < at('start({ save: null'), 'stop and back up, close the run, then a new game:\n' + body);
 });
 
-test('coach: a catch marks that area\'s encounter as used (v54), and a catch logged nowhere before is put right', () => {
+/** The coach scripts loaded as index.html loads them, in a sandbox with stand-ins for the page; returns run(source). */
+function coachScope() {
   const files = [...fs.readFileSync(path.join(APP, 'index.html'), 'utf8').matchAll(/<script src="(coach\/[^"]+\.js)"><\/script>/g)].map(m => m[1]);
   const any = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), set: () => true, apply: () => any, construct: () => any });
   const box = { console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, requestAnimationFrame: () => 0,
@@ -114,8 +115,13 @@ test('coach: a catch marks that area\'s encounter as used (v54), and a catch log
   for (const f of files) vm.runInContext(fs.readFileSync(path.join(APP, f), 'utf8'), ctx, { filename: f });
   const lib = require('./lib'); box.__D = lib.D; box.__E = lib.E;
   const run = src => vm.runInContext(src, ctx);
+  return run;
+}
+
+test('coach: a catch marks that area\'s encounter as used (v54), and a catch logged nowhere before is put right', () => {
+  const run = coachScope();
   const shinx = sid('Shinx'), area = 'Viridian City';
-  assert(box.__D.areas.some(a => a.n === area), area + ' is an area');
+  assert(run('__D').areas.some(a => a.n === area), area + ' is an area');
   run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
     S.example = false; S.run = newRun(1); S.run.balls = 1; GL.decided = 'follow'; paintSoon = () => {};
     S.roster = [{ key: 'mon-a', pid: 1, s: ${sid('Bulbasaur')}, lv: 6, box: 'party', met: 'Starter' },
@@ -133,4 +139,33 @@ test('coach: a catch marks that area\'s encounter as used (v54), and a catch log
     reconcileEnc();`);
   assert(run(`S.run.enc['${area}'] && S.run.enc['${area}'].key`) === 'mon-b', 'the earlier catch is logged to its area');
   assert(Object.keys(run('S.run.enc')).length === 1, 'nothing else: ' + JSON.stringify(run('S.run.enc')));
+});
+
+test('coach: Rare Candies to the cap after a catch (v55): offered on your own runs, by itself when the Coach battled; they stop where a move with four known is offered', () => {
+  const run = coachScope();
+  const ponyta = sid('Ponyta'), hoothoot = sid('Hoothoot'), bulbasaur = sid('Bulbasaur');
+  run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
+    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {};`);
+  // Ponyta at 5 knows four moves and is offered a fifth move (172) at 8: the candies stop there for the player
+  const p = run(`candyPlan({ s: ${ponyta}, lv: 5, mv: [45, 98, 23, 39] }, 15)`);
+  assert(p.to === 8 && p.stopAt === true && p.move === 172, 'Ponyta stops at Lv 8: ' + JSON.stringify(p));
+  assert(run(`candyPlan({ s: ${ponyta}, lv: 5, mv: [45, 98, 23] }, 8).stopAt`) === false, 'with three moves known, the move at 8 is learned by itself');
+  // Bulbasaur evolves at 16 and Ivysaur offers nothing new there: no stop, and A goes through the evolution
+  const b = run(`candyPlan({ s: ${bulbasaur}, lv: 15, mv: [33, 45, 73, 345] }, 16)`);
+  assert(b.to === 16 && b.stopAt === false, 'Bulbasaur to 16 with no stop: ' + JSON.stringify(b));
+  assert(run(`candyEvoRisk({ s: ${bulbasaur}, lv: 16, mv: [33, 45, 73, 345] })`) === false, 'no move offered by the evolution');
+  // Hoothoot evolves at 16 into Noctowl, which is offered a move there: the plan stops, and A is never pressed through it
+  assert(run(`candyPlan({ s: ${hoothoot}, lv: 15, mv: [33, 45, 73, 345] }, 20).to`) === 16, 'Hoothoot stops at its evolution\'s move');
+  assert(run(`candyEvoRisk({ s: ${hoothoot}, lv: 16, mv: [33, 45, 73, 345] })`) === true, 'Noctowl\'s move at 16 is the player\'s choice');
+  assert(run(`candyEvoRisk({ s: ${hoothoot}, lv: 16, mv: [33, 45, 73] })`) === false, 'unless a slot is free');
+  // a catch: offered on your own run; levelled by itself when "Let the Coach battle" was on for that battle
+  const caught = coach => run(`GL.candyOffer = null; S.run.enc = {};
+    S.roster = [{ key: 'mon-a', pid: 1, s: ${bulbasaur}, lv: 6, box: 'party', met: 'Starter' }, { key: 'mon-b', pid: 77, s: ${ponyta}, lv: 4, box: 'party', met: 'Route 1' }];
+    GL.battle = { kind: 'wild', area: 'Route 1', foeS: ${ponyta}, foePid: 77, shiny: false, encOn: true, checks: [], lines: [], turnLines: [], fainted: new Set() };
+    GL.pilot = ${coach ? '{ B: GL.battle }' : 'null'};
+    GL.st = { phase: 'overworld', result: 'caught' };
+    endBattle(); JSON.stringify(GL.candyOffer)`);
+  const mine = JSON.parse(caught(false)), coached = JSON.parse(caught(true));
+  assert(mine && mine.pid === 77 && mine.auto === false, 'your catch gets the Level to cap offer: ' + JSON.stringify(mine));
+  assert(coached && coached.pid === 77 && coached.auto === true, 'a catch the Coach battled for is levelled by itself: ' + JSON.stringify(coached));
 });

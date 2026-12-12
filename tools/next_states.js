@@ -13,7 +13,7 @@
   function reset(area, phase) {
     PLAY.hold(true);
     GL.st = { phase: phase || 'overworld', balls: 5 };
-    GL.area = area; GL.inArea = !!area; GL.battle = null; GL.ask = null; GL.learn = null; GL.natureTalk = null; GL.notes = []; GL.enemy = [];
+    GL.area = area; GL.inArea = !!area; GL.battle = null; GL.ask = null; GL.learn = null; GL.natureTalk = null; GL.notes = []; GL.enemy = []; GL.candy = null; GL.candyOffer = null;
     GL.party = [mon('Pikachu', 12, 33, 35), mon('Pidgey', 11, 30, 31), mon('Rattata', 11, 28, 30)];
     nxFold(false, true);
   }
@@ -54,5 +54,15 @@
       return show();
     },
     folded() { reset('Route 22'); nxFold(true, true); return show(); },
+    // v55: a catch offered Rare Candies to the cap, then the candies going in (the banner over the game)
+    candy() {
+      reset('Route 2'); GL.party.push(mon('Ponyta', 5, 19, 19)); GL.candyOffer = { pid: GL.party[3].pid, auto: false, at: Date.now() };
+      return show();
+    },
+    candyrun() {
+      reset('Route 2'); GL.party.push(mon('Ponyta', 8, 25, 25));
+      GL.candy = { pid: GL.party[3].pid, name: 'Ponyta', from: 5, to: capNow(), auto: false, busy: { id: -1, at: Date.now() }, paused: null, used: 3, speed: 1, at: Date.now() };
+      return show() + ' | banner: ' + (document.querySelector('.nx-candy:not([hidden])') || {}).innerText;
+    },
   };
 })();

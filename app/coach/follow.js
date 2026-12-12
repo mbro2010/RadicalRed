@@ -228,6 +228,7 @@
     const result = st.phase === 'title' ? null : st.result;   // a reset ends a battle with no result
     GL.last = { kind: B.kind, result, t: B.t, foeS: B.foeS, at: Date.now(), checks: B.checks };
     if (!result || !following()) return;
+    if (B.kind === 'wild' && result === 'caught') candyAfterCatch(B);   // Rare Candies to the cap (coach/candy.js)
     if (B.kind === 'trainer' && B.t) saveGameFight(B, result);
     const area = B.area, foe = B.foeS;
     // the wild Pokémon: your first encounter in this area, unless the dupes clause lets you skip it

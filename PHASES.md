@@ -13,8 +13,8 @@ but not loaded (its header says how to wire it), and `tools/walking/worker-hooks
 
 All of it is built, published and approved: the new layout is the Coach's page (`app/index.html`) since v50, after the
 player played a gym on the phone, upright and sideways, on v49 (switch-over item 8). The old layout stays reachable
-from the ☰ menu until 2026-12-26 (`app/old.html`); what to remove then is in the `NOTES.md` Handoff. Phase 2 is next,
-but stays on HOLD until the player says to start it.
+from the ☰ menu until 2026-12-26 (`app/old.html`); what to remove then is in the `NOTES.md` Handoff. Phase 2 started
+on 2026-12-12 (below).
 
 1. **DONE** (commit a2f28f4, published v41). Berry bug: the coach recommends no held item over healing berries. Fix it.
    - Matchups now count Leftovers, Black Sludge, Poison Heal, Sitrus/Oran/pinch berries and Berry Juice (Ripen,
@@ -68,6 +68,26 @@ but stays on HOLD until the player says to start it.
       the patch left the PC boxes unloaded; see NOTES "Speed patches".)
    8. The player plays a real stretch (e.g. a gym) and approves. (Done: a gym, on v49.)
 
+## Phase 2: IN PROGRESS (since 2026-12-12)
+
+Auto party setup by pressing buttons in the game, built one step at a time; after each action the Coach reads the game
+to check it worked. It works anywhere out of battle: in Radical Red the PC can be reached from anywhere. Only nature
+changes (right of Nurse Joy) and PokéVial refills need a Pokémon Center, and the player walks there. Planning and
+battling stay on the play screen with the left buttons always visible; each step is checked on OnePlus 15 sizes,
+upright and sideways. "Install as app" was removed from the plan: it can't work on claude.ai.
+
+1. **DONE** (v55). Rare Candies to the level cap right after each catch, pressed on fast-forward under a tap-to-stop
+   banner over the game. The player's own runs get a "Level to cap" button in the panel; catches made while "Let the
+   Coach battle" was on are levelled by themselves. It stops for the player where the game offers a move with four
+   known (and carries on after), goes through evolutions, and ends at the game's own level cap or when the candies
+   run out. How it works: the `NOTES.md` Handoff, v55. (This also covers Phase 3's old "Auto level-to-cap after
+   catches on coach runs".)
+2. **NOT STARTED.** Reorder the party and swap held items.
+3. **NOT STARTED.** Swap Pokémon with the PC.
+4. **NOT STARTED.** Heal with the PokéVial by itself when a party member's HP is low or it faints; show the charges
+   left, and say to stop at a Center when it's out.
+- **NOT STARTED.** EZCatch support.
+
 ## Coach rules (apply wherever the coach decides or plays)
 
 - **Catches:** first encounter per route only, 1 per route; dupes clause and shiny clause apply.
@@ -82,21 +102,11 @@ under Network access in the environment's settings to use it; the skills work wi
 
 ## HOLD for later (don't start)
 
-**Phase 2 (HOLD: next, once the player says to start):**
-- Install as app. Icon: Venusaur's sprite from sprites/front.png, large and centered on a dark background with red
-  glow, shaded RR ball bottom-right.
-- Auto party setup by pressing buttons in-game: party order, items, Rare Candies anywhere; PC swaps, heal, nature
-  changer right of Nurse Joy at a Pokémon Center; verify by reading the game; tap-to-stop banner; the player walks to
-  the Center themselves.
-- A "Level to cap" button after each catch on the player's own runs.
-- EZCatch support.
-
 **Phase 3 (HOLD):**
 - Walking coach (see "Set aside").
 - Self-learning runs: record predicted vs actual each turn, deaths with cause, boss results; apply lessons
   automatically and show a droppable "lessons learned" card after each run.
 - A random real first name for the trainer each run (max 7 letters) and fitting nicknames for catches (max 10).
-- Auto level-to-cap after catches on coach runs.
 - Run alerts.
 - Progress chart.
 

@@ -8,7 +8,7 @@
  * area) · route (your first encounter here is open and can be had now) · boss again for a trainer here you can't walk past · walk.
  * A classic script in the coach/ scripts' shared scope (after them, before coach/runs.js); top-level names start nx. */
 'use strict';
-  const NX_RANK = { start: 0, title: 0, walk: 1, route: 2, boss: 3, nature: 3, wild: 4, battle: 4, learn: 5, ask: 6 };
+  const NX_RANK = { start: 0, title: 0, walk: 1, route: 2, boss: 3, nature: 3, candy: 3, wild: 4, battle: 4, learn: 5, ask: 6 };
   /** A faint risk from this many up gets the warning line in a battle; past NX_DANGER it pops. */
   const NX_WARN = 0.05, NX_DANGER = 0.35;
   const nxArea = () => (GL.area && D ? D.areas.find(x => x.n === GL.area) || null : null);
@@ -49,6 +49,9 @@
       const pick = nxPick(B), risk = pick && pick.risk != null ? pick.risk : 0;
       return sig('battle', B.started, { B, pick, risk, danger: risk >= NX_DANGER, urgent: true });
     }
+    // Rare Candies to the cap (coach/candy.js): running, or offered after a catch
+    if (GL.candy) return sig('candy', `${GL.candy.pid}:${GL.candy.paused || 'run'}`, { C: GL.candy });
+    if (GL.candyOffer && !GL.candyOffer.auto && candyOfferOpen()) return sig('candy', `offer:${GL.candyOffer.pid}`, { O: GL.candyOffer });
     const T = GL.natureTalk;
     if (T && Date.now() - T.at < (T.kind === 'done' ? 10000 : 180000)) return sig('nature', T.kind, { T });
     const a = nxArea(), here = a && GL.inArea;
@@ -250,6 +253,22 @@
     return { ico: nxIco(null), head: 'The Coach asks', big, sub: '', tone: 'warn', body: `<p class="nx-line">${A.html}</p>`,
       act: A.buttons.map(([v, l, p]) => `<button class="btn nx-act${p ? ' primary' : ''}" data-pc="ask" data-v="${v}">${esc(l)}</button>`).join('') };
   }
+  /** Rare Candies: the offer after a catch, or what they're doing (the banner over the game says it too). */
+  function nxCandyView(s) {
+    const cap = capNow();
+    if (s.O) {
+      const g = candyMon(s.O.pid), nm = esc(gameName(g));
+      return { ico: nxIco(g.s), head: 'New catch', big: `Level ${nm} to ${cap}`, tone: 'go',
+        sub: `Lv ${g.lv} now. The Coach uses Rare Candies from your bag, pressing the buttons on fast-forward; tap the banner or any button to stop.`,
+        act: `<button class="btn primary nx-act" data-pc="candy" data-pid="${g.pid}">Level to cap</button><button class="btn ghost nx-act" data-pc="candy-no">Not now</button>` };
+    }
+    const C = s.C, g = candyMon(C.pid), lv = g ? g.lv : C.from, nm = esc(C.name);
+    const sub = C.paused === 'move' ? `Your call: ${nm} is offered a new move. Answer it in the game; the Coach carries on after.`
+      : C.paused === 'evolving' ? `${nm} is evolving and will be offered a new move: yours to answer. The Coach carries on after.`
+      : `Pressing the game’s buttons on fast-forward${C.used ? ` · ${C.used} used` : ''}. Tap the banner or any button to stop.`;
+    return { ico: nxIco(g ? g.s : null), head: 'Rare Candies', big: `${nm}: Lv ${lv} → ${C.to}`, sub, tone: C.paused ? 'warn' : 'go',
+      act: '<button class="btn nx-act" data-pc="candy-stop">Stop</button>' };
+  }
   function nxView(s) {
     switch (s.mode) {
       case 'title': return { ico: nxIco(null), head: 'Your Coach', big: GL.st && GL.st.phase === 'title' ? 'Continue your game to begin' : 'Your Coach is ready', sub: 'It follows you once you’re out playing' };
@@ -258,6 +277,7 @@
       case 'battle': return nxBattleView(s);
       case 'wild': return nxWildView(s);
       case 'nature': return nxNatureView(s);
+      case 'candy': return nxCandyView(s);
       case 'boss': return nxBossView(s);
       case 'route': return nxRouteView(s);
       default: return nxWalkView(s);

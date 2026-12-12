@@ -96,6 +96,8 @@
     // they took goes to the Coach's box
     const G = el.closest('.play-game') || document, scr = G.querySelector('.play-screen');
     if (scr && !scr.querySelector('.nx-ff')) scr.insertAdjacentHTML('beforeend', `<button class="nx-ff" data-nx="ff" aria-pressed="false" title="Game speed: 1×, 2×, 3×">${NX_FF}<span>1×</span></button>`);
+    // v55: Rare Candies' tap-to-stop banner, under fast-forward
+    if (scr && !scr.querySelector('.nx-candy')) { scr.insertAdjacentHTML('beforeend', '<button class="nx-candy" role="status" hidden></button>'); scr.querySelector('.nx-candy').addEventListener('click', () => candyStop()); }
     const sel = G.querySelector('.pad-half.left [data-k="SELECT"]'), st = G.querySelector('.pad-half.right [data-k="START"]');
     if (sel && st) { const ss = document.createElement('div'); ss.className = 'pad-ss'; st.before(ss); ss.append(sel, st); }
     NXP.el = el;
@@ -197,6 +199,8 @@
     nxMore(box);
     NXP.key = sig.key; NXP.danger = !!sig.danger;
     nxPaintBar();
+    { const cb = document.querySelector('.play-screen .nx-candy'), t = candyBanner(); if (cb) { cb.hidden = !t; if (cb.innerHTML !== t) cb.innerHTML = t; } }
+    candyAuto();
     PLAY.overlay('');
     nxMarkMove(v);
     // the Coach battling for you reads the same context the old panel gave it (its next step and what to press)

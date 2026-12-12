@@ -238,6 +238,8 @@
    *  the new run. fresh: the new run has started (New run) rather than only the old one ended (End run). */
   async function closeRun(result, endedAt, fresh) {
     if (GL.pilot) pilotStop('');
+    if (GL.candy) candyEnd('stop');
+    GL.candyOffer = null;
     resetLive(true);
     GL.area = null; GL.notes = []; GL.ask = null;
     await endRun(result, endedAt, '');

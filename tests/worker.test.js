@@ -28,7 +28,7 @@ function workerSandbox() {
   const ctx = vm.createContext(box);
   box.importScripts = (...files) => { for (const f of files) vm.runInContext(fs.readFileSync(path.join(EMU, f), 'utf8'), ctx, { filename: f }); };
   box.requestAnimationFrame = cb => { box.raf.push(cb); return box.raf.length; };
-  box.postMessage = m => { if (m && ['saved', 'loaded', 'error', 'note', 'ready', 'pc', 'pcRestored'].includes(m.type)) box.posted.push(m); };
+  box.postMessage = m => { if (m && ['saved', 'loaded', 'error', 'note', 'ready', 'pc', 'pcRestored', 'pilot'].includes(m.type)) box.posted.push(m); };
   vm.runInContext(fs.readFileSync(path.join(EMU, 'play-worker.js'), 'utf8'), ctx, { filename: 'play-worker.js' });
   const canvas = { width: 0, height: 0, getContext: () => ({ putImageData() { box.presents++; } }) };
   return {
@@ -182,6 +182,28 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
   assert(rd32(ADDR.CB2) === CB2.OVERWORLD && loc[0] === 3 && loc[1] === 19, `on Route 1 (map ${loc[0]}.${loc[1]})`);
   const firstCheck = w.box.posted.find(m => m.type === 'pc');
   assert(firstCheck && !firstCheck.fixed, 'a new game\'s PC is checked and left alone');
+
+  // v55: Rare Candies up to a level, pressed by the game thread from the map (Start, Bag, the Items pocket, Rare Candy,
+  // Use, the starter, again, then back out to the map), each candy checked by the level; 5 put in the bag for it
+  {
+    const e0 = core.ewram(), items = rd32(ADDR.POCKETS) - 0x02000000;
+    let at = 0; while (e0[items + 4 * at] | e0[items + 4 * at + 1] << 8) at++;
+    e0.set([0x44, 0, 5, 0], items + 4 * at);
+    const pid = rd32(ADDR.PARTY), lv0 = rd(ADDR.PARTY + 84, 1)[0], to = lv0 + 3;
+    const cur0 = rd(0x020370F4, 1)[0];   // the Start menu's cursor, put back after
+    w.box.posted.length = 0;
+    w.send({ type: 'speed', speed: 3 });
+    w.send({ type: 'pilot', id: 77, goal: { kind: 'candy', pid, to, stopAt: false, evo: true } });
+    until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the Rare Candies');
+    const r = w.box.posted.find(m => m.type === 'pilot'), lv1 = rd(ADDR.PARTY + 84, 1)[0], left = e0[items + 4 * at + 2];
+    assert(r.ok && (r.why === 'done' || r.why === 'prompt'), `the candies went in (${r.why}, after ${r.presses} presses)`);
+    const menu = () => { const b = rd(0x03005090, 640); for (let i = 0; i < 16; i++) if (b[40 * i + 4] && rd32(0x03005090 + 40 * i) === 0x0806F1F1) return true; return false; };
+    assert(r.why !== 'done' || (lv1 === to && rd32(ADDR.CB2) === CB2.OVERWORLD && !menu()), `to Lv ${to} and back on the map with the Start menu closed (Lv ${lv1})`);
+    assert(r.why !== 'done' || rd(0x020370F4, 1)[0] === cur0, `the Start menu's cursor is back where it was (${cur0})`);
+    assert(lv1 > lv0 && 5 - left === lv1 - lv0 && r.used === lv1 - lv0, `one candy a level: Lv ${lv0} -> ${lv1}, ${5 - left} used`);
+    w.send({ type: 'speed', speed: 1 });
+    if (r.why === 'prompt') { for (let i = 0; i < 40 && rd32(ADDR.CB2) !== CB2.OVERWORLD; i++) { hold(KEY.B, 4); frames(30); } }
+  }
 
   // set up for the test, between frames as the app's own write is: 20 Poké Balls, and the party filled to six with
   // copies of the starter, so the catch goes to the PC

@@ -9,7 +9,7 @@ self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v54';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v55';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -307,13 +307,13 @@ function liveSample(force) {
 const PA = {
   CTRL: 0x03004FE0, ACT_CUR: 0x02023FF8, MOVE_CUR: 0x02023FFC, PARTY_SLOT: 0x0203B0A9,
   ACT_MENU: 0x0802E439, MOVE_MENU: 0x0802EA11, CB2_BATTLE: 0x08011101, CB2_PARTY: 0x0811EBA1,
-  K: { A: 1, B: 2, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128 },
+  K: { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 },
 };
 let pilot = null;   // { id, goal, hold, gap, key, frames, presses, moves, ... } while a goal is being carried out
 function pilotEnd(ok, why) {
   const p = pilot; if (!p) return;
   pilot = null;
-  post({ type: 'pilot', id: p.id, ok, why: why || null, presses: p.presses });
+  post({ type: 'pilot', id: p.id, ok, why: why || null, presses: p.presses, lv: p.lvSeen != null ? p.lvSeen : null, used: p.used || 0 });
 }
 /** One step on a grid of two columns toward `want`: the column first, then the row. */
 function gridKey(at, want) {
@@ -332,8 +332,9 @@ function pilotKeys() {
   p.frames++;
   if (p.hold > 0) { p.hold--; return p.key; }
   if (p.gap > 0) { p.gap--; return 0; }
-  if (p.frames > 60 * 30) { pilotEnd(false, 'slow'); return 0; }
+  if (p.frames > 60 * (g.kind === 'candy' ? 240 : 30)) { pilotEnd(false, 'slow'); return 0; }
   const press = (k, gap) => { p.key = k; p.hold = 2; p.gap = gap || 8; p.presses++; return k; };
+  if (g.kind === 'candy') return candyKeys(p, g, press);
   if (g.kind === 'press') { if (p.presses) { pilotEnd(true); return 0; } return press(K[g.key] || K.B, 6); }
   const cb2 = rd32(LA.CB2), ctl = rd32(PA.CTRL), menu = ctl === PA.ACT_MENU || ctl === PA.MOVE_MENU;
   // the choice is in: once the battle carries on (your controller out of its menus for a moment), the game has taken it
@@ -370,6 +371,112 @@ function pilotKeys() {
     return press(K.A, 40);
   }
   return 0;   // a message, a fade, someone else's turn: wait
+}
+
+// ---------------- Rare Candies up to a level, anywhere out of battle (v55) ----------------
+// The goal { kind: 'candy', pid, to, stopAt, evo }: from the map, Start -> Bag -> the Items pocket -> Rare Candy -> Use
+// -> the Pokémon with that personality, again until it is level `to` (Radical Red keeps the party menu open between
+// candies), then back out to the map. Each step reads which screen is up (the main callback and the game's active
+// tasks) and where its cursor is, and checks the level after each candy. It stops when the game says no ("It won't
+// have an effect because of the level cap": why 'cap'), when the candies run out ('nocandy'), and, with `stopAt`, once
+// the level reaches `to` without closing the level-up message: the page asks for that when a move prompt comes next
+// (that choice is the player's). `evo`: press A through an evolution (A never cancels one). Addresses (Radical Red
+// 4.1, found in the game): the Start menu's cursor, item count and order (2 is the Bag) at 0x020370F4/F5/F6; the bag's
+// pocket (0 Items) and, per pocket, its row on screen and rows scrolled past at 0x0203AD02/08/0E (gBagMenuState); the
+// pockets' item lists (gBagPockets: pointer, size) at 0x0203988C, ids and counts as they are; the item menu's cursor
+// (0 Use) at 0x0203ADE6; the item in use (gSpecialVar_ItemId) at 0x0203AD30; the party menu's action (3: use an item)
+// at 0x0203B0AB; the tasks (gTasks: 16 of 40 bytes, function, active) at 0x03005090.
+const CA = {
+  CB2_FIELD: 0x080565B5, CB2_BAG: 0x08107EE1, CB2_EVO: 0x080CE711, TASKS: 0x03005090,
+  START_CUR: 0x020370F4, START_N: 0x020370F5, START_ORDER: 0x020370F6, MENU_CUR: 0x0203ADE6, ITEM: 0x0203AD30,
+  BAG_POCKET: 0x0203AD02, BAG_ROW: 0x0203AD08, BAG_TOP: 0x0203AD0E, POCKETS: 0x0203988C, PARTY_ACTION: 0x0203B0AB,
+  RARE_CANDY: 0x44,
+  T_START: 0x0806F1F1, T_BAG: 0x08108F0D, T_BAG_BUSY: 0x08108CFD, T_ITEM_MENU: 0x08109BE5, T_PICK: 0x0811FB29,
+  T_LEVEL: 0x080B39DD, T_NO_EFFECT: 0x081255BD,
+  // a move offered ("... wants to learn ...", then Yes/No) and the summary screen that picks the move to forget
+  T_PROMPT: [0x08125D89, 0x08125DBD, 0x08125E1D], CB2_SUMMARY: [0x08135C35, 0x08137EE9],
+};
+function activeTasks() {
+  const b = rd(CA.TASKS, 16 * 40), out = [];
+  for (let i = 0; i < 16; i++) if (b[40 * i + 4]) out.push((b[40 * i] | b[40 * i + 1] << 8 | b[40 * i + 2] << 16 | b[40 * i + 3] << 24) >>> 0);
+  return out;
+}
+/** Where an item is in a pocket's list, and how many there are ({ at: -1 } when there are none). */
+function bagFind(pocket, id) {
+  const ptr = rd32(CA.POCKETS + 8 * pocket), size = rd16(CA.POCKETS + 8 * pocket + 4);
+  if (ptr < 0x02000000 || ptr + 4 * size > 0x02040000) return { at: -1, n: 0 };
+  const b = rd(ptr, 4 * size);
+  for (let i = 0; i < size; i++) {
+    const it = b[4 * i] | b[4 * i + 1] << 8; if (!it) break;
+    if (it === id) return { at: i, n: b[4 * i + 2] | b[4 * i + 3] << 8 };
+  }
+  return { at: -1, n: 0 };
+}
+/** The keys for a candy goal this frame (see above). p.done: the candies are in (why in p.why); then it backs out. */
+function candyKeys(p, g, press) {
+  const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f);
+  const slot = partySlotOf(g.pid);
+  if (slot < 0 && cb2 !== CA.CB2_EVO) { pilotEnd(false, 'nomon'); return 0; }
+  const lv = slot < 0 ? p.lvSeen : rd(LA.PARTY + 100 * slot + 84, 1)[0];
+  if (p.lvSeen == null) p.lv0 = lv;
+  if (lv !== p.lvSeen) { if (p.lvSeen != null && lv > p.lvSeen) p.used = (p.used || 0) + (lv - p.lvSeen); p.lvSeen = lv; p.moves = 0; }
+  if (!p.done && lv >= g.to) { p.done = true; p.why = 'done'; }
+  const finish = why => { if (!p.done) { p.done = true; p.why = why; } };
+  const move = k => { if (++p.moves > 40) { pilotEnd(false, 'stuck'); return 0; } return press(k, 10); };
+  if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
+  if (cb2 === CA.CB2_EVO) {   // an evolution: it plays by itself; A moves its messages on
+    if (!g.evo) { pilotEnd(false, 'evolving'); return 0; }
+    return press(K.A, 30);
+  }
+  if (CA.CB2_SUMMARY.includes(cb2) || (cb2 === PA.CB2_PARTY && CA.T_PROMPT.some(has))) { pilotEnd(true, 'prompt'); return 0; }   // the player's choice
+  if (cb2 === PA.CB2_PARTY) {
+    if (rd(CA.PARTY_ACTION, 1)[0] !== 3 || rd16(CA.ITEM) !== CA.RARE_CANDY) { if (p.done) return press(K.B, 20); pilotEnd(false, 'party'); return 0; }
+    if (has(CA.T_PICK)) {
+      if (p.capped) finish('cap');
+      if (p.done) return press(K.B, 20);
+      if (bagFind(0, CA.RARE_CANDY).n <= 0) { finish('nocandy'); return press(K.B, 20); }
+      const at = rd(PA.PARTY_SLOT, 1)[0];
+      if (at !== slot) return move(at > 5 ? K.UP : gridKey(at, slot));
+      return press(K.A, 24);
+    }
+    if (has(CA.T_NO_EFFECT)) { p.capped = true; return press(K.A, 20); }
+    if (lv >= g.to && g.stopAt) { pilotEnd(true, 'prompt'); return 0; }   // a move prompt comes next: that's the player's
+    return press(K.A, 20);   // the level-up message, a move learned by itself: on
+  }
+  if (cb2 === CA.CB2_BAG) {
+    if (has(CA.T_BAG_BUSY)) return 0;   // the bag still opening
+    if (has(CA.T_ITEM_MENU)) {
+      if (p.done) return press(K.B, 16);
+      const at = rd(CA.MENU_CUR, 1)[0];
+      if (at !== 0) return move(K.UP);
+      return press(K.A, 30);
+    }
+    if (!has(CA.T_BAG)) return 0;
+    if (p.done) return press(K.B, 40);
+    const pocket = rd16(CA.BAG_POCKET);
+    if (pocket !== 0) return move(K.LEFT);
+    const c = bagFind(0, CA.RARE_CANDY);
+    if (c.at < 0 || c.n <= 0) { finish('nocandy'); return press(K.B, 40); }
+    const at = rd16(CA.BAG_ROW) + rd16(CA.BAG_TOP);
+    if (at !== c.at) return move(at < c.at ? K.DOWN : K.UP);
+    return press(K.A, 24);
+  }
+  if (cb2 === CA.CB2_FIELD) {
+    if (has(CA.T_START)) {
+      const n = rd(CA.START_N, 1)[0], order = rd(CA.START_ORDER, n), want = order.indexOf(2), at = rd(CA.START_CUR, 1)[0];
+      if (p.cur0 == null) p.cur0 = at;   // where the player left the cursor: put back when done
+      if (p.done) { p.out = 0; if (at !== p.cur0 && p.cur0 < n) return move(at < p.cur0 ? K.DOWN : K.UP); return press(K.B, 20); }
+      if (want < 0) { pilotEnd(false, 'menu'); return 0; }
+      if (at !== want) return move(at < want ? K.DOWN : K.UP);
+      return press(K.A, 40);
+    }
+    // back from the bag the game fades the map in and then opens the Start menu again: wait that out, then close it
+    if (p.done) { if (++p.out >= 90) pilotEnd(p.why === 'done' || p.why === 'cap', p.why); return 0; }
+    // the map: Start opens the menu; if it doesn't (someone talking, a scene) the game is busy
+    if (++p.opens > 6) { pilotEnd(false, 'busy'); return 0; }
+    return press(K.START, 40);
+  }
+  return 0;   // a screen fading in or out: wait
 }
 
 /** The loop: the display's own rhythm where workers have one (requestAnimationFrame), else a short timer. */
@@ -425,7 +532,7 @@ self.onmessage = async ev => {
       case 'keys': keys = m.keys | 0; if (keys && pilot) pilotEnd(false, 'you'); break;
       case 'pilot':
         if (pilot) pilotEnd(false, 'replaced');
-        if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0 };
+        if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0 };
         break;
       case 'run': setRunning(!!m.on); break;
       case 'patches': textPatch = !!m.text; break;
