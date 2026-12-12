@@ -33,6 +33,35 @@ const path = require('path');
 
 const APP = path.join(__dirname, '..', 'app');
 const CALC = path.join(path.dirname(require.resolve('@smogon/calc/package.json')), 'dist');
+// v54: what in the Coach's panel is cut off, can't be scrolled to, or runs outside its area ('' when everything fits)
+const FIT = () => {
+  const out = [], name = el => (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/)[0] : el.tagName.toLowerCase()) + (el.textContent.trim() ? ` "${el.textContent.trim().slice(0, 24)}"` : '');
+  const c = document.querySelector('.nx-plan:not([hidden])') || document.querySelector('.nx-box'); if (!c) return 'no panel';
+  const scrolls = el => /auto|scroll/.test(getComputedStyle(el).overflowY);
+  if (c.scrollHeight > c.clientHeight + 1 && !scrolls(c)) out.push('cut off at the bottom, and it does not scroll');
+  const sx = el => { for (let a = el.parentElement; a && a !== c; a = a.parentElement) if (/auto|scroll/.test(getComputedStyle(a).overflowX)) return true; return false; };
+  const cr = c.getBoundingClientRect();
+  for (const el of c.querySelectorAll('*')) {
+    const r = el.getBoundingClientRect(), st = getComputedStyle(el); if (!r.width || !r.height || st.visibility === 'hidden' || el.closest('.nx-vh, .vh, .sr-only')) continue;
+    { let shut = false; for (let a = el; a && a !== c; a = a.parentElement) { const p = a.parentElement; if (p && p.tagName === 'DETAILS' && !p.open && a.tagName !== 'SUMMARY') shut = true; } if (shut) continue; }
+    if ((r.right > cr.right + 1 || r.left < cr.left - 1) && !sx(el)) out.push('runs outside sideways: ' + name(el));
+    if (st.overflowX === 'hidden' && el.scrollWidth > el.clientWidth + 1 && el.children.length === 0 && el.textContent.trim()) out.push('text cut: ' + name(el));
+  }
+  // scrolled to the end, the last thing in it is in view
+  const top = c.scrollTop; c.scrollTop = c.scrollHeight;
+  const inFlow = e => { for (let a = e; a && a !== c; a = a.parentElement) { const p = a.parentElement; if (p && p.tagName === 'DETAILS' && !p.open && a.tagName !== 'SUMMARY') return false; const s = getComputedStyle(a); if (/fixed|absolute/.test(s.position) || (a !== e && s.overflowY !== 'visible')) return false; } return true; };
+  const kids = [...c.querySelectorAll('*')].filter(e => e.getBoundingClientRect().height && e.children.length === 0 && getComputedStyle(e).visibility !== 'hidden' && inFlow(e));
+  const last = kids.length && Math.max(...kids.map(e => e.getBoundingClientRect().bottom)), cb = c.getBoundingClientRect().bottom;
+  if (last > cb + 1) { const e = kids.find(k => k.getBoundingClientRect().bottom === last); out.push(`the end can't be reached (${Math.round(last - cb)} px below: ${name(e)} in ${name(e.parentElement)} in ${name(e.parentElement.parentElement)})`); }
+  c.scrollTop = top;
+  const tabs = [...document.querySelectorAll('.nx-tab')];
+  tabs.forEach((t, i) => { if (t.scrollWidth > t.clientWidth + 1) out.push('tab label too wide: ' + t.textContent);
+    const n = tabs[i + 1]; if (n && t.getBoundingClientRect().right > n.getBoundingClientRect().left + .5) out.push(`tabs overlap: ${t.textContent}/${n.textContent}`);
+    const tr = t.getBoundingClientRect(), rr = t.parentElement.getBoundingClientRect(); if (tr.right > rr.right + 1) out.push('tab off the row: ' + t.textContent); });
+  for (const el of document.querySelectorAll('.nx-bar *, .nx-note *')) { const st = getComputedStyle(el); if (el.closest('.nx-vh')) continue;
+    if (el.children.length === 0 && el.textContent.trim() && el.scrollWidth > el.clientWidth + 1 && st.overflowX !== 'visible') out.push('bar text cut: ' + name(el)); }
+  return [...new Set(out)].join('; ') + ` [box ${Math.round(c.clientHeight)} px tall, content ${c.scrollHeight}]`;
+};
 const OUT = process.argv[2], ROM = process.env.RR_ROM, SAV = process.argv[3] || null;
 const NEXT = process.env.PAGE !== 'old';   // the Coach's layout (index.html); PAGE=old: old.html
 const SHELL = '<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>\n';
@@ -179,6 +208,15 @@ const srv = http.createServer((req, res) => {
           return `left pad ${cs.opacity === '1' && cs.visibility === 'visible' && r.width > 0 ? 'shown' : 'HIDDEN'} (opacity ${cs.opacity}, ${cs.visibility}, ${Math.round(r.width)}x${Math.round(r.height)})`;
         });
         console.log(name, 'start:', await pad());
+        // the see-through fast-forward key cycles 1× → 2× → 3× → 1× (v54)
+        { const sp = []; for (let i = 0; i < 3; i++) { await page.click('.play-screen .nx-ff'); await page.waitForTimeout(200); sp.push(await page.evaluate(() => `${PLAY.speed}× ${document.querySelector('.nx-ff').getAttribute('aria-pressed')} "${document.querySelector('.nx-ff').textContent}"`)); } console.log(name, 'fast-forward taps:', sp.join(' | ')); }
+        // v54: where the keys are: fast-forward on the game's top edge, L above-left of the d-pad, Select beside Start
+        console.log(name, 'keys:', await page.evaluate(() => {
+          const r = q => { const e = document.querySelector(q); if (!e) return null; const b = e.getBoundingClientRect(); return b.width ? b : null; }, R = b => b ? `${Math.round(b.left)},${Math.round(b.top)} ${Math.round(b.width)}x${Math.round(b.height)}` : 'none';
+          const ff = r('.play-screen .nx-ff'), scr = r('.play-screen'), L = r('[data-k="L"]'), dp = r('.dpad'), sel = r('[data-k="SELECT"]'), st = r('[data-k="START"]');
+          return `ff ${R(ff)} (screen ${R(scr)}; centred ${ff && scr ? Math.abs(ff.left + ff.width / 2 - scr.left - scr.width / 2) < 2 : '?'}, see-through ${getComputedStyle(document.querySelector('.nx-ff') || document.body).backgroundColor}); ` +
+            `L ${R(L)} d-pad ${R(dp)} (L above it ${L && dp ? L.bottom <= dp.top + 1 && L.left <= dp.left + 8 : '?'}); Select ${R(sel)} Start ${R(st)} (side by side ${sel && st ? Math.abs(sel.top - st.top) < 3 && st.left - sel.right < 20 : '?'}); keys overlapping: ${(() => { const ks = [...document.querySelectorAll('.pad-half [data-k], .pad-half .dpad, .play-screen .nx-ff')].map(e => [e.dataset.k || e.className, e.getBoundingClientRect()]).filter(([, b]) => b.width); const o = []; ks.forEach(([a, x], i) => ks.slice(i + 1).forEach(([b, y]) => { if (x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) o.push(a + '/' + b); })); return o.join(', ') || 'none'; })()}; bar ${R(r('.nx-bar'))}`;
+        }));
         for (const t of await page.$$eval('.nx-tab', bs => bs.map(b => b.dataset.t))) {
           await page.click(`.nx-tab[data-t="${t}"]`);
           await page.waitForTimeout(1500);
@@ -186,6 +224,7 @@ const srv = http.createServer((req, res) => {
             paused: document.querySelector('#play').classList.contains('paused'), page: !document.getElementById('nx-page').hidden,
             txt: (document.querySelector('.nx-plan:not([hidden])') || document.querySelector('.nx-box')).innerText.replace(/\s+/g, ' ').slice(0, 110) }));
           console.log('  tab', t, r.paused || r.page ? '(PAUSED OR OVER THE GAME)' : '(game running)', '->', r.txt);
+          console.log('     fit:', await page.evaluate(FIT));
           await shot('tab-' + t);
         }
         await page.click('.nx-tab[data-t="coach"]');
@@ -217,6 +256,7 @@ const srv = http.createServer((req, res) => {
           const r = await page.evaluate(k => window.nxCheckStates[k](), k);
           await page.waitForTimeout(700);
           console.log('  state', k, '->', r);
+          console.log('     fit:', await page.evaluate(FIT));
           await shot('state-' + k);
         }
       }

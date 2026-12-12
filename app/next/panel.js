@@ -89,10 +89,15 @@
       <div class="nx-note" hidden></div>
       <div class="nx-bar">
         <div class="nx-acts"></div>
-        <button class="nx-key nx-ff" data-nx="ff" aria-pressed="false" title="Game speed: 1×, 2×, 3×">${NX_FF}<span>1×</span></button>
         <button class="nx-key nx-menu-key" data-nx="menu" aria-haspopup="dialog" aria-controls="nx-menu" title="Menu: your run, team, plans, saves"><span class="bars" aria-hidden="true"></span><span class="nx-vh">Menu</span></button>
       </div>
     </div>`;
+    // v54: fast-forward is a see-through key centred along the game's top edge, and Select sits beside Start; the room
+    // they took goes to the Coach's box
+    const G = el.closest('.play-game') || document, scr = G.querySelector('.play-screen');
+    if (scr && !scr.querySelector('.nx-ff')) scr.insertAdjacentHTML('beforeend', `<button class="nx-ff" data-nx="ff" aria-pressed="false" title="Game speed: 1×, 2×, 3×">${NX_FF}<span>1×</span></button>`);
+    const sel = G.querySelector('.pad-half.left [data-k="SELECT"]'), st = G.querySelector('.pad-half.right [data-k="START"]');
+    if (sel && st) { const ss = document.createElement('div'); ss.className = 'pad-ss'; st.before(ss); ss.append(sel, st); }
     NXP.el = el;
     NXP.box = el.querySelector('.nx-box'); NXP.plan = el.querySelector('.nx-plan'); NXP.tab = 'coach';
     for (const k of ['warn', 'big', 'sub', 'pred', 'body', 'note']) NXP.parts[k] = el.querySelector('.nx-' + k);
@@ -132,7 +137,7 @@
    *  scrolls as usual. */
   function nxBindSwipe(box) {
     let s = null;
-    box.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' || e.target.closest('.nx-body,.btn')) return; s = { x: e.clientX, y: e.clientY, id: e.pointerId }; });
+    box.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' || box.scrollTop > 2 || e.target.closest('.nx-body,.btn')) return; s = { x: e.clientX, y: e.clientY, id: e.pointerId }; });
     box.addEventListener('pointerup', e => {
       if (!s || e.pointerId !== s.id) return;
       const dx = e.clientX - s.x, dy = e.clientY - s.y; s = null;
@@ -156,7 +161,7 @@
   }
   /** The bar's speed key shows the speed it's on. */
   function nxPaintBar() {
-    const b = NXP.el && NXP.el.querySelector('.nx-ff'); if (!b || !PLAY) return;
+    const b = document.querySelector('.play-screen .nx-ff'); if (!b || !PLAY) return;
     const v = PLAY.speed || 1;
     b.setAttribute('aria-pressed', String(v > 1));
     b.querySelector('span').textContent = v + '×';
@@ -187,9 +192,9 @@
     if (kind) nxPop(kind);
     // a fight, a wild Pokémon, a question or danger brings Now back over a planning tab
     if (kind === 'pop' && NXP.tab !== 'coach' && (sig.danger || ['battle', 'wild', 'ask', 'learn'].includes(sig.mode))) setTimeout(() => go('coach'), 0);
-    const body = box.querySelector('.nx-body');
-    if (sig.key !== NXP.key) body.scrollTop = 0;
-    nxMore(body);
+    // the whole box scrolls (v54): with a long top line the body had no height left, and the odds row was out of reach
+    if (sig.key !== NXP.key) box.scrollTop = 0;
+    nxMore(box);
     NXP.key = sig.key; NXP.danger = !!sig.danger;
     nxPaintBar();
     PLAY.overlay('');
