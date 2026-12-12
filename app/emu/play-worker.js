@@ -82,21 +82,22 @@ function runOne() {
   emuMs += performance.now() - t;
 }
 
-/** One tick of the display: run the frames that are due by now (at most a few, so a slow moment doesn't snowball),
- *  then show the last one. Fast-forward runs `speed` frames per frame's worth of time, or as many as fit for max.
- *  While the game writes its save, and while the start is pressed through the title, it runs as fast as it can too:
- *  the same frames, sooner. */
-function tick(now) {
+/** One tick of the display: run the frames that are due, then show the last one. At the console's own speed the game
+ *  follows the clock (`due`), so its sound keeps step with the speakers; it runs at most a few frames a tick, so a slow
+ *  moment doesn't snowball. Fast-forward is silent, so where the display drives the loop it follows the screen instead
+ *  (see pacing below); else (a timer drives it) each frame's worth of time runs `speed` frames. For max speed, a save
+ *  being written and the start pressed through the title, it runs as many frames as fit: the same frames, sooner. */
+function tick(now, refreshed) {
   if (!running || !core) return;
   saving = core.saveBusy();
   const flat = maxSpeed || saving || bootFrames > 0;
-  const period = flat ? 0 : FRAME_MS / speed;
   if (now - due > 120) due = now;   // fell behind (a hidden page, a slow phone): carry on from here, don't race
   let n = 0;
   const t0 = performance.now(), budget = flat ? 11 : 30, cap = flat ? 64 : 4 * speed;
   try {
     if (flat) { while (n < cap && performance.now() - t0 < budget) { runOne(); n++; if (saving && !maxSpeed && !bootFrames && !core.saveBusy()) break; } due = performance.now(); }
-    else while (due <= now + 2 && n < cap) { runOne(); due += period; n++; }
+    else if (speed > 1 && refreshed) { n = fastFrames(); due = now; }
+    else while (due <= now + 2 && n < cap) { for (let i = 0; i < speed; i++) runOne(); due += FRAME_MS; n += speed; }
     if (n) { present(); flushAudio(core.x.emu_audio_rate()); }
   } catch (e) { running = false; fail('run', e); return; }
   if (!flat && performance.now() - t0 > FRAME_MS) slowTicks++;
@@ -105,6 +106,48 @@ function tick(now) {
     post({ type: 'stats', fps: framesThisSecond * 1000 / (now - secondStart), msPerFrame: framesThisSecond ? emuMs / framesThisSecond : 0, slow: slowTicks, speed: maxSpeed ? 'max' : speed, saving });
     framesThisSecond = 0; slowTicks = 0; emuMs = 0; secondStart = now;
   }
+}
+
+// ---------------- pacing for fast-forward ----------------
+// Each picture shows the same number of game frames, which is what makes fast-forward smooth. (Following the clock
+// gave 2, 3 or 4 frames a picture at 3x on a 60 Hz screen, and 1 and 2 by turns at 120 Hz, and the picture jerked.)
+// The screen's refresh is measured from requestAnimationFrame and snapped to the usual rates; then a picture lasts
+// `every` refreshes (at most about 23 ms, so 45 or more pictures a second) and shows `frames` frames, chosen so the game
+// runs within 4% of the speed picked: 3x is 3 frames each refresh at 60 Hz, 3 each second refresh at 120 Hz and 2 each
+// refresh at 90 Hz. Where no whole number fits (144 Hz, 165 Hz), the fraction left over carries to the next picture.
+const RATES = [60, 75, 90, 120, 144, 165, 240].map(r => 1000 / r);
+const pace = { last: 0, gaps: [], refresh: 1000 / 60, key: '', every: 1, frames: 1, f: 1, count: 0, credit: 0 };
+function noteRefresh(t) {
+  const g = pace.last ? t - pace.last : 0;
+  pace.last = t;
+  if (!(g > 2 && g < 40)) return;
+  pace.gaps.push(g);
+  if (pace.gaps.length > 24) pace.gaps.shift();
+  if (pace.gaps.length < 6) return;
+  const s = pace.gaps.slice().sort((a, b) => a - b), med = s[s.length >> 1];
+  const near = RATES.reduce((a, r) => (Math.abs(r - med) < Math.abs(a - med) ? r : a), RATES[0]);
+  pace.refresh = Math.abs(near - med) / near < 0.06 ? near : med;
+}
+function pacePlan() {
+  const key = speed + ':' + pace.refresh;
+  if (key === pace.key) return;
+  pace.key = key; pace.count = 0; pace.credit = 0;
+  for (let every = 1; every * pace.refresh <= 23; every++) {
+    const f = speed * every * pace.refresh / FRAME_MS, m = Math.round(f);
+    if (m >= 1 && Math.abs(f - m) / f <= 0.04) { Object.assign(pace, { every, frames: m, f }); return; }
+  }
+  const every = Math.max(1, Math.round(FRAME_MS / pace.refresh));
+  Object.assign(pace, { every, frames: 0, f: speed * every * pace.refresh / FRAME_MS });
+}
+/** Fast-forward on a display refresh: the frames for this picture (0 between pictures). */
+function fastFrames() {
+  pacePlan();
+  if (++pace.count < pace.every) return 0;
+  pace.count = 0;
+  let n = pace.frames;
+  if (!n) { pace.credit += pace.f; n = Math.floor(pace.credit); pace.credit -= n; }
+  for (let i = 0; i < n; i++) runOne();
+  return n;
 }
 
 // ---------------- speed patches (the ROM file itself is never changed) ----------------
@@ -303,10 +346,11 @@ function pilotKeys() {
 function loop() {
   const id = ++loopId;
   if (typeof self.requestAnimationFrame === 'function' && ctx) {
-    const step = t => { if (id !== loopId || !running) return; tick(performance.now()); self.requestAnimationFrame(step); };
+    pace.last = 0;
+    const step = t => { if (id !== loopId || !running) return; noteRefresh(t); tick(performance.now(), true); self.requestAnimationFrame(step); };
     self.requestAnimationFrame(step);
   } else {
-    const step = () => { if (id !== loopId || !running) return; tick(performance.now()); setTimeout(step, maxSpeed || bootFrames ? 0 : Math.max(1, Math.min(8, due - performance.now() - 1))); };
+    const step = () => { if (id !== loopId || !running) return; tick(performance.now(), false); setTimeout(step, maxSpeed || bootFrames ? 0 : Math.max(1, Math.min(8, due - performance.now() - 1))); };
     setTimeout(step, 0);
   }
 }

@@ -1,4 +1,5 @@
-// The Play screen's game thread (app/emu/play-worker.js), run in Node with a fake screen and clock. With RR_ROM set to a Radical Red 4.1 ROM, the start pressed through the title and a whole new game up
+// The Play screen's game thread (app/emu/play-worker.js), run in Node with a fake screen and clock: how fast-forward
+// is paced, and, with RR_ROM set to a Radical Red 4.1 ROM, the start pressed through the title and a whole new game up
 // to a catch at 3x with a full party, the Pokémon going to the PC, an in-game save after it and that save continued. Nothing of the game
 // is in the repository: the test plays from the ROM alone.
 const fs = require('fs');
@@ -35,6 +36,51 @@ function workerSandbox() {
     refresh(ms) { box.clock += ms; const q = box.raf.splice(0); for (const cb of q) cb(box.clock); },
   };
 }
+
+/** A stand-in for the core that only counts frames. */
+function fakeCore() {
+  let n = 0;
+  return {
+    frame() { n++; }, audio: () => new Int16Array(0), savesSettled: () => 0, saveBusy: () => false,
+    save: () => new Uint8Array(0x20000), frameCount: () => n, screen: o => o, read: (a, l) => new Uint8Array(l),
+    x: { emu_audio_rate: () => 32768 },
+  };
+}
+
+test('play worker: fast-forward shows the same number of frames in every picture (60, 90 and 120 Hz screens)', async () => {
+  for (const [hz, speed, every, frames] of [[60, 3, 1, 3], [120, 3, 2, 3], [90, 3, 1, 2], [60, 2, 1, 2], [120, 2, 1, 1]]) {
+    const w = workerSandbox();
+    await w.send({ type: 'init', canvas: w.canvas });
+    const core = fakeCore();
+    w.set('core', core);
+    w.send({ type: 'speed', speed });
+    w.send({ type: 'run', on: true });
+    const per = [];   // [refresh, frames] for each new picture
+    let last = core.frameCount(), shown = w.box.presents;
+    for (let i = 0; i < hz * 2; i++) {
+      w.refresh(1000 / hz);
+      if (w.box.presents !== shown) { per.push([i, core.frameCount() - last]); last = core.frameCount(); shown = w.box.presents; }
+    }
+    const steady = per.filter(([i]) => i >= hz).map(([, n]) => n);   // the second second: the refresh rate is known
+    assert(steady.every(n => n === frames), `${hz} Hz at ${speed}x: frames per picture ${[...new Set(steady)].join(', ')} (want ${frames})`);
+    assert(Math.abs(steady.length - hz / every) <= 1, `${hz} Hz at ${speed}x: ${steady.length} pictures in a second (want ${hz / every})`);
+    const rate = steady.length * frames;
+    assert(Math.abs(rate / (59.7275 * speed) - 1) < 0.04, `${hz} Hz at ${speed}x: ${rate.toFixed(1)} frames a second`);
+  }
+});
+
+test('play worker: at normal speed the game keeps to the clock (one frame a refresh at 60 Hz, one every second refresh at 120 Hz)', async () => {
+  for (const hz of [60, 120]) {
+    const w = workerSandbox();
+    await w.send({ type: 'init', canvas: w.canvas });
+    const core = fakeCore();
+    w.set('core', core);
+    w.send({ type: 'run', on: true });
+    for (let i = 0; i < hz * 4; i++) w.refresh(1000 / hz);
+    const fps = core.frameCount() / 4;
+    assert(Math.abs(fps - 59.7275) < 1.5, `${hz} Hz: ${fps} frames a second`);
+  }
+});
 
 // ---------------- with the game ----------------
 const KEY = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
