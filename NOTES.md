@@ -7,8 +7,9 @@ berries and Leftovers count in matchups, published v41), 2 (the UI split into `a
 (smarter level-up move choices, published v43: roles, reliability, real-gain threshold, why codes, the decision log;
 "Item 4: what was built" at the end of `PHASES.md`), plus the speed patches (intro skip, instant text). In progress:
 item 5, the redesign, built as a SEPARATE PAGE, `app/next.html` (the old `index.html` stays the live one; its ☰ menu
-has "Try the new layout") until the item 6 switch-over checklist passes on the player's phone. Batch A is published
-(v44); what is built and what is left is under "For item 5" below. Phases 2 and 3 are on hold. The walking coach is
+has "Try the new layout") until the item 6 switch-over checklist passes on the player's phone. All of it is built
+and published (v45): the move marker, a UI review and a code review with their fixes, and checklist items 1-7 checked
+in Chromium. Left: the player's own stretch on the phone (item 6.8), then the switch. Details under "For item 5". Phases 2 and 3 are on hold. The walking coach is
 parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and `tools/walking/worker-hooks.diff`.
 
 **Branch.** `nuzlocke-coach` on GitHub `mbro2010/radicalred` (GitHub may say the repository moved to
@@ -31,13 +32,15 @@ boot test skips itself. CI runs `npm test` on Node 20 for every push; check a co
 **Phone screenshots, before every publish.** `node tools/phone_check.js OUT_DIR [save.sav]` with `RR_ROM` set: a
 OnePlus 15 upright (424×860) and sideways (900×396) at density 3. Both shapes should end with `errors: none`; open the
 PNGs and look. Without a save it starts a new game. Options (`CONTINUE`, `TABS`, `TABSHOTS`, `SHAPE`, `WAIT`,
-`SETTINGS`, and `PAGE=next`, `MENU`, `STATES` for the new layout) are in the script's header.
+`SETTINGS`, and `PAGE=next`, `MENU`, `STATES` for the new layout) are in the script's header. Without `FONTS` the
+shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), save them once with
+`tools/get_fonts.sh DIR` (outside the repo) and run with `FONTS=DIR`. `DARK=1` shoots the phone in dark mode.
 
 **Move-choice cases.** `node tools/move_cases.js [filter]` (`WHY=1` prints each reason): all 15 pass, and
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v44 is live: version `1797021657-5201`; the new
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v45 is live: version `1797036938-d288`; the new
   layout is its `next.html`, opened from the old page's ☰ menu). Its slug for the tools is
   `c2e0d825-cf82-4cac-9691-ca1cf7ea114d`; it is a multi-file artifact published from `app/`.
 - With the `claude-artifacts` tools: read `guide` (topic pages) once per session, then `get_artifact` for the live
@@ -92,10 +95,30 @@ database: never delete records directly; wrong records are removed by the app it
 - Phone check: `PAGE=next` (with `MENU=1`: every ☰ screen, each must say "(game paused)"; `STATES=1`: the panel in
   each made-up state from `tools/next_states.js`, a script the check adds to the page; the page never loads it).
   Run the old page's check too (`TABS=1`): it must stay unchanged.
-- Left for item 5: the recommended move marked on the game's own fight menu (`nxMarkMove`, a stub now); the UI and
-  code reviews; checklist items 1-7 in Chromium; then the player's own run on the phone (item 6.8). Known: the walk
-  line's "Next:" is the old planner's next fight (`planBoss()`), which can be a trainer you can't walk past further on
-  (e.g. in Viridian Forest while you're still in Pallet Town), as on the old page.
+- The move marker: `nxMarkMove()` in `next/panel.js` draws a red box around the Coach's move on the game's own move
+  menu (single battles, only while that menu takes input: `LIVE.CTL.MOVE`). Slots are the 2x2 grid FireRed draws
+  (names at x 16 and 88, rows at y 120 and 136 of 240x160); checked on a real battle, it sat on the right move.
+- Reviews (v45). UI review: Pixelify Sans drew "fi" like an A ("Find your Arst encounter", "Plan any Aght"), so the
+  new page turns common ligatures off (the old page still has this: one CSS line there would fix it, not done
+  because the old layout is left as it is); a plain trainer battle keeps the blue box with an amber faint warning,
+  only danger (35%+, `NX_DANGER`) turns the box and warning solid red; the route view shows the encounters only (time
+  of day first), pictures and chances when sideways; a box with more than shows fades at its bottom; the fold line is
+  a 44 px target. Code review: a held game ignores the keyboard (`keyOk` in `play.js`), so Tab and Enter work in the
+  menu; a later milestone's boss waits in Normal mode too (`nxBossHere` uses this difficulty's caps); going from the
+  menu to a screen keeps the game held throughout. Offered to the player, not done: the empty lower half of the panel
+  upright in a battle (could hold the party's HP), two-line buttons in the narrow sideways strip, chevrons on the
+  menu's rows.
+- Checklist items 1-7, checked in Chromium on v45 (scripts in a scratchpad, not the repo; a save made in Oak's lab
+  right after picking the starter, where walking down starts the rival battle): 1 a save file loads and is backed up,
+  an in-game save adds a backup, and after a reload the one-tap Continue resumes on the same tile (the account backup
+  needs the real page: same `play.js` code as before); 2 with one plan both pages give the same win chance, lead,
+  checklist and warning (a test); 3 in the rival battle both pages pick the same move with the same "likely" line;
+  4 "Let the Coach battle" wins it on both pages, the same way; 5 the same follow code logs the starter and the win,
+  and the panel shows party HP, cap, badges and the lost; 6 real touches on the d-pad and A walk and press (sideways
+  too, invisible), fast-forward goes 1x-2x-3x-1x, a controller hides the pad and walks, unplugged the pad returns;
+  7 Continue / New Game is up within 15 s (the intro alone is 33 s) and instant text and the intro skip are on.
+- Known: the walk line's "Next:" is the old planner's next fight (`planBoss()`), which can be a trainer you can't walk
+  past further on (e.g. Viridian Forest's Lass Anne while you're still in Oak's lab), as on the old page.
 
 Everything here was found by reading the ROM's code and data. ROM offsets are file offsets; add `0x08000000` for the GBA address. Addresses written as `0x08…`/`0x09…` are GBA addresses.
 

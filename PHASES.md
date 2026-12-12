@@ -26,16 +26,12 @@ but not loaded (its header says how to wire it), and `tools/walking/worker-hooks
      Hurricane is checked as "learn or skip, never forget Roost or Quick Attack"; the coach skips there (see the notes
      at the end). Party awareness (7) and the planFight tie-break (8) were left out. What was built is under "Item 4:
      what was built" at the end.
-5. **IN PROGRESS.** Redesign, built as a SEPARATE COPY until it passes the switch-over checklist, then switch. Keep the
+5. **BUILT (v45); waiting on item 6.** Redesign, built as a SEPARATE COPY until it passes the switch-over checklist, then switch. Keep the
    old layout reachable in the ☰ menu for a couple of weeks after.
-   - Where it stands: `app/next.html`, opened from the old page's ☰ menu ("Try the new layout"); batch A published
-     as v44. Built: the start screen (one-tap Continue, "Other saves"), the game with one panel driven by one signal
-     (walk, new route, boss, battle, wild, new move, Nature Change, the Coach's questions), quiet unless something
-     important changes, the bar at the bottom (action, fast-forward, ☰), swipe or tap to fold the panel, upright and
-     sideways layouts with the d-pad invisible over the game until touched, controller hides the pad, the ☰ menu
-     whose screens open over the paused game ("Full plan" opens the fight's plan that way). Left: the move marker on
-     the game's fight menu, the UI and code reviews, checklist items 1-7 checked in Chromium. Details in the
-     `NOTES.md` Handoff, "For item 5".
+   - Where it stands: `app/next.html`, opened from the old page's ☰ menu ("Try the new layout"); all of the below is
+     built and published (v45), including the move marker, a UI review and a code review with their fixes. Checklist
+     items 1-7 pass in Chromium; item 8, the player's own stretch on the phone, is next. Details in the `NOTES.md`
+     Handoff, "For item 5".
    - Open to the save picker with one-tap Continue into the last save, and a small "Other saves" link.
    - Then game + coach panel. One game-state signal drives what the panel shows, no tabs, no manual switching or
      scrolling:
@@ -52,8 +48,9 @@ but not loaded (its header says how to wire it), and `tools/walking/worker-hooks
      the middle, touch pad at the bottom. Touch pad hidden when a controller is connected. Tablet shows both.
    - ☰ menu holds everything else.
    - Use the frontend-design, code-review and UI Design Review skills for the redesign and reviews.
-6. **NOT STARTED.** Switch-over checklist (the new layout replaces the old only when all pass on the player's phone,
-   sideways and upright):
+6. **WAITING FOR THE PLAYER.** Switch-over checklist (the new layout replaces the old only when all pass on the player's
+   phone, sideways and upright). Items 1-7 pass in Chromium on v45 (how, in the `NOTES.md` Handoff); the phone is the
+   player's:
    1. Saves load, back up to phone and account, and resume where the player left off.
    2. Plan for this fight gives the same advice as today (now in boss checklist + Full plan).
    3. Live battle best move, damage and death risk match the old screen.
