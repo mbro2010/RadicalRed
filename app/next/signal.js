@@ -59,10 +59,10 @@
   }
 
   // ---------------- the words ----------------
-  // Each view: { tone, ico, head, warn, big, sub, pred, body, act }. head is the box's small top line (what this is
+  // Each view: { tone, ico, head, warn, big, sub, pred, body, act, mark }. head is the box's small top line (what this is
   // about); big the one thing to know or do, under about 8 words; sub and pred one short line each; warn the danger
   // line that comes first; body what is worth a glance (the run tracker, the encounters, the checklist); act the
-  // buttons, which go in the bar at the bottom of the panel.
+  // buttons, which go in the bar at the bottom of the panel; mark the move (its id) to point at on the game's move menu.
   const nxName = b => `${b.route ? esc(b.cls) + ' ' : ''}${esc(b.n)}`;
   const nxPct = p => `${Math.round(100 * p)}%`;
   /** The panel's small picture: the Pokémon it is about, or a drawn Poké Ball when there is none (no emoji: the game
@@ -179,9 +179,10 @@
     }
     const d = pick.dmg;
     v.big = esc(pick.label);
+    if (pick.type === 'move') v.mark = pick.id;   // marked on the game's own move menu
     v.sub = pick.type === 'switch' ? (pick.entryPct >= 1 ? `It takes about ${Math.round(pick.entryPct)}% coming in` : '')
       : d && !d.status ? (d.none ? 'No effect on it' : `${d.lo}–${d.hi}% of its HP${d.pKO >= 0.995 ? ', a KO' : d.pKO > 0.005 ? `, KO ${fmtPct(d.pKO)}` : ''}`) : '';
-    v.pred = adv.predName ? `They’ll likely use ${esc(adv.predName)}${adv.predAlts && adv.predAlts.length ? ` (or ${esc(adv.predAlts[0].name)})` : ''}` : adv.predSwitch ? `They’ll likely switch to ${esc(adv.predSwitch)}` : '';
+    v.pred = adv.predName ? `They’ll likely use ${esc(adv.predName)}${adv.predAlts && adv.predAlts.length ? ` (or ${esc(adv.predAlts[0].name)} ${Math.round(100 * adv.predAlts[0].p)}%)` : adv.predMaybe ? ` (maybe ${esc(adv.predMaybe)})` : ''}` : adv.predSwitch ? `They’ll likely switch to ${esc(adv.predSwitch)}` : '';
     return v;
   }
   /** A wild Pokémon: your encounter (weaken it, then a ball), a dupe, or run. */
@@ -199,7 +200,7 @@
       const adv = B.adv, hit = adv && adv.catchMoves ? adv.catchMoves.filter(x => !x.status && !x.none) : [];
       const pct = foe.maxHp > 0 ? Math.round(100 * foe.hp / foe.maxHp) : 100, safe = hit.filter(x => x.safe).sort((x, y) => y.hi - x.hi);
       const weaken = pct > 50 && safe.length ? safe[0] : null;
-      return Object.assign(v, { big: weaken ? `Weaken it: ${esc(weaken.name)}` : 'Throw a Poké Ball',
+      return Object.assign(v, { big: weaken ? `Weaken it: ${esc(weaken.name)}` : 'Throw a Poké Ball', mark: weaken ? weaken.id : null,
         sub: weaken ? `${weaken.lo}–${weaken.hi}% a hit, never a KO` : `It has ${pct}% HP: catch it now`,
         warn: !weaken && hit.length && !safe.length && pct > 50 ? 'Every attack could knock it out' : '' });
     }

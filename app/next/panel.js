@@ -124,7 +124,7 @@
     NXP.key = sig.key; NXP.danger = !!sig.danger;
     nxPaintBar();
     PLAY.overlay('');
-    nxMarkMove(sig);
+    nxMarkMove(v);
     // the Coach battling for you reads the same context the old panel gave it (its next step and what to press)
     if (GL.pilot) { try { pilotStep(coachContext()); } catch (e) { pilotStop(`The Coach stopped battling for you (${esc(e && e.message || e)}).`); } }
   }
@@ -143,5 +143,17 @@
     box.classList.remove('nx-pop', 'nx-bob'); void box.offsetWidth; box.classList.add('nx-' + kind);
     clearTimeout(NXP.popT); NXP.popT = setTimeout(() => box.classList.remove('nx-pop', 'nx-bob'), 2600);
   }
-  /** Mark the Coach's move on the game's own fight menu (filled in by shell.js once the menu's place is known). */
-  function nxMarkMove() { /* drawn in a later step */ }
+  /** The Coach's move marked on the game's own move menu while it is up: the bottom-left box, two moves by two, in the
+   *  order the battle keeps them (Radical Red draws it where FireRed does: names from x 16 and 88, rows at y 120 and
+   *  136 of the 240 x 160 screen). Your side's controller says when that menu takes input (live.js CTL.MOVE). Not in a
+   *  double battle, where the menu is each battler's in turn. */
+  function nxMarkMove(v) {
+    const scr = document.querySelector('#play .play-screen'); if (!scr) return;
+    let el = NXP.mark;
+    if (!el || !el.isConnected) { el = NXP.mark = document.createElement('span'); el.className = 'nx-mark'; el.setAttribute('aria-hidden', 'true'); el.hidden = true; scr.appendChild(el); }
+    const st = GL.st, me = GL.mons[0], B = GL.battle;
+    const up = !!(v && v.mark != null && B && st && !st.double && LIVE && st.cb2 === LIVE.CB2.BATTLE && st.ctl === LIVE.CTL.MOVE && me && me.mv);
+    const slot = up ? me.mv.indexOf(v.mark) : -1;
+    if (String(slot) !== el.dataset.slot) el.dataset.slot = slot;
+    el.hidden = slot < 0;
+  }

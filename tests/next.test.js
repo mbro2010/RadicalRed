@@ -71,7 +71,7 @@ test('next: the signal follows the game: the right panel mode for each made-up s
   const at = (area, extra) => run(`(() => {
     GL.area = ${JSON.stringify(area)}; GL.inArea = !!GL.area; GL.battle = null; GL.ask = null; GL.learn = null; GL.natureTalk = null;
     ${extra || ''}
-    const s = nxSignal(), v = nxView(s); return { mode: s.mode, key: s.key, rank: s.rank, danger: !!s.danger, big: v.big, head: v.head, ico: v.ico, act: v.act || '' };
+    const s = nxSignal(), v = nxView(s); return { mode: s.mode, key: s.key, rank: s.rank, danger: !!s.danger, big: v.big, head: v.head, ico: v.ico, act: v.act || '', mark: v.mark };
   })()`);
   const seen = [];
   const check = (what, area, extra, mode) => {
@@ -106,6 +106,7 @@ test('next: the signal follows the game: the right panel mode for each made-up s
   assert(!safe.danger, 'a safe turn is not danger');
   const risky = check('a trainer battle, risky', 'Route 3', battle(0.5), 'battle');
   assert(risky.danger, 'a 50% faint risk is danger');
+  assert(safe.mark === 1, 'the pick (a move) is marked on the game’s move menu: ' + safe.mark);
   check('a wild Pokémon', 'Route 3', `GL.st = { phase: 'battle' }; GL.enemy = [{ s: ${foe}, lv: 5, hp: 18, maxHp: 18 }]; GL.battle = { kind: 'wild', started: 2, area: 'Route 3', adv: null };`, 'wild');
   // a move on offer, then the Coach's question: each outranks what came before
   const learn = check('a new move on offer', 'Route 3', `GL.learn = { pid: 1, id: 85, s: GL.party[0].s, who: 'Pikachu', stage: 'ask', adv: null, done: null };`, 'learn');

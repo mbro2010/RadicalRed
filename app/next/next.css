@@ -81,6 +81,13 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 /* folded away: the game stays on top with the Coach's one line under it; the pad keeps to the bottom */
 .play.ingame.nx-folded .play-game { grid-template-rows: auto auto minmax(0, 1fr); }
 
+/* the Coach's move, marked on the game's own move menu (slots two by two in the screen's bottom-left box) */
+.nx-mark { position: absolute; z-index: 1; left: calc(100% * 6 / 240); top: calc(100% * 119 / 160); width: calc(100% * 75 / 240); height: calc(100% * 17 / 160);
+  border: 2px solid var(--accent); border-radius: 5px; box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px #fff; pointer-events: none; }
+.nx-mark[data-slot="1"], .nx-mark[data-slot="3"] { left: calc(100% * 78 / 240); }
+.nx-mark[data-slot="2"], .nx-mark[data-slot="3"] { top: calc(100% * 135 / 160); }
+.nx-mark::after { content: ""; position: absolute; right: -2px; top: 50%; transform: translate(100%, -50%); border-block: 5px solid transparent; border-right: 7px solid var(--accent); }
+
 /* ---------------- the touch pad: a touch screen, a game up, unless it's turned off or a controller is in ---------------- */
 .pad-half { display: none; gap: 8px; align-content: end; padding: 2px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 @media (pointer: coarse) {
