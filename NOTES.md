@@ -11,6 +11,25 @@ became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let th
 too. The walking coach is parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and
 `tools/walking/worker-hooks.diff`.
 
+**New in v54: catches are logged to their area, and the Coach's box fits (fixes from the phone).** (1) Why a catch
+wasn't logged: the game puts the caught Pokémon in the party before the battle ends, so `syncTeam` adds it to the
+roster (met = the area) first, and at `endBattle` the Dupes check in `encounterCall` found its own family "owned" and
+called it a dupe. Now `ownedFamilies(exceptPid)` (`coach/evolve.js`) leaves the battle's own foe out
+(`encounterCall(..., B.foePid)`), and `reconcileEnc()` (`coach/follow.js`) logs any earlier catch whose area has nothing
+logged (not shinies or gifts from areas the data doesn't know; "Undo" keeps it off via `S.run.encKeep`), so the player's
+Viridian City Shinx is put right on the next sync. Also: a wild foe that reads empty at battle start is taken when its
+data arrives (`wildFoe`), and `GL.enemy` is cleared at battle end. Found by recording a real catch's live messages
+and replaying them into `onLive`. Test: `tests/coach.test.js` "a catch marks that area's encounter as used". (2) The box:
+the whole `.nx-box` scrolls (the body alone did, and lost all its height to long top lines, so the odds row was out
+of reach); tabs size to their labels; the note, the top line and party names wrap instead of cutting off; sideways the
+party tab is one column. (3) Keys: "I missed it"/"No encounter" are small (`.nx-act.ghost`); fast-forward is a
+see-through key centred on the game's top edge (`.play-screen .nx-ff`, put there by `nxDock`; shell.js still handles
+`data-nx="ff"`); sideways L sits just above and left of the d-pad; Select moves beside Start (`nxDock` wraps them in
+`.pad-ss` in the right half; play.js finds keys by `data-k`, so nothing else changed). Sideways the box went from
+114-164 px to 182 px tall. Phone check: `PLANTABS=1`/`STATES=1` print a `fit:` line for every tab and state (cut off,
+can't scroll to the end, runs outside sideways, text cut, tabs overlapping; empty = fits) and a `keys:` line (where
+each key is, overlaps, fast-forward taps). On v53 it flags every problem the player reported; on v54 none.
+
 **New in v53: ending a run is a clean reset.** The bug (v52): "Start a new run" with the old run's game still up left
 that game running; the Coach followed it into the new, empty run (an empty roster means "follow"), copying its party,
 catches and progress, while `endRun` deleted the same Pokémon (the freeze, most likely). Now the Run tab on the play
@@ -130,7 +149,9 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v53 is live: version `1797077467-7160`, from 132a9eb:
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v54 is live: version `1797085030-b1ab`, from 6165f7b:
+  the catch fix and the box and keys above (`coach/evolve.js`, `coach/follow.js`, `next/next.css`, `next/panel.js`, `play.js`,
+  `emu/play-worker.js`). v53 was `1797077467-7160`, from 132a9eb:
   End run / New run and the clean reset above (`coach/core.js`, `coach/extras.js`, `coach/runs.js`, `next/*`, `play.js`,
   `emu/play-worker.js`). v52 was `1797076105-38d4`, from b60507e: the play-screen rules above. v51
   was `1797074837-b0f8`, from 428cbca (another session, branch `claude/adoring-sagan-0z3zz6`, merged in): `coach/live.js`,
