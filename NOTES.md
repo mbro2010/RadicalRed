@@ -123,7 +123,7 @@ picture (see "The game thread"), tested on made-up 60, 90 and 120 Hz screens in 
 requests unless asked. A cloud session may be given its own `claude/...` branch to push to: start it from
 `origin/nuzlocke-coach`, push there, and ask the player before moving `nuzlocke-coach` to it (item 4 went through
 `claude/confident-fermi-hyrhkj` this way; items 5-6, the PC repair and save cleanup through
-`claude/tender-ride-xq8m3l`, fast-forwarded into `nuzlocke-coach` with v50 at the player's request).
+`claude/tender-ride-xq8m3l`, fast-forwarded into `nuzlocke-coach` with v50 and again with v54, at the player's request).
 
 **Setup in a fresh session.** From the repo root: `. tools/env.sh /path/to/the/rom` (installs @smogon/calc 0.12.0 into
 `node_modules` once, puts it and the container's Playwright on `NODE_PATH`, sets `RR_ROM`). The ROM, saves and
@@ -155,8 +155,8 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
   End run / New run and the clean reset above (`coach/core.js`, `coach/extras.js`, `coach/runs.js`, `next/*`, `play.js`,
   `emu/play-worker.js`). v52 was `1797076105-38d4`, from b60507e: the play-screen rules above. v51
   was `1797074837-b0f8`, from 428cbca (another session, branch `claude/adoring-sagan-0z3zz6`, merged in): `coach/live.js`,
-  `play.js`, `emu/play-worker.js`, the pause above. nuzlocke-coach is still at ce088f9 (v50): fast-forward it to this
-  branch when the player asks. v50 was `1797056990-ea29`, published
+  `play.js`, `emu/play-worker.js`, the pause above. nuzlocke-coach was fast-forwarded to this branch at v54, at the
+  player's request (`claude/adoring-sagan-0z3zz6` was not merged: its work was already in). v50 was `1797056990-ea29`, published
   from 976aa64 as `1797056833-8c90` and then edited once, below; it is the switch: the new layout is `index.html`, the
   old one is `old.html` behind ☰ until Dec 26, `next.html` sends on to `index.html`. v49 `1797054725-807f` had the
   save cleanup, Keep and swipe to delete; v48 `1797053314-a51c` the PC repair and the version lines; v47
