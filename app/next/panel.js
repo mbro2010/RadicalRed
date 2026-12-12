@@ -107,10 +107,10 @@
     const box = NXP.box;
     if (sig.mode === 'ask' && NXP.hidden) nxFold(false, true);   // a question always opens the panel
     box.dataset.mode = sig.mode;
-    box.dataset.tone = v.tone || '';
+    box.dataset.tone = v.tone || ''; box.dataset.danger = sig.danger ? '1' : '';
     // folded away, the top line is the one thing to know (the big line), else what the box is about
     nxSet('ico', v.ico || ''); nxSet('head', NXP.hidden ? (v.big || v.head || '').replace(/<br>/g, ' · ') : v.head || '');
-    nxSet('warn', v.warn ? `<b class="nx-bang" aria-hidden="true">!</b><span>${v.warn}</span>` : '');
+    nxSet('warn', v.warn ? `<b class="nx-bang" aria-hidden="true"></b><span>${v.warn}</span>` : '');
     const bigChanged = nxSet('big', v.big || '');
     nxSet('sub', v.sub || ''); nxSet('pred', v.pred || ''); nxSet('body', v.body || '');
     nxSet('acts', v.act || '');
@@ -120,7 +120,9 @@
     if (note && !NXP.noteT) NXP.noteT = setTimeout(() => { NXP.noteT = 0; paintSoon(true); }, 12100 - (Date.now() - note.at));
     const kind = nxPopKind(NXP.key ? { key: NXP.key, danger: NXP.danger } : null, sig, bigChanged);
     if (kind) nxPop(kind);
-    if (sig.key !== NXP.key) box.querySelector('.nx-body').scrollTop = 0;
+    const body = box.querySelector('.nx-body');
+    if (sig.key !== NXP.key) body.scrollTop = 0;
+    nxMore(body);
     NXP.key = sig.key; NXP.danger = !!sig.danger;
     nxPaintBar();
     PLAY.overlay('');
@@ -137,6 +139,11 @@
     if (!prev) return '';
     if (keyNew) return sig.rank >= NX_RANK.route || sig.urgent ? 'pop' : '';
     return bigChanged && (sig.mode === 'battle' || sig.mode === 'wild' || sig.mode === 'learn') ? 'bob' : '';
+  }
+  /** When the box holds more than shows, its bottom edge fades out until you scroll to the end. */
+  function nxMore(body) {
+    if (!body.dataset.nxMore) { body.dataset.nxMore = '1'; body.addEventListener('scroll', () => nxMore(body), { passive: true }); }
+    body.classList.toggle('nx-more', body.scrollHeight - body.clientHeight - body.scrollTop > 4);
   }
   function nxPop(kind) {
     const box = NXP.box;

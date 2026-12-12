@@ -77,7 +77,7 @@
     return party().map(m => ({ s: m.s, lv: m.lv, hp: null, max: null, st: null, name: monShort(m) }));
   }
   /** The run tracker: party HP, the graveyard, the level cap and badges. */
-  function nxTracker(compact) {
+  function nxTracker() {
     const cap = capNow(), p = nxParty(), dead = S.roster.filter(m => m.box === 'dead');
     const team = p.map(m => {
       const pc = m.max ? Math.max(0, Math.min(100, Math.round(100 * m.hp / m.max))) : null;
@@ -86,7 +86,7 @@
     const top = Math.max(0, ...p.map(m => m.lv)), badges = milestonesDone();
     const facts = [`<span class="nx-fact${top > cap ? ' bad' : ''}">Cap ${cap}${top > cap ? ': over it' : ''}</span>`,
       `<span class="nx-fact">${badges} badge${badges === 1 ? '' : 's'}</span>`,
-      dead.length ? `<span class="nx-fact nx-grave" title="${esc(dead.map(monShort).join(', '))}">${compact ? '' : dead.slice(-4).map(m => icon(m.s)).join('')}${dead.length} lost</span>` : ''];
+      dead.length ? `<span class="nx-fact nx-grave" title="${esc(dead.map(monShort).join(', '))}">${dead.slice(-4).map(m => icon(m.s)).join('')}${dead.length} lost</span>` : ''];
     return `<div class="nx-track">${team ? `<div class="nx-team">${team}</div>` : ''}<div class="nx-facts">${facts.join('')}</div></div>`;
   }
   /** The plan for a fight once it's made (null before), and whether it is being made right now. */
@@ -103,7 +103,7 @@
     const a = s.a, cap = capNow(), p = nxParty();
     const head = a ? `${GL.inArea ? '' : 'Near '}${esc(a.n)}` : 'Exploring';
     const hurt = nxHurt();
-    const v = { ico: nxIco(nxLead()), head, body: nxTracker(false), act: '' };
+    const v = { ico: nxIco(nxLead()), head, body: nxTracker(), act: '' };
     const fight = planBoss() || D.bosses[nextBoss()];
     if (hurt.length) return Object.assign(v, { big: 'Heal your team', sub: `${nxHurtLine(hurt[0])} · Pokémon Centers are free`, tone: 'warn' });
     if (Math.max(0, ...p.map(m => m.lv)) > cap) return Object.assign(v, { big: `Over the level cap (${cap})`, sub: 'Hardcore won’t let it obey: check your levels', tone: 'warn' });
@@ -126,7 +126,7 @@
     let C = null; try { C = catchFor(a); } catch (e) { C = null; }
     const o = C && (C.wait || C.pick);
     const list = o && o.ranked ? o.ranked.slice(0, 8) : areaSpecies(a).slice(0, 8).map(sid => ({ sid, pct: null }));
-    const mons = list.map(r => `<span class="nx-enc${r.dupe ? ' dupe' : ''}">${icon(r.sid)}<small>${esc(spName(r.sid))}${r.pct != null ? ` ${Math.round(r.pct)}%` : ''}${r.dupe ? ' · dupe' : ''}</small></span>`).join('');
+    const mons = list.map(r => `<span class="nx-enc${r.dupe ? ' dupe' : ''}" title="${esc(spName(r.sid))}">${icon(r.sid)}<small><span class="nx-enc-n">${esc(spName(r.sid))} </span>${r.pct != null ? `${Math.round(r.pct)}%` : ''}${r.dupe ? ' · dupe' : ''}</small></span>`).join('');
     const hope = o && o.ranked ? o.ranked.filter(r => r.gain > 0.05).slice(0, 2).map(r => esc(spName(r.sid))) : [];
     const big = C && C.wait ? 'Skip it for now: better later' : 'Find your first encounter here';
     const sub = C && C.wait ? `Come back ${C.wait.label === 'Surfing' ? 'with Surf' : `with the ${esc(C.wait.label)}`}`
@@ -134,7 +134,7 @@
     const way = s.fight ? `<p class="nx-line small">${nxName(s.fight)} is in the way here.</p>` : '';
     const time = C && C.timed && C.time !== 'any' ? `<p class="nx-line small">${C.time === 'day' ? 'Go by day (4 AM–5 PM)' : 'Go at night (5 PM–4 AM)'}</p>` : '';
     return { ico: nxIco(list.length ? list[0].sid : null), head: `${esc(a.n)} · first encounter`, big, sub, tone: 'go',
-      body: `${mons ? `<div class="nx-encs">${mons}</div>` : ''}${time}${way}${nxTracker(true)}`,
+      body: `${time}${way}${mons ? `<div class="nx-encs">${mons}</div>` : ''}`,
       act: `<button class="btn nx-act ghost" data-pc="enc" data-v="miss" data-area="${esc(a.n)}">I missed it</button><button class="btn nx-act ghost" data-pc="enc" data-v="skip" data-area="${esc(a.n)}">No encounter</button>` };
   }
   /** A boss (or a trainer you can't walk past) right here: the checklist, the win chance, set-up and the full plan. */
@@ -163,7 +163,7 @@
     const B = s.B, adv = B.adv, t = B.t ? B.t.b : null;
     const head = `vs ${t ? esc(t.n) : 'a trainer'}${B.turn ? ` · turn ${B.turn}` : ''}`;
     const foe = GL.enemy.find(x => x && x.hp > 0) || GL.enemy[0];
-    const v = { ico: nxIco(foe ? foe.s : null), head, tone: 'fight', act: pilotHTML() };
+    const v = { ico: nxIco(foe ? foe.s : null), head, tone: s.danger ? 'fight' : '', act: pilotHTML() };   // red only in danger
     const down = sendInPick(B);
     if (down) return Object.assign(v, { big: `Send in ${esc(down.name)}`, sub: 'The Coach’s pick for this one' });
     if (adv && adv.err) return Object.assign(v, { big: 'The Coach couldn’t read this turn', sub: '' });
@@ -182,7 +182,7 @@
     if (pick.type === 'move') v.mark = pick.id;   // marked on the game's own move menu
     v.sub = pick.type === 'switch' ? (pick.entryPct >= 1 ? `It takes about ${Math.round(pick.entryPct)}% coming in` : '')
       : d && !d.status ? (d.none ? 'No effect on it' : `${d.lo}–${d.hi}% of its HP${d.pKO >= 0.995 ? ', a KO' : d.pKO > 0.005 ? `, KO ${fmtPct(d.pKO)}` : ''}`) : '';
-    v.pred = adv.predName ? `They’ll likely use ${esc(adv.predName)}${adv.predAlts && adv.predAlts.length ? ` (or ${esc(adv.predAlts[0].name)} ${Math.round(100 * adv.predAlts[0].p)}%)` : adv.predMaybe ? ` (maybe ${esc(adv.predMaybe)})` : ''}` : adv.predSwitch ? `They’ll likely switch to ${esc(adv.predSwitch)}` : '';
+    v.pred = adv.predName ? `They’ll likely use ${esc(adv.predName)}${adv.predAlts && adv.predAlts.length ? ` (or ${esc(adv.predAlts[0].name)}${adv.predAlts[0].p > 0 ? ` ${Math.round(100 * adv.predAlts[0].p)}%` : ''})` : adv.predMaybe ? ` (maybe ${esc(adv.predMaybe)})` : ''}` : adv.predSwitch ? `They’ll likely switch to ${esc(adv.predSwitch)}` : '';
     return v;
   }
   /** A wild Pokémon: your encounter (weaken it, then a ball), a dupe, or run. */

@@ -12,6 +12,8 @@
 //   PAGE=next                  the new layout (next.html) instead of the old page; there TABS does nothing, and
 //   MENU=1                     opens ☰, shoots it, opens each of its screens (over the paused game) and shoots it
 //   STATES=1                   (next only) shoots the panel in each game state, from made-up states (tools/next_states.js)
+//   DARK=1                     the phone in dark mode
+//   FONTS=DIR                  the real fonts (Pixelify Sans, Inter), saved once into DIR with tools/get_fonts.sh DIR
 // app/sprites/ is not in the repo: make it once with `RR_ROM=... python3 -I tools/extract_sprites.py app/sprites`,
 // or the pictures show as gaps. Never commit the ROM, saves or sprites.
 const { chromium } = require('playwright');
@@ -51,14 +53,18 @@ const srv = http.createServer((req, res) => {
     if (only && only !== name) continue;
     const errors = [];
     const ctx = await browser.newContext({ viewport, screen: name === 'portrait' ? { width: 424, height: 924 } : { width: 924, height: 424 },
-      deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: UA, reducedMotion: 'reduce' });
+      deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: UA, reducedMotion: 'reduce', colorScheme: process.env.DARK ? 'dark' : 'light' });
     const page = await ctx.newPage();
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     page.on('pageerror', e => errors.push(String(e)));
     // the page loads @smogon/calc from a CDN; serve the installed copy instead (no network needed)
     await page.route('https://cdn.jsdelivr.net/npm/@smogon/calc@0.12.0/dist/**', route => route.fulfill({ status: 200, contentType: 'text/javascript',
       body: fs.readFileSync(path.join(CALC, route.request().url().split('/dist/')[1])) }));
-    await page.route('https://fonts.googleapis.com/**', r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    // fonts: none (the fallbacks), or the real ones from FONTS, a folder made by tools/get_fonts.sh
+    const FONTS = process.env.FONTS;
+    await page.route('https://fonts.googleapis.com/**', r => r.fulfill({ status: 200, contentType: 'text/css', body: FONTS ? fs.readFileSync(path.join(FONTS, 'fonts.css')) : '' }));
+    if (FONTS) await page.route('https://fonts.gstatic.com/**', r => r.fulfill({ status: 200, contentType: 'font/woff2',
+      body: fs.readFileSync(path.join(FONTS, new URL(r.request().url()).pathname.slice(1).replace(/\//g, '_'))) }));
     const shot = async tag => { const f = path.join(OUT, `${name}_${tag}.png`); await page.screenshot({ path: f }); console.log(name, tag, '->', f); };
     try {
       await page.goto(`http://localhost:${port}/${NEXT ? 'next.html' : ''}`, { waitUntil: 'load' });

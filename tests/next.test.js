@@ -71,7 +71,7 @@ test('next: the signal follows the game: the right panel mode for each made-up s
   const at = (area, extra) => run(`(() => {
     GL.area = ${JSON.stringify(area)}; GL.inArea = !!GL.area; GL.battle = null; GL.ask = null; GL.learn = null; GL.natureTalk = null;
     ${extra || ''}
-    const s = nxSignal(), v = nxView(s); return { mode: s.mode, key: s.key, rank: s.rank, danger: !!s.danger, big: v.big, head: v.head, ico: v.ico, act: v.act || '', mark: v.mark };
+    const s = nxSignal(), v = nxView(s); return { mode: s.mode, key: s.key, rank: s.rank, danger: !!s.danger, big: v.big, head: v.head, ico: v.ico, act: v.act || '', mark: v.mark, tone: v.tone || '' };
   })()`);
   const seen = [];
   const check = (what, area, extra, mode) => {
@@ -95,6 +95,25 @@ test('next: the signal follows the game: the right panel mode for each made-up s
   check('a route whose encounter is done', 'Route 1', `GL.st = { phase: 'overworld', balls: 5 };`, 'walk');
   const boss = check('where a boss waits', 'Route 22', '', 'boss');
   assert(/Full plan/.test(boss.act), 'a boss offers the full plan: ' + boss.act);
+  // with a plan in: the same win chance, lead and checklist as the old page's boss box (checklist item 2)
+  const same = run(`(() => {
+    const keep = { roster: S.roster, planNowFor };
+    const pika = D.species.find(x => x.n === 'Pikachu').i, bulba = D.species.find(x => x.n === 'Bulbasaur').i;
+    S.roster = [{ key: 'a', s: pika, lv: 6, pid: 1, box: 'party' }, { key: 'b', s: bulba, lv: 6, pid: 2, box: 'pc' }];
+    const res = { odds: { pWin: 0.42, pNoLoss: 0.2, causes: { 'Spearow: Peck': 5, 'Rattata: Bite': 2 } }, lineup: [1, 0], lead: 1,
+      roster: [{ key: 'a' }, { key: 'b' }], grid: [[], []], setupBy: {}, sources: {}, before: {} };
+    planNowFor = () => res;
+    try {
+      const s = nxSignal(), v = nxView(s), old = bossBlock(s.fight, true), txt = h => String(h).replace(/<[^>]+>/g, '');
+      return { mode: s.mode, big: v.big, sub: v.sub, warn: v.warn, items: [...v.body.matchAll(/<li[^>]*>.*?<\\/span><span>(.*?)<\\/span><\\/li>/g)].map(m => txt(m[1])),
+        oldItems: prepItems(res).map(x => txt(x.txt)), old: txt(old) };
+    } finally { S.roster = keep.roster; planNowFor = keep.planNowFor; }
+  })()`);
+  assert(same.mode === 'boss', 'still the boss with a plan in: ' + same.mode);
+  assert(same.big === 'You win 42%' && same.old.includes('you win 42%'), `same win chance: "${same.big}" / old "${same.old.slice(0, 80)}"`);
+  assert(/Lead with Bulbasaur/.test(same.sub) && /Lead with Bulbasaur/.test(same.old), `same lead: "${same.sub}"`);
+  assert(same.items.length && JSON.stringify(same.items) === JSON.stringify(same.oldItems), `same checklist: ${JSON.stringify(same.items)} / ${JSON.stringify(same.oldItems)}`);
+  assert(/Peck/.test(same.warn) && /Peck/.test(same.old), `same warning for low odds: "${same.warn}"`);
   const name = run(`D.bosses[${run(`bossesHere('Route 22')[0].i`)}].n`);
   run(`S.run.beaten.push(...bossesHere('Route 22').map(b => b.i));`);
   assert(at('Route 22').mode !== 'boss' || !at('Route 22').head.includes(name), 'a beaten boss is no longer the subject');
@@ -106,6 +125,7 @@ test('next: the signal follows the game: the right panel mode for each made-up s
   assert(!safe.danger, 'a safe turn is not danger');
   const risky = check('a trainer battle, risky', 'Route 3', battle(0.5), 'battle');
   assert(risky.danger, 'a 50% faint risk is danger');
+  assert(safe.tone !== 'fight' && risky.tone === 'fight', `only danger turns the box red: ${safe.tone} / ${risky.tone}`);
   assert(safe.mark === 1, 'the pick (a move) is marked on the game’s move menu: ' + safe.mark);
   check('a wild Pokémon', 'Route 3', `GL.st = { phase: 'battle' }; GL.enemy = [{ s: ${foe}, lv: 5, hp: 18, maxHp: 18 }]; GL.battle = { kind: 'wild', started: 2, area: 'Route 3', adv: null };`, 'wild');
   // a move on offer, then the Coach's question: each outranks what came before

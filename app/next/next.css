@@ -8,6 +8,8 @@
 
 /* ---------------- before a game: the title bar and the start ---------------- */
 body.nx { padding-bottom: 32px; }
+/* Pixelify Sans draws its "fi" ligature like an A ("Find your Arst encounter"): letters one by one */
+body.nx { font-variant-ligatures: no-common-ligatures; }
 .nx-wrap { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .nx-top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); padding-block: 10px 2px; min-width: 0; }
 .nx-top .titlebar { flex-wrap: nowrap; min-width: 0; }
@@ -33,7 +35,7 @@ body.nx { padding-bottom: 32px; }
 .nx-pm { display: inline-flex; align-items: center; font-family: var(--font-display); font-weight: 700; font-size: 12px; color: var(--muted); }
 .nx-pm .ico { margin-right: -3px; }
 .nx-badges { font-size: 12.5px; color: var(--muted); margin-left: 4px; }
-.nx-others-btn { justify-self: center; font-size: 14px; padding: 8px 12px; min-height: 40px; }
+.nx-others-btn { justify-self: center; font-size: 14px; padding: 8px 12px; min-height: 40px; color: var(--lose); }   /* 4.6:1 on the stripes */
 .nx-others { gap: 10px; }
 .nx-others h3 { margin: 4px 0 0; font-size: 14px; }
 .nx-pick h2 { margin: 0; font-family: var(--font-display); font-size: 22px; }
@@ -74,7 +76,8 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 @supports (height: 100dvh) { .play.ingame { --vh: 100dvh; } }
 .play.ingame .play-game { min-height: 0; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "screen screen" "coach coach" "left right"; gap: 8px 6px; }
 .play.ingame .play-stage { grid-area: screen; align-content: center; }
-.play.ingame .play-msg { position: absolute; z-index: 3; left: 6px; right: 6px; top: 6px; }
+.play.ingame .play-msg { position: absolute; z-index: 3; left: 6px; right: 6px; top: 6px; padding: 5px 6px 5px 10px; font-size: 12.5px; line-height: 1.3; }
+.play.ingame .play-msg .btn { flex: none; min-height: 36px; }
 /* upright: the game as wide as the screen, unless the panel (at least 190 px with its bar) and the pad need the height */
 .play.ingame .play-screen { width: min(100%, calc((var(--vh) - var(--pt) - var(--pb) - var(--padh) - 190px) * 1.5)); min-width: 240px; }
 .play.ingame .play-coach { grid-area: coach; min-height: 0; min-width: 0; display: grid; }
@@ -124,13 +127,19 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-box[data-tone="go"] { border-color: var(--safe); }
 .nx-box[data-tone="fight"] { border-color: var(--accent); }
 .nx-box[data-tone="warn"] { border-color: var(--risky); }
-.nx-head { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; min-height: 30px; padding: 0; border: 0; background: none; text-align: left; color: var(--muted); font-size: 12.5px; font-weight: 600; touch-action: none; }
+.nx-head { position: relative; display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; min-height: 32px; padding: 0; border: 0; background: none; text-align: left; color: var(--muted); font-size: 12.5px; font-weight: 600; touch-action: none; }
+/* the fold line is a 44 px target: it reaches into the box's padding */
+.nx-head::before { content: ""; position: absolute; inset: -6px -12px -6px; }
 .nx-ico { flex: none; width: 28px; height: 28px; display: grid; place-items: center; overflow: hidden; font-size: 17px; }
 .nx-ico .ico { width: 32px; height: 32px; flex: none; }
 .nx-head-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nx-fold { flex: none; width: 10px; height: 10px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translate(-2px, -2px); opacity: .7; }
-.nx-warn { display: flex; gap: 7px; align-items: center; padding: 4px 8px; border-radius: 8px; background: var(--lose-soft); color: var(--lose); font-size: 14px; font-weight: 700; line-height: 1.3; }
-.nx-bang { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--lose); color: var(--surface); font-family: var(--font-display); font-size: 13px; line-height: 1; }
+/* a warning: amber; in danger (the Coach's pick could cost you a Pokémon) solid red, and the box edge red */
+.nx-warn { display: flex; gap: 7px; align-items: center; padding: 4px 8px; border-radius: 8px; background: var(--risky-soft); color: var(--risky); font-size: 14px; font-weight: 700; line-height: 1.3; }
+.nx-bang { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: currentColor; font-family: var(--font-display); font-size: 13px; line-height: 1; }
+.nx-bang::before { content: "!"; color: var(--surface); }
+.nx-box[data-danger="1"] .nx-warn { background: var(--lose); color: var(--surface); }
+.nx-box[data-danger="1"] .nx-bang::before { color: var(--lose); }
 /* a drawn Poké Ball where there is no Pokémon to show (the title bar's, in the box's colours) */
 .nx-ball { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--box-edge); position: relative; background: linear-gradient(var(--accent) 0 44%, var(--box-edge) 44% 56%, var(--surface) 56%); }
 .nx-ball::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--surface); border: 2px solid var(--box-edge); }
@@ -140,6 +149,7 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-pred { font-size: 13.5px; line-height: 1.35; color: var(--muted); }
 .nx-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; padding-top: 5px; }
 .nx-body:empty { display: none; }
+.nx-body.nx-more { -webkit-mask-image: linear-gradient(#000 calc(100% - 22px), transparent); mask-image: linear-gradient(#000 calc(100% - 22px), transparent); }
 .nx-line { margin: 0; font-size: 13px; line-height: 1.4; }
 /* the game's own "more text" arrow: it bobs when the Coach has something new */
 .nx-cur { position: absolute; right: 12px; bottom: 7px; width: 0; height: 0; border-inline: 7px solid transparent; border-top: 9px solid var(--accent); opacity: 0; pointer-events: none; }
@@ -191,6 +201,7 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-fact.bad { background: var(--lose-soft); color: var(--lose); }
 .nx-grave .ico { width: 24px; height: 24px; filter: grayscale(1); opacity: .6; margin: -4px -4px -4px -2px; background-size: calc(24px * var(--icols, 40)) auto; background-position: calc(-24px * var(--x)) calc(-48px * var(--y)); }
 .nx-enc { display: inline-flex; align-items: center; gap: 1px; font-size: 12px; }
+.nx-enc small { font-size: inherit; }
 .nx-enc.dupe { opacity: .55; }
 .nx-check { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 13px; line-height: 1.35; }
 .nx-check li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px; align-items: start; }
@@ -208,6 +219,7 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
   .nx-big { font-size: 19px; }
   .nx-sub { font-size: 13.5px; }
   .nx-act, .nx-auto { padding-inline: 7px; font-size: 13px; }
+  .nx-enc-n { display: none; }   /* the strip is narrow: the encounters as pictures and chances (the name is the title) */
   /* A, B, R and Start under the panel, for the right thumb */
   .play.ingame:not(.nopad) .pad-half.right { grid-area: right; grid-template-columns: auto auto; grid-template-areas: "r ab" "st ab"; align-items: center; justify-content: end; gap: 8px 12px; padding: 0 2px 0 0; }
   .play.ingame .pad-half.right .pad-sh { grid-area: r; justify-self: center; width: 72px; height: 32px; }

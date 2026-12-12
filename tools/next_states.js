@@ -26,7 +26,7 @@
     GL.enemy = [{ s: sp('Geodude'), lv: 12, hp: 30, maxHp: 34 }];
     GL.battle = { kind: 'trainer', started: Date.now(), turn: 2, t: { b: D.bosses.find(b => b.n === 'Brock') }, mode: modeNow(),
       adv: { opts: [{ type: 'move', id: mv('Thunder Shock'), label: 'Use Thunder Shock', risk, dmg: { lo: 18, hi: 22, pKO: 0, none: false } },
-        { type: 'switch', id: 1, label: 'Switch to Rattata', risk: 0.02, entryPct: 14 }], me: { name: 'Pikachu' }, predName: pred, predAlts: [{ name: 'Rock Throw' }] } };
+        { type: 'switch', id: 1, label: 'Switch to Rattata', risk: 0.02, entryPct: 14 }], me: { name: 'Pikachu' }, predName: pred, predAlts: [{ name: 'Rock Throw', p: 0.3 }] } };
   };
   window.nxCheckStates = {
     walk() { reset('Pallet Town'); return show(); },
