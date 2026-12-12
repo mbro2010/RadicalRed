@@ -578,7 +578,7 @@
     // ---------------- keyboard and game controllers ----------------
     const KEYMAP = { ArrowUp: K.UP, ArrowDown: K.DOWN, ArrowLeft: K.LEFT, ArrowRight: K.RIGHT, x: K.A, X: K.A, k: K.A, z: K.B, Z: K.B, j: K.B,
       a: K.L, A: K.L, q: K.L, s: K.R, S: K.R, w: K.R, Enter: K.START, Backspace: K.SELECT, Shift: K.SELECT };
-    function keyOk(e) { return visible && playing && view === 'game' && !e.altKey && !e.ctrlKey && !e.metaKey && !(e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')); }
+    function keyOk(e) { return visible && playing && view === 'game' && !held && !e.altKey && !e.ctrlKey && !e.metaKey && !(e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')); }
     document.addEventListener('keydown', e => {
       if (!keyOk(e)) return;
       if (e.key === ' ') { e.preventDefault(); if (!ffHold) { ffHold = true; sendSpeed(); } return; }

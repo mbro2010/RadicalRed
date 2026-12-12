@@ -24,13 +24,15 @@
   function nxBossHere(a) {
     const k = milestonesDone();
     for (const b of bossesHere(a.n)) {
-      const at = D.caps.hardcore.indexOf(b.cap);
+      const at = D.caps[modeNow()].indexOf(b.cap);   // its milestone, by this difficulty's caps (a moved fight: its chapter's)
       if (at > k) continue;
       const g = FLOW && FLOW.groupOf(b.i), i = g ? fightOf(g) : b.i;
       return D.bosses[i] && !S.run.beaten.includes(i) ? D.bosses[i] : b;
     }
     return null;
   }
+  /** "Let the Coach battle", or what it is doing: the old page's, without its emoji. */
+  const nxPilot = () => pilotHTML().replace(/(\u{1F916}|\u23F8)\uFE0F? ?/gu, '');
   /** The pick for this turn of a trainer battle: the played-out check's when it overrules, else the planner's. */
   function nxPick(B) { const adv = B && B.adv; return adv && adv.opts && adv.opts[0] ? checkedPick(B) || adv.opts[0] : null; }
   function nxSignal() {
@@ -106,7 +108,7 @@
     const v = { ico: nxIco(nxLead()), head, body: nxTracker(), act: '' };
     const fight = planBoss() || D.bosses[nextBoss()];
     if (hurt.length) return Object.assign(v, { big: 'Heal your team', sub: `${nxHurtLine(hurt[0])} · Pokémon Centers are free`, tone: 'warn' });
-    if (Math.max(0, ...p.map(m => m.lv)) > cap) return Object.assign(v, { big: `Over the level cap (${cap})`, sub: 'Hardcore won’t let it obey: check your levels', tone: 'warn' });
+    if (Math.max(0, ...p.map(m => m.lv)) > cap) return Object.assign(v, { big: `Over the level cap (${cap})`, sub: 'Check your levels before the next fight', tone: 'warn' });
     if (!fight) return Object.assign(v, { big: 'Explore and train up', sub: '' });
     const P = nxPlanOf(fight), fname = nxName(fight), at = ((fight.route ? fight.areas : fight.loc) || [])[0];
     v.act = `<button class="btn nx-act" data-pc="fullplan" data-bi="${fight.i}">Plan for ${esc(fight.n)}</button>`;
@@ -162,8 +164,8 @@
   function nxBattleView(s) {
     const B = s.B, adv = B.adv, t = B.t ? B.t.b : null;
     const head = `vs ${t ? esc(t.n) : 'a trainer'}${B.turn ? ` · turn ${B.turn}` : ''}`;
-    const foe = GL.enemy.find(x => x && x.hp > 0) || GL.enemy[0];
-    const v = { ico: nxIco(foe ? foe.s : null), head, tone: s.danger ? 'fight' : '', act: pilotHTML() };   // red only in danger
+    const foe = GL.enemy[((GL.st && GL.st.idx) || [])[1] || 0] || GL.enemy[0];   // the one on the field
+    const v = { ico: nxIco(foe ? foe.s : null), head, tone: s.danger ? 'fight' : '', act: nxPilot() };   // red only in danger
     const down = sendInPick(B);
     if (down) return Object.assign(v, { big: `Send in ${esc(down.name)}`, sub: 'The Coach’s pick for this one' });
     if (adv && adv.err) return Object.assign(v, { big: 'The Coach couldn’t read this turn', sub: '' });
@@ -191,7 +193,7 @@
     if (!foe) return { ico: nxIco(null), head: 'A wild Pokémon', big: 'A wild Pokémon appeared', sub: '' };
     const call = encounterCall(B.area, foe.s, B.shiny, B.encOn), mine = call.kind === 'first' || call.kind === 'shiny';
     const head = `Wild ${esc(spName(foe.s))} Lv ${foe.lv}${mine ? (call.kind === 'shiny' ? ' · shiny!' : ' · your encounter') : ''}`;
-    const v = { ico: nxIco(foe.s), head, tone: mine ? 'go' : '', act: pilotHTML() };
+    const v = { ico: nxIco(foe.s), head, tone: mine ? 'go' : '', act: nxPilot() };
     if (foe.maxHp > 0 && foe.hp === 0) return Object.assign(v, { big: 'It fainted', sub: mine ? 'That was your encounter here' : 'Not your encounter: nothing lost' });
     const down = sendInPick(B);
     if (down) return Object.assign(v, { big: `Send in ${esc(down.name)}`, sub: 'The Coach’s pick against it' });

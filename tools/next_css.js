@@ -11,7 +11,7 @@ function baseCss() {
   const start = html.indexOf('<style>\n'), end = html.indexOf('/* the Play screen: the game in a frame');
   if (start < 0 || end < start) throw new Error('index.html: the <style> block or its Play screen section is not where tools/next_css.js expects it');
   // base.css sits in app/next/, one folder below the page: the sprite sheets' paths go up one
-  return HEAD + html.slice(start + 8, end).replace(/url\((?!data:|https?:|\/)([^)]+)\)/g, 'url(../$1)');
+  return HEAD + html.slice(start + 8, end).replace(/url\((['"]?)(?!data:|https?:|\/)([^)'"]+)\1\)/g, 'url($1../$2$1)');   // quoted or not
 }
 module.exports = { baseCss, file: path.join(APP, 'next', 'base.css') };
 if (require.main === module) {

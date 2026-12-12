@@ -8,6 +8,8 @@
 
 /* ---------------- before a game: the title bar and the start ---------------- */
 body.nx { padding-bottom: 32px; }
+/* the old page's "Coach's next step over the game" setting: this layout has the panel instead */
+body.nx label:has(> input[data-s="over"]) { display: none; }
 /* Pixelify Sans draws its "fi" ligature like an A ("Find your Arst encounter"): letters one by one */
 body.nx { font-variant-ligatures: no-common-ligatures; }
 .nx-wrap { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -166,7 +168,7 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: stretch; }
 .nx-acts { display: flex; gap: 6px; min-width: 0; }
 .nx-acts:empty { visibility: hidden; }
-.nx-acts .nx-acts { display: contents; }
+.nx-acts .nx-acts:not(.nx-auto-on) { display: contents; }   /* the pilot's own wrapper; its status pill keeps its box */
 .nx-act, .nx-auto { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 6px 10px; font-size: 14px; line-height: 1.2; }
 .nx-auto-on { display: flex; flex: 1; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 10px; background: var(--ok-soft); min-height: 44px; }
 .nx-auto-what { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.3; font-weight: 600; }

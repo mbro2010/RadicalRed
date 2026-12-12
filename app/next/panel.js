@@ -52,7 +52,7 @@
     if (what === 'fold') nxFold(!NXP.hidden);
     else if (what === 'setup') {
       const bi = +b.dataset.bi, res = nxPlanOf(D.bosses[bi]).res;
-      if (res) { applyPlanSetup(res); flash('Your party in the Coach is set up like the plan. Do the same in your game: each step ticks itself off.'); }
+      if (res) applyPlanSetup(res).catch(err => flash(`The party set-up wasn’t saved (${esc((err && err.message) || String(err))}).`));
     }
   }
   /** Fold the box away to its first line (or open it again). */

@@ -134,6 +134,15 @@ test('next: the signal follows the game: the right panel mode for each made-up s
   assert(ask.rank > learn.rank && learn.rank > risky.rank && risky.rank > boss.rank && boss.rank > route.rank && route.rank > seen[3].rank, 'ask > learn > battle > boss > route > walk');
 });
 
+test('next: a boss of a later milestone is not the subject yet, in either difficulty', () => {
+  const { run } = nextPage();
+  run(`window.createFlow = __req(__APP + '/flow.js');`);
+  for (const mode of ['hardcore', 'normal']) {
+    const r = run(`(() => { S.run.mode = ${JSON.stringify(mode)}; syncMode(); const b = nxBossHere(D.areas.find(a => a.n === 'Cerulean City')); return b ? b.n + ' (milestone ' + b.mi + ')' : null; })()`);
+    assert(r === null, `${mode}, no badges yet, in Cerulean City: no boss is up, got ${r}`);
+  }
+});
+
 test('next: the panel pops only for what matters', () => {
   const { run } = nextPage();
   const kind = (prev, sig, bigChanged) => run(`nxPopKind(${JSON.stringify(prev)}, Object.assign({ rank: NX_RANK[${JSON.stringify(sig.mode)}] }, ${JSON.stringify(sig)}), ${!!bigChanged})`);

@@ -93,11 +93,13 @@
       <div class="nx-menu-foot"><button class="btn ghost" data-go="newrun">Start a new run</button><a class="btn ghost" href="index.html">Old layout</a></div>
     </div>`;
   }
-  function nxMenu(open) {
+  /** Open or close the menu. keep: something else covers the game next (a screen, the saves panel), so closing doesn't
+   *  let the game run for a moment in between. */
+  function nxMenu(open, keep) {
     const el = nxById('nx-menu'); if (!el) return;
     NXS.menu = open == null ? !NXS.menu : !!open;
     if (NXS.menu) { el.innerHTML = nxMenuHTML(); el.hidden = false; nxHold(); const c = el.querySelector('[data-nx="close"]'); if (c) c.focus(); }
-    else { el.hidden = true; el.innerHTML = ''; nxHold(); }
+    else { el.hidden = true; el.innerHTML = ''; if (!keep) nxHold(); }
   }
   /** The game waits while the menu or a screen covers it. */
   function nxHold() { if (PLAY && PLAY.hold) PLAY.hold(!!(NXS.menu || NXS.page)); }
@@ -107,9 +109,9 @@
   // ---------------- the screens: over the paused game, with a way back ----------------
   function nxOpenPage(scr) {
     const el = nxById('nx-page'); if (!el) return;
-    if (NXS.menu) nxMenu(false);
     const first = NXS.page !== scr;
     NXS.page = scr;
+    if (NXS.menu) nxMenu(false, true);
     nxById('nx-page-title').textContent = NX_TITLES[scr] || SCREENS[scr] || '';
     main.hidden = false;
     renderScreen(scr);
@@ -159,7 +161,8 @@
   // ---------------- clicks and keys ----------------
   document.addEventListener('click', async e => {
     const g = e.target.closest('[data-go]');
-    if (g && NXS.menu) nxMenu(false);   // the coach's own handler opens the screen
+    // the coach's own handler opens the screen (the game stays held across); one that opens none lets it carry on
+    if (g && NXS.menu) { nxMenu(false, true); setTimeout(nxHold, 0); }
     const b = e.target.closest('[data-nx]'); if (!b) return;
     const what = b.dataset.nx;
     if (what === 'menu') nxMenu();
@@ -172,7 +175,7 @@
       b.setAttribute('aria-expanded', String(NXS.others));
       if (NXS.others && box) box.scrollIntoView({ block: 'nearest', behavior: REDUCE ? 'auto' : 'smooth' });
     }
-    else if (what === 'saves') { nxMenu(false); nxPlayBtn('saves'); }
+    else if (what === 'saves') { nxPlayBtn('saves'); nxMenu(false); }   // the saves panel first: it keeps the game paused
     else if (what === 'sound') { nxPlayBtn('sound'); nxMenu(true); }
     else if (what === 'full') { nxMenu(false); nxPlayBtn('full'); }
     else if (what === 'quit') { nxMenu(false); nxPlayBtn('quit'); }
