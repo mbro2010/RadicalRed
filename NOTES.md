@@ -7,9 +7,39 @@
 move choices, v43; "Item 4: what was built" at the end of `PHASES.md`) and 5-6 (the redesign and its switch-over
 checklist), plus the speed patches (intro skip, instant text), the PC repair (v48) and save cleanup (v49). The player
 played a gym on the phone, upright and sideways, on v49 and approved the new layout (checklist item 8), so in v50 it
-became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let the Coach battle with the game; v52 puts planning on the play screen and keeps the left pad shown (below). **Phase 2 is next but on HOLD: don't start it until the player says so**; Phase 3 is on hold
+became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let the Coach battle with the game; v52 puts planning on the play screen and keeps the left pad shown (below). **Phase 2 is IN PROGRESS (started 2026-12-12 at the player's word): step 2a, Rare Candies, is done in v55 (below); 2b party order and held items, 2c PC swaps and 2d the PokéVial are next, in that order, each tested, committed, pushed, published and written up here before the next.** Phase 3 is on hold
 too. The walking coach is parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and
 `tools/walking/worker-hooks.diff`.
+
+**New in v55: Rare Candies to the level cap after a catch (Phase 2, step 2a).** After a wild catch, `endBattle`
+(`coach/follow.js`) calls `candyAfterCatch(B)` (`coach/candy.js`): on the player's own runs the Now panel offers "Level
+to cap" / "Not now" (`nxCandyView`, `next/signal.js`); a catch made while Let the Coach battle was on for that battle
+(`GL.pilot.B === B`) starts by itself 1.5 s after the map is back (`candyAuto`, called from `nxPaint`). `candyStart`
+sets 3x and a see-through banner over the game (`.nx-candy`, made by `nxDock`; a tap stops it, as does Stop or any key)
+and sends the game thread a pilot goal `{ kind: 'candy', pid, to, stopAt, evo }`. The worker (`candyKeys` in
+`emu/play-worker.js`) reads the screen it's on and the cursors before every press (never blind presses): Start, the
+Bag entry, the Items pocket, the Rare Candy's row, Use, the Pokémon's slot, A through the level message, again (the
+game keeps the party menu open between candies), then B back out, puts the Start menu's cursor back where the player
+had it and waits for the menu the game reopens after the bag to close it. The level is read after each candy (`used`
+and `lv` come back in the `pilot` message). It ends `done`, `cap` (the game's own "won't have an effect because of
+the level cap"), `nocandy`, `battle`, `busy` (Start doesn't open: someone talking), `you` (a key pressed), or a stuck
+cursor. **Moves are the player's:** `candyPlan` walks the levels (with each possible form: sure "Level N" evolutions
+replace it, conditional ones add it) and asks the worker to stop with the level message still up at the first level
+where a fifth move is offered; the page then shows "Your call" and carries on 1.5 s after the prompt is answered.
+The worker also stops on its own at any move prompt task or the summary screen (why `prompt`), so A is never pressed
+into "forget a move". Evolutions play by themselves and A only moves their messages on, unless `candyEvoRisk` says
+the new form is offered a move with four known (then it stops with `evolving` and waits). Addresses (Radical Red 4.1,
+found in the game; listed in the comment above `CA`): the field/bag/party/evolution/summary callbacks, gTasks
+(`0x03005090`) with the Start menu, bag, item menu, party pick, level-up and no-effect task functions, the Start menu's
+cursor and order (`0x020370F4/F6`), the bag's pocket and rows (`0x0203AD02/08/0E`), gBagPockets (`0x0203988C`, item
+counts unencrypted), the item menu cursor (`0x0203ADE6`), gSpecialVar_ItemId (`0x0203AD30`) and the party menu's
+action (`0x0203B0AB`, 3 = use an item). Rare Candy is item `0x44`. The game enforces its own cap, which can be a level
+under the Coach's (`cap` covers it). Tests: `tests/worker.test.js` (with `RR_ROM`) puts 5 candies in a new game's bag
+and checks one candy a level, the map back, the menu closed and its cursor kept; `tests/coach.test.js` "Rare Candies to
+the cap after a catch" checks the plans (Ponyta stops at 8, Bulbasaur goes through its evolution, Noctowl's move at 16
+stops it) and the offer. Phone check: `STATES=1` has `candy` (the offer) and `candyrun` (the banner); it fits both
+shapes on one line. Not built yet: Rare Candies for a Pokémon other than a fresh catch (the offer is after a catch
+only).
 
 **New in v54: catches are logged to their area, and the Coach's box fits (fixes from the phone).** (1) Why a catch
 wasn't logged: the game puts the caught Pokémon in the party before the battle ends, so `syncTeam` adds it to the
