@@ -240,6 +240,38 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
     e0[ADDR.PARTY_N - 0x02000000] = 1;   // as it was: the starter alone (now the copy, the same Pokémon)
   }
 
+  // v57: the PC from anywhere (Start, Right, PC): a second Pokémon put in Box 1 and taken out again, each checked in
+  // the game; then back on the map with the Start menu closed on its first page
+  {
+    const e0 = core.ewram(), P = ADDR.PARTY - 0x02000000, box1 = PCM.LAYOUT.box[0];
+    // the second page needs the Pokédex (flag 0x829, in the save's flags at 0xEE0) and flag 0x91E (Radical Red's own,
+    // from 0x0203B174 for flags 0x900 on); this new game has neither yet
+    const F1 = rd32(0x03005008) + 0xEE0 + (0x829 >> 3) - 0x02000000, F2 = 0x0203B174 + (0x1E >> 3) - 0x02000000, f0 = [e0[F1], e0[F2]];
+    e0[F1] |= 1 << (0x829 & 7); e0[F2] |= 1 << (0x91E & 7);
+    e0.copyWithin(P + 100, P, P + 100); e0[P + 100] ^= 0x33; e0[ADDR.PARTY_N - 0x02000000] = 2;
+    const p1 = rd32(ADDR.PARTY + 100), cur0 = rd(0x020370F4, 1)[0];
+    const inParty = pid => [0, 1, 2, 3, 4, 5].some(s => rd32(ADDR.PARTY + 100 * s) === pid);
+    const run = (id, steps) => {
+      w.box.posted.length = 0;
+      w.send({ type: 'speed', speed: 3 });
+      w.send({ type: 'pilot', id, goal: { kind: 'party', steps } });
+      until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the PC');
+      w.send({ type: 'speed', speed: 1 });
+      return w.box.posted.find(m => m.type === 'pilot');
+    };
+    let r = run(79, [{ op: 'deposit', pid: p1 }]);
+    assert(r.ok && r.why === 'done' && r.done === 1, 'the deposit: ' + JSON.stringify(r));
+    assert(!inParty(p1) && rd32(box1) === p1 && rd(ADDR.PARTY_N, 1)[0] === 1, 'it went to Box 1, the party is one again');
+    const menu = () => { const b = rd(0x03005090, 640); for (let i = 0; i < 16; i++) if (b[40 * i + 4] && rd32(0x03005090 + 40 * i) === 0x0806F1F1) return true; return false; };
+    assert(rd32(ADDR.CB2) === CB2.OVERWORLD && !menu() && rd(0x0203E054, 1)[0] === 0 && rd(0x020370F4, 1)[0] === cur0, 'back on the map, the Start menu closed on its first page, its cursor where it was');
+    r = run(80, [{ op: 'withdraw', pid: p1 }]);
+    assert(r.ok && r.why === 'done' && r.done === 1, 'the withdrawal: ' + JSON.stringify(r));
+    assert(rd32(ADDR.PARTY + 100) === p1 && rd(ADDR.PARTY_N, 1)[0] === 2 && !rd32(box1), 'it\'s back in the party, Box 1 empty again');
+    r = run(81, [{ op: 'withdraw', pid: p1 }, { op: 'deposit', pid: 0x12345678 }]);
+    assert(!r.ok && r.why === 'nomon' && r.done === 1, 'one already so, one not in the game: ' + JSON.stringify(r));
+    e0[ADDR.PARTY_N - 0x02000000] = 1; e0[F1] = f0[0]; e0[F2] = f0[1];   // as it was (the Start menu without the Pokédex: Save fourth)
+  }
+
   // set up for the test, between frames as the app's own write is: 20 Poké Balls, and the party filled to six with
   // copies of the starter, so the catch goes to the PC
   const e = core.ewram(), t = rd(ADDR.POCKETS + 16, 8), balls = (t[0] | t[1] << 8 | t[2] << 16 | t[3] << 24) - 0x02000000;

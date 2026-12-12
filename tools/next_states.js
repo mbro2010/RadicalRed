@@ -68,7 +68,7 @@
     setup() {
       reset('Pewter City');
       const b = D.bosses.find(x => x.n === 'Brock');
-      GL.setup = { res: { lineup: [], roster: [], lead: [], grid: [] }, bi: b ? b.i : 0, steps: [{ op: 'take' }, { op: 'give' }, { op: 'swap' }], speed: 1, busy: { id: -1 }, at: Date.now() };
+      GL.setup = { res: { lineup: [], roster: [], lead: [], grid: [] }, bi: b ? b.i : 0, steps: [{ op: 'take' }, { op: 'deposit' }, { op: 'withdraw' }, { op: 'give' }, { op: 'swap' }], speed: 1, busy: { id: -1 }, at: Date.now() };
       return show() + ' | banner: ' + (document.querySelector('.nx-candy:not([hidden])') || {}).innerText;
     },
   };

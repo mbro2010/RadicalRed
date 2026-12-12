@@ -9,7 +9,7 @@ self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v56';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v57';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -472,9 +472,14 @@ function fieldKeys(p, entry, has, press, move, end) {
   const K = PA.K;
   if (has(CA.T_START)) {
     const n = rd(CA.START_N, 1)[0], order = rd(CA.START_ORDER, n), want = order.indexOf(entry), at = rd(CA.START_CUR, 1)[0];
-    if (p.cur0 == null) p.cur0 = at;   // where the player left the cursor: put back when done
-    if (p.done) { p.out = 0; if (at !== p.cur0 && p.cur0 < n) return move(at < p.cur0 ? K.DOWN : K.UP); return press(K.B, 20); }
-    if (want < 0) { end(false, 'menu'); return 0; }
+    const page = rd(PC.PAGE, 1)[0];   // Radical Red's second page (Right): DexNav, the PC
+    if (p.cur0 == null && !page) p.cur0 = at;   // where the player left the cursor: put back when done
+    if (p.done) { p.out = 0; if (page) return move(K.LEFT); if (p.cur0 != null && at !== p.cur0 && p.cur0 < n) return move(at < p.cur0 ? K.DOWN : K.UP); return press(K.B, 20); }
+    if (want < 0) {
+      if (entry >= PC.DEXNAV && !page && ++p.pages <= 4) return move(K.RIGHT);   // the second page needs the Pokédex
+      if (entry < PC.DEXNAV && page) return move(K.LEFT);
+      end(false, entry === PC.ENTRY ? 'nopc' : 'menu'); return 0;
+    }
     if (at !== want) return move(at < want ? K.DOWN : K.UP);
     return press(K.A, 40);
   }
@@ -519,6 +524,89 @@ function itemWhere(id) {
   for (const pocket of [0, 4, 1, 2]) { const f = bagFind(pocket, id); if (f.at >= 0 && f.n > 0) return { pocket, at: f.at }; }
   return null;
 }
+// v57: the PC, from anywhere: Start, Right (the menu's second page), PC opens the boxes (Move Pokémon). A deposit: the
+// buttons row's Party Pokémon -> the Pokémon -> Store (its menu's third item) -> the box picker, which starts at the
+// last box deposited to (Right to the next box with room). A withdrawal: the Pokémon's box made current (R/L), the
+// cursor to its slot -> Withdraw (the third item). The menu is only answered with its cursor on that item and the
+// Pokémon under the cursor the step's; then B, and "Continue Box operations?" No, to leave. Addresses (Radical Red 4.1,
+// found in the game): the Start menu's page at 0x0203E054 (0 first, 1 second; its entries 9 DexNav, 10 PC, 12 Exit);
+// the PC's main callback 0x0808CDC5; its cursor's area (0 the box, 1 the party panel, 2 the box's name, 3 the buttons
+// row: 0 Party Pokémon, 1 Close Box) and position (a box slot 0-29, six to a row; a party slot) at 0x02039820/21; the
+// current box at the PC pointer's first byte (0x02029314); tasks: input 0x0808D2BD, the Pokémon's menu 0x0808D879 (the
+// generic menu's cursor), the box picker 0x0808DD89 (its box at the byte 0x244 into the picker's state, a pointer at
+// 0x020397AC), Yes/No 0x0808ECE5.
+const PC = {
+  PAGE: 0x0203E054, DEXNAV: 9, ENTRY: 10, CB2: 0x0808CDC5, AREA: 0x02039820, POS: 0x02039821, CUR_BOX: 0x02029314,
+  T_MAIN: 0x0808D2BD, T_MENU: 0x0808D879, T_PICK: 0x0808DD89, T_YESNO: 0x0808ECE5, ITEM: 2, PICK: 0x020397AC, PICK_BOX: 0x244,
+};
+/** Where a Pokémon is in the PC: { b, s } (box 0-24, slot 0-29), or null. */
+function boxOf(pid) {
+  const R = self.RRPC; if (!R) return null;
+  for (let b = 0; b < R.BOXES; b++) {
+    const d = rd(R.LAYOUT.box[b], R.PER_BOX * R.MON);
+    for (let s = 0; s < R.PER_BOX; s++) {
+      const o = R.MON * s;
+      if ((d[o] | d[o + 1] << 8 | d[o + 2] << 16 | d[o + 3] << 24) >>> 0 === pid >>> 0 && (d[o + 0x1C] | d[o + 0x1D] << 8)) return { b, s };
+    }
+  }
+  return null;
+}
+/** A Pokémon's party slot in the PC, where the party's count is only set on the way out: all six slots (a deposit
+ *  closes the gap at once). */
+function pcPartySlot(pid) {
+  for (let s = 0; s < 6; s++) if (rd32(LA.PARTY + 100 * s) === pid >>> 0) return s;
+  return -1;
+}
+/** How many empty slots a box has. */
+function boxRoom(b) {
+  const R = self.RRPC; if (!R) return 0;
+  const d = rd(R.LAYOUT.box[b], R.PER_BOX * R.MON); let n = 0;
+  for (let s = 0; s < R.PER_BOX; s++) if (R.slot(d, R.MON * s) === 'empty') n++;
+  return n;
+}
+/** The keys in the PC for a deposit or withdrawal (or out, once there's none to do). */
+function pcKeys(p, s, has, press, move) {
+  const K = PA.K, area = rd(PC.AREA, 1)[0], pos = rd(PC.POS, 1)[0], cur = rd(PC.CUR_BOX, 1)[0];
+  const out = p.done || (s.op !== 'deposit' && s.op !== 'withdraw');
+  if (has(PC.T_YESNO)) {   // after B: "Continue Box operations?" No; anything else, B (no)
+    if (!out) return press(K.B, 20);
+    const c = rd(CA.MENU_CUR, 1)[0];
+    if (c !== 1) return move(K.DOWN);
+    return press(K.A, 40);
+  }
+  if (has(PC.T_PICK)) {   // "Deposit in which Box?": it starts at the last box deposited to; the next with room
+    if (out || s.op !== 'deposit') return press(K.B, 40);
+    const at = rd(rd32(PC.PICK) + PC.PICK_BOX, 1)[0];
+    if (boxRoom(at)) return press(K.A, 40);
+    if (++p.boxes > 25) { p.done = true; p.why = 'pcfull'; return press(K.B, 40); }
+    return move(K.RIGHT);
+  }
+  if (has(PC.T_MENU)) {
+    const w = s.op === 'withdraw' ? boxOf(s.pid) : null;
+    const mine = s.op === 'deposit' ? area === 1 && pos === pcPartySlot(s.pid) : !!w && area === 0 && w.b === cur && pos === w.s;
+    if (out || !mine) return press(K.B, 20);
+    const c = rd(CA.MENU_CUR, 1)[0];
+    if (c !== PC.ITEM) return move(c < PC.ITEM ? K.DOWN : K.UP);
+    return press(K.A, 40);   // Store / Withdraw
+  }
+  if (!has(PC.T_MAIN)) { if (++p.idle > 240) { p.idle = 0; return press(K.B, 20); } return 0; }   // a message or a move: wait (B past a message)
+  p.idle = 0;
+  if (out) return press(K.B, 30);   // the party panel closes, then it asks
+  if (s.op === 'deposit') {
+    const slot = pcPartySlot(s.pid);
+    if (area === 1) { if (pos !== slot) return move(pos < slot ? K.DOWN : K.UP); return press(K.A, 30); }
+    if (area === 3) { if (pos !== 0) return move(K.LEFT); return press(K.A, 40); }   // Party Pokémon
+    return move(K.UP);
+  }
+  const w = boxOf(s.pid);
+  if (!w) return 0;   // on its way to the party
+  if (area === 1) return press(K.B, 30);
+  if (w.b !== cur) { if (area !== 0) return move(K.DOWN); return move((w.b - cur + 25) % 25 <= 12 ? K.R : K.L); }
+  if (area !== 0) return move(K.DOWN);
+  if (pos % 6 !== w.s % 6) return move(pos % 6 < w.s % 6 ? K.RIGHT : K.LEFT);
+  if (pos !== w.s) return move(pos < w.s ? K.DOWN : K.UP);
+  return press(K.A, 30);
+}
 /** The keys for a party goal this frame (see above). */
 function setupKeys(p, g, press) {
   const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f);
@@ -529,6 +617,14 @@ function setupKeys(p, g, press) {
   while (!p.done) {
     const s = g.steps[p.si];
     if (!s) { p.done = true; p.why = 'done'; break; }
+    if (s.op === 'deposit' || s.op === 'withdraw') {
+      const inParty = pcPartySlot(s.pid) >= 0;
+      if (!inParty && !boxOf(s.pid)) { if (++p.gone > 180) { p.done = true; p.why = 'nomon'; } break; }   // moving between the two: wait
+      p.gone = 0;
+      if (!inParty && s.op === 'withdraw' && [0, 1, 2, 3, 4, 5].every(i => rd32(LA.PARTY + 100 * i))) { p.done = true; p.why = 'full'; break; }
+      if (inParty !== (s.op === 'withdraw')) break;
+      p.si++; p.stepsDone++; p.moves = 0; continue;
+    }
     const a = partySlotOf(s.pid), b = s.op === 'swap' ? partySlotOf(s.with) : 0;
     if (a < 0 || b < 0) { p.done = true; p.why = 'nomon'; break; }
     if (s.op === 'swap' && !p.sw) p.sw = { a, b };
@@ -538,13 +634,16 @@ function setupKeys(p, g, press) {
   }
   const s = g.steps[p.si] || {};
   const skip = () => { (p.missed = p.missed || []).push(s.item); p.si++; p.moves = 0; p.sw = null; };   // not in the bag
+  const inPc = s.op === 'deposit' || s.op === 'withdraw';   // the PC's step: out of the party menu to it
+  if (inPc && p.gone && !p.done) return 0;   // neither in the party nor the boxes this frame: wait and see
+  if (cb2 === PC.CB2) return pcKeys(p, s, has, press, move);
   if (cb2 === PA.CB2_PARTY) {
     if (has(PM.T_YESNO)) { if (rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP); return press(K.A, 24); }   // "switch the two items?": Yes
     if (PM.T_MSG.some(has)) return press(K.A, 24);
     if (has(PM.T_SWAP)) return 0;
     const act = rd(CA.PARTY_ACTION, 1)[0], at = rd(PA.PARTY_SLOT, 1)[0];
     if (has(PM.T_CTX)) {
-      if (p.done || at !== partySlotOf(s.pid)) return press(K.B, 20);
+      if (p.done || inPc || at !== partySlotOf(s.pid)) return press(K.B, 20);
       const ptr = rd32(PM.INTERNAL), n = rd(ptr + 23, 1)[0], acts = Array.from(rd(ptr + 15, Math.min(8, n)));
       const sub = s.op === 'give' ? PM.A_GIVE : PM.A_TAKE, want = s.op === 'swap' ? PM.A_SWITCH : acts.includes(sub) ? sub : PM.A_ITEM;
       const i = acts.indexOf(want), cur = rd(CA.MENU_CUR, 1)[0];
@@ -561,7 +660,7 @@ function setupKeys(p, g, press) {
       return press(K.A, 30);
     }
     if (act !== 0) return end(false, 'party');
-    if (p.done) return press(K.B, 20);
+    if (p.done || inPc) return press(K.B, 20);
     if (s.op === 'give' && !itemWhere(s.item)) { skip(); return 0; }
     const want = partySlotOf(s.pid);
     if (at !== want) return move(at > 5 ? K.UP : gridKey(at, want));
@@ -588,7 +687,7 @@ function setupKeys(p, g, press) {
     return press(K.A, 40);
   }
   if (CA.CB2_SUMMARY.includes(cb2)) return press(K.B, 30);   // not ours: out
-  if (cb2 === CA.CB2_FIELD) return fieldKeys(p, 1, has, press, move, end);
+  if (cb2 === CA.CB2_FIELD) return fieldKeys(p, inPc ? PC.ENTRY : 1, has, press, move, end);
   return 0;   // a screen fading in or out: wait
 }
 
@@ -645,7 +744,7 @@ self.onmessage = async ev => {
       case 'keys': keys = m.keys | 0; if (keys && pilot) pilotEnd(false, 'you'); break;
       case 'pilot':
         if (pilot) pilotEnd(false, 'replaced');
-        if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0, si: 0, stepsDone: 0 };
+        if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0, si: 0, stepsDone: 0, idle: 0, gone: 0, pages: 0, boxes: 0 };
         break;
       case 'run': setRunning(!!m.on); break;
       case 'patches': textPatch = !!m.text; break;

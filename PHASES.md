@@ -86,8 +86,11 @@ upright and sideways. "Install as app" was removed from the plan: it can't work 
    like this" presses it in the game on fast-forward under the same tap-to-stop banner: items handed over are taken
    first, each Pokémon is given its item from the bag (berries through the Berry Pouch), then the party is put in the
    plan's order, lead first. Each change is checked in the game; afterwards the Coach says what's still to do (an item
-   not in the bag, a Pokémon in the PC, a nature, a move). Without a game up it still only notes the set-up in the run.
-3. **NOT STARTED.** Swap Pokémon with the PC.
+   not in the bag, a nature, a move). Without a game up it still only notes the set-up in the run.
+3. **DONE** (v57). Swap Pokémon with the PC. The same button brings the plan's Pokémon out of the PC (Start, Right,
+   PC: from anywhere), and with a full party first puts the last of the others in, in a box with room. Each one is
+   checked in the game; a Pokémon that hands its item over gives it up before it goes in. How it works: the `NOTES.md`
+   Handoff, v57.
 4. **NOT STARTED.** Heal with the PokéVial by itself when a party member's HP is low or it faints; show the charges
    left, and say to stop at a Center when it's out.
 - **NOT STARTED.** EZCatch support.

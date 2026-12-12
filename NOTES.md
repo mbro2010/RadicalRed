@@ -7,9 +7,34 @@
 move choices, v43; "Item 4: what was built" at the end of `PHASES.md`) and 5-6 (the redesign and its switch-over
 checklist), plus the speed patches (intro skip, instant text), the PC repair (v48) and save cleanup (v49). The player
 played a gym on the phone, upright and sideways, on v49 and approved the new layout (checklist item 8), so in v50 it
-became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let the Coach battle with the game; v52 puts planning on the play screen and keeps the left pad shown (below). **Phase 2 is IN PROGRESS (started 2026-12-12 at the player's word): step 2a, Rare Candies, is done in v55 and 2b, party order and held items, in v56 (below); 2c PC swaps and 2d the PokéVial are next, in that order, each tested, committed, pushed, published and written up here before the next.** Phase 3 is on hold
+became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let the Coach battle with the game; v52 puts planning on the play screen and keeps the left pad shown (below). **Phase 2 is IN PROGRESS (started 2026-12-12 at the player's word): step 2a, Rare Candies, is done in v55, 2b, party order and held items, in v56 and 2c, Pokémon from the PC, in v57 (below); 2d the PokéVial is next, tested, committed, pushed, published and written up here like the others.** Phase 3 is on hold
 too. The walking coach is parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and
 `tools/walking/worker-hooks.diff`.
+
+**New in v57: the plan's Pokémon brought out of the PC (Phase 2, step 2c).** "Set up my party like this" now also does
+the PC, from anywhere: Radical Red's Start menu has a second page (Right: DexNav, PC, Exit), and its PC opens the boxes
+straight away. `setupSteps(res)` (`coach/setup.js`) adds `withdraw` steps for the plan's Pokémon that are in the game's
+PC (`GL.box`) and, when the party is full, `deposit` steps for the last of the others to make room (never fewer than
+one left). The order: first the takes from the party's Pokémon (so one that hands its item over gives it up before it
+goes in), then the PC, then the takes from what came out, the gives, and the switches. A plan Pokémon not in the game's
+PC is left on the checklist. The game thread (`setupKeys` -> `pcKeys`, `play-worker.js`, comment above `PC`):
+`fieldKeys` presses Right to the second page and opens PC (and Left back to the first page, the cursor put back, when
+it's done; no PC entry: `nopc`). A deposit: the buttons row's Party Pokémon -> the Pokémon -> Store (the menu's third
+item) -> "Deposit in which Box?", which starts at the last box deposited to, not the current box (the game's own
+`sDepositBoxId` at 0x020397B6): Right to the next box with room (the picker's box: the byte 0x244 into the struct at the
+pointer 0x020397AC; all full: `pcfull`). A withdrawal: R/L until its box is the current one (0x02029314), the cursor to
+its slot (six to a row), A -> Withdraw (the third item); a full party ends with `full`. The menu is only answered with its
+cursor on that item and the step's Pokémon under the cursor. Out: B, then "Continue Box operations?" No. Each step is
+checked in the game: in the PC the party's count byte is only set on the way out, so the six party slots are read
+(`pcPartySlot`), and a Pokémon briefly in neither place is waited for. The PC's cursor area (0 box, 1 party panel, 2
+box name, 3 buttons) and position are at 0x02039820/21. Flags, for tests: the second page needs the Pokédex (0x829, in
+the save's flags at SaveBlock1 + 0xEE0) and 0x91E (Radical Red keeps flags 0x900-0x18FF at 0x0203B174). The panel reads
+"The PC, order and held items: N changes" while it runs. Tests: `tests/worker.test.js` (with `RR_ROM`): a deposit into
+Box 1 and the withdrawal back, each checked, the map back with the Start menu closed on its first page, its cursor where
+it was; one step already so and one Pokémon not in the game (`nomon`). `tests/coach.test.js` "brings the plan's Pokémon
+out of the PC": take, deposit, withdraw, take, give, then switches; no deposit with room; no withdrawal for a Pokémon
+not in the PC. Checked by hand on a save: deposits into Box 1 and, with Boxes 1-2 full, Box 3; withdrawals from Boxes 1,
+4 and 23 (L the short way). Withdrawing leaves the PC on that box (the game remembers it; harmless).
 
 **New in v56: the party's order and held items set up in the game (Phase 2, step 2b).** With the game up and followed,
 the boss checklist's "Set up my party like this" (`nxBossView`; the old page's `#bp-setup`) calls `setupParty(res, bi)`
@@ -37,8 +62,7 @@ below the bag's first screen. Note the worker's names are one scope too: v56's f
 repair's own `partyKeys()`; a test now checks each top-level name in `play-worker.js` is declared once. Tests:
 `tests/worker.test.js` (with `RR_ROM`): a Berry Pouch give, a bag give, a give that switches, a missing item skipped, a
 switch and a take, each checked in the game, the map back with the menu closed; `tests/coach.test.js` "Set up my party
-like this in the game" checks the steps. Phone check: `STATES=1` has `setup`. Not built yet: Pokémon from the PC (2c),
-so a plan's six that aren't all in the party are set up as far as the party goes and the PC swap stays on the list.
+like this in the game" checks the steps. Phone check: `STATES=1` has `setup`. (The PC came in v57, above.)
 
 **New in v55: Rare Candies to the level cap after a catch (Phase 2, step 2a).** After a wild catch, `endBattle`
 (`coach/follow.js`) calls `candyAfterCatch(B)` (`coach/candy.js`): on the player's own runs the Now panel offers "Level

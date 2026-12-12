@@ -1,4 +1,5 @@
-/* Nuzlocke Coach UI: the party set up for a fight in the game itself, its order and held items (Phase 2, v56).
+/* Nuzlocke Coach UI: the party set up for a fight in the game itself: its order and held items (Phase 2, v56), and
+ * who comes out of the PC (v57).
  * The coach/*.js files are one program split into plain scripts that share one scope, loaded in order by index.html
  * (core.js first, runs.js last, which boots it). */
 'use strict';
@@ -6,36 +7,47 @@
   // With the game up and followed, the boss checklist's "Set up my party like this" has the game thread press the
   // buttons (play-worker.js setupKeys: Start, Pokémon, then Item -> Take / Give and Switch in the party menu) on
   // fast-forward, anywhere out of battle, under the same tap-to-stop banner as the Rare Candies. The steps: first the
-  // items of the Pokémon that hand theirs over are taken (so every give comes from the bag), then each Pokémon gets the
-  // item the plan gives it, then the party is put in the plan's order (lead first). The game thread checks each step in
-  // the game before the next; once the party is read again the Coach says what's still to do (a Pokémon in the PC, a
-  // nature, a move). Without a game up it still only notes the set-up in your run (applyPlanSetup, coach/plan.js).
+  // items of the Pokémon that hand theirs over are taken (so every give comes from the bag), then the plan's Pokémon in
+  // the PC come out (Start, Right, PC: Radical Red's PC works anywhere; with a full party the last of the others go in
+  // to make room), then each Pokémon gets the item the plan gives it, then the party is put in the plan's order (lead
+  // first). The game thread checks each step in the game before the next; once the party is read again the Coach says
+  // what's still to do (a nature, a move). Without a game up it still only notes the set-up in your run (applyPlanSetup, coach/plan.js).
   const SETUP_WHY = { battle: 'a battle started', busy: 'the game was busy (someone talking, a scene)', nomon: 'a Pokémon of the plan isn’t in your party',
     stuck: 'a menu’s cursor didn’t move', menu: 'a menu wasn’t the one expected', party: 'the party menu was in another mode', slow: 'it took too long',
-    gone: 'the game isn’t up', you: 'you pressed a button', stop: 'you stopped it' };
+    gone: 'the game isn’t up', you: 'you pressed a button', stop: 'you stopped it', full: 'your party was full',
+    nopc: 'the PC isn’t on the Start menu yet', pcfull: 'every PC box is full' };
   /** The game's party: [{ pid, it }] in slot order (eggs left out). */
   const setupParty0 = () => GL.party.filter(Boolean).map(g => ({ pid: g.pid, it: g.it || 0 }));
-  /** The steps for the game thread: takes, gives, then swaps into the plan's order. */
+  /** The steps for the game thread: the items of the party's Pokémon that hand theirs over (or hold nothing) taken,
+   *  the plan's Pokémon in the PC brought out (v57; to make room, the last of the others go in, never fewer than one
+   *  left), then the rest of the takes, the gives, and swaps into the plan's order. */
   function setupSteps(res) {
     const set = res.setupBy || {}, byKey = new Map(S.roster.map(m => [m.key, m])), pidOf = k => (byKey.get(k) || {}).pid;
-    const now = new Map(setupParty0().map(g => [g.pid, g.it]));
-    const order = planOrder(res).map(pidOf).filter(pid => pid != null && now.has(pid));
-    const want = new Map();   // pid -> the item the plan gives it (0: none)
+    const boxIt = new Map((GL.box || []).map(g => [g.pid, g.it || 0]));
+    let cur = setupParty0();   // the party as the steps leave it: [{ pid, it }]
+    const has = pid => cur.some(g => g.pid === pid), itOf = pid => (cur.find(g => g.pid === pid) || {}).it || 0;
+    const team = planOrder(res).map(pidOf).filter(pid => pid != null && (has(pid) || boxIt.has(pid)));
+    const holdsNone = new Set(planOrder(res).filter(k => set[k] && !set[k].it && (set[k].it || null) !== (set[k].itFrom || null)).map(pidOf));
+    const givers = new Set(Object.keys(res.gives || {}).map(pidOf).concat([...holdsNone]).filter(pid => pid != null));
+    const steps = [], take = pid => { steps.push({ op: 'take', pid }); cur.find(g => g.pid === pid).it = 0; };
+    for (const g of cur) if (givers.has(g.pid) && g.it) take(g.pid);
+    const out = team.filter(pid => !has(pid)), spare = cur.filter(g => !team.includes(g.pid)).reverse();
+    const dep = spare.slice(0, Math.max(0, cur.length + out.length - 6)), wd = out.slice(0, 6 - cur.length + dep.length);
+    while (wd.length) {
+      if (cur.length < 6) { const pid = wd.shift(); steps.push({ op: 'withdraw', pid }); cur.push({ pid, it: boxIt.get(pid) }); }
+      else { const pid = dep.shift().pid; steps.push({ op: 'deposit', pid }); cur = cur.filter(g => g.pid !== pid); }
+    }
+    for (const g of cur) if (givers.has(g.pid) && g.it) take(g.pid);   // what came out of the PC
     for (const k of planOrder(res)) {
       const x = set[k], pid = pidOf(k);
-      if (x && pid != null && now.has(pid) && (x.it || null) !== (x.itFrom || null)) want.set(pid, x.it || 0);
+      if (x && x.it && has(pid) && (x.it || null) !== (x.itFrom || null) && itOf(pid) !== x.it) steps.push({ op: 'give', pid, item: x.it });
     }
-    const steps = [], take = new Set();
-    for (const k of Object.keys(res.gives || {})) { const pid = pidOf(k); if (pid != null && now.get(pid)) take.add(pid); }   // it hands its item over
-    for (const [pid, it] of want) if (!it && now.get(pid)) take.add(pid);   // it holds nothing
-    for (const pid of take) steps.push({ op: 'take', pid });
-    for (const [pid, it] of want) if (it && now.get(pid) !== it) steps.push({ op: 'give', pid, item: it });
-    const cur = setupParty0().map(g => g.pid), goal = order.concat(cur.filter(p => !order.includes(p)));
-    for (let j = 0; j < cur.length; j++) {
-      if (cur[j] === goal[j]) continue;
-      const k = cur.indexOf(goal[j]);
-      steps.push({ op: 'swap', pid: cur[j], with: goal[j] });
-      [cur[j], cur[k]] = [cur[k], cur[j]];
+    const ids = cur.map(g => g.pid), order = team.filter(has), goal = order.concat(ids.filter(p => !order.includes(p)));
+    for (let j = 0; j < ids.length; j++) {
+      if (ids[j] === goal[j]) continue;
+      const k = ids.indexOf(goal[j]);
+      steps.push({ op: 'swap', pid: ids[j], with: goal[j] });
+      [ids[j], ids[k]] = [ids[k], ids[j]];
     }
     return steps;
   }

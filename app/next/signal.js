@@ -275,7 +275,7 @@
   function nxSetupView(s) {
     const U = s.U, b = D.bosses[U.bi], lead = S.roster.find(m => m.key === planOrder(U.res)[0]);
     return { ico: nxIco(lead ? lead.s : null), head: 'Party set-up', big: b ? `Setting up for ${esc(b.n)}` : 'Setting up your party', tone: 'go',
-      sub: `Order and held items: ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}, pressed on fast-forward and checked in the game. Tap the banner or any button to stop.`,
+      sub: `${U.steps.some(x => x.op === 'withdraw') ? 'The PC, order' : 'Order'} and held items: ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}, pressed on fast-forward and checked in the game. Tap the banner or any button to stop.`,
       act: '<button class="btn nx-act" data-pc="setup-stop">Stop</button>' };
   }
   function nxView(s) {

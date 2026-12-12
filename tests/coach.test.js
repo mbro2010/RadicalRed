@@ -186,3 +186,28 @@ test('coach: "Set up my party like this" in the game (v56): items handed over ar
   run(`GL.party = [{ pid: 3, s: 7, it: null }, { pid: 1, s: 1, it: 110 }, { pid: 2, s: 4, it: null }]`);
   assert(run(`setupSteps(${res}).length`) === 0, 'set up already: nothing to press');
 });
+
+test('coach: "Set up my party like this" brings the plan\'s Pokémon out of the PC (v57): room made first, items handed over before a deposit', () => {
+  const run = coachScope();
+  run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
+    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {};
+    S.roster = 'abcdefg'.split('').map((key, i) => ({ key, pid: i + 1, s: 1 + i, lv: 10, box: i < 6 ? 'party' : 'box' }));
+    GL.party = [1, 2, 3, 4, 5, 6].map(pid => ({ pid, s: pid, it: pid === 6 ? 300 : null }));
+    GL.box = [{ pid: 7, s: 7, it: 50, boxNo: 2, slot: 4 }];`);
+  // the plan brings g (lead, in the PC, to hold nothing) and a, which gets f's item; f stays behind
+  const res = `({ lineup: [0, 1], roster: [{ key: 'g' }, { key: 'a' }], lead: 0, script: null, grid: [[], []],
+    setupBy: { a: { it: 300, itFrom: null }, g: { it: null, itFrom: 50 } }, gives: { f: 'a' }, before: {} })`;
+  const steps = JSON.parse(run(`JSON.stringify(setupSteps(${res}))`));
+  const head = [{ op: 'take', pid: 6 }, { op: 'deposit', pid: 6 }, { op: 'withdraw', pid: 7 }, { op: 'take', pid: 7 }, { op: 'give', pid: 1, item: 300 }];
+  assert(JSON.stringify(steps.slice(0, 5)) === JSON.stringify(head), 'f\'s item first, f into the PC, g out, g\'s item, a\'s: ' + JSON.stringify(steps));
+  const ids = [1, 2, 3, 4, 5, 7];
+  for (const x of steps.slice(5)) { assert(x.op === 'swap', 'then only swaps'); const i = ids.indexOf(x.pid), j = ids.indexOf(x.with); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+  assert(ids[0] === 7 && ids[1] === 1, 'g leads, a second: ' + ids);
+  // with room in the party, nobody goes in
+  run(`GL.party = GL.party.slice(0, 4)`);
+  const s2 = JSON.parse(run(`JSON.stringify(setupSteps(${res}))`));
+  assert(!s2.some(x => x.op === 'deposit') && s2.some(x => x.op === 'withdraw' && x.pid === 7), 'room: only g comes out: ' + JSON.stringify(s2));
+  // a Pokémon of the plan that isn't in the game's PC (yet) stays on the checklist
+  run(`GL.box = []`);
+  assert(!JSON.parse(run(`JSON.stringify(setupSteps(${res}))`)).some(x => x.op === 'withdraw'), 'not in the PC: no withdrawal');
+});
