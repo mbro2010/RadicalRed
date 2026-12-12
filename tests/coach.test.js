@@ -34,3 +34,30 @@ test('coach: the UI scripts load in order in one shared scope, each name declare
   }
   assert(declared.size > 500, 'the names were found: ' + declared.size);
 });
+
+test('coach: leaving the page pauses "Let the Coach battle" clocks, and coming back carries on from where they were', () => {
+  const files = [...fs.readFileSync(path.join(APP, 'index.html'), 'utf8').matchAll(/<script src="(coach\/[^"]+\.js)"><\/script>/g)].map(m => m[1]);
+  const any = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), set: () => true, apply: () => any, construct: () => any });
+  const page = { hidden: false, on: [] };
+  const document = new Proxy({}, { get: (t, k) => (k === 'hidden' ? page.hidden : k === 'addEventListener' ? (type, fn) => { if (type === 'visibilitychange') page.on.push(fn); } : any[k]) });
+  const box = { console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, requestAnimationFrame: () => 0,
+    document, navigator: any, location: any, localStorage: any, sessionStorage: any, matchMedia: any, fetch: () => new Promise(() => {}),
+    getComputedStyle: any, performance: any, history: any, screen: any, innerWidth: 400, innerHeight: 800, devicePixelRatio: 3, CSS: any };
+  box.window = box; box.self = box; box.globalThis = box;
+  const ctx = vm.createContext(box);
+  for (const f of files) vm.runInContext(fs.readFileSync(path.join(APP, f), 'utf8'), ctx, { filename: f });
+  const fire = hidden => { page.hidden = hidden; page.on.forEach(fn => fn()); };
+  const t0 = Date.now();
+  const P = vm.runInContext(`GL.battle = { prompt: { at: ${t0} } }; GL.seenAt = ${t0}; GL.pilot = { B: GL.battle, busy: { id: 1, at: ${t0} }, noPick: ${t0}, tried: new Set() }; GL.pilot`, ctx);
+  fire(true);
+  vm.runInContext('pilotStep({})', ctx);   // hidden: it looks at nothing and gives up on nothing
+  assert(vm.runInContext('GL.pilot', ctx) === P, 'still battling while the page is hidden');
+  vm.runInContext(`GL.hidAt -= 60000`, ctx);   // a minute in another app
+  fire(false);
+  const GL = vm.runInContext('GL', ctx);
+  for (const [name, at] of [['the press in flight', P.busy.at], ['the wait for a pick', P.noPick], ['the stillness before a B', GL.seenAt], ["the turn's prompt", GL.battle.prompt.at]])
+    assert(at - t0 >= 60000 && at - t0 < 65000, `${name} doesn't count the minute away: ${at - t0} ms`);
+  assert(!GL.hidAt, 'the clock is running again');
+  fire(false);   // a second "shown" changes nothing
+  assert(P.busy.at - t0 < 65000, 'no double shift');
+});

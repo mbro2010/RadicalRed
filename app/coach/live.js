@@ -542,6 +542,22 @@
     if (P.busy && PLAY) PLAY.pilot(null);
     if (why) addNote(why, null); else paintSoon(true);
   }
+  /** Another app, or the screen off: play.js stops the game while the page is hidden, and the Coach's battle clocks stop
+   *  with it (pilotStep doesn't run hidden). Back on the page they carry on from where they were, so a press in flight,
+   *  the wait for a pick or the stillness before a B don't count the time away (they would give up, or press at once). */
+  function pilotVisibility() {
+    if (document.hidden) { if (!GL.hidAt) GL.hidAt = Date.now(); return; }
+    if (!GL.hidAt) return;
+    const away = Date.now() - GL.hidAt, P = GL.pilot, B = GL.battle;
+    GL.hidAt = 0;
+    if (GL.seenAt) GL.seenAt += away;
+    if (B && B.prompt) B.prompt.at += away;
+    if (!P) return;
+    if (P.busy) P.busy.at += away;
+    if (P.noPick) P.noPick += away;
+    paintSoon(true);
+  }
+  document.addEventListener('visibilitychange', pilotVisibility);
   const PILOT_WHY = { refused: 'the game didn’t take that choice', nomove: 'that move isn’t on your Pokémon', nomon: 'that Pokémon isn’t in your party',
     stuck: 'a menu’s cursor didn’t move', slow: 'the game took too long', menu: 'a menu it didn’t expect came up', party: 'the party menu came up when it didn’t expect it' };
   /** The game thread's answer to a goal. */
@@ -561,7 +577,7 @@
   }
   /** One look at the battle: what to press now, if anything (after each repaint, and every 300 ms while it's on). */
   function pilotStep(ctx) {
-    const P = GL.pilot; if (!P) return;
+    const P = GL.pilot; if (!P || document.hidden) return;
     const B = GL.battle, st = GL.st;
     if (!PLAY || !PLAY.inGame) { pilotStop(null); return; }
     if (B !== P.B) { pilotStop(B ? null : 'The battle’s over, so the Coach handed the controls back.'); return; }
