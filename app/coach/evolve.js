@@ -74,8 +74,8 @@
     return FAMILY.get(sid) || sid;
   }
   /** Evolution families you already have (for the dupes clause): every Pokemon caught, including fainted ones. */
-  function ownedFamilies() {
-    const set = new Set(S.roster.map(m => familyOf(m.s)));
+  function ownedFamilies(exceptPid) {
+    const set = new Set(S.roster.filter(m => exceptPid == null || m.pid !== exceptPid).map(m => familyOf(m.s)));
     for (const e of Object.values(S.run.enc || {})) if (e && e.r === 'caught' && e.s) set.add(familyOf(e.s));
     return set;
   }

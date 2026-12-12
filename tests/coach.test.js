@@ -2,7 +2,7 @@
 // index.html, and by old.html while the old layout is kept). These checks keep it that way: every file is loaded, core.js first and runs.js (the boot) last, each
 // name is declared once, and nothing a file runs while it loads needs a later file.
 const fs = require('fs'), path = require('path'), vm = require('vm');
-const { test, assert } = require('./lib');
+const { test, assert, sid } = require('./lib');
 const APP = path.join(__dirname, '..', 'app');
 
 test('coach: the UI scripts load in order in one shared scope, each name declared once', () => {
@@ -101,4 +101,36 @@ test('coach: ending a run and starting a fresh one (v53): the old run goes to th
   const play = fs.readFileSync(path.join(APP, 'play.js'), 'utf8'), body = (play.match(/async resetToTitle\(between\) \{[\s\S]*?\n {6}\},/) || [''])[0];
   const at = k => body.indexOf(k);
   assert(at('backup(') > 0 && at('backup(') < at("type: 'unload'") && at("type: 'unload'") < at('await between()') && at('await between()') < at('start({ save: null'), 'stop and back up, close the run, then a new game:\n' + body);
+});
+
+test('coach: a catch marks that area\'s encounter as used (v54), and a catch logged nowhere before is put right', () => {
+  const files = [...fs.readFileSync(path.join(APP, 'index.html'), 'utf8').matchAll(/<script src="(coach\/[^"]+\.js)"><\/script>/g)].map(m => m[1]);
+  const any = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), set: () => true, apply: () => any, construct: () => any });
+  const box = { console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, requestAnimationFrame: () => 0,
+    document: any, navigator: any, location: any, localStorage: { getItem: () => null, setItem: () => {} }, sessionStorage: any, matchMedia: any, fetch: () => new Promise(() => {}),
+    getComputedStyle: any, performance: any, history: any, screen: any, innerWidth: 400, innerHeight: 800, devicePixelRatio: 3, CSS: any };
+  box.window = box; box.self = box; box.globalThis = box;
+  const ctx = vm.createContext(box);
+  for (const f of files) vm.runInContext(fs.readFileSync(path.join(APP, f), 'utf8'), ctx, { filename: f });
+  const lib = require('./lib'); box.__D = lib.D; box.__E = lib.E;
+  const run = src => vm.runInContext(src, ctx);
+  const shinx = sid('Shinx'), area = 'Viridian City';
+  assert(box.__D.areas.some(a => a.n === area), area + ' is an area');
+  run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
+    S.example = false; S.run = newRun(1); S.run.balls = 1; GL.decided = 'follow'; paintSoon = () => {};
+    S.roster = [{ key: 'mon-a', pid: 1, s: ${sid('Bulbasaur')}, lv: 6, box: 'party', met: 'Starter' },
+      // the game puts the caught Pokémon in your party before its battle ends, so the Coach has it already
+      { key: 'mon-b', pid: 77, s: ${shinx}, lv: 4, box: 'party', met: '${area}' }];
+    GL.battle = { kind: 'wild', area: '${area}', foeS: ${shinx}, foePid: 77, shiny: false, encOn: true, checks: [], lines: [], turnLines: [], fainted: new Set() };
+    GL.st = { phase: 'overworld', result: 'caught' };
+    endBattle();`);
+  const e = run(`S.run.enc['${area}']`);
+  assert(e && e.r === 'caught' && e.s === shinx && e.key === 'mon-b', `${area}'s encounter is used by the Shinx caught there: ` + JSON.stringify(e));
+  assert(run('GL.notes.some(n => /Caught .* logged as your encounter/.test(n.html))'), 'the Coach says so');
+  // a catch from before the fix, in the run with no encounter logged for its area: put right; a gift is left alone
+  run(`S.run.enc = {}; GL.notes = []; GL.battle = null;
+    S.roster.push({ key: 'mon-c', pid: 9, s: ${sid('Pidgey')}, lv: 3, box: 'party', met: 'Route 1 (gift)' });
+    reconcileEnc();`);
+  assert(run(`S.run.enc['${area}'] && S.run.enc['${area}'].key`) === 'mon-b', 'the earlier catch is logged to its area');
+  assert(Object.keys(run('S.run.enc')).length === 1, 'nothing else: ' + JSON.stringify(run('S.run.enc')));
 });

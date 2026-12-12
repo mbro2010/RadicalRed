@@ -48,6 +48,9 @@
     const st = GL.st;
     if (m.party) { GL.partyBefore = GL.partyRaw || null; GL.partyRaw = LIVE.party(new Uint8Array(m.party), st ? st.partyN : 6); GL.party = fieldOrder(GL.partyRaw); }
     if (m.enemy) GL.enemy = LIVE.enemyParty(new Uint8Array(m.enemy));
+    // a wild Pokémon's data is often still being written as its battle starts (it reads empty): it is taken when it
+    // comes (v54; before, the battle stayed without a foe, so a catch wasn't logged as the area's encounter)
+    if (m.enemy && GL.battle && GL.battle.kind === 'wild' && GL.battle.foePid == null) wildFoe(GL.battle);
     if (m.mons) { const b = new Uint8Array(m.mons); GL.mons = [0, 1, 2, 3].map(k => LIVE.battler(b, k)); }
     if (m.bx) GL.bx = LIVE.battleExtras(new Uint8Array(m.bx));
     if (m.box) GL.box = LIVE.boxes(new Uint8Array(m.box));
@@ -119,6 +122,12 @@
   }
 
   // ---------------- battles: who, the verdict, each turn ----------------
+  /** The wild Pokémon of a battle that started before its data could be read. */
+  function wildFoe(B) {
+    const foe = GL.enemy[0]; if (!foe) return;
+    Object.assign(B, { foeS: foe.s, foePid: foe.pid, shiny: isShiny(foe) });
+    GL.lastWild = { pid: foe.pid, s: foe.s, area: B.area, at: Date.now() };
+  }
   function startBattle() {
     const st = GL.st, foe = GL.enemy[0] || null;
     const t = st.trainer ? LIVE.trainerFor(st.opp, GL.enemy) : null;
@@ -212,6 +221,7 @@
   function endBattle() {
     const B = GL.battle, st = GL.st;
     GL.battle = null;
+    GL.enemy = [];   // the next battle's foe is read afresh (an old one never stands in for it)
     if (GL.partyRaw) GL.party = GL.partyRaw;   // the party as the game keeps it now (the battle's order no longer counts)
     if (B.check && B.check.ctl && B.check.ctl.cancel) B.check.ctl.cancel();
     if (B.prompt) closeTurn(B);
@@ -222,7 +232,9 @@
     const area = B.area, foe = B.foeS;
     // the wild Pokémon: your first encounter in this area, unless the dupes clause lets you skip it
     if (B.kind === 'wild' && area && foe != null) {
-      const call = encounterCall(area, foe, B.shiny, B.encOn);
+      // the Pokémon you just caught joins your team before the battle ends: it isn't a dupe of itself (v54: it was,
+      // so a catch was never logged as the area's encounter)
+      const call = encounterCall(area, foe, B.shiny, B.encOn, B.foePid);
       if (call.kind === 'noballs') addNote(`Wild ${esc(spName(foe))} on ${esc(area)}: no Poké Balls yet, so it didn’t count.`, null);
       // a shiny is a free catch (the shiny clause): caught or not, the area's encounter stays as it was
       if (call.kind === 'shiny') {
@@ -279,13 +291,13 @@
   /** What a wild Pokémon means for your run here: 'first' (your encounter: catch it), 'dupe' (the dupes clause lets you
    *  skip it), 'done' (you had your encounter here), 'shiny' (the shiny clause: catch it anyway), 'noballs' (no Poké
    *  Balls yet, so it doesn't count), or 'none' (no area). on: whether encounters counted when the battle began. */
-  function encounterCall(area, sid, shiny, on) {
+  function encounterCall(area, sid, shiny, on, exceptPid) {
     if (!area) return { kind: 'none' };
     if (!(on != null ? on : encountersOn())) return { kind: 'noballs' };
     const e = (S.run.enc || {})[area];
     if (shiny) return { kind: 'shiny', e };
     if (e) return { kind: 'done', e };
-    if (S.run.dupes !== false && ownedFamilies().has(familyOf(sid))) return { kind: 'dupe' };
+    if (S.run.dupes !== false && ownedFamilies(exceptPid).has(familyOf(sid))) return { kind: 'dupe' };
     return { kind: 'first' };
   }
   /** Encounters count once you have Poké Balls (Oak's, after the parcel): before that nothing can be caught. Once seen
@@ -312,6 +324,13 @@
   /** A Pokémon you caught in an area is your encounter there, whatever was logged before it (one met before you had Poké
    *  Balls, say). Undo puts the old entry back and leaves it. */
   function reconcileEnc() {
+    // a catch made where no encounter is logged (v53 and before missed them all: see endBattle) is that area's encounter
+    for (const r of S.roster.slice().sort((a, b) => (a.ord || 0) - (b.ord || 0))) {
+      if (!r.pid || r.shiny || !r.met || (GL.battle && GL.battle.foePid === r.pid) || (GL.pendingCatch && GL.pendingCatch.pid === r.pid) || (S.run.enc || {})[r.met] || (S.run.encKeep || []).includes(r.met) || !D.areas.some(a => a.n === r.met)) continue;
+      setEnc(r.met, { s: r.s, r: 'caught', key: r.key });
+      addNote(`${esc(r.met)}: your encounter is ${esc(monShort(r))}, which you caught there.`,
+        () => { setEnc(r.met, null); S.run.encKeep = (S.run.encKeep || []).concat(r.met); store.saveRun(); });
+    }
     for (const [area, e] of Object.entries(S.run.enc || {})) {
       if (!e || e.r !== 'failed' || (S.run.encKeep || []).includes(area)) continue;
       const r = S.roster.find(x => x.met === area && x.pid);
@@ -462,6 +481,7 @@
       if (!r) {
         const met = importing ? 'From your game' : metFor(g, firstEver && !added);
         r = Object.assign({ key: 'mon-' + uid(), pid: g.pid, met, ord: Date.now() + added, box: where }, fields);
+        if (isShiny(g)) r.shiny = true;   // the shiny clause: never an area's encounter
         if (stats) r.statsAt = { lv: g.lv, s: g.s, st: stats, ivr: g.iv.map(v => [v, v]) };
         S.roster.push(r); changed.add(r); added++;
         if (importing) continue;
