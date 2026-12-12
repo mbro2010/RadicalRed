@@ -8,6 +8,33 @@
   const NXP = { el: null, box: null, parts: {}, key: '', big: '', danger: false, hidden: false, popT: 0, wired: false };
   const NX_HIDE_KEY = 'rrcoach:next-hide';
   try { NXP.hidden = localStorage.getItem(NX_HIDE_KEY) === '1'; } catch (e) { NXP.hidden = false; }
+  /** Planning on the play screen (v51): the tabs over the panel. Now is the panel; the rest draw the Coach's own screens
+   *  (the run's next step, the boss planner, the route catches, the party and the cap) into the panel, with the game
+   *  running. #main moves in while one shows, and back to the ☰ screens' page (#nx-page) after. */
+  const NX_TABS = [['coach', 'Now'], ['run', 'Next'], ['fight', 'Boss'], ['areas', 'Catches'], ['team', 'Party']];
+  const nxIsTab = scr => NX_TABS.some(([k]) => k === scr);
+  function nxTab(scr) {
+    if (!NXP.el && !nxDock()) return;
+    const plan = NXP.plan, was = NXP.tab;
+    NXP.tab = scr;
+    NXP.el.querySelectorAll('.nx-tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === scr)));
+    if (scr === 'coach') {
+      if (main.parentNode === plan) { main.innerHTML = ''; const pg = document.getElementById('nx-page'); if (pg) pg.appendChild(main); }
+      plan.hidden = true; NXP.box.hidden = false;
+      return;
+    }
+    if (main.parentNode !== plan) plan.appendChild(main);
+    main.hidden = false;
+    if (scr === 'areas' && was !== 'areas' && GL.area && D.areas.some(a => a.n === GL.area)) S.openArea = GL.area;   // the route you're on, open
+    const keep = was === scr ? plan.scrollTop : 0;
+    renderScreen(scr);
+    if (scr === 'team' && typeof nxRunLine === 'function') main.insertAdjacentHTML('afterbegin', nxRunLine());   // the cap, the next boss
+    NXP.box.hidden = true; plan.hidden = false;
+    plan.scrollTop = keep;
+    // opened anew: straight to the step to do now, or the route you're on
+    const to = was === scr ? null : scr === 'run' ? main.querySelector('#now') : scr === 'areas' && S.openArea ? main.querySelector(`details.area[data-area="${CSS.escape(S.openArea)}"]`) : null;
+    if (to) plan.scrollTop = to.getBoundingClientRect().top - plan.getBoundingClientRect().top - 8;
+  }
   const NX_FF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l8 6-8 6zM12 6l8 6-8 6z" fill="currentColor"/></svg>';
   /** The panel, made once, in play.js's place for the Coach (.play-coach): the box, then the bar. */
   function nxDock() {
@@ -15,6 +42,7 @@
     if (!ensurePlay()) return null;
     const el = PLAY.coachEl; if (!el) return null;
     el.innerHTML = `<div class="nx-panel">
+      <div class="nx-tabs" role="tablist" aria-label="The Coach">${NX_TABS.map(([k, t]) => `<button class="nx-tab" role="tab" data-nx="tab" data-t="${k}" aria-selected="${k === 'coach'}">${t}</button>`).join('')}</div>
       <div class="nx-box" aria-live="polite">
         <button class="nx-head" data-nx="fold" aria-expanded="true" title="Swipe or tap to fold the Coach away">
           <span class="nx-ico" aria-hidden="true"></span><span class="nx-head-t"></span><span class="nx-fold" aria-hidden="true"></span>
@@ -26,6 +54,7 @@
         <div class="nx-body"></div>
         <span class="nx-cur" aria-hidden="true"></span>
       </div>
+      <div class="nx-plan" role="tabpanel" hidden></div>
       <div class="nx-note" hidden></div>
       <div class="nx-bar">
         <div class="nx-acts"></div>
@@ -34,7 +63,7 @@
       </div>
     </div>`;
     NXP.el = el;
-    NXP.box = el.querySelector('.nx-box');
+    NXP.box = el.querySelector('.nx-box'); NXP.plan = el.querySelector('.nx-plan'); NXP.tab = 'coach';
     for (const k of ['warn', 'big', 'sub', 'pred', 'body', 'note']) NXP.parts[k] = el.querySelector('.nx-' + k);
     NXP.parts.ico = el.querySelector('.nx-ico'); NXP.parts.head = el.querySelector('.nx-head-t'); NXP.parts.acts = el.querySelector('.nx-acts');
     // play.js's speed line (Saving…, or what a slow device manages) moves into the box's top line
@@ -50,6 +79,7 @@
     if (b.dataset.pc) { onCoachClick(e); return; }
     const what = b.dataset.nx;
     if (what === 'fold') nxFold(!NXP.hidden);
+    else if (what === 'tab') { if (NXP.hidden) nxFold(false); go(b.dataset.t); }
     else if (what === 'setup') {
       const bi = +b.dataset.bi, res = nxPlanOf(D.bosses[bi]).res;
       if (res) applyPlanSetup(res).catch(err => flash(`The party set-up wasn’t saved (${esc((err && err.message) || String(err))}).`));
@@ -120,6 +150,8 @@
     if (note && !NXP.noteT) NXP.noteT = setTimeout(() => { NXP.noteT = 0; paintSoon(true); }, 12100 - (Date.now() - note.at));
     const kind = nxPopKind(NXP.key ? { key: NXP.key, danger: NXP.danger } : null, sig, bigChanged);
     if (kind) nxPop(kind);
+    // a fight, a wild Pokémon, a question or danger brings Now back over a planning tab
+    if (kind === 'pop' && NXP.tab !== 'coach' && (sig.danger || ['battle', 'wild', 'ask', 'learn'].includes(sig.mode))) setTimeout(() => go('coach'), 0);
     const body = box.querySelector('.nx-body');
     if (sig.key !== NXP.key) body.scrollTop = 0;
     nxMore(body);

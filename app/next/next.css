@@ -137,7 +137,20 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .pad-ab.on { filter: brightness(1.35); box-shadow: none; transform: translateY(2px); }
 
 /* ---------------- the panel: one text box, a note, and the bar (action, speed, ☰) ---------------- */
-.nx-panel { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; gap: 6px; min-height: 0; min-width: 0; }
+.nx-panel { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 6px; min-height: 0; min-width: 0; }
+/* planning on the play screen (v51): Now (the panel) and the Coach's screens drawn into the panel, the game running */
+.nx-tabs { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.nx-tab { flex: 1 1 0; min-width: max-content; min-height: 34px; padding: 4px 8px; font: 600 13px/1 var(--font-body); color: var(--muted); background: var(--surface-2);
+  border: 2px solid var(--line); border-radius: 9px; cursor: pointer; }
+.nx-tab[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--box-edge); box-shadow: inset 0 0 0 2px var(--box-inner); }
+.nx-tab:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.nx-box, .nx-plan { grid-row: 2; }
+.nx-plan { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 10px 12px; background: var(--surface); border: 3px solid var(--box-edge);
+  box-shadow: inset 0 0 0 2px var(--box-inner); border-radius: 12px; }
+.nx-plan main { display: grid; gap: 10px; }
+.nx-plan main > .section, .nx-plan .card { margin: 0; }
+.nx-box[hidden], .nx-plan[hidden] { display: none; }
+.nx-folded .nx-plan { display: none; }
 .nx-box { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto auto minmax(0, 1fr); align-content: start; gap: 3px; min-height: 0; overflow: hidden;
   padding: 6px 12px 10px; background: var(--surface); border: 3px solid var(--box-edge); box-shadow: inset 0 0 0 2px var(--box-inner); border-radius: 12px; touch-action: pan-y; }
 .nx-box[data-tone="go"] { border-color: var(--safe); }
@@ -199,7 +212,7 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-folded .nx-box > :not(.nx-head) { display: none; }
 .nx-folded .nx-head { color: var(--ink); font-size: 14px; }
 .nx-folded .nx-fold { transform: rotate(-135deg) translate(-2px, -2px); }
-.nx-folded .nx-panel { grid-template-rows: auto auto auto; align-content: end; }
+.nx-folded .nx-panel { grid-template-rows: auto auto auto auto; align-content: end; }
 
 /* what the panel shows: the run tracker, encounters, the checklist, the foes */
 .nx-track { display: grid; gap: 6px; }
@@ -246,18 +259,16 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
   .play.ingame .pad-half.right .pad-sm { grid-area: st; justify-self: center; padding: 8px 14px; font-size: 12px; }
   .play.ingame .pad-half.right .pad-abs { grid-area: ab; width: 124px; height: 112px; margin: 0; }
   .play.ingame .pad-half.right .pad-ab { width: 58px; height: 58px; font-size: 19px; }
-  /* the d-pad, L and Select over the game's left side: invisible until a thumb is on them (and for a moment as the
-     game starts); hidden while the game is paused, so "Tap to carry on" can be reached */
+  /* the d-pad, L and Select over the game's left side: always shown, see-through (v51: never hidden between presses);
+     while the game is paused, taps go through them to "Tap to carry on" */
   .play.ingame:not(.nopad) .pad-half.left { grid-area: screen; z-index: 2; align-self: stretch; justify-self: start; padding: 10px; grid-template-columns: auto auto; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "l sel" "dpad dpad"; align-content: stretch; align-items: start; justify-items: start; gap: 6px 10px;
-    --pad-key: rgba(255, 255, 255, .22); --pad-edge: rgba(16, 20, 28, .55); --pad-on: rgba(255, 255, 255, .7); --pad-ink: #fff; opacity: 0; transition: opacity .25s; }
-  .play.ingame.nx-touch .pad-half.left, .play.ingame.nx-hint .pad-half.left { opacity: 1; transition-duration: .08s; }
+    --pad-key: rgba(35, 42, 54, .42); --pad-edge: rgba(255, 255, 255, .75); --pad-on: rgba(200, 66, 58, .7); --pad-ink: #fff; }
   .play.ingame .pad-half.left .pad-sh { grid-area: l; width: 64px; height: 28px; font-size: 13px; }
   .play.ingame .pad-half.left .pad-sm { grid-area: sel; justify-self: start; align-self: center; padding: 4px 10px; }
   .play.ingame .pad-half.left .pad-sh, .play.ingame .pad-half.left .pad-sm { text-shadow: 0 1px 2px rgba(0, 0, 0, .75); }
   .play.ingame .pad-half.left .dpad { grid-area: dpad; align-self: end; margin: 0 0 4px; width: clamp(108px, calc(var(--gh) * .42), 160px); height: clamp(108px, calc(var(--gh) * .42), 160px); }
-  .play.paused .pad-half.left { visibility: hidden; }
+  .play.paused .pad-half.left { pointer-events: none; }
 }
-@media (orientation: landscape) and (pointer: coarse) and (prefers-reduced-motion: reduce) { .play.ingame .pad-half.left { transition: none; } }
 
 /* ---------------- a big screen with a mouse: the game and the panel side by side ---------------- */
 @media (pointer: fine) and (min-width: 760px) {

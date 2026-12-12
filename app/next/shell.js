@@ -1,12 +1,12 @@
 /* The Coach's layout (index.html; built as next.html), 3 of 3: the page around the game. The start (a save picker: one tap carries on, the rest
- * behind "Other saves"), the ☰ menu and the screens it opens over the paused game, the speed button, a controller
- * hiding the touch pad, and the see-through d-pad that shows only under a thumb. It hands the coach/ scripts their
+ * behind "Other saves"), the ☰ menu and the screens it opens over the paused game, the speed button, and a controller
+ * hiding the touch pad. In the game, the planning screens (Next, Boss, Catches, Party) draw in the panel instead (panel.js). It hands the coach/ scripts their
  * hooks (window.RRNext): the panel (panel.js), the screens, the start screen.
  * A classic script in the coach/ scripts' shared scope, loaded after them and before coach/runs.js (the boot); its
  * top-level names start with nx. The old layout (old.html, until 2026-12-26) never loads app/next/, so there the Coach
  * draws as before. */
 'use strict';
-  const NXS = { page: null, menu: false, others: false, ctl: false, hint: 0, fingers: new Set(), touchOff: 0 };
+  const NXS = { page: null, menu: false, others: false, ctl: false };
   const nxById = id => document.getElementById(id);
   const NX_TITLES = { run: 'Your run', team: 'Pokémon', areas: 'All areas', fight: 'Plan any fight', side: 'Side quests & services', check: 'Quick check', runs: 'Past runs & starters', more: 'More' };
   const NX_HOST = () => nxById('play');
@@ -130,7 +130,7 @@
     nxHold();
   }
 
-  // ---------------- the speed button, a controller, the see-through d-pad ----------------
+  // ---------------- the speed button, a controller ----------------
   function nxSpeed() { if (!PLAY) return; PLAY.setSpeed(PLAY.speed >= 3 ? 1 : PLAY.speed + 1); nxPaintBar(); }
   function nxPads() {
     let any = false;
@@ -143,25 +143,6 @@
   }
   window.addEventListener('gamepadconnected', nxPads);
   window.addEventListener('gamepaddisconnected', nxPads);
-  /** Sideways, the d-pad, L and Select sit over the game's left side: invisible until a thumb is on them. */
-  function nxGhostHint(ms) {
-    const h = NX_HOST(); if (!h) return;
-    h.classList.add('nx-hint');
-    clearTimeout(NXS.hint); NXS.hint = setTimeout(() => h.classList.remove('nx-hint'), ms);
-  }
-  function nxBindGhost(h) {
-    const inLeft = (x, y) => { const p = h.querySelector('.pad-half.left'); if (!p) return false; const r = p.getBoundingClientRect(); return r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
-    h.addEventListener('pointerdown', e => {
-      if (e.pointerType === 'mouse' || !inLeft(e.clientX, e.clientY)) return;
-      NXS.fingers.add(e.pointerId); clearTimeout(NXS.touchOff); h.classList.add('nx-touch');
-    }, true);
-    const up = e => {
-      if (!NXS.fingers.delete(e.pointerId) || NXS.fingers.size) return;
-      clearTimeout(NXS.touchOff); NXS.touchOff = setTimeout(() => h.classList.remove('nx-touch'), 700);
-    };
-    h.addEventListener('pointerup', up, true);
-    h.addEventListener('pointercancel', up, true);
-  }
 
   // ---------------- clicks and keys ----------------
   document.addEventListener('click', async e => {
@@ -208,20 +189,23 @@
     /** The panel on the Play page (built once). */
     dock() {
       const d = nxDock();
-      if (d && !d.wired) { d.wired = true; nxBindGhost(NX_HOST()); nxPads(); const ld = nxById('nx-loading'); if (ld) ld.hidden = true; }
+      if (d && !d.wired) { d.wired = true; nxPads(); const ld = nxById('nx-loading'); if (ld) ld.hidden = true; }
       return d;
     },
     paint() { nxPaint(); },
     /** A screen from the menu (or the Coach itself: the panel, no screen). */
     render(scr) {
-      if (scr === 'coach' || !NX_TITLES[scr]) { nxClosePage(); paintSoon(true); return; }
+      if (scr === 'coach' || !NX_TITLES[scr]) { nxClosePage(); nxTab('coach'); paintSoon(true); return; }
+      // in the game, the planning screens draw in the panel (the game runs on); the rest open over the paused game
+      if (PLAY && PLAY.inGame && nxIsTab(scr)) { nxClosePage(); nxTab(scr); return; }
+      nxTab('coach');
       nxOpenPage(scr);
     },
     /** The game came up or went: the panel says what fits now; sideways, the d-pad shows for a moment. */
     onView(game) {
       document.body.classList.toggle('nx-game', !!game);
-      if (game) nxGhostHint(3500);
-      else if (NXS.page) nxHold();
+      if (!game && NXP.tab && NXP.tab !== 'coach') { S.screen = 'coach'; nxTab('coach'); }
+      if (!game && NXS.page) nxHold();
       paintSoon(true);
     },
   };

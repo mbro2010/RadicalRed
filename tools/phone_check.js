@@ -16,6 +16,8 @@
 //                              (on the old layout: opens its Menu and shoots it)
 //   SEED=a.sav,b.sav           puts these saves in the browser's backups first (a day and two days old), e.g. a good
 //                              backup for the PC repair to bring Pokémon back from
+//   PLANTABS=1                 (not old) clicks each planning tab in the panel (Now, Next, Boss, Catches, Party) and
+//                              shoots it; checks the game runs on and the left pad stays shown, also after a press
 //   STATES=1                   (not old) shoots the panel in each game state, from made-up states (tools/next_states.js)
 //   DARK=1                     the phone in dark mode
 //   FONTS=DIR                  the real fonts (Pixelify Sans, Inter), saved once into DIR with tools/get_fonts.sh DIR
@@ -160,11 +162,36 @@ const srv = http.createServer((req, res) => {
           await page.waitForTimeout(1500);
           const txt = await page.evaluate(() => document.getElementById('main').innerText.replace(/\s+/g, ' ').slice(0, 120));
           const held = await page.evaluate(() => document.querySelector('#play').classList.contains('paused'));
-          console.log('  ', go, held ? '(game paused)' : '(GAME RUNNING)', '->', txt);
+          // the planning screens (v51) draw in the panel with the game running; the rest open over the paused game
+          const inPanel = await page.evaluate(() => !!document.querySelector('.nx-plan #main'));
+          console.log('  ', go, inPanel ? (held ? '(IN THE PANEL, GAME PAUSED)' : '(in the panel, game running)') : held ? '(game paused)' : '(GAME RUNNING)', '->', txt);
           await shot('page-' + go);
-          await page.click('[data-nx="back"]');
+          await page.click(inPanel ? '.nx-tab[data-t="coach"]' : '[data-nx="back"]');
           await page.waitForTimeout(400);
         }
+      }
+      if (NEXT && process.env.PLANTABS) {
+        // the play screen (v51): each planning tab in the panel, the game running, the left pad shown throughout
+        const pad = () => page.evaluate(() => {
+          const l = document.querySelector('#play .pad-half.left'); if (!l) return 'no left pad';
+          const cs = getComputedStyle(l), r = l.getBoundingClientRect();
+          return `left pad ${cs.opacity === '1' && cs.visibility === 'visible' && r.width > 0 ? 'shown' : 'HIDDEN'} (opacity ${cs.opacity}, ${cs.visibility}, ${Math.round(r.width)}x${Math.round(r.height)})`;
+        });
+        console.log(name, 'start:', await pad());
+        for (const t of await page.$$eval('.nx-tab', bs => bs.map(b => b.dataset.t))) {
+          await page.click(`.nx-tab[data-t="${t}"]`);
+          await page.waitForTimeout(1500);
+          const r = await page.evaluate(() => ({
+            paused: document.querySelector('#play').classList.contains('paused'), page: !document.getElementById('nx-page').hidden,
+            txt: (document.querySelector('.nx-plan:not([hidden])') || document.querySelector('.nx-box')).innerText.replace(/\s+/g, ' ').slice(0, 110) }));
+          console.log('  tab', t, r.paused || r.page ? '(PAUSED OR OVER THE GAME)' : '(game running)', '->', r.txt);
+          await shot('tab-' + t);
+        }
+        await page.click('.nx-tab[data-t="coach"]');
+        // a press on the d-pad, then a wait: the pad stays shown
+        const d = await page.$('#play .pad-half.left .dpad');
+        if (d) { const b = await d.boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height * 0.2); await page.waitForTimeout(2500); }
+        console.log(name, 'after a press:', await pad());
       }
       if (NEXT && process.env.STATES) {
         await page.addScriptTag({ path: path.join(__dirname, 'next_states.js') });

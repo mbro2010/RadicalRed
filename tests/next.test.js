@@ -176,3 +176,20 @@ test('next: the panel pops only for what matters', () => {
   assert(kind({ key: 'battle:9', danger: true }, { mode: 'battle', key: 'battle:9', danger: true }, true) === 'bob', 'danger that stays doesn’t pop again');
   assert(kind({ key: 'boss:1' }, { mode: 'boss', key: 'boss:1' }, true) === '', 'a plan coming in stays quiet');
 });
+
+test('next: the play screen (v51): planning tabs in the panel with the game running, and the left pad always shown', () => {
+  const panel = read('next/panel.js'), shell = read('next/shell.js'), css = read('next/next.css');
+  const tabs = (panel.match(/const NX_TABS = (\[.*\]);/) || [])[1];
+  assert(tabs, 'NX_TABS is in panel.js');
+  const keys = JSON.parse(tabs.replace(/'/g, '"')).map(t => t[0]);
+  // Now, the next step, the boss planner, the route catches, the party and cap: all on the play screen
+  for (const k of ['coach', 'run', 'fight', 'areas', 'team']) assert(keys.includes(k), 'a tab for ' + k);
+  // in the game, a planning screen draws in the panel and never holds the game (no nxOpenPage on that path)
+  const render = (shell.match(/render\(scr\) \{[\s\S]*?\n {4}\},/) || [''])[0];
+  assert(/PLAY && PLAY\.inGame && nxIsTab\(scr\)\) \{ nxClosePage\(\); nxTab\(scr\); return; \}/.test(render), 'in the game, tabs draw in the panel:\n' + render);
+  assert(!/nxHold|PLAY\.hold/.test((panel.match(/function nxTab\([\s\S]*?\n {2}\}\n/) || [''])[0]), 'a tab never pauses the game');
+  // the left pad (sideways over the game) is never faded out or hidden
+  const left = css.split('\n').filter(l => /\.pad-half\.left/.test(l)).join('\n');
+  assert(!/opacity:\s*0[;\s}]|visibility:\s*hidden|display:\s*none/.test(left), 'the left pad is never hidden:\n' + left);
+  assert(!/nx-touch|nx-hint/.test(css + shell), 'no show-on-touch classes are left');
+});
