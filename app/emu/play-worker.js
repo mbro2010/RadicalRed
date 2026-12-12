@@ -9,7 +9,7 @@ self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v55';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v56';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -310,10 +310,10 @@ const PA = {
   K: { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 },
 };
 let pilot = null;   // { id, goal, hold, gap, key, frames, presses, moves, ... } while a goal is being carried out
-function pilotEnd(ok, why) {
+function pilotEnd(ok, why, more) {
   const p = pilot; if (!p) return;
   pilot = null;
-  post({ type: 'pilot', id: p.id, ok, why: why || null, presses: p.presses, lv: p.lvSeen != null ? p.lvSeen : null, used: p.used || 0 });
+  post(Object.assign({ type: 'pilot', id: p.id, ok, why: why || null, presses: p.presses, lv: p.lvSeen != null ? p.lvSeen : null, used: p.used || 0, done: p.stepsDone || 0, missed: p.missed || [] }, more));
 }
 /** One step on a grid of two columns toward `want`: the column first, then the row. */
 function gridKey(at, want) {
@@ -332,9 +332,10 @@ function pilotKeys() {
   p.frames++;
   if (p.hold > 0) { p.hold--; return p.key; }
   if (p.gap > 0) { p.gap--; return 0; }
-  if (p.frames > 60 * (g.kind === 'candy' ? 240 : 30)) { pilotEnd(false, 'slow'); return 0; }
+  if (p.frames > 60 * (g.kind === 'candy' || g.kind === 'party' ? 240 : 30)) { pilotEnd(false, 'slow', { done: p.stepsDone }); return 0; }
   const press = (k, gap) => { p.key = k; p.hold = 2; p.gap = gap || 8; p.presses++; return k; };
   if (g.kind === 'candy') return candyKeys(p, g, press);
+  if (g.kind === 'party') return setupKeys(p, g, press);
   if (g.kind === 'press') { if (p.presses) { pilotEnd(true); return 0; } return press(K[g.key] || K.B, 6); }
   const cb2 = rd32(LA.CB2), ctl = rd32(PA.CTRL), menu = ctl === PA.ACT_MENU || ctl === PA.MOVE_MENU;
   // the choice is in: once the battle carries on (your controller out of its menus for a moment), the game has taken it
@@ -382,14 +383,14 @@ function pilotKeys() {
 // the level reaches `to` without closing the level-up message: the page asks for that when a move prompt comes next
 // (that choice is the player's). `evo`: press A through an evolution (A never cancels one). Addresses (Radical Red
 // 4.1, found in the game): the Start menu's cursor, item count and order (2 is the Bag) at 0x020370F4/F5/F6; the bag's
-// pocket (0 Items) and, per pocket, its row on screen and rows scrolled past at 0x0203AD02/08/0E (gBagMenuState); the
+// pocket (0 Items) and, per pocket, its row on screen and rows scrolled past at 0x0203AD02/04/0A (gBagMenuState); the
 // pockets' item lists (gBagPockets: pointer, size) at 0x0203988C, ids and counts as they are; the item menu's cursor
 // (0 Use) at 0x0203ADE6; the item in use (gSpecialVar_ItemId) at 0x0203AD30; the party menu's action (3: use an item)
 // at 0x0203B0AB; the tasks (gTasks: 16 of 40 bytes, function, active) at 0x03005090.
 const CA = {
   CB2_FIELD: 0x080565B5, CB2_BAG: 0x08107EE1, CB2_EVO: 0x080CE711, TASKS: 0x03005090,
   START_CUR: 0x020370F4, START_N: 0x020370F5, START_ORDER: 0x020370F6, MENU_CUR: 0x0203ADE6, ITEM: 0x0203AD30,
-  BAG_POCKET: 0x0203AD02, BAG_ROW: 0x0203AD08, BAG_TOP: 0x0203AD0E, POCKETS: 0x0203988C, PARTY_ACTION: 0x0203B0AB,
+  BAG_POCKET: 0x0203AD02, BAG_ROW: 0x0203AD04, BAG_TOP: 0x0203AD0A, POCKETS: 0x0203988C, PARTY_ACTION: 0x0203B0AB,
   RARE_CANDY: 0x44,
   T_START: 0x0806F1F1, T_BAG: 0x08108F0D, T_BAG_BUSY: 0x08108CFD, T_ITEM_MENU: 0x08109BE5, T_PICK: 0x0811FB29,
   T_LEVEL: 0x080B39DD, T_NO_EFFECT: 0x081255BD,
@@ -422,7 +423,7 @@ function candyKeys(p, g, press) {
   if (lv !== p.lvSeen) { if (p.lvSeen != null && lv > p.lvSeen) p.used = (p.used || 0) + (lv - p.lvSeen); p.lvSeen = lv; p.moves = 0; }
   if (!p.done && lv >= g.to) { p.done = true; p.why = 'done'; }
   const finish = why => { if (!p.done) { p.done = true; p.why = why; } };
-  const move = k => { if (++p.moves > 40) { pilotEnd(false, 'stuck'); return 0; } return press(k, 10); };
+  const move = k => { if (++p.moves > 80) { pilotEnd(false, 'stuck'); return 0; } return press(k, 10); };
   if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
   if (cb2 === CA.CB2_EVO) {   // an evolution: it plays by itself; A moves its messages on
     if (!g.evo) { pilotEnd(false, 'evolving'); return 0; }
@@ -457,25 +458,137 @@ function candyKeys(p, g, press) {
     if (pocket !== 0) return move(K.LEFT);
     const c = bagFind(0, CA.RARE_CANDY);
     if (c.at < 0 || c.n <= 0) { finish('nocandy'); return press(K.B, 40); }
-    const at = rd16(CA.BAG_ROW) + rd16(CA.BAG_TOP);
+    const at = rd16(CA.BAG_ROW) + rd16(CA.BAG_TOP);   // the Items pocket's
     if (at !== c.at) return move(at < c.at ? K.DOWN : K.UP);
     return press(K.A, 24);
   }
-  if (cb2 === CA.CB2_FIELD) {
-    if (has(CA.T_START)) {
-      const n = rd(CA.START_N, 1)[0], order = rd(CA.START_ORDER, n), want = order.indexOf(2), at = rd(CA.START_CUR, 1)[0];
-      if (p.cur0 == null) p.cur0 = at;   // where the player left the cursor: put back when done
-      if (p.done) { p.out = 0; if (at !== p.cur0 && p.cur0 < n) return move(at < p.cur0 ? K.DOWN : K.UP); return press(K.B, 20); }
-      if (want < 0) { pilotEnd(false, 'menu'); return 0; }
-      if (at !== want) return move(at < want ? K.DOWN : K.UP);
-      return press(K.A, 40);
-    }
-    // back from the bag the game fades the map in and then opens the Start menu again: wait that out, then close it
-    if (p.done) { if (++p.out >= 90) pilotEnd(p.why === 'done' || p.why === 'cap', p.why); return 0; }
-    // the map: Start opens the menu; if it doesn't (someone talking, a scene) the game is busy
-    if (++p.opens > 6) { pilotEnd(false, 'busy'); return 0; }
-    return press(K.START, 40);
+  if (cb2 === CA.CB2_FIELD) return fieldKeys(p, 2, has, press, move, (ok, why) => pilotEnd(ok, why));
+  return 0;   // a screen fading in or out: wait
+}
+/** The map and its Start menu, for the goals that start there: Start, the entry `entry` (the menu's own ids: 1 Pokémon,
+ *  2 Bag), A; once p.done, the cursor back where the player left it, B, and a wait for the map (back from the bag or the
+ *  party menu the game fades the map in and then opens the Start menu again). end(ok, why) once it's all closed. */
+function fieldKeys(p, entry, has, press, move, end) {
+  const K = PA.K;
+  if (has(CA.T_START)) {
+    const n = rd(CA.START_N, 1)[0], order = rd(CA.START_ORDER, n), want = order.indexOf(entry), at = rd(CA.START_CUR, 1)[0];
+    if (p.cur0 == null) p.cur0 = at;   // where the player left the cursor: put back when done
+    if (p.done) { p.out = 0; if (at !== p.cur0 && p.cur0 < n) return move(at < p.cur0 ? K.DOWN : K.UP); return press(K.B, 20); }
+    if (want < 0) { end(false, 'menu'); return 0; }
+    if (at !== want) return move(at < want ? K.DOWN : K.UP);
+    return press(K.A, 40);
   }
+  if (p.done) { if (++p.out >= 90) end(p.why === 'done' || p.why === 'cap', p.why); return 0; }
+  // the map: Start opens the menu; if it doesn't (someone talking, a scene) the game is busy
+  if (++p.opens > 6) { end(false, 'busy'); return 0; }
+  return press(K.START, 40);
+}
+
+// ---------------- the party's order and held items, anywhere out of battle (v56) ----------------
+// The goal { kind: 'party', steps: [{ op: 'take', pid } | { op: 'give', pid, item } | { op: 'swap', pid, with }] }: from
+// the map, Start -> Pokémon, then each step in the party menu: the Pokémon -> Item -> Take; -> Item -> Give -> the item
+// in the bag (a berry: Key Items -> Berry Pouch -> the berry; "... is already holding ..." then Yes to switch the two);
+// -> Switch -> the other Pokémon. A step already so in the game is skipped, and each one is checked in the game before
+// the next (the held item; the two slots swapped). A give whose item isn't in the bag is skipped (answered in missed).
+// Then back out to the map. why: 'done', or where it stopped: 'nomon', 'menu', 'battle', 'busy', 'stuck', 'you' (answered with done: the steps that took).
+// Addresses (Radical Red 4.1, found in the game): the party menu's own state (sPartyMenuInternal, a pointer at
+// 0x0203B09C): the Pokémon's menu's actions at +15 and how many at +23 (0 Summary, 1 Switch, 3 Item, 6 Nickname, 2
+// Cancel; under Item: 4 Give, 5 Take, 18 Move, 9 Cancel), its cursor the generic menu's (0x0203ADE6); while switching
+// the action (0x0203B0AB) is 8 and the second cursor is at 0x0203B0AA; the Berry Pouch (its main callback 0x0813CE01)
+// keeps its row and rows scrolled past at 0x0203F378/7A, in pocket 4's order; tasks: the Pokémon's menu 0x08122C5D,
+// the switch 0x08123271, messages 0x08123BF1, 0x081238FD ("already holding"), 0x08120329 (the text), Yes/No
+// 0x08123931 (Yes first), the Berry Pouch's list 0x0813DA69. Radical Red keeps party data unencrypted with its
+// checksum 0 (growth first: the held item at +34); one with a checksum is read the vanilla way.
+const PM = {
+  INTERNAL: 0x0203B09C, SLOT2: 0x0203B0AA, CB2_POUCH: 0x0813CE01, POUCH_ROW: 0x0203F378, POUCH_TOP: 0x0203F37A, BERRY_POUCH: 365,
+  T_CTX: 0x08122C5D, T_SWAP: 0x08123271, T_MSG: [0x08123BF1, 0x081238FD, 0x08120329], T_YESNO: 0x08123931, T_POUCH: 0x0813DA69,
+  A_SWITCH: 1, A_ITEM: 3, A_GIVE: 4, A_TAKE: 5, SWITCHING: 8,
+  ORDERS: ['GAEM', 'GAME', 'GEAM', 'GEMA', 'GMAE', 'GMEA', 'AGEM', 'AGME', 'AEGM', 'AEMG', 'AMGE', 'AMEG', 'EGAM', 'EGMA', 'EAGM', 'EAMG', 'EMGA', 'EMAG', 'MGAE', 'MGEA', 'MAGE', 'MAEG', 'MEGA', 'MEAG'],
+};
+/** The item a party slot's Pokémon holds (0: none). */
+function heldItem(slot) {
+  const o = LA.PARTY + 100 * slot, b = rd(o, 80), u32 = i => (b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24) >>> 0;
+  let sum = 0; for (let i = 32; i < 80; i += 2) sum += b[i] | b[i + 1] << 8;
+  const want = b[28] | b[29] << 8;
+  if (!want || (sum & 0xFFFF) === want) return b[34] | b[35] << 8;   // as it is (Radical Red keeps no checksum: 0)
+  const g = PM.ORDERS[u32(0) % 24].indexOf('G'), v = (u32(32 + 12 * g) ^ u32(0) ^ u32(4)) >>> 0;
+  return v >>> 16;
+}
+/** Where an item is in the bag: { pocket, at } (pockets 0 Items, 1 Key Items, 2 Poké Balls, 4 the Berry Pouch), or null. */
+function itemWhere(id) {
+  for (const pocket of [0, 4, 1, 2]) { const f = bagFind(pocket, id); if (f.at >= 0 && f.n > 0) return { pocket, at: f.at }; }
+  return null;
+}
+/** The keys for a party goal this frame (see above). */
+function setupKeys(p, g, press) {
+  const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f);
+  const end = (ok, why) => { pilotEnd(ok, why, { done: p.stepsDone }); return 0; };
+  const move = k => { if (++p.moves > 60) return end(false, 'stuck'); return press(k, 10); };
+  if (cb2 === PA.CB2_BATTLE) return end(false, 'battle');
+  // the step at hand: what's already so in the game is done
+  while (!p.done) {
+    const s = g.steps[p.si];
+    if (!s) { p.done = true; p.why = 'done'; break; }
+    const a = partySlotOf(s.pid), b = s.op === 'swap' ? partySlotOf(s.with) : 0;
+    if (a < 0 || b < 0) { p.done = true; p.why = 'nomon'; break; }
+    if (s.op === 'swap' && !p.sw) p.sw = { a, b };
+    const so = s.op === 'swap' ? a === p.sw.b && b === p.sw.a : heldItem(a) === (s.op === 'take' ? 0 : s.item);
+    if (!so) break;
+    p.si++; p.stepsDone++; p.moves = 0; p.sw = null;
+  }
+  const s = g.steps[p.si] || {};
+  const skip = () => { (p.missed = p.missed || []).push(s.item); p.si++; p.moves = 0; p.sw = null; };   // not in the bag
+  if (cb2 === PA.CB2_PARTY) {
+    if (has(PM.T_YESNO)) { if (rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP); return press(K.A, 24); }   // "switch the two items?": Yes
+    if (PM.T_MSG.some(has)) return press(K.A, 24);
+    if (has(PM.T_SWAP)) return 0;
+    const act = rd(CA.PARTY_ACTION, 1)[0], at = rd(PA.PARTY_SLOT, 1)[0];
+    if (has(PM.T_CTX)) {
+      if (p.done || at !== partySlotOf(s.pid)) return press(K.B, 20);
+      const ptr = rd32(PM.INTERNAL), n = rd(ptr + 23, 1)[0], acts = Array.from(rd(ptr + 15, Math.min(8, n)));
+      const sub = s.op === 'give' ? PM.A_GIVE : PM.A_TAKE, want = s.op === 'swap' ? PM.A_SWITCH : acts.includes(sub) ? sub : PM.A_ITEM;
+      const i = acts.indexOf(want), cur = rd(CA.MENU_CUR, 1)[0];
+      if (i < 0) return end(false, 'menu');
+      if (cur !== i) return move(cur < i ? K.DOWN : K.UP);
+      if (want === PM.A_GIVE) p.giveFor = p.si;   // the bag that opens is this step's
+      return press(K.A, 30);
+    }
+    if (!has(CA.T_PICK)) return 0;
+    if (act === PM.SWITCHING) {   // the other Pokémon to switch with
+      if (p.done || s.op !== 'swap') return press(K.B, 20);
+      const at2 = rd(PM.SLOT2, 1)[0], to = partySlotOf(s.with);
+      if (at2 !== to) return move(at2 > 5 ? K.UP : gridKey(at2, to));
+      return press(K.A, 30);
+    }
+    if (act !== 0) return end(false, 'party');
+    if (p.done) return press(K.B, 20);
+    if (s.op === 'give' && !itemWhere(s.item)) { skip(); return 0; }
+    const want = partySlotOf(s.pid);
+    if (at !== want) return move(at > 5 ? K.UP : gridKey(at, want));
+    return press(K.A, 30);
+  }
+  if (cb2 === CA.CB2_BAG) {   // Give: the item, or the Berry Pouch for a berry
+    if (has(CA.T_BAG_BUSY) || !has(CA.T_BAG)) return 0;
+    if (p.done || s.op !== 'give' || p.giveFor !== p.si) return press(K.B, 40);
+    const w = itemWhere(s.item), pouch = w && w.pocket === 4 ? bagFind(1, PM.BERRY_POUCH).at : -1;
+    if (!w || (w.pocket === 4 && pouch < 0)) { skip(); return press(K.B, 40); }
+    const wantPocket = w.pocket === 4 ? 1 : w.pocket, wantAt = w.pocket === 4 ? pouch : w.at, pocket = rd16(CA.BAG_POCKET);
+    if (pocket !== wantPocket) return move(pocket < wantPocket ? K.RIGHT : K.LEFT);
+    const at = rd16(CA.BAG_ROW + 2 * pocket) + rd16(CA.BAG_TOP + 2 * pocket);
+    if (at !== wantAt) return move(at < wantAt ? K.DOWN : K.UP);
+    return press(K.A, 40);
+  }
+  if (cb2 === PM.CB2_POUCH) {
+    if (!has(PM.T_POUCH)) return 0;
+    if (p.done || s.op !== 'give' || p.giveFor !== p.si) return press(K.B, 40);
+    const f = bagFind(4, s.item);
+    if (f.at < 0 || f.n <= 0) { skip(); return press(K.B, 40); }
+    const at = rd16(PM.POUCH_ROW) + rd16(PM.POUCH_TOP);
+    if (at !== f.at) return move(at < f.at ? K.DOWN : K.UP);
+    return press(K.A, 40);
+  }
+  if (CA.CB2_SUMMARY.includes(cb2)) return press(K.B, 30);   // not ours: out
+  if (cb2 === CA.CB2_FIELD) return fieldKeys(p, 1, has, press, move, end);
   return 0;   // a screen fading in or out: wait
 }
 
@@ -532,7 +645,7 @@ self.onmessage = async ev => {
       case 'keys': keys = m.keys | 0; if (keys && pilot) pilotEnd(false, 'you'); break;
       case 'pilot':
         if (pilot) pilotEnd(false, 'replaced');
-        if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0 };
+        if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0, si: 0, stepsDone: 0 };
         break;
       case 'run': setRunning(!!m.on); break;
       case 'patches': textPatch = !!m.text; break;

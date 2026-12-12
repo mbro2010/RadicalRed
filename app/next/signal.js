@@ -8,7 +8,7 @@
  * area) · route (your first encounter here is open and can be had now) · boss again for a trainer here you can't walk past · walk.
  * A classic script in the coach/ scripts' shared scope (after them, before coach/runs.js); top-level names start nx. */
 'use strict';
-  const NX_RANK = { start: 0, title: 0, walk: 1, route: 2, boss: 3, nature: 3, candy: 3, wild: 4, battle: 4, learn: 5, ask: 6 };
+  const NX_RANK = { start: 0, title: 0, walk: 1, route: 2, boss: 3, nature: 3, candy: 3, setup: 3, wild: 4, battle: 4, learn: 5, ask: 6 };
   /** A faint risk from this many up gets the warning line in a battle; past NX_DANGER it pops. */
   const NX_WARN = 0.05, NX_DANGER = 0.35;
   const nxArea = () => (GL.area && D ? D.areas.find(x => x.n === GL.area) || null : null);
@@ -52,6 +52,7 @@
     // Rare Candies to the cap (coach/candy.js): running, or offered after a catch
     if (GL.candy) return sig('candy', `${GL.candy.pid}:${GL.candy.paused || 'run'}`, { C: GL.candy });
     if (GL.candyOffer && !GL.candyOffer.auto && candyOfferOpen()) return sig('candy', `offer:${GL.candyOffer.pid}`, { O: GL.candyOffer });
+    if (GL.setup) return sig('setup', GL.setup.at, { U: GL.setup });   // the party set up in the game (coach/setup.js)
     const T = GL.natureTalk;
     if (T && Date.now() - T.at < (T.kind === 'done' ? 10000 : 180000)) return sig('nature', T.kind, { T });
     const a = nxArea(), here = a && GL.inArea;
@@ -166,7 +167,8 @@
     const res = P.res, w = res.odds.pWin, items = prepItems(res), todo = items.filter(x => !x.ok && !x.info);
     const lead = S.roster.find(r => r.key === planOrder(res)[0]), t = w < 0.6 ? topLoss(res) : null;
     const list = `<ul class="nx-check">${items.map(x => `<li class="${x.info ? 'info' : x.ok ? 'ok' : ''}"><span aria-hidden="true">${x.info ? 'i' : x.ok ? '✓' : ''}</span><span>${x.txt}</span></li>`).join('')}</ul>`;
-    const setup = todo.length ? `<button class="btn primary nx-act" data-nx="setup" data-bi="${b.i}">Set up my party like this</button>` : '';
+    const can = setupInGame() ? !GL.battle && setupSteps(res).length > 0 : todo.length > 0;   // in the game: its order and items
+    const setup = can ? `<button class="btn primary nx-act" data-nx="setup" data-bi="${b.i}">Set up my party like this</button>` : '';
     return { ico, head, tone: nxTone(w),
       warn: heal || (t ? `Get stronger first: ${esc(t[0])} hurts most` : ''),
       big: `You win ${nxPct(w)}`, sub: `${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${todo.length} thing${todo.length === 1 ? '' : 's'} to set up` : `${lead ? ' · ' : ''}all set up`}`,
@@ -269,6 +271,13 @@
     return { ico: nxIco(g ? g.s : null), head: 'Rare Candies', big: `${nm}: Lv ${lv} → ${C.to}`, sub, tone: C.paused ? 'warn' : 'go',
       act: '<button class="btn nx-act" data-pc="candy-stop">Stop</button>' };
   }
+  /** The party set up in the game: what it's doing (the banner over the game says it too). */
+  function nxSetupView(s) {
+    const U = s.U, b = D.bosses[U.bi], lead = S.roster.find(m => m.key === planOrder(U.res)[0]);
+    return { ico: nxIco(lead ? lead.s : null), head: 'Party set-up', big: b ? `Setting up for ${esc(b.n)}` : 'Setting up your party', tone: 'go',
+      sub: `Order and held items: ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}, pressed on fast-forward and checked in the game. Tap the banner or any button to stop.`,
+      act: '<button class="btn nx-act" data-pc="setup-stop">Stop</button>' };
+  }
   function nxView(s) {
     switch (s.mode) {
       case 'title': return { ico: nxIco(null), head: 'Your Coach', big: GL.st && GL.st.phase === 'title' ? 'Continue your game to begin' : 'Your Coach is ready', sub: 'It follows you once you’re out playing' };
@@ -278,6 +287,7 @@
       case 'wild': return nxWildView(s);
       case 'nature': return nxNatureView(s);
       case 'candy': return nxCandyView(s);
+      case 'setup': return nxSetupView(s);
       case 'boss': return nxBossView(s);
       case 'route': return nxRouteView(s);
       default: return nxWalkView(s);

@@ -390,7 +390,7 @@
       const m = S.roster.find(x => x.key === b.dataset.bpmv), x = (res.setupBy || {})[b.dataset.bpmv]; if (!m || !x || !x.mv) return;
       m.mv = x.mv.slice(); flash(`${monShort(m)} now knows ${m.mv.map(id => E.mv(id).f).join(', ')}.`); render(); await store.saveMon(m);
     });
-    const su = $('#bp-setup'); if (su) su.onclick = () => applyPlanSetup(res);
+    const su = $('#bp-setup'); if (su) su.onclick = () => setupParty(res);
   }
   /** One of the plan's six gets its item (or takes its item off); whoever the item came from gives it up. */
   async function giveFromPlan(res, key, id) {

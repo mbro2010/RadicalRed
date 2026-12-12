@@ -85,6 +85,12 @@ test('play worker: at normal speed the game keeps to the clock (one frame a refr
   }
 });
 
+test('play worker: each of its top-level names is declared once (a second function of the same name replaces the first)', () => {
+  const src = fs.readFileSync(path.join(EMU, 'play-worker.js'), 'utf8');
+  const names = [...src.matchAll(/^(?:async )?(?:function\*? |const |let |var )([A-Za-z_$][\w$]*)/gm)].map(m => m[1]);
+  const twice = names.filter((n, i) => names.indexOf(n) !== i);
+  assert(names.length > 20 && !twice.length, 'declared twice: ' + twice.join(', '));
+});
 test('play worker: says its version, the same as the page\'s', async () => {
   const w = workerSandbox();
   await w.send({ type: 'init', canvas: w.canvas });
@@ -188,6 +194,7 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
   {
     const e0 = core.ewram(), items = rd32(ADDR.POCKETS) - 0x02000000;
     let at = 0; while (e0[items + 4 * at] | e0[items + 4 * at + 1] << 8) at++;
+    for (let k = 0; k < 8; k++) e0.set([13 + k, 0, 1, 0], items + 4 * at++);   // eight other items first: the candies are below the bag's first screen
     e0.set([0x44, 0, 5, 0], items + 4 * at);
     const pid = rd32(ADDR.PARTY), lv0 = rd(ADDR.PARTY + 84, 1)[0], to = lv0 + 3;
     const cur0 = rd(0x020370F4, 1)[0];   // the Start menu's cursor, put back after
@@ -203,6 +210,34 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
     assert(lv1 > lv0 && 5 - left === lv1 - lv0 && r.used === lv1 - lv0, `one candy a level: Lv ${lv0} -> ${lv1}, ${5 - left} used`);
     w.send({ type: 'speed', speed: 1 });
     if (r.why === 'prompt') { for (let i = 0; i < 40 && rd32(ADDR.CB2) !== CB2.OVERWORLD; i++) { hold(KEY.B, 4); frames(30); } }
+  }
+
+  // v56: the party set up in the game: a second Pokémon (the starter's copy, its own personality); a Nugget (Items) and
+  // an Oran Berry (the Berry Pouch) given, the Nugget switched over to the other (the berry goes back), an item not in
+  // the bag skipped, the two switched, an item taken; each checked in the game
+  {
+    const e0 = core.ewram(), P = ADDR.PARTY - 0x02000000, pocket = k => rd32(ADDR.POCKETS + 8 * k) - 0x02000000;
+    e0.copyWithin(P + 100, P, P + 100); e0[P + 100] ^= 0x5A; e0[ADDR.PARTY_N - 0x02000000] = 2;
+    const put = (k, id, n) => { const b = pocket(k); let i = 0; while (e0[b + 4 * i] | e0[b + 4 * i + 1] << 8) { if ((e0[b + 4 * i] | e0[b + 4 * i + 1] << 8) === id) return; i++; } e0.set([id & 255, id >> 8, n, 0], b + 4 * i); };
+    put(0, 110, 2); put(4, 139, 3); put(1, 365, 1);   // 2 Nuggets, 3 Oran Berries, the Berry Pouch
+    const count = (k, id) => { const b = pocket(k); for (let i = 0; e0[b + 4 * i] | e0[b + 4 * i + 1] << 8; i++) if ((e0[b + 4 * i] | e0[b + 4 * i + 1] << 8) === id) return e0[b + 4 * i + 2]; return 0; };
+    const oran0 = count(4, 139), held = s => rd(ADDR.PARTY + 100 * s + 34, 2), item = s => held(s)[0] | held(s)[1] << 8;
+    const p0 = rd32(ADDR.PARTY), p1 = rd32(ADDR.PARTY + 100), cur0 = rd(0x020370F4, 1)[0];
+    e0[P + 34] = 0; e0[P + 35] = 0; e0[P + 134] = 0; e0[P + 135] = 0;
+    w.box.posted.length = 0;
+    w.send({ type: 'speed', speed: 3 });
+    w.send({ type: 'pilot', id: 78, goal: { kind: 'party', steps: [{ op: 'give', pid: p0, item: 139 }, { op: 'give', pid: p1, item: 110 }, { op: 'give', pid: p0, item: 110 },
+      { op: 'give', pid: p1, item: 300 }, { op: 'swap', pid: p0, with: p1 }, { op: 'take', pid: p1 }] } });
+    until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the party set-up');
+    w.send({ type: 'speed', speed: 1 });
+    const r = w.box.posted.find(m => m.type === 'pilot');
+    assert(r.ok && r.why === 'done' && r.done === 5 && JSON.stringify(r.missed) === '[300]', 'five changes, the missing item skipped: ' + JSON.stringify(r));
+    assert(rd32(ADDR.PARTY) === p1 && rd32(ADDR.PARTY + 100) === p0, 'the two switched');
+    assert(item(0) === 0 && item(1) === 110, `the first holds nothing, the second the Nugget (${item(0)}, ${item(1)})`);
+    assert(count(4, 139) === oran0 && count(0, 110) === 1, `the berry went back to the pouch (${count(4, 139)} of ${oran0}); the Nugget taken is back in the bag (${count(0, 110)})`);
+    const menu = () => { const b = rd(0x03005090, 640); for (let i = 0; i < 16; i++) if (b[40 * i + 4] && rd32(0x03005090 + 40 * i) === 0x0806F1F1) return true; return false; };
+    assert(rd32(ADDR.CB2) === CB2.OVERWORLD && !menu() && rd(0x020370F4, 1)[0] === cur0, 'back on the map, the Start menu closed, its cursor where it was');
+    e0[ADDR.PARTY_N - 0x02000000] = 1;   // as it was: the starter alone (now the copy, the same Pokémon)
   }
 
   // set up for the test, between frames as the app's own write is: 20 Poké Balls, and the party filled to six with

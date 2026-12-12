@@ -351,6 +351,7 @@ ${lowOdds(res)}
     if (what === 'candy') { candyStart(Number(b.dataset.pid), false); return; }
     if (what === 'candy-no') { GL.candyOffer = null; paintSoon(true); return; }
     if (what === 'candy-stop') { candyStop(); return; }
+    if (what === 'setup-stop') { setupStop(); return; }
     if (what === 'pilot-stop') { pilotStop('Stopped: the controls are yours.'); return; }
     if (what === 'sheet') {   // the strip: the Coach's tab (in portrait, again: back to the pad)
       if (padMode() && GL.dock && S.screen === 'coach') { GL.dock = false; paintTabs(); paintSoon(true); }

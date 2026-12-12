@@ -13,7 +13,7 @@
   function reset(area, phase) {
     PLAY.hold(true);
     GL.st = { phase: phase || 'overworld', balls: 5 };
-    GL.area = area; GL.inArea = !!area; GL.battle = null; GL.ask = null; GL.learn = null; GL.natureTalk = null; GL.notes = []; GL.enemy = []; GL.candy = null; GL.candyOffer = null;
+    GL.area = area; GL.inArea = !!area; GL.battle = null; GL.ask = null; GL.learn = null; GL.natureTalk = null; GL.notes = []; GL.enemy = []; GL.candy = null; GL.candyOffer = null; GL.setup = null;
     GL.party = [mon('Pikachu', 12, 33, 35), mon('Pidgey', 11, 30, 31), mon('Rattata', 11, 28, 30)];
     nxFold(false, true);
   }
@@ -62,6 +62,13 @@
     candyrun() {
       reset('Route 2'); GL.party.push(mon('Ponyta', 8, 25, 25));
       GL.candy = { pid: GL.party[3].pid, name: 'Ponyta', from: 5, to: capNow(), auto: false, busy: { id: -1, at: Date.now() }, paused: null, used: 3, speed: 1, at: Date.now() };
+      return show() + ' | banner: ' + (document.querySelector('.nx-candy:not([hidden])') || {}).innerText;
+    },
+    // v56: the party being set up in the game for Brock (the banner over the game)
+    setup() {
+      reset('Pewter City');
+      const b = D.bosses.find(x => x.n === 'Brock');
+      GL.setup = { res: { lineup: [], roster: [], lead: [], grid: [] }, bi: b ? b.i : 0, steps: [{ op: 'take' }, { op: 'give' }, { op: 'swap' }], speed: 1, busy: { id: -1 }, at: Date.now() };
       return show() + ' | banner: ' + (document.querySelector('.nx-candy:not([hidden])') || {}).innerText;
     },
   };

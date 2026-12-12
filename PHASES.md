@@ -82,7 +82,11 @@ upright and sideways. "Install as app" was removed from the plan: it can't work 
    known (and carries on after), goes through evolutions, and ends at the game's own level cap or when the candies
    run out. How it works: the `NOTES.md` Handoff, v55. (This also covers Phase 3's old "Auto level-to-cap after
    catches on coach runs".)
-2. **NOT STARTED.** Reorder the party and swap held items.
+2. **DONE** (v56). Reorder the party and swap held items. With the game up, the boss checklist's "Set up my party
+   like this" presses it in the game on fast-forward under the same tap-to-stop banner: items handed over are taken
+   first, each Pokémon is given its item from the bag (berries through the Berry Pouch), then the party is put in the
+   plan's order, lead first. Each change is checked in the game; afterwards the Coach says what's still to do (an item
+   not in the bag, a Pokémon in the PC, a nature, a move). Without a game up it still only notes the set-up in the run.
 3. **NOT STARTED.** Swap Pokémon with the PC.
 4. **NOT STARTED.** Heal with the PokéVial by itself when a party member's HP is low or it faints; show the charges
    left, and say to stop at a Center when it's out.

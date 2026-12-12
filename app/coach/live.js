@@ -562,7 +562,7 @@
     stuck: 'a menu’s cursor didn’t move', slow: 'the game took too long', menu: 'a menu it didn’t expect came up', party: 'the party menu came up when it didn’t expect it' };
   /** The game thread's answer to a goal. */
   function onPilot(m) {
-    if (onCandy(m)) return;   // a Rare Candy goal's answer (coach/candy.js)
+    if (onCandy(m) || onSetup(m)) return;   // a Rare Candy goal's answer (coach/candy.js), a party set-up's (coach/setup.js)
     const P = GL.pilot; if (!P || !P.busy || P.busy.id !== m.id) return;
     const g = P.busy.goal; P.busy = null;
     if (g.kind === 'press') GL.seenAt = Date.now();   // the next press waits for the game to stay put again

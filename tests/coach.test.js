@@ -169,3 +169,20 @@ test('coach: Rare Candies to the cap after a catch (v55): offered on your own ru
   assert(mine && mine.pid === 77 && mine.auto === false, 'your catch gets the Level to cap offer: ' + JSON.stringify(mine));
   assert(coached && coached.pid === 77 && coached.auto === true, 'a catch the Coach battled for is levelled by itself: ' + JSON.stringify(coached));
 });
+
+test('coach: "Set up my party like this" in the game (v56): items handed over are taken first, every give comes from the bag, then the plan\'s order', () => {
+  const run = coachScope();
+  run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
+    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {};
+    S.roster = [{ key: 'a', pid: 1, s: 1, lv: 10, box: 'party' }, { key: 'b', pid: 2, s: 4, lv: 10, box: 'party' }, { key: 'c', pid: 3, s: 7, lv: 10, box: 'party' }];
+    GL.party = [{ pid: 1, s: 1, it: 139 }, { pid: 2, s: 4, it: null }, { pid: 3, s: 7, it: 110 }];`);
+  // the plan brings c (lead) and a; c hands its item (110) to a, which held 139
+  const res = `({ lineup: [0, 1], roster: [{ key: 'c' }, { key: 'a' }], lead: 0, script: null, grid: [[], []],
+    setupBy: { a: { it: 110, itFrom: 139 }, c: { it: null, itFrom: 110 } }, gives: { c: 'a' }, before: {} })`;
+  const steps = JSON.parse(run(`JSON.stringify(setupSteps(${res}))`));
+  assert(JSON.stringify(steps) === JSON.stringify([{ op: 'take', pid: 3 }, { op: 'give', pid: 1, item: 110 }, { op: 'swap', pid: 1, with: 3 }, { op: 'swap', pid: 2, with: 1 }]),
+    'take from c, give a the item, then c, a, b: ' + JSON.stringify(steps));
+  // what's already so in the game needs no step
+  run(`GL.party = [{ pid: 3, s: 7, it: null }, { pid: 1, s: 1, it: 110 }, { pid: 2, s: 4, it: null }]`);
+  assert(run(`setupSteps(${res}).length`) === 0, 'set up already: nothing to press');
+});
