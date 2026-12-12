@@ -61,3 +61,44 @@ test('coach: leaving the page pauses "Let the Coach battle" clocks, and coming b
   fire(false);   // a second "shown" changes nothing
   assert(P.busy.at - t0 < 65000, 'no double shift');
 });
+
+test('coach: ending a run and starting a fresh one (v53): the old run goes to the history whole, the new one starts empty, nothing of the old game carries over; a run mixed up the v52 way is emptied', async () => {
+  const files = [...fs.readFileSync(path.join(APP, 'index.html'), 'utf8').matchAll(/<script src="(coach\/[^"]+\.js)"><\/script>/g)].map(m => m[1]);
+  const any = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), set: () => true, apply: () => any, construct: () => any });
+  const box = { console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, requestAnimationFrame: () => 0,
+    document: any, navigator: any, location: any, localStorage: any, sessionStorage: any, matchMedia: any, fetch: () => new Promise(() => {}),
+    getComputedStyle: any, performance: any, history: any, screen: any, innerWidth: 400, innerHeight: 800, devicePixelRatio: 3, CSS: any };
+  box.window = box; box.self = box; box.globalThis = box;
+  const ctx = vm.createContext(box);
+  for (const f of files) vm.runInContext(fs.readFileSync(path.join(APP, f), 'utf8'), ctx, { filename: f });
+  const run = src => vm.runInContext(src, ctx);
+  // a run under way, its game followed; the store only records what is written
+  run(`D = { bosses: [{ i: 0, n: 'Terry', cap: 16, cat: 'rival', ms: 0, party: [] }], areas: [{ n: 'Route 1' }] };
+    nextBoss = () => 0; runSummary = () => ({ milestones: 1, cap: 22, beaten: 8, lastBeaten: 'Brock', caught: 2, missed: 1, areas: 5, fainted: 2, mode: 'normal' });
+    var W = { hist: [], run: 0, del: [] };
+    store.saveHist = async h => { W.hist.push(h); }; store.saveRun = async () => { W.run++; }; store.deleteMon = async k => { W.del.push(k); };
+    S.example = false; S.history = [];
+    S.run = Object.assign(newRun(8), { started: 1, beaten: [0, 1, 2], enc: { 'Route 1': { r: 'caught', s: 19 } } });
+    S.roster = [{ key: 'mon-a', s: 1, lv: 15, box: 'party', met: 'Starter' }, { key: 'mon-b', s: 19, lv: 15, box: 'dead', met: 'Route 1', died: { at: 'x' } }];
+    GL.decided = 'follow'; GL.area = 'Route 1'; GL.party = [{ s: 1 }]; GL.notes = [{ at: 1, html: 'Logged' }];`);
+  await run(`closeRun('quit', 'Terry (cap 16)', true)`);
+  const h = run('S.history[0]');
+  assert(h && h.no === 8 && h.team.length === 2 && h.team[0].met === 'Starter' && h.progress.beaten === 8, 'run #8 is in the history with its own team: ' + JSON.stringify(h));
+  assert(run('W.hist.length') === 1 && run('W.del.join()') === 'mon-a,mon-b', 'saved once, its Pokémon removed from the current run');
+  assert(run('S.run.no') === 9 && run('S.roster.length') === 0 && run('S.run.beaten.length') === 0 && !Object.keys(run('S.run.enc') || {}).length, 'run #9 starts empty');
+  assert(run('S.run.started') > 1, 'New run: run #9 has started');
+  assert(run('GL.decided') === null && run('GL.party.length') === 0 && run('GL.area') === null && !run('GL.notes.length'), 'nothing of the old game is left to copy into the new run');
+  // a run mixed up the v52 way: emptied; the run before (and any other) kept as it is
+  const hist = [
+    { id: 'a', no: 8, started: 100, ended: 1000, team: [{ s: 1, met: 'Starter' }, { s: 52, met: 'Route 1' }], progress: { beaten: 8 } },
+    { id: 'b', no: 9, started: 1002, ended: 9000, team: [{ s: 52, met: 'From your game' }, { s: 1, met: 'From your game' }], progress: { beaten: 0 }, enc: { caught: 0 } },
+    { id: 'c', no: 10, started: 9001, ended: 20000, team: [{ s: 1, met: 'From your game' }], progress: { beaten: 3 } },   // beat bosses: its own run
+  ];
+  const fixed = run(`mixedRunFixes(${JSON.stringify(hist)})`);
+  assert(fixed.length === 1 && fixed[0].id === 'b' && fixed[0].team.length === 0 && fixed[0].starter === null && /run #8/.test(fixed[0].fixed), 'only run #9 is emptied: ' + JSON.stringify(fixed));
+  assert(run(`mixedRunFixes(${JSON.stringify([hist[0], fixed[0]])})`).length === 0, 'and only once');
+  // the game is reset in that order: stopped (its save backed up), the run closed, then a new game with no save
+  const play = fs.readFileSync(path.join(APP, 'play.js'), 'utf8'), body = (play.match(/async resetToTitle\(between\) \{[\s\S]*?\n {6}\},/) || [''])[0];
+  const at = k => body.indexOf(k);
+  assert(at('backup(') > 0 && at('backup(') < at("type: 'unload'") && at("type: 'unload'") < at('await between()') && at('await between()') < at('start({ save: null'), 'stop and back up, close the run, then a new game:\n' + body);
+});

@@ -144,6 +144,10 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
   border: 2px solid var(--line); border-radius: 9px; cursor: pointer; }
 .nx-tab[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--box-edge); box-shadow: inset 0 0 0 2px var(--box-inner); }
 .nx-tab:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+@media (orientation: landscape) { .nx-tabs { gap: 3px; } .nx-tab { min-width: 0; padding: 4px 2px; font-size: 12px; } }
+.nx-end { display: grid; gap: 8px; }
+.nx-end .seg { display: flex; flex-wrap: wrap; width: auto; }
+.nx-end .seg button { flex: 1 1 auto; white-space: nowrap; }
 .nx-box, .nx-plan { grid-row: 2; }
 .nx-plan { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 10px 12px; background: var(--surface); border: 3px solid var(--box-edge);
   box-shadow: inset 0 0 0 2px var(--box-inner); border-radius: 12px; }

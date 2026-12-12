@@ -11,7 +11,38 @@
   /** Planning on the play screen (v51): the tabs over the panel. Now is the panel; the rest draw the Coach's own screens
    *  (the run's next step, the boss planner, the route catches, the party and the cap) into the panel, with the game
    *  running. #main moves in while one shows, and back to the ☰ screens' page (#nx-page) after. */
-  const NX_TABS = [['coach', 'Now'], ['run', 'Next'], ['fight', 'Boss'], ['areas', 'Catches'], ['team', 'Party']];
+  const NX_TABS = [['coach', 'Now'], ['run', 'Next'], ['fight', 'Boss'], ['areas', 'Catches'], ['team', 'Party'], ['end', 'Run']];
+  /** The Run tab (v53): End run and New run, each asked first, right on the play screen. */
+  const NXE = { ask: null, res: 'quit', busy: false };
+  function nxEndHTML() {
+    const no = S.run.no || S.history.length + 1, r = runSummary(), nb = D.bosses[nextBoss()];
+    const head = NXE.ask ? '' : `<div class="row"><h2 class="grow">Run #${no}</h2><span class="pill">${esc(MODE_NAME[modeNow()])}</span></div>
+      <p class="small" style="margin:0">${r.milestones} of 16 milestones · cap ${r.cap} · ${S.roster.length} Pokémon (${r.fainted} fainted) · ${r.caught} caught</p>`;
+    if (NXE.busy) return `<section class="card nx-end">${head}<p><b>Closing run #${no}…</b> Saving it to your history, then the game goes back to the title screen.</p></section>`;
+    if (!NXE.ask) return `<section class="card nx-end">${head}
+      <div class="row"><button class="btn" data-nx="end-ask" data-k="end">End run</button><button class="btn primary" data-nx="end-ask" data-k="new">New run</button></div>
+      <p class="small muted" style="margin:0">Each asks first.</p></section>`;
+    return `<section class="card nx-end">${head}
+      <p style="margin:0"><b>${NXE.ask === 'new' ? `End run #${no} and start run #${no + 1}?` : `End run #${no}?`}</b></p>
+      <div class="row"><button class="btn primary" data-nx="end-go">Yes, end run #${no}</button><button class="btn" data-nx="end-no">Cancel</button></div>
+      <span class="seg" role="group" aria-label="How it ended">${Object.entries(RESULT).map(([k, [l]]) => `<button data-nx="end-res" data-k="${k}" aria-pressed="${NXE.res === k}">${l}</button>`).join('')}</span>
+      <p class="small" style="margin:0">Run #${no} goes into your history as it is now${nb ? ` (ended at ${esc(nb.n)})` : ''}. The game goes back to the title screen with no save loaded, so you can start a new save file, and run #${no + 1} starts empty. Your saves and backups all stay.</p></section>`;
+  }
+  async function nxEndGo() {
+    if (NXE.busy) return;
+    const fresh = NXE.ask === 'new', res = NXE.res, nb = D.bosses[nextBoss()], at = res === 'win' || !nb ? '' : `${nb.n} (cap ${nb.cap})`;
+    NXE.busy = true; nxTab('end');
+    try {
+      const close = () => closeRun(res, at, fresh);
+      if (PLAY && PLAY.inGame && PLAY.resetToTitle) await PLAY.resetToTitle(close); else await close();
+      NXE.ask = null; NXE.busy = false;
+      go('coach');
+      flash(`Run #${S.run.no - 1} is in your history. Run #${S.run.no} starts empty: start a new save file on the title screen.`);
+    } catch (e) {
+      NXE.busy = false; nxTab('end');
+      flash(`Ending the run didn’t finish (${esc((e && e.message) || String(e))}).`);
+    }
+  }
   const nxIsTab = scr => NX_TABS.some(([k]) => k === scr);
   function nxTab(scr) {
     if (!NXP.el && !nxDock()) return;
@@ -27,7 +58,7 @@
     main.hidden = false;
     if (scr === 'areas' && was !== 'areas' && GL.area && D.areas.some(a => a.n === GL.area)) S.openArea = GL.area;   // the route you're on, open
     const keep = was === scr ? plan.scrollTop : 0;
-    renderScreen(scr);
+    if (scr === 'end') main.innerHTML = nxEndHTML(); else renderScreen(scr);
     if (scr === 'team' && typeof nxRunLine === 'function') main.insertAdjacentHTML('afterbegin', nxRunLine());   // the cap, the next boss
     NXP.box.hidden = true; plan.hidden = false;
     plan.scrollTop = keep;
@@ -79,7 +110,11 @@
     if (b.dataset.pc) { onCoachClick(e); return; }
     const what = b.dataset.nx;
     if (what === 'fold') nxFold(!NXP.hidden);
-    else if (what === 'tab') { if (NXP.hidden) nxFold(false); go(b.dataset.t); }
+    else if (what === 'tab') { if (NXP.hidden) nxFold(false); if (b.dataset.t === 'end') { S.screen = 'coach'; nxTab('end'); } else go(b.dataset.t); }
+    else if (what === 'end-ask') { NXE.ask = b.dataset.k; nxTab('end'); }
+    else if (what === 'end-res') { NXE.res = b.dataset.k; nxTab('end'); }
+    else if (what === 'end-no') { NXE.ask = null; nxTab('end'); }
+    else if (what === 'end-go') nxEndGo();
     else if (what === 'setup') {
       const bi = +b.dataset.bi, res = nxPlanOf(D.bosses[bi]).res;
       if (res) applyPlanSetup(res).catch(err => flash(`The party set-up wasn’t saved (${esc((err && err.message) || String(err))}).`));

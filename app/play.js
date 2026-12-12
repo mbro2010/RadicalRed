@@ -15,7 +15,7 @@
   'use strict';
   const K = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
   const GBA_FPS = 59.7275;
-  const APP_VERSION = 'v52';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
+  const APP_VERSION = 'v53';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
   const LOCAL_ONLY = 'Saved in this browser only, not your Claude account. Browsers can clear that (Safari on iPhone may when it closes).';
 
   // ---------------- this browser's storage (IndexedDB), with an in-memory stand-in where it's blocked ----------------
@@ -1221,6 +1221,22 @@
         if (playing) { setRunning(false); snapshot(); }
       },
       get playing() { return playing; },
+      /** A clean start for a new run (v53): the game stops (its save goes into the backups), between() runs with no
+       *  game up (the Coach closes the run then), then a new game with no save, at the title screen. Nothing of the old
+       *  game reaches the new run; saves and backups all stay (the resume point is replaced: its save is backed up). */
+      async resetToTitle(between) {
+        if (playing) {
+          setRunning(false);
+          const m = await ask('snapshot').catch(() => null);
+          if (m && m.save) await backup(new Uint8Array(m.save), 'game').catch(() => null);
+        }
+        playing = false; panel = null; confirmAsk = null;
+        if (worker) worker.postMessage({ type: 'unload' });
+        if (env.onLive) { try { env.onLive({ type: 'live-stop' }); } catch (e) { /* the Coach's own trouble */ } }
+        if (between) await between();
+        await store.del('resume').catch(() => {});
+        await start({ save: null, label: 'New game' });
+      },
       /** This page's version and the game thread's, in a line (the menus show it). */
       get version() { return APP_VERSION; },
       get versionLine() { return versionLine(); },

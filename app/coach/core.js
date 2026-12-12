@@ -229,6 +229,7 @@
             this.ready = true;
             render();
             dropLoaners();
+            if (this.loaded) fixMixedRuns();
             return;
           }
           // after that, what's on the page is the truth: the echoes of its own saves are ignored (replacing the run

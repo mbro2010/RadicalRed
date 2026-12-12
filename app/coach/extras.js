@@ -112,6 +112,8 @@
   }
   /** Start over: save this run to your history (how and where it ended) and begin the next one at step 1. */
   function startNewRun() {
+    // with a game up, the layout asks on the play screen and resets the game too (v53)
+    if (window.RRNext && RRNext.endRun && PLAY && PLAY.inGame) { RRNext.endRun('new'); return; }
     if (!S.roster.length && !S.run.beaten.length && !S.run.started) { flash('This run hasn’t started yet: start it below.'); go('run'); return; }
     openEndRun('wipe');
   }

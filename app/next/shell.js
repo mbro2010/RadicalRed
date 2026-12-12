@@ -193,6 +193,8 @@
       return d;
     },
     paint() { nxPaint(); },
+    /** End run or New run (☰'s "Start a new run" in the game): the Run tab, asking first. */
+    endRun(k) { NXE.ask = k || 'new'; if (NXP.hidden) nxFold(false); nxClosePage(); S.screen = 'coach'; nxTab('end'); },
     /** A screen from the menu (or the Coach itself: the panel, no screen). */
     render(scr) {
       if (scr === 'coach' || !NX_TITLES[scr]) { nxClosePage(); nxTab('coach'); paintSoon(true); return; }

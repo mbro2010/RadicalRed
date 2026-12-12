@@ -18,6 +18,7 @@
 //                              backup for the PC repair to bring Pokémon back from
 //   PLANTABS=1                 (not old) clicks each planning tab in the panel (Now, Next, Boss, Catches, Party) and
 //                              shoots it; checks the game runs on and the left pad stays shown, also after a press
+//   ENDRUN=1                   (not old) Run tab, New run, Yes: the run closes and the game resets to the title screen
 //   STATES=1                   (not old) shoots the panel in each game state, from made-up states (tools/next_states.js)
 //   DARK=1                     the phone in dark mode
 //   FONTS=DIR                  the real fonts (Pixelify Sans, Inter), saved once into DIR with tools/get_fonts.sh DIR
@@ -192,6 +193,21 @@ const srv = http.createServer((req, res) => {
         const d = await page.$('#play .pad-half.left .dpad');
         if (d) { const b = await d.boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height * 0.2); await page.waitForTimeout(2500); }
         console.log(name, 'after a press:', await pad());
+      }
+      if (NEXT && process.env.ENDRUN) {
+        // End run / New run on the play screen (v53): asks first, closes the run, resets the game to the title screen
+        const state = () => page.evaluate(() => `run #${S.run.no}, ${S.roster.length} Pokémon, ${S.run.beaten.length} beaten, ${Object.keys(S.run.enc || {}).length} areas; history ${S.history.length}; following ${GL.decided}`);
+        console.log(name, 'before:', await state());
+        await page.click('.nx-tab[data-t="end"]'); await page.waitForTimeout(500); await shot('run-tab');
+        await page.click('[data-nx="end-ask"][data-k="new"]'); await page.waitForTimeout(400); await shot('run-confirm');
+        const t0 = Date.now();
+        await page.click('[data-nx="end-go"]');
+        await page.waitForFunction(() => PLAY && PLAY.playing && !document.querySelector('.nx-end'), null, { timeout: 30000 }).catch(() => {});
+        console.log(name, `new game up in ${Date.now() - t0} ms; after:`, await state());
+        const t1 = Date.now(); await page.evaluate(() => 1); console.log(name, 'page answers in', Date.now() - t1, 'ms');
+        await page.waitForTimeout(6000);
+        console.log(name, 'after 6 s of the new game:', await state());
+        await shot('new-game');
       }
       if (NEXT && process.env.STATES) {
         await page.addScriptTag({ path: path.join(__dirname, 'next_states.js') });

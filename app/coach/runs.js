@@ -232,6 +232,43 @@
     }
     draw();
   }
+  /** Closes the run cleanly (v53): what the game was doing is forgotten first (the Coach stops battling, following
+   *  starts over), the run goes into the history, and the next one starts empty. The layout calls it between stopping
+   *  the game and starting a new one at the title screen (play.js resetToTitle), so nothing of the old game reaches
+   *  the new run. fresh: the new run has started (New run) rather than only the old one ended (End run). */
+  async function closeRun(result, endedAt, fresh) {
+    if (GL.pilot) pilotStop('');
+    resetLive(true);
+    GL.area = null; GL.notes = []; GL.ask = null;
+    await endRun(result, endedAt, '');
+    if (fresh) S.run.started = Date.now();
+    await store.saveRun();
+  }
+  /** A run started while the last run's game was still up (v52 and before) took that game's team as its own: every
+   *  Pokémon "From your game", the species the run before ended with, nothing beaten, started within a minute of the
+   *  last run's end. Those runs are emptied (v53); the run before keeps its own record. Returns the fixed entries. */
+  function mixedRunFixes(history) {
+    const byEnd = history.slice().sort((a, b) => (a.ended || 0) - (b.ended || 0)), out = [];
+    for (let i = 1; i < byEnd.length; i++) {
+      const h = byEnd[i], prev = byEnd[i - 1], team = h.team || [];
+      if (h.fixed || !team.length || !prev.ended || !h.started || h.started < prev.ended || h.started - prev.ended > 60000) continue;
+      if ((h.progress && h.progress.beaten) || !team.every(m => /^From your game$/i.test(m.met || ''))) continue;
+      const left = (prev.team || []).map(m => m.s);
+      if (!team.every(m => { const k = left.indexOf(m.s); if (k < 0) return false; left.splice(k, 1); return true; })) continue;
+      out.push(Object.assign({}, h, { team: [], starter: null, enc: { caught: 0, missed: 0, areas: 0 },
+        fixed: `v53: emptied; its team was run #${prev.no}'s, copied in from the game still on screen` }));
+    }
+    return out;
+  }
+  /** On load: empty such runs (saved by the app, so the account's record is put right once). */
+  function fixMixedRuns() {
+    if (S.example || !S.history.length) return;
+    for (const h of mixedRunFixes(S.history)) {
+      const i = S.history.findIndex(x => x.id === h.id); if (i < 0) continue;
+      S.history[i] = h; store.saveHist(h);
+      flash(`Run #${h.no} had the run before's team copied in by mistake. It's empty now; that team stays with the run before.`);
+    }
+  }
   async function endRun(result, endedAt, notes) {
     const r = runSummary();
     const no = S.run.no || S.history.length + 1;
