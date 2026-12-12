@@ -7,9 +7,38 @@
 move choices, v43; "Item 4: what was built" at the end of `PHASES.md`) and 5-6 (the redesign and its switch-over
 checklist), plus the speed patches (intro skip, instant text), the PC repair (v48) and save cleanup (v49). The player
 played a gym on the phone, upright and sideways, on v49 and approved the new layout (checklist item 8), so in v50 it
-became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let the Coach battle with the game; v52 puts planning on the play screen and keeps the left pad shown (below). **Phase 2 is IN PROGRESS (started 2026-12-12 at the player's word): step 2a, Rare Candies, is done in v55 (below); 2b party order and held items, 2c PC swaps and 2d the PokéVial are next, in that order, each tested, committed, pushed, published and written up here before the next.** Phase 3 is on hold
+became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let the Coach battle with the game; v52 puts planning on the play screen and keeps the left pad shown (below). **Phase 2 is IN PROGRESS (started 2026-12-12 at the player's word): step 2a, Rare Candies, is done in v55 and 2b, party order and held items, in v56 (below); 2c PC swaps and 2d the PokéVial are next, in that order, each tested, committed, pushed, published and written up here before the next.** Phase 3 is on hold
 too. The walking coach is parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and
 `tools/walking/worker-hooks.diff`.
+
+**New in v56: the party's order and held items set up in the game (Phase 2, step 2b).** With the game up and followed,
+the boss checklist's "Set up my party like this" (`nxBossView`; the old page's `#bp-setup`) calls `setupParty(res, bi)`
+(`coach/setup.js`); without a game it still only notes the set-up in the run (`applyPlanSetup`). `setupSteps(res)` turns
+the plan into steps from the game's party (`GL.party`): first a Take from every Pokémon that hands its item over
+(`res.gives`) or is to hold nothing, then a Give of each Pokémon's planned item (`setupBy[key].it` where it differs from
+`itFrom`), then Switches into `planOrder(res)` (lead first; the rest keep their order). So every give comes from the bag.
+The game thread (`setupKeys`, goal `{ kind: 'party', steps }`) opens Start -> Pokémon and does each step in the party
+menu, reading the menu's own action list (not fixed positions: field moves add entries), the cursors, and which task
+is up before each press: Item -> Take; Item -> Give -> the bag (the item's pocket and row; a berry: Key Items -> Berry
+Pouch -> its row); "already holding ..., switch?" gets Yes; Switch -> the second cursor -> A. A step already so in the
+game is skipped; each is checked in the game (the held item at party +34: Radical Red keeps party data unencrypted with
+its checksum 0; the two slots swapped) before the next. An item not in the bag is skipped and comes back in `missed`.
+Then it backs out, puts the Start menu's cursor back and closes it, as the candies do (shared `fieldKeys`). The page
+(`onSetup`, then `setupAfter` 1.5 s later once the party is read again) copies the game's order into the run (`ord`),
+and notes the number of changes, what wasn't in the bag, and what's still to do from `prepItems` (a Pokémon in the PC,
+a nature, a move). While it runs the panel shows "Setting up for <boss>" with Stop, and the v55 banner over the game
+reads "Setting up your party: N changes · Tap to stop". Addresses, all in the comment above `PM` in `play-worker.js`:
+sPartyMenuInternal's pointer 0x0203B09C (actions at +15, count at +23; 0 Summary, 1 Switch, 3 Item, 6 Nickname, 2
+Cancel; under Item 4 Give, 5 Take, 18 Move, 9 Cancel), the switch cursor 0x0203B0AA (action 8 while switching), the
+Berry Pouch (callback 0x0813CE01, row/scrolled 0x0203F378/7A, pocket 4's order), and the tasks for the Pokémon's menu,
+the switch, messages and Yes/No. **Fixed from v55:** the bag's row and rows-scrolled are at 0x0203AD04/0A + 2 × pocket
+(v55 read 0x0203AD08/0E, which only worked with the Rare Candy in the first row); the worker test now puts the candies
+below the bag's first screen. Note the worker's names are one scope too: v56's first `partyKeys` replaced the PC
+repair's own `partyKeys()`; a test now checks each top-level name in `play-worker.js` is declared once. Tests:
+`tests/worker.test.js` (with `RR_ROM`): a Berry Pouch give, a bag give, a give that switches, a missing item skipped, a
+switch and a take, each checked in the game, the map back with the menu closed; `tests/coach.test.js` "Set up my party
+like this in the game" checks the steps. Phone check: `STATES=1` has `setup`. Not built yet: Pokémon from the PC (2c),
+so a plan's six that aren't all in the party are set up as far as the party goes and the PC swap stays on the list.
 
 **New in v55: Rare Candies to the level cap after a catch (Phase 2, step 2a).** After a wild catch, `endBattle`
 (`coach/follow.js`) calls `candyAfterCatch(B)` (`coach/candy.js`): on the player's own runs the Now panel offers "Level
