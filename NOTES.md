@@ -87,7 +87,7 @@ boot test skips itself. CI runs `npm test` on Node 20 for every push; check a co
 OnePlus 15 upright (424×860) and sideways (900×396) at density 3. Both shapes should end with `errors: none`; open the
 PNGs and look. Without a save it starts a new game. Options (`CONTINUE`, `TABS`, `TABSHOTS`, `SHAPE`, `WAIT`,
 `SETTINGS`, `SAVES` (the saves panel in the game), `SEED` (backups put in the browser first, e.g. a good one for the PC repair to bring Pokémon back from), and
-`MENU`, `STATES`, and `PAGE=old` with `TABS` for the old layout until it goes) are in the script's header. Without `FONTS` the
+`MENU`, `STATES`, `SERVED` (index.html inside the artifact server's shell), and `PAGE=old` with `TABS` for the old layout until it goes) are in the script's header. Without `FONTS` the
 shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), save them once with
 `tools/get_fonts.sh DIR` (outside the repo) and run with `FONTS=DIR`. `DARK=1` shoots the phone in dark mode.
 
@@ -95,13 +95,22 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v49 is live: version `1797054725-807f`, published from daa8a20, with the save cleanup, Keep and swipe to delete; v48 `1797053314-a51c` had the PC repair and the version lines; v47 `1797039991-d59f` had the fi lettering and extras; v46 `1797039832-4f83` only the game-thread fixes; the new
-  layout is its `next.html`, opened from the old page's ☰ menu). Its slug for the tools is
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v50 is live: version `1797056990-ea29`, published
+  from 976aa64 as `1797056833-8c90` and then edited once, below; it is the switch: the new layout is `index.html`, the
+  old one is `old.html` behind ☰ until Dec 26, `next.html` sends on to `index.html`. v49 `1797054725-807f` had the
+  save cleanup, Keep and swipe to delete; v48 `1797053314-a51c` the PC repair and the version lines; v47
+  `1797039991-d59f` the fi lettering and extras). Its slug for the tools is
   `c2e0d825-cf82-4cac-9691-ca1cf7ea114d`; it is a multi-file artifact published from `app/`.
 - With the `claude-artifacts` tools: read `guide` (topic pages) once per session, then `get_artifact` for the live
   version and `read` value, and `list_files` for each published file's sha256. Compare them with
   `sha256sum app/<file>` to see what changed; `index.html` never matches (the server adds a first line), so compare
   it with `git show <last published commit>:app/index.html` instead.
+- The server puts `index.html` inside a shell of its own: a first line with its doctype, `<head>` (charset and
+  viewport) and `<body>`, then our whole document. In v50 it also added a base style there (white background, 14px
+  system font, safe-area padding on the root), because the old page had one; it was removed with one `edit_version`
+  (deleting that `<style>` element), so the live page is as tested. If a publish warns about a base style again, do
+  the same. `SERVED=1` on `tools/phone_check.js` serves `index.html` inside that shell: on v50 its shots matched the
+  plain page to the pixel. All other files are served byte for byte (their sha256 matches).
 - `publish_files` with `slug`, `base_version` (the live version), `mode` left at patch, and `files` only the changed
   ones, each `{ "as": "coach/live.js", "path": "/abs/path/to/app/coach/live.js" }`. Files left out stay as published
   (sprites, `rrdata.json`, `emu/mgba.wasm`...). Pass `shared_live` only when `read` is users, org or public (it is

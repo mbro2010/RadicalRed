@@ -19,6 +19,8 @@
 //   STATES=1                   (not old) shoots the panel in each game state, from made-up states (tools/next_states.js)
 //   DARK=1                     the phone in dark mode
 //   FONTS=DIR                  the real fonts (Pixelify Sans, Inter), saved once into DIR with tools/get_fonts.sh DIR
+//   SERVED=1                   serve index.html inside the shell the artifact server puts around it (its own doctype,
+//                              head and body; the base style it also added in v50 was removed from the live page)
 // app/sprites/ is not in the repo: make it once with `RR_ROM=... python3 -I tools/extract_sprites.py app/sprites`,
 // or the pictures show as gaps. Never commit the ROM, saves or sprites.
 const { chromium } = require('playwright');
@@ -30,6 +32,7 @@ const APP = path.join(__dirname, '..', 'app');
 const CALC = path.join(path.dirname(require.resolve('@smogon/calc/package.json')), 'dist');
 const OUT = process.argv[2], ROM = process.env.RR_ROM, SAV = process.argv[3] || null;
 const NEXT = process.env.PAGE !== 'old';   // the Coach's layout (index.html); PAGE=old: old.html
+const SHELL = '<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>\n';
 if (!OUT || !ROM || !fs.existsSync(ROM)) {
   console.log('usage: RR_ROM=/path/to/rom node tools/phone_check.js OUT_DIR [save.sav]');
   process.exit(2);
@@ -43,6 +46,7 @@ const srv = http.createServer((req, res) => {
   if (!f.startsWith(APP) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
   let body = fs.readFileSync(f);
   if (p === '/worker.js') body = Buffer.from(body.toString().replace(/https:\/\/cdn\.jsdelivr\.net/g, ''));
+  if (p === '/index.html' && process.env.SERVED) body = Buffer.concat([Buffer.from(SHELL), body]);
   res.writeHead(200, { 'content-type': TYPES[path.extname(p)] || 'text/html; charset=utf-8' });
   res.end(body);
 }).listen(0, async () => {
