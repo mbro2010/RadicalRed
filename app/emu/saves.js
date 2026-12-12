@@ -7,7 +7,8 @@
  * writing, the slot it is writing has some sectors with the new counter and some with the old (or none), so a slot
  * counts as finished only when all 14 sections are there, once each, with one counter. The newest finished slot is
  * the save. Radical Red's engine also writes sectors 30 and 31 after the slot; the Play screen waits for the core to say
- * the writing has stopped before it backs up, so those are in the backup too. */
+ * the writing has stopped before it backs up, so those are in the backup too.
+ * Which backups to keep: cleanupPlan (play.js deletes the rest). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.RRSaves = factory();
@@ -55,6 +56,49 @@
     }
     const done = out.filter(s => s.complete).sort((x, y) => y.counter - x.counter);
     return { slots: out, latest: done.length ? { base: done[0].base, counter: done[0].counter } : null };
+  }
+
+  /** The trainer ID in a save's newest finished slot (section 0 at 0x0A). Every new game rolls a new one, so it tells
+   *  one run from another. null when the save isn't finished. */
+  function trainerId(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const s = slots(b).latest; if (!s) return null;
+    for (let k = 0; k < 14; k++) { const o = s.base + k * SECTOR; if (u16(b, o + 0xFF4) === 0) return u32(b, o + 0x0A); }
+    return null;
+  }
+
+  /** Which backups the cleanup keeps (the rest are deleted). Each run, that is each trainer ID, keeps its newest 10
+   *  (so always its latest) and its newest save at each badge count. Whatever the run, these stay as well: a save
+   *  marked Keep, and any save from before a PC repair. A PC repair counts from the time it was made, and from the
+   *  newest backup whose PC is damaged (that one is repaired the next time it is played). A save whose run or PC hasn't
+   *  been read yet stays until it has.
+   *  saves: [{ at, run, badges, keep, pc }], repairs: [{ at }]. Returns { why: Map(at -> reason), drop: [save] }. */
+  function cleanupPlan(saves, repairs, recent = 10) {
+    const why = new Map(), runs = new Map();
+    let fence = 0;
+    for (const r of repairs || []) fence = Math.max(fence, +r.at || 0);
+    for (const s of saves) if (s.pc === 'damaged') fence = Math.max(fence, s.at + 1);
+    for (const s of saves) {
+      if (s.keep) why.set(s.at, 'kept');
+      else if (s.at < fence) why.set(s.at, 'before a PC repair');
+      else if (s.run == null || !s.pc) why.set(s.at, 'not read yet');
+      if (s.run == null) continue;
+      if (!runs.has(s.run)) runs.set(s.run, []);
+      runs.get(s.run).push(s);
+    }
+    for (const list of runs.values()) {
+      list.sort((a, b) => b.at - a.at);
+      const badges = new Set();
+      list.forEach((s, i) => {
+        const b = s.badges | 0, first = !badges.has(b);
+        badges.add(b);
+        if (why.has(s.at)) return;
+        if (i === 0) why.set(s.at, 'latest');
+        else if (i < recent) why.set(s.at, 'recent');
+        else if (first) why.set(s.at, 'badge ' + b);
+      });
+    }
+    return { why, drop: saves.filter(s => !why.has(s.at)) };
   }
 
   const CRC = (() => { const t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } return t; })();
@@ -148,5 +192,5 @@
     return { name: leaf(pick), data: await pipe(raw, inflate) };
   }
 
-  return { SAVE_SIZE, KNOWN_ROMS, checkRom, slots, crc32, zipOne, toBase64, fromBase64, pack, unpack, sha1, isZip, unzipSave };
+  return { SAVE_SIZE, KNOWN_ROMS, checkRom, slots, trainerId, cleanupPlan, crc32, zipOne, toBase64, fromBase64, pack, unpack, sha1, isZip, unzipSave };
 });

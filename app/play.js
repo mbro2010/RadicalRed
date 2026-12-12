@@ -4,8 +4,9 @@
  * (IndexedDB) for next time, and handed to the game thread (emu/play-worker.js). It is never uploaded or written to
  * the Coach's database.
  * Saves: a My Boy .sav is only read, never changed. Every save the game finishes writing is backed up twice: in this
- * browser (the last 60) and in the Coach's database under the viewer's own private path (the last 40), packed small.
- * Any backup can be downloaded as a .zip holding the .sav, named for the game file so My Boy picks it up, or played
+ * browser and in the Coach's database under the viewer's own private path, packed small. Old backups are cleared
+ * (RRSaves.cleanupPlan: each run keeps its newest 10 and its last save at each badge count; a save marked Keep and any
+ * from before a PC repair always stay), and any can be swiped away, with an Undo. Any backup can be downloaded as a .zip holding the .sav, named for the game file so My Boy picks it up, or played
  * from. While playing, a resume point (the whole machine plus the save) is kept every 20 seconds and whenever the
  * screen is left or the page is hidden, so coming back carries on exactly where it was; it is one point only, always
  * the latest, never an extra save to go back to.
@@ -14,8 +15,7 @@
   'use strict';
   const K = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
   const GBA_FPS = 59.7275;
-  const APP_VERSION = 'v48';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
-  const LOCAL_KEEP = 60, CLOUD_KEEP = 40;
+  const APP_VERSION = 'v49';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
   const LOCAL_ONLY = 'Saved in this browser only, not your Claude account. Browsers can clear that (Safari on iPhone may when it closes).';
 
   // ---------------- this browser's storage (IndexedDB), with an in-memory stand-in where it's blocked ----------------
@@ -68,13 +68,9 @@
         const db = await open(); if (!db) return mem.saves.get(at);
         const t = db.transaction('saves'); const r = t.objectStore('saves').get(at); return done(t, r);
       },
-      async prune(keep) {
-        const db = await open();
-        const all = await this.saves(false);
-        const old = all.slice(keep);
-        if (!old.length) return;
-        if (!db) { old.forEach(r => mem.saves.delete(r.at)); return; }
-        const t = db.transaction('saves', 'readwrite'); const st = t.objectStore('saves'); old.forEach(r => st.delete(r.at)); return done(t);
+      async delSaves(ats) {
+        const db = await open(); if (!db) { ats.forEach(at => mem.saves.delete(at)); return; }
+        const t = db.transaction('saves', 'readwrite'); const st = t.objectStore('saves'); ats.forEach(at => st.delete(at)); return done(t);
       },
     };
   }
@@ -111,6 +107,9 @@
     let held = false;               // paused from outside (a page that covers the game, such as the new layout's menu)
     let engine = null;              // the game thread's version, once it's running ('older' for one from before v48)
     let pcFlags = null;             // save hash -> 'ok' | 'damaged': whether a backup's PC boxes hold sense (pc.js)
+    let saveRuns = null;            // save hash -> trainer ID, for backups made before they carried it: which run each is
+    let cloudRepairs = [];          // the PC repairs the account knows of (any device): [{ at, tid }]
+    const gone = new Set();         // backups swiped away and waiting out their Undo (by time), left out of every list
 
     // ---------------- what a save holds, in a line ----------------
     function summarize(bytes) {
@@ -154,31 +153,46 @@
       }
       return cloudP;
     }
+    const listOf = d => (d && Array.isArray(d.saves) ? d.saves : []);
+    const repairsOf = d => (d && Array.isArray(d.repairs) ? d.repairs : []);
     async function loadCloudIndex() {
       const c = await cloud(); if (!c) return null;
-      try { const snap = await c.index.get(); cloudIndex = snap.exists && Array.isArray((snap.data() || {}).saves) ? snap.data().saves : []; }
+      try { const snap = await c.index.get(); const d = snap.exists ? snap.data() : null; cloudIndex = listOf(d); cloudRepairs = repairsOf(d); }
       catch (e) { cloudIndex = cloudIndex || null; }
       return cloudIndex;
     }
+    /** Changes the account's list of backups: one change after another, each made to the list as it is now (another
+     *  device may have changed it), so the list and the saves never cross. edit(saves, repairs, c) gets copies and
+     *  returns { saves, repairs, after } (after runs once the list is written), or null to change nothing. Resolves to
+     *  false without an account; rejects when the account can't be reached. */
     let cloudChain = Promise.resolve();
+    function cloudEdit(edit) {
+      const run = cloudChain.then(async () => {
+        const c = await cloud(); if (!c) return false;
+        const snap = await c.index.get(), d = snap.exists ? snap.data() : null;
+        const out = await edit(listOf(d).map(e => Object.assign({}, e)), repairsOf(d).slice(), c);
+        cloudIndex = listOf(d); cloudRepairs = repairsOf(d);
+        if (!out) return true;
+        const local = (await store.get('pcRepairs').catch(() => null)) || [];
+        const repairs = mergeRepairs(out.repairs || cloudRepairs, local);
+        const saves = out.saves.slice().sort((a, b) => b.at - a.at);
+        await c.index.set({ saves, repairs });
+        cloudIndex = saves; cloudRepairs = repairs;
+        if (out.after) await out.after();
+        return true;
+      });
+      cloudChain = run.catch(() => {});
+      return run;
+    }
     function cloudBackup(rec) {
-      // one write after another, so the list and the saves never cross
-      cloudChain = cloudChain.then(async () => {
-        const c = await cloud(); if (!c) return 'local';
+      return cloudEdit(async (saves, repairs, c) => {
         const packed = await RS.pack(new Uint8Array(rec.bytes));
         const id = 's' + rec.at;
         await c.saves.doc(id).set({ at: rec.at, counter: rec.counter, sha: rec.sha, rom: rec.rom || null, from: rec.from, z: packed.z, data: packed.data });
-        if (!cloudIndex) await loadCloudIndex();
-        const list = (cloudIndex || []).filter(e => e.id !== id);
-        list.unshift({ id, at: rec.at, counter: rec.counter, sha: rec.sha, party: rec.party, badges: rec.badges, pc: rec.pc || null, from: rec.from });
-        list.sort((a, b) => b.at - a.at);
-        const keep = list.slice(0, CLOUD_KEEP), drop = list.slice(CLOUD_KEEP);
-        await c.index.set({ saves: keep });
-        cloudIndex = keep;
-        for (const e of drop) { try { await c.saves.doc(e.id).delete(); } catch (err) { /* stays until the next prune */ } }
-        return 'cloud';
-      }).catch(e => { note('Backing up to your account failed (' + ((e && e.code) || (e && e.message) || 'error') + '). It is still kept on this device.'); return 'local'; });
-      return cloudChain;
+        const list = saves.filter(e => e.id !== id);
+        list.unshift({ id, at: rec.at, counter: rec.counter, sha: rec.sha, party: rec.party, badges: rec.badges, pc: rec.pc || null, run: rec.run == null ? null : rec.run, from: rec.from });
+        return { saves: list, repairs };
+      }).then(ok => (ok ? 'cloud' : 'local'), e => { note('Backing up to your account failed (' + ((e && e.code) || (e && e.message) || 'error') + '). It is still kept on this device.'); return 'local'; });
     }
     async function cloudBytes(id) {
       const c = await cloud(); if (!c) return null;
@@ -207,21 +221,31 @@
       const k = await knownShas();
       if (k.has(sha)) return null;
       k.add(sha);
-      const sum = summarize(bytes), pc = pcFlagOf(bytes);
+      const sum = summarize(bytes), pc = pcFlagOf(bytes), run = RS.trainerId(bytes);
       if (pc) rememberPc(sha, pc);
-      const rec = { at: Date.now(), counter: info.latest.counter, sha, rom: rom && rom.sha1, party: sum.party, badges: sum.badges, pc, from, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
-      try { await store.addSave(rec); await store.prune(LOCAL_KEEP); } catch (e) { note('This browser wouldn’t keep the backup (' + (e && e.message) + ').'); }
+      const rec = { at: Date.now(), counter: info.latest.counter, sha, rom: rom && rom.sha1, party: sum.party, badges: sum.badges, pc, run, from, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
+      try { await store.addSave(rec); } catch (e) { note('This browser wouldn’t keep the backup (' + (e && e.message) + ').'); }
       const where = await cloudBackup(rec);
+      cleanup();
       return { rec, where };
     }
+    /** Every backup, newest first: this browser's and the account's, as one list. A save is marked Keep if either copy
+     *  is; one swiped away and waiting out its Undo is left out. */
     async function allSaves() {
       const local = await store.saves(false).catch(() => []);
       if (cloudIndex == null) await loadCloudIndex();
+      const remoteAt = new Map((cloudIndex || []).map(e => [e.at, e]));
       const seen = new Set(local.map(r => r.at));
       const remote = (cloudIndex || []).filter(e => !seen.has(e.at)).map(e => Object.assign({ cloudOnly: true }, e));
-      const flags = await loadPcFlags();
-      return local.map(r => Object.assign({ inCloud: (cloudIndex || []).some(e => e.at === r.at) }, r)).concat(remote)
-        .map(e => (e.pc || !e.sha || !flags[e.sha] ? e : Object.assign({}, e, { pc: flags[e.sha] })))
+      const flags = await loadPcFlags(), runs = await loadRuns();
+      return local.map(r => { const c = remoteAt.get(r.at); return Object.assign({ inCloud: !!c }, r, c && c.keep ? { keep: true } : null); }).concat(remote)
+        .filter(e => !gone.has(e.at))
+        .map(e => {
+          const x = Object.assign({}, e);
+          if (!x.pc && x.sha && flags[x.sha]) x.pc = flags[x.sha];
+          if (x.run == null && x.sha && runs[x.sha] != null) x.run = runs[x.sha];
+          return x;
+        })
         .sort((a, b) => b.at - a.at);
     }
 
@@ -238,22 +262,33 @@
       if (!sha || !flag) return;
       loadPcFlags().then(f => { if (f[sha] === flag) return; f[sha] = flag; store.put('pcFlags', Object.assign({}, f)).catch(() => {}); });
     }
-    /** Looks at the PC of every backup that hasn't been looked at yet (older ones, and those only in the account), once
-     *  a visit; the list redraws if any turns out damaged. */
-    let pcScan = null;
-    function scanPc() {
-      if (!pcScan) {
-        pcScan = (async () => {
-          let found = false;
+    async function loadRuns() {
+      if (!saveRuns) saveRuns = Object.assign({}, (await store.get('saveRuns').catch(() => null)) || {});
+      return saveRuns;
+    }
+    /** Reads, once a visit, what older backups don't carry (made before a version that noted it, or only in the
+     *  account): whether the PC boxes are damaged, and which run (trainer ID) each is. The list redraws if one is
+     *  damaged; then old backups are cleared. */
+    let saveScan = null;
+    function scanSaves() {
+      if (!saveScan) {
+        saveScan = (async () => {
+          let found = false, newRuns = false;
+          const flags = await loadPcFlags(), runs = await loadRuns();
           for (const s of await allSaves().catch(() => [])) {
-            if (s.pc || !s.sha) continue;
-            const flag = pcFlagOf(await saveBytes(s).catch(() => null));
-            if (flag) { rememberPc(s.sha, flag); (await loadPcFlags())[s.sha] = flag; if (flag === 'damaged') found = true; }
+            if ((s.pc && s.run != null) || !s.sha) continue;
+            const bytes = await saveBytes(s).catch(() => null);
+            if (!bytes) continue;
+            const flag = s.pc || pcFlagOf(bytes), run = s.run != null ? s.run : RS.trainerId(bytes);
+            if (flag && !s.pc) { rememberPc(s.sha, flag); flags[s.sha] = flag; if (flag === 'damaged') found = true; }
+            if (run != null && s.run == null) { runs[s.sha] = run; newRuns = true; }
           }
-          if (found) { if (view === 'setup') drawSetup(); else if (panel === 'saves') drawPanel(); }
+          if (newRuns) await store.put('saveRuns', Object.assign({}, runs)).catch(() => {});
+          if (found) redrawSaves();
+          await cleanup();
         })().catch(() => {});
       }
-      return pcScan;
+      return saveScan;
     }
     /** The game thread repaired a damaged PC (m.fixed; null when the PC was fine). Says so, notes when (backups from
      *  before a repair are never cleaned up), and brings back the boxed Pokémon of the newest backup of this same game
@@ -262,6 +297,7 @@
       if (!m || !m.fixed) return;
       const f = m.fixed, at = Date.now();
       try { const list = (await store.get('pcRepairs').catch(() => null)) || []; list.push({ at, tid: m.tid }); await store.put('pcRepairs', list.slice(-20)); } catch (e) { /* only a note */ }
+      cloudEdit(saves => ({ saves })).catch(() => {});   // the account learns of it too, so no device clears what came before
       let from = null, brought = [];
       for (const s of await allSaves().catch(() => [])) {
         if (s.pc === 'damaged') continue;
@@ -296,6 +332,99 @@
       if (!b) throw new Error('that backup could not be read');
       return b;
     }
+
+    // ---------------- cleanup, Keep, and deleting a backup (with an Undo) ----------------
+    /** Two lists of PC repairs as one, by time, the last 20. */
+    function mergeRepairs(a, b) {
+      const by = new Map();
+      for (const r of [].concat(a || [], b || [])) if (r && r.at) by.set(r.at, { at: r.at, tid: r.tid == null ? null : r.tid });
+      return [...by.values()].sort((x, y) => x.at - y.at).slice(-20);
+    }
+    async function allRepairs() {
+      return mergeRepairs((await store.get('pcRepairs').catch(() => null)) || [], cloudRepairs);
+    }
+    /** Deletes backups from this browser and the account, through the app's own lists. auto: a cleanup, which leaves
+     *  alone one that another device has just marked Keep. */
+    async function removeSaves(list, auto) {
+      const local = list.filter(s => !s.cloudOnly).map(s => s.at);
+      if (local.length) await store.delSaves(local).catch(() => {});
+      const ats = new Set(list.filter(s => s.cloudOnly || s.inCloud).map(s => s.at));
+      if (!ats.size) return;
+      await cloudEdit(async (saves, repairs, c) => {
+        const drop = saves.filter(e => ats.has(e.at) && !(auto && e.keep));
+        if (!drop.length) return null;
+        const dropAt = new Set(drop.map(e => e.at));
+        return { saves: saves.filter(e => !dropAt.has(e.at)), repairs, after: async () => {
+          for (const e of drop) { try { await c.saves.doc(e.id || ('s' + e.at)).delete(); } catch (err) { /* off the list; the record stays */ } }
+        } };
+      }).catch(() => {});
+    }
+    /** Clears old backups (RRSaves.cleanupPlan). One at a time; the list redraws if any went. */
+    let cleaning = Promise.resolve();
+    function cleanup() {
+      cleaning = cleaning.then(async () => {
+        const all = await allSaves();
+        const plan = RS.cleanupPlan(all, await allRepairs());
+        if (!plan.drop.length) return;
+        await removeSaves(plan.drop, true);
+        redrawSaves();
+      }).catch(() => {});
+      return cleaning;
+    }
+    /** Marks a backup Keep (never cleared) or not, in this browser and in the account. */
+    async function setKeep(entry, on) {
+      if (!entry.cloudOnly) {
+        const r = await store.getSave(entry.at).catch(() => null);
+        if (r) { if (on) r.keep = true; else delete r.keep; await store.addSave(r).catch(() => {}); }
+      }
+      if (entry.cloudOnly || entry.inCloud) {
+        await cloudEdit(async (saves, repairs) => {
+          const e = saves.find(x => x.at === entry.at);
+          if (!e || !!e.keep === on) return null;
+          if (on) e.keep = true; else delete e.keep;
+          return { saves, repairs };
+        }).catch(() => note('Your account couldn’t be reached, so this is marked on this device only.'));
+      }
+    }
+    /** The backups on screen, by time, as the list last drew them. */
+    const shown = new Map();
+    let undo = null;                // { list: [backup], timer }: swiped away, deleted for good when the Undo runs out
+    function deleteSave(at) {
+      const s = shown.get(at); if (!s) return false;
+      if (s.keep) { showUndo('This save is marked Keep. Tap Keep to unmark it, then swipe it away.'); return false; }
+      gone.add(at);
+      if (!undo) undo = { list: [], timer: 0 };
+      undo.list.push(s);
+      clearTimeout(undo.timer);
+      undo.timer = setTimeout(commitDeletes, 7000);
+      const n = undo.list.length;
+      showUndo(n === 1 ? `Deleted your save of ${when(s.at)}.` : `Deleted ${n} saves.`, true);
+      return true;
+    }
+    async function commitDeletes() {
+      const u = undo; undo = null; if (!u) return;
+      clearTimeout(u.timer);
+      hideUndo();
+      await removeSaves(u.list, false);
+      u.list.forEach(s => gone.delete(s.at));
+    }
+    function undoDeletes() {
+      const u = undo; undo = null; if (!u) return;
+      clearTimeout(u.timer);
+      u.list.forEach(s => gone.delete(s.at));
+      hideUndo();
+      redrawSaves();
+    }
+    let undoHide = 0;
+    function showUndo(text, canUndo) {
+      const el = host.querySelector('.play-undo'); if (!el) return;
+      el.innerHTML = `<span>${esc(text)}</span>${canUndo ? '<button class="btn small" data-p="undo-del">Undo</button>' : ''}`;
+      el.hidden = false;
+      clearTimeout(undoHide);
+      if (!canUndo) undoHide = setTimeout(() => { if (!undo) hideUndo(); }, 3500);
+    }
+    function hideUndo() { const el = host.querySelector('.play-undo'); if (el) { el.hidden = true; el.innerHTML = ''; } }
+    function redrawSaves() { if (!built) return Promise.resolve(); return view === 'setup' ? drawSetup() : panel === 'saves' ? drawPanel() : Promise.resolve(); }
 
     // ---------------- the game thread ----------------
     function newCanvas() {
@@ -700,6 +829,7 @@
       ff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l8 6-8 6zM12 6l8 6-8 6z" fill="currentColor"/></svg>',
       sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
       mute: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+      pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4v2h-5v6l-1 1-1-1v-6H6v-2l4-4z" fill="currentColor"/></svg>',
       full: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>',
       saves: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/><path d="M8 4v5h7V4M8 20v-6h8v6" stroke="currentColor" stroke-width="2" fill="none"/></svg>',
     };
@@ -746,9 +876,11 @@
             <div class="pad-sm" data-k="START">START</div>
           </div>
         </div>
-        <div class="play-panel" hidden></div>`;
+        <div class="play-panel" hidden></div>
+        <div class="play-undo" role="status" aria-live="polite" hidden></div>`;
       bindPad(host.querySelector('.play-game'));
       host.addEventListener('click', onClick);
+      bindSwipe();
       const full = host.querySelector('[data-p="full"]');
       if (full && document.fullscreenEnabled && host.requestFullscreen) full.hidden = false;
       document.addEventListener('fullscreenchange', () => { host.classList.toggle('fs', document.fullscreenElement === host); zones = null; });
@@ -798,7 +930,7 @@
       const resume = await store.get('resume').catch(() => null);
       const resumeOk = resume && resume.rom === rom.sha1 && resume.state;
       const saves = await allSaves().catch(() => []);
-      if (saves.length) scanPc();
+      if (saves.length) scanSaves();
       const last = saves[0] || null;
       const romLine = `${esc(rom.known || rom.title || 'GBA game')} · ${esc(rom.name)}`;
       // another layout can draw the start its own way, with the same buttons (data-p) and the same backups
@@ -827,24 +959,30 @@
         <h2>Play</h2>
         <p class="small muted">${romLine} <button class="linkbtn" data-p="rom">Change</button></p>
         ${body}
-        ${saves.length ? `<details class="play-old"><summary>Your backups (${saves.length})</summary>${savesList(saves)}</details>` : ''}
+        ${saves.length ? `<details class="play-old"${oldOpen ? ' open' : ''}><summary>Your backups (${saves.length})</summary>${savesList(saves)}</details>` : ''}
       </div>`;
     }
+    /** The backups as a list: each with Keep, Download and Play from here, and swiped sideways to delete it. */
     function savesList(saves) {
-      return `<ul class="play-saves">${saves.map((s, i) => `<li>
-        <span class="t"><b>${esc(when(s.at))}</b> <span class="small muted">${s.from === 'myboy' ? 'from My Boy' : s.from === 'file' ? 'from a file' : 'saved in game'}${s.cloudOnly ? ' · in your account' : s.inCloud ? ' · also in your account' : ' · this device'}</span>${s.pc === 'damaged' ? ' <span class="tag ban" title="Its PC boxes hold leftover memory (the v42-v45 intro skip). Playing from it repairs them.">PC damaged</span>' : ''}</span>
+      shown.clear();
+      saves.forEach(s => shown.set(s.at, s));
+      return `<p class="small muted play-saves-hint">Each game keeps its newest 10 saves and its last save at each badge count; older ones are cleared. Keep holds on to one for good. Swipe a save sideways to delete it.</p>
+      <ul class="play-saves">${saves.map(s => `<li data-at="${s.at}" tabindex="0" aria-keyshortcuts="Delete" aria-label="Your save of ${esc(when(s.at))}${s.keep ? ', kept' : ''}. Press Delete to delete it.">
+        <span class="t"><span class="tt"><b>${esc(when(s.at))}</b> <span class="small muted">${s.from === 'myboy' ? 'from My Boy' : s.from === 'file' ? 'from a file' : 'saved in game'}${s.cloudOnly ? ' · in your account' : s.inCloud ? ' · also in your account' : ' · this device'}</span>${s.pc === 'damaged' ? ' <span class="tag ban" title="Its PC boxes hold leftover memory (the v42-v45 intro skip). Playing from it repairs them.">PC damaged</span>' : ''}</span>
+        <button class="play-keep" data-p="keep" data-at="${s.at}" aria-pressed="${s.keep ? 'true' : 'false'}" title="${s.keep ? 'Kept for good: tap to let the cleanup clear it when it’s old' : 'Keep this save for good: the cleanup never clears it'}">${ICON.pin}<span>Keep</span></button></span>
         <span class="small">${esc(partyLine(s.party))} · ${s.badges || 0} badge${s.badges === 1 ? '' : 's'}</span>
-        <span class="row"><button class="btn small" data-p="dl" data-i="${i}">Download</button><button class="btn small" data-p="from" data-i="${i}">Play from here</button></span>
+        <span class="row"><button class="btn small" data-p="dl" data-at="${s.at}">Download</button><button class="btn small" data-p="from" data-at="${s.at}">Play from here</button></span>
       </li>`).join('')}</ul>`;
     }
     let listed = [];
+    let oldOpen = false;            // the start's backups list is open (a redraw keeps it so)
     async function drawPanel() {
       const el = host.querySelector('.play-panel'); if (!el) return;
       if (!panel) { el.hidden = true; el.innerHTML = ''; return; }
       el.hidden = false;
       if (panel === 'saves') {
         listed = await allSaves().catch(() => []);
-        if (listed.length) scanPc();
+        if (listed.length) scanSaves();
         const acct = await cloud();
         el.innerHTML = `<div class="card">
           <div class="row spread"><b>Saves</b><button class="btn small" data-p="close">Close</button></div>
@@ -891,9 +1029,70 @@
       zones = null;
     }
 
+    // ---------------- swiping a backup away ----------------
+    let swipe = null, swiped = 0, swipedLi = null;
+    /** A backup in a list slides with a finger (or a mouse) sideways; let go past a third of its width (or 120px) and it
+     *  is deleted, with an Undo. Up and down still scroll the list. Delete or Backspace on a focused one does the same. */
+    function bindSwipe() {
+      const reset = li => { li.classList.remove('swiping'); li.style.transform = ''; li.style.opacity = ''; };
+      host.addEventListener('pointerdown', e => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        const li = e.target.closest('.play-saves li[data-at]'); if (!li) return;
+        swipe = { li, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false };
+      });
+      host.addEventListener('pointermove', e => {
+        const w = swipe; if (!w || e.pointerId !== w.id) return;
+        const dx = e.clientX - w.x, dy = e.clientY - w.y;
+        if (!w.on) {
+          if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipe = null; return; }   // scrolling
+          if (Math.abs(dx) < 14) return;
+          w.on = true; w.li.classList.add('swiping');
+          try { w.li.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+        }
+        const kept = w.li.querySelector('.play-keep[aria-pressed="true"]');
+        w.dx = kept ? dx / 4 : dx;   // a kept one only gives a little
+        w.li.style.transform = `translateX(${w.dx}px)`;
+        w.li.style.opacity = String(1 - Math.min(0.6, Math.abs(w.dx) / (w.li.offsetWidth || 1)));
+      });
+      const end = (e, cancel) => {
+        const w = swipe; if (!w || e.pointerId !== w.id) return;
+        swipe = null;
+        if (!w.on) return;
+        swiped = Date.now(); swipedLi = w.li;
+        const width = w.li.offsetWidth || 1, kept = w.li.querySelector('.play-keep[aria-pressed="true"]');
+        const far = !cancel && Math.abs(kept ? w.dx * 4 : w.dx) > Math.min(120, width / 3);
+        if (!far || kept) { reset(w.li); if (far && kept) deleteSave(+w.li.dataset.at); return; }
+        w.li.classList.remove('swiping');
+        w.li.classList.add('going');
+        w.li.style.transform = `translateX(${Math.sign(w.dx) * width}px)`;
+        w.li.style.opacity = '0';
+        const at = +w.li.dataset.at;
+        setTimeout(() => { if (deleteSave(at)) redrawSaves(); else reset(w.li); }, 180);
+      };
+      host.addEventListener('pointerup', e => end(e, false));
+      host.addEventListener('pointercancel', e => end(e, true));
+      host.addEventListener('keydown', e => {
+        if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+        const li = e.target.closest && e.target.closest('.play-saves li[data-at]');
+        if (!li || e.target !== li) return;
+        e.preventDefault(); e.stopPropagation();   // not the game's Select
+        const next = li.nextElementSibling || li.previousElementSibling, nextAt = next && next.dataset.at;
+        if (deleteSave(+li.dataset.at)) {
+          Promise.resolve(redrawSaves()).then(() => { const n = nextAt && host.querySelector(`.play-saves li[data-at="${nextAt}"]`); if (n) n.focus(); });
+        }
+      });
+      host.addEventListener('toggle', e => { if (e.target.classList && e.target.classList.contains('play-old')) oldOpen = e.target.open; }, true);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && undo) commitDeletes(); });
+    }
+    /** The backup a list button is for (by its time, so a list that changed since it was drawn can't mix them up). */
+    async function savedAt(b) {
+      const at = +b.dataset.at;
+      return shown.get(at) || (await allSaves().catch(() => [])).find(s => s.at === at) || null;
+    }
     async function onClick(e) {
+      if (swipedLi && Date.now() - swiped < 450 && swipedLi.contains(e.target)) return;   // the click that ends a swipe
       const b = e.target.closest('[data-p]'); if (!b) return;
-      const p = b.dataset.p, i = b.dataset.i != null ? +b.dataset.i : -1;
+      const p = b.dataset.p;
       switch (p) {
         case 'dismiss': {
           const h = message && message.hold; message = null; setMessage();
@@ -944,10 +1143,21 @@
         case 'saves': panel = panel === 'saves' ? null : 'saves'; confirmAsk = null; await showPanel(); if (!panel) setRunning(true); break;
         case 'settings': panel = 'settings'; showPanel(); break;
         case 'close': panel = null; confirmAsk = null; drawPanel(); setRunning(true); break;
-        case 'dl': { const s = (view === 'game' ? listed : await allSaves())[i]; if (s) download(s); break; }
+        case 'dl': { const s = await savedAt(b); if (s) download(s); break; }
+        case 'keep': {
+          const s = await savedAt(b); if (!s) break;
+          const on = !s.keep;
+          s.keep = on;
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+          await setKeep(s, on);
+          const focused = document.activeElement === b;
+          await redrawSaves();
+          if (focused) { const k = host.querySelector(`.play-keep[data-at="${s.at}"]`); if (k) k.focus(); }
+          break;
+        }
+        case 'undo-del': undoDeletes(); break;
         case 'from': {
-          const list = view === 'game' ? listed : await allSaves();
-          const s = list[i]; if (!s) break;
+          const s = await savedAt(b); if (!s) break;
           confirmAsk = {
             text: `Play from the save of ${when(s.at)}? ${playing ? 'The game restarts from it; anything since your last save in the game is left behind. ' : ''}Every backup stays.`,
             yes: 'Play from it',

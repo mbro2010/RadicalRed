@@ -161,3 +161,55 @@ test('saves: backups pack small and unpack to the same bytes; hashes match', asy
   assert(await RS.sha1(save) === crypto.createHash('sha1').update(save).digest('hex'), 'SHA-1');
   assert(RS.KNOWN_ROMS['964f951a0fdaf209e4ea1344883ef0d557bb3a80'] === 'Radical Red 4.1', 'the game the data was read from');
 });
+
+test('saves: the trainer ID comes from section 0 of the newest finished slot', () => {
+  const s = emptySave();
+  assert(RS.trainerId(s) === null, 'no save, no trainer');
+  writeSlot(s, 14 * SECTOR, 1, 3);
+  // section 0 sits at sector (14 - 3) of slot B when the ids are rotated by 3
+  const put = (o, v) => new DataView(s.buffer).setUint32(o, v, true);
+  put(14 * SECTOR + 11 * SECTOR + 0x0A, 0x12345678);
+  assert(RS.trainerId(s) === 0x12345678, 'slot B: ' + RS.trainerId(s));
+  writeSlot(s, 0, 2, 5);
+  put(9 * SECTOR + 0x0A, 0x0BADF00D);
+  assert(RS.trainerId(s) === 0x0BADF00D, 'the newer slot A wins: ' + RS.trainerId(s));
+});
+
+test('saves: cleanup keeps each run’s newest 10, its last save at each badge count, kept saves and those before a PC repair', () => {
+  const H = 3600e3, t0 = 1e12;
+  // run 1: 30 saves an hour apart, the badge count going up every 5 saves (0..5); run 2: 12 saves
+  const mk = (run, i, badges, extra) => Object.assign({ at: t0 + (run === 1 ? i : 100 + i) * H, run, badges, pc: 'ok' }, extra);
+  let saves = [];
+  for (let i = 0; i < 30; i++) saves.push(mk(1, i, Math.floor(i / 5)));
+  for (let i = 0; i < 12; i++) saves.push(mk(2, i, 0));
+  let plan = RS.cleanupPlan(saves, []);
+  const kept = run => saves.filter(s => s.run === run && plan.why.has(s.at)).map(s => (s.at - t0) / H - (run === 1 ? 0 : 100));
+  // run 1: saves 20..29 are the newest 10 (badges 4 and 5); then the newest at badge counts 3, 2, 1, 0: saves 19, 14, 9, 4
+  assert(JSON.stringify(kept(1)) === JSON.stringify([4, 9, 14, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]), 'run 1 kept ' + kept(1));
+  assert(plan.why.get(t0 + 29 * H) === 'latest' && plan.why.get(t0 + 19 * H) === 'badge 3', 'reasons: ' + [...plan.why.values()].slice(0, 3));
+  // run 2: its newest 10, all with no badges (the newest of those is among them)
+  assert(JSON.stringify(kept(2)) === JSON.stringify([2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), 'run 2 kept ' + kept(2));
+  assert(plan.drop.length === 30 - 14 + 2, 'dropped ' + plan.drop.length);
+
+  // a save marked Keep stays, however old
+  saves[0].keep = true;
+  plan = RS.cleanupPlan(saves, []);
+  assert(plan.why.get(saves[0].at) === 'kept' && !plan.drop.includes(saves[0]), 'kept');
+  // a PC repair at hour 12 protects every save before it, of any run
+  plan = RS.cleanupPlan(saves, [{ at: t0 + 12 * H, tid: 1 }]);
+  for (let i = 0; i < 12; i++) assert(plan.why.has(t0 + i * H), 'before the repair: ' + i);
+  assert(!plan.why.has(t0 + 13 * H), 'after the repair, cleared as usual');
+  // a damaged backup counts as a repair to come: it and everything before it stay
+  saves[7].pc = 'damaged';
+  plan = RS.cleanupPlan(saves, []);
+  for (let i = 0; i <= 7; i++) assert(plan.why.has(t0 + i * H), 'up to the damaged one: ' + i);
+  assert(!plan.why.has(t0 + 8 * H), 'after it, cleared');
+  saves[7].pc = 'ok';
+  // a save whose run or PC isn't read yet stays
+  saves[2].run = null; saves[3].pc = null;
+  plan = RS.cleanupPlan(saves, []);
+  assert(plan.why.get(saves[2].at) === 'not read yet' && plan.why.get(saves[3].at) === 'not read yet', 'unread ones stay');
+  // ten saves or fewer: nothing goes
+  assert(RS.cleanupPlan(saves.slice(0, 10).map(s => Object.assign({}, s, { run: 9, pc: 'ok', keep: false })), []).drop.length === 0, 'ten stay');
+  assert(RS.cleanupPlan([], []).drop.length === 0, 'nothing to clear');
+});

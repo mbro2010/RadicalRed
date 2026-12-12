@@ -13,14 +13,28 @@ in Chromium. Left: the player's own stretch on the phone (item 6.8), then the sw
 are on hold. The walking coach is parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and
 `tools/walking/worker-hooks.diff`.
 
+**New in v49: save cleanup.** The fixed caps (this browser's last 60 backups, the account's last 40) are gone. After
+every backup, and once a visit after reading what older backups don't carry, `cleanup()` in `play.js` deletes what
+`RRSaves.cleanupPlan` (`app/emu/saves.js`) doesn't keep: per run (trainer id, `RRSaves.trainerId`, now on every backup
+as `run`), its newest 10 and its newest save at each badge count; whatever the run, a save marked Keep (`keep` on the
+browser record and the account's index entry; kept if either says so), any save from before a PC repair (a repair's time,
+or the newest backup whose PC is damaged: that one gets repaired when played), and any save whose run or PC check
+hasn't been read yet. The account's index now also holds `repairs` (merged from each device's `pcRepairs`). Every
+change to the account's index goes through `cloudEdit`, which reads the index fresh first (another device may have
+changed it). Swiping a backup sideways (or Delete on a focused one) hides it with an Undo bar for 7 s, then deletes it
+from both places; a kept one springs back and says to unmark it. `tests/saves.test.js` covers the rule;
+`node tools/saves_check.js [OUT_DIR]` (no ROM needed: made-up saves, a stand-in account in localStorage) checks the
+cleanup, Keep, swipe, Undo, Delete key and scrolling on both pages and both shapes. Caution: a page still on v48 or
+older caps the account at 40 and drops `repairs` when it backs up; the version line says to reload it.
+
 **Fixed in v48 (the player's report: still broken on v46, a full-party catch showed a garbled box name, "Someone's PC
 was full", then a black screen).** v46 only fixed fresh starts. A save made in a v42-v45 session carries the damaged PC
 (in one checked, all the names and every slot of boxes 1-19 were leftover memory), and so does a resume
 point from one; v46 loaded both as they were. Now the game thread checks the PC after every start and repairs it in
 place (`app/emu/pc.js`, `pcCheck` in `emu/play-worker.js`), and the page says so, holding the game until OK, brings back
 the boxed Pokémon from the newest backup of the same game (same trainer id) whose PC is good, and marks backups whose PC
-is damaged ("PC damaged" in the lists). The repair counts in `pcRepairs` (IndexedDB kv): backups from before a repair are
-kept by the clean-up. The page's version and the game thread's show in the new layout's ☰ menu, the old page's Menu
+is damaged ("PC damaged" in the lists). The repair counts in `pcRepairs` (IndexedDB kv, and since v49 the account's
+index): backups from before a repair are kept by the cleanup. The page's version and the game thread's show in the new layout's ☰ menu, the old page's Menu
 and More tab, and Settings (`APP_VERSION` in `play.js`, `ENGINE_VERSION` in `play-worker.js`: bump both each publish; a
 test checks they match). Details under "Save files" and "Speed patches". `tests/pc.test.js` (made-up memory and saves)
 and `tests/worker.test.js` (the damage made the v42-v45 way, repaired from a save and a resume point, then a full-party
