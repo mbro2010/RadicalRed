@@ -7,9 +7,19 @@
 move choices, v43; "Item 4: what was built" at the end of `PHASES.md`) and 5-6 (the redesign and its switch-over
 checklist), plus the speed patches (intro skip, instant text), the PC repair (v48) and save cleanup (v49). The player
 played a gym on the phone, upright and sideways, on v49 and approved the new layout (checklist item 8), so in v50 it
-became the Coach's page. **Phase 2 is next but on HOLD: don't start it until the player says so**; Phase 3 is on hold
+became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let the Coach battle with the game. **Phase 2 is next but on HOLD: don't start it until the player says so**; Phase 3 is on hold
 too. The walking coach is parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and
 `tools/walking/worker-hooks.diff`.
+
+**New in v51: leaving the page (another app, the screen off).** Checked first: `play.js` already stops the game thread,
+suspends the sound, clears held keys and keeps a resume point on `visibilitychange` (hidden), and starts again when
+shown, at the same fast-forward speed; the live reader goes quiet with the game (the worker sends nothing while
+stopped; `liveTick` skips hidden pages). If Chrome on Android drops the page while it's away, the one-tap Continue
+carries on from the resume point. The gap was "Let the Coach battle": its waits are wall-clock (a press in flight, 40 s;
+no pick at the menu, 10 s; stillness before a B, 1.5 s; the played-out check's wait, 8 s), and `pilotStep` kept running
+on the page's timers while hidden, so after 40 s away it gave up ("The game didn't answer…"), or pressed B at once on
+return. Now `pilotStep` does nothing while hidden and `pilotVisibility()` (`coach/live.js`) moves those clocks on by
+the time away. Test: the second one in `tests/coach.test.js`.
 
 **Switched in v50: the new layout is `app/index.html`.** It was built as `app/next.html`; its own scripts and styles
 stay in `app/next/` (the folder keeps that name, and its names keep the `nx` prefix). The old layout is `app/old.html`,
@@ -95,7 +105,8 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v50 is live: version `1797056990-ea29`, published
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v51 is live: version `1797074837-b0f8`, from 428cbca:
+  `coach/live.js`, `play.js`, `emu/play-worker.js`, the pause above. v50 was `1797056990-ea29`, published
   from 976aa64 as `1797056833-8c90` and then edited once, below; it is the switch: the new layout is `index.html`, the
   old one is `old.html` behind ☰ until Dec 26, `next.html` sends on to `index.html`. v49 `1797054725-807f` had the
   save cleanup, Keep and swipe to delete; v48 `1797053314-a51c` the PC repair and the version lines; v47
