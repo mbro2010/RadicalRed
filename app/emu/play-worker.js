@@ -55,9 +55,13 @@ function present() {
   else { const copy = new Uint8ClampedArray(image.data); post({ type: 'frame', pixels: copy.buffer }, [copy.buffer]); }
 }
 
+/** Whether the game's sound is played now: at the console's own speed only (fast-forward, a save written at full
+ *  speed and the start pressed through the title are silent). */
+const audible = () => audioOn && speed === 1 && !maxSpeed && !saving && !bootFrames;
+
 function flushAudio(rate) {
   if (!audioLen) return;
-  if (audioPort && audioOn && speed === 1 && !maxSpeed && !saving) {
+  if (audioPort && audible()) {
     const out = new Int16Array(audioLen);
     let o = 0;
     for (const c of audioChunks) { out.set(c, o); o += c.length; }
@@ -68,9 +72,9 @@ function flushAudio(rate) {
 
 function runOne() {
   const t = performance.now();
-  core.frame(pilot ? keys | pilotKeys() : keys);
+  core.frame((pilot ? keys | pilotKeys() : keys) | (bootFrames ? bootKeys() : 0));
   const s = core.audio();
-  if (s.length && audioOn && speed === 1 && !maxSpeed && !saving) { audioChunks.push(s.slice()); audioLen += s.length; }
+  if (s.length && audible()) { audioChunks.push(s.slice()); audioLen += s.length; }
   if (core.savesSettled()) { const save = core.save(); post({ type: 'saved', save: save.buffer, frame: core.frameCount() }, [save.buffer]); }
   if (live) liveSample(false);
   if (textPatch && (core.frameCount() & 31) === 0) keepInstantText();
@@ -80,17 +84,18 @@ function runOne() {
 
 /** One tick of the display: run the frames that are due by now (at most a few, so a slow moment doesn't snowball),
  *  then show the last one. Fast-forward runs `speed` frames per frame's worth of time, or as many as fit for max.
- *  While the game writes its save it runs as fast as it can too: the same frames, sooner. */
+ *  While the game writes its save, and while the start is pressed through the title, it runs as fast as it can too:
+ *  the same frames, sooner. */
 function tick(now) {
   if (!running || !core) return;
   saving = core.saveBusy();
-  const flat = maxSpeed || saving;
+  const flat = maxSpeed || saving || bootFrames > 0;
   const period = flat ? 0 : FRAME_MS / speed;
   if (now - due > 120) due = now;   // fell behind (a hidden page, a slow phone): carry on from here, don't race
   let n = 0;
   const t0 = performance.now(), budget = flat ? 11 : 30, cap = flat ? 64 : 4 * speed;
   try {
-    if (flat) { while (n < cap && performance.now() - t0 < budget) { runOne(); n++; if (saving && !maxSpeed && !core.saveBusy()) break; } due = performance.now(); }
+    if (flat) { while (n < cap && performance.now() - t0 < budget) { runOne(); n++; if (saving && !maxSpeed && !bootFrames && !core.saveBusy()) break; } due = performance.now(); }
     else while (due <= now + 2 && n < cap) { runOne(); due += period; n++; }
     if (n) { present(); flushAudio(core.x.emu_audio_rate()); }
   } catch (e) { running = false; fail('run', e); return; }
@@ -103,26 +108,29 @@ function tick(now) {
 }
 
 // ---------------- speed patches (the ROM file itself is never changed) ----------------
-// Skip the intro: when the copyright screen ends it sets the main callback to the intro (CB2_SetUpIntro, 0x080EC5B9,
-// the literal at ROM 0xEC81C); in the copy of the ROM the emulator runs, that word points to the main menu's start
-// (CB2_InitMainMenu, 0x0800C301, what the title screen goes to), so the game opens on Continue / New Game about 3 s
-// after it starts instead of 33. Only done when the word is what Radical Red 4.1 has there.
+// Skip the intro, the game's own way. Radical Red (like FireRed) loads the save when you leave the title screen: that
+// is where it points the game at its PC boxes and reads them in, and seeds its random numbers. So the intro and title
+// are not cut out of the game: from v42 to v45 a change to the ROM's copy did that (the copyright screen went straight
+// to the main menu), the PC boxes were then never read in, catching with a full party showed a garbled box name and
+// could crash the game, and saving wrote the junk boxes into the save. Instead, at a fresh start the emulator presses
+// Start every 8 frames, as fast as it can and without sound, until the title screen hands over to the main menu
+// (CB2_InitMainMenu): Continue / New Game is up in about a second, loaded exactly as when you press Start yourself.
 // Instant text: Radical Red's text speeds are Slow, Mid and Instant (SaveBlock2 + 0x14, bits 0-2: 0, 1, 2); the game's
 // own Instant setting is kept on (checked twice a second, never while the game writes its save). Move animations
 // are left as they are.
-let textPatch = false;
-function skipIntro(rom) {
-  const at = 0xEC81C;
-  if (rom.length < at + 4) return false;
-  const v = (rom[at] | rom[at + 1] << 8 | rom[at + 2] << 16 | rom[at + 3] << 24) >>> 0;
-  if (v !== 0x080EC5B9) return false;
-  rom[at] = 0x01; rom[at + 1] = 0xC3; rom[at + 2] = 0x00; rom[at + 3] = 0x08;
-  return true;
+let textPatch = false, skipOn = false, bootFrames = 0;
+const BOOT_FRAMES = 1500, START = 8, MAIN_MENU = [0x0800C301, 0x0800C2D5];
+/** The start pressed through the intro and title (bootFrames counts down; 0 when the main menu is up). */
+function bootKeys() {
+  if (MAIN_MENU.includes(rd32(LA.CB2)) || --bootFrames <= 0) { bootFrames = 0; return 0; }
+  return (core.frameCount() & 7) < 2 ? START : 0;
 }
+/** The only write to the game's memory: one byte, the text speed. The pointers are read just before the write (nothing
+ *  runs in between), and it waits until the save is in (the PC pointer is set) and isn't being written. */
 function keepInstantText() {
-  if (!core || core.saveBusy()) return;
-  const p = rd32(0x0300500C);
-  if (p < 0x02000000 || p > 0x0203FF00) return;
+  if (!core || bootFrames || core.saveBusy()) return;
+  const sp = rd32(LA.STORAGE_PTR), p = rd32(LA.SB2_PTR);
+  if (!(sp >= 0x02000000 && sp < 0x02040000) || !(p >= 0x02000000 && p + 0x20 <= 0x02040000)) return;
   const e = core.ewram(), o = p - 0x02000000 + 0x14;
   if ((e[o] & 7) !== 2) e[o] = (e[o] & ~7) | 2;
 }
@@ -132,7 +140,7 @@ function keepInstantText() {
 // the game is doing, where you are, your party and PC boxes, the battle (both sides, the field, how it ended) and the
 // battle's text as it appears, and the overworld's messages. Only what changed goes to the page; the page decodes it.
 const LA = {
-  SB1_PTR: 0x03005008, STORAGE_PTR: 0x03005010, CB2: 0x030030F4, MAIN_STATE: 0x03003529, FLAGS: 0x02022B4C, PARTY_N: 0x02024029,
+  SB1_PTR: 0x03005008, SB2_PTR: 0x0300500C, STORAGE_PTR: 0x03005010, CB2: 0x030030F4, MAIN_STATE: 0x03003529, FLAGS: 0x02022B4C, PARTY_N: 0x02024029,
   PARTY: 0x02024284, ENEMY: 0x0202402C, MONS: 0x02023BE4, BATTLERS_N: 0x02023BCC, PARTY_IDX: 0x02023BCE, OUTCOME: 0x02023E8A,
   OPP: 0x020386AE, WEATHER: 0x02023F1C, TERRAIN: 0x0203E028, SIDES: 0x02023DDE, TEXT: 0x0202298C, FIELD_TEXT: 0x02021D18,
   STATUS3: 0x02023DFC, POCKETS: 0x0203988C, TRIAL_FLAGS: 0x0203B25C,
@@ -298,7 +306,7 @@ function loop() {
     const step = t => { if (id !== loopId || !running) return; tick(performance.now()); self.requestAnimationFrame(step); };
     self.requestAnimationFrame(step);
   } else {
-    const step = () => { if (id !== loopId || !running) return; tick(performance.now()); setTimeout(step, maxSpeed ? 0 : Math.max(1, Math.min(8, due - performance.now() - 1))); };
+    const step = () => { if (id !== loopId || !running) return; tick(performance.now()); setTimeout(step, maxSpeed || bootFrames ? 0 : Math.max(1, Math.min(8, due - performance.now() - 1))); };
     setTimeout(step, 0);
   }
 }
@@ -329,10 +337,11 @@ self.onmessage = async ev => {
         core = await GBACore.create(module);
         const rom = new Uint8Array(m.rom);
         textPatch = !!(m.patches && m.patches.text);
-        if (m.patches && m.patches.intro) skipIntro(rom);
+        skipOn = !!(m.patches && m.patches.intro);
         core.load(rom, m.save ? new Uint8Array(m.save) : null);
         let resumed = false;
         if (m.state) { try { core.loadState(new Uint8Array(m.state)); resumed = true; } catch (e) { post({ type: 'note', message: 'The resume point did not fit this game, so it starts from the save.' }); } }
+        bootFrames = skipOn && !resumed ? BOOT_FRAMES : 0;
         present();
         post({ type: 'loaded', info: core.info(), resumed });
         if (live) liveSample(true);
@@ -366,7 +375,7 @@ self.onmessage = async ev => {
         post({ type: 'save', id: m.id, save: save.buffer }, [save.buffer]);
         break;
       }
-      case 'reset': if (core) { core.reset(); present(); if (live) liveSample(true); } break;
+      case 'reset': if (core) { core.reset(); bootFrames = skipOn ? BOOT_FRAMES : 0; present(); if (live) liveSample(true); } break;
       case 'unload': setRunning(false); if (core) { core.x.emu_unload(); core = null; } break;
       default: break;
     }

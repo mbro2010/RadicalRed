@@ -58,7 +58,8 @@ but not loaded (its header says how to wire it), and `tools/walking/worker-hooks
    5. Run tracking stays correct: party, graveyard, level cap, route catches incl. dupes and Nature Change.
    6. Touch pad, fast-forward and controller all work.
    7. Intro skip, instant text and faster battles still on. (Intro skip and instant text are in since a2f28f4:
-      Play page settings, on by default.)
+      Play page settings, on by default. The intro skip is now Start pressed through the title, not a ROM patch:
+      the patch left the PC boxes unloaded; see NOTES "Speed patches".)
    8. The player plays a real stretch (e.g. a gym) and approves.
 
 ## Coach rules (apply wherever the coach decides or plays)
