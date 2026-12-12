@@ -7,9 +7,20 @@
 move choices, v43; "Item 4: what was built" at the end of `PHASES.md`) and 5-6 (the redesign and its switch-over
 checklist), plus the speed patches (intro skip, instant text), the PC repair (v48) and save cleanup (v49). The player
 played a gym on the phone, upright and sideways, on v49 and approved the new layout (checklist item 8), so in v50 it
-became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let the Coach battle with the game. **Phase 2 is next but on HOLD: don't start it until the player says so**; Phase 3 is on hold
+became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let the Coach battle with the game; v52 puts planning on the play screen and keeps the left pad shown (below). **Phase 2 is next but on HOLD: don't start it until the player says so**; Phase 3 is on hold
 too. The walking coach is parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and
 `tools/walking/worker-hooks.diff`.
+
+**New in v52: the player's two rules for the play screen (after a run on v50). Keep both.** (1) Plan and battle on the
+play screen: tabs over the Coach panel (Now, Next, Boss, Catches, Party: `NX_TABS`, `nxTab()` in `next/panel.js`) draw the
+Coach's own screens (`renderRun`, `renderPlan`, `renderRoutes`, `renderTeam` plus `nxRunLine()` for the cap) into the
+panel with the game running: `#main` moves into `.nx-plan` while a tab shows and back to `#nx-page` after. In the game,
+`RRNext.render` sends those four screens there (from the ☰ menu too); the rest (side, check, runs) still open over the
+paused game. Next opens at the step to do now (`#now`), Catches at the route you're on (`GL.area`). A fight, a wild
+Pokémon, a question or danger brings Now back. (2) The left-hand touch buttons are always shown: sideways, the d-pad,
+L and Select over the game are darker see-through keys, never faded out between presses (the old show-on-touch code is
+gone); while paused, taps pass through them to "Tap to carry on". `tests/next.test.js` checks both; `PLANTABS=1` on
+`tools/phone_check.js` clicks each tab and checks that the game runs and the pad stays shown (also after a press).
 
 **New in v51: leaving the page (another app, the screen off).** Checked first: `play.js` already stops the game thread,
 suspends the sound, clears held keys and keeps a resume point on `visibilitychange` (hidden), and starts again when
@@ -97,7 +108,7 @@ boot test skips itself. CI runs `npm test` on Node 20 for every push; check a co
 OnePlus 15 upright (424×860) and sideways (900×396) at density 3. Both shapes should end with `errors: none`; open the
 PNGs and look. Without a save it starts a new game. Options (`CONTINUE`, `TABS`, `TABSHOTS`, `SHAPE`, `WAIT`,
 `SETTINGS`, `SAVES` (the saves panel in the game), `SEED` (backups put in the browser first, e.g. a good one for the PC repair to bring Pokémon back from), and
-`MENU`, `STATES`, `SERVED` (index.html inside the artifact server's shell), and `PAGE=old` with `TABS` for the old layout until it goes) are in the script's header. Without `FONTS` the
+`MENU`, `STATES`, `PLANTABS` (the play-screen tabs and the pad), `SERVED` (index.html inside the artifact server's shell), and `PAGE=old` with `TABS` for the old layout until it goes) are in the script's header. Without `FONTS` the
 shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), save them once with
 `tools/get_fonts.sh DIR` (outside the repo) and run with `FONTS=DIR`. `DARK=1` shoots the phone in dark mode.
 
@@ -105,8 +116,11 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v51 is live: version `1797074837-b0f8`, from 428cbca:
-  `coach/live.js`, `play.js`, `emu/play-worker.js`, the pause above. v50 was `1797056990-ea29`, published
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v52 is live: version `1797076105-38d4`, from b60507e:
+  `next/panel.js`, `next/shell.js`, `next/next.css`, `play.js`, `emu/play-worker.js`, the play-screen rules above. v51
+  was `1797074837-b0f8`, from 428cbca (another session, branch `claude/adoring-sagan-0z3zz6`, merged in): `coach/live.js`,
+  `play.js`, `emu/play-worker.js`, the pause above. nuzlocke-coach is still at ce088f9 (v50): fast-forward it to this
+  branch when the player asks. v50 was `1797056990-ea29`, published
   from 976aa64 as `1797056833-8c90` and then edited once, below; it is the switch: the new layout is `index.html`, the
   old one is `old.html` behind ☰ until Dec 26, `next.html` sends on to `index.html`. v49 `1797054725-807f` had the
   save cleanup, Keep and swipe to delete; v48 `1797053314-a51c` the PC repair and the version lines; v47
