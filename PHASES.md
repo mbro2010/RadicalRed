@@ -26,8 +26,16 @@ but not loaded (its header says how to wire it), and `tools/walking/worker-hooks
      Hurricane is checked as "learn or skip, never forget Roost or Quick Attack"; the coach skips there (see the notes
      at the end). Party awareness (7) and the planFight tie-break (8) were left out. What was built is under "Item 4:
      what was built" at the end.
-5. **NOT STARTED.** Redesign, built as a SEPARATE COPY until it passes the switch-over checklist, then switch. Keep the
+5. **IN PROGRESS.** Redesign, built as a SEPARATE COPY until it passes the switch-over checklist, then switch. Keep the
    old layout reachable in the ☰ menu for a couple of weeks after.
+   - Where it stands: `app/next.html`, opened from the old page's ☰ menu ("Try the new layout"); batch A published
+     as v44. Built: the start screen (one-tap Continue, "Other saves"), the game with one panel driven by one signal
+     (walk, new route, boss, battle, wild, new move, Nature Change, the Coach's questions), quiet unless something
+     important changes, the bar at the bottom (action, fast-forward, ☰), swipe or tap to fold the panel, upright and
+     sideways layouts with the d-pad invisible over the game until touched, controller hides the pad, the ☰ menu
+     whose screens open over the paused game ("Full plan" opens the fight's plan that way). Left: the move marker on
+     the game's fight menu, the UI and code reviews, checklist items 1-7 checked in Chromium. Details in the
+     `NOTES.md` Handoff, "For item 5".
    - Open to the save picker with one-tap Continue into the last save, and a small "Other saves" link.
    - Then game + coach panel. One game-state signal drives what the panel shows, no tabs, no manual switching or
      scrolling:
