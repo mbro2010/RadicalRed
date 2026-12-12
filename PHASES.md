@@ -26,8 +26,8 @@ but not loaded (its header says how to wire it), and `tools/walking/worker-hooks
      Hurricane is checked as "learn or skip, never forget Roost or Quick Attack"; the coach skips there (see the notes
      at the end). Party awareness (7) and the planFight tie-break (8) were left out. What was built is under "Item 4:
      what was built" at the end.
-5. **BUILT (v45); waiting on item 6.** Redesign, built as a SEPARATE COPY until it passes the switch-over checklist, then switch. Keep the
-   old layout reachable in the ☰ menu for a couple of weeks after.
+5. **BUILT (v45); waiting on item 6.** Redesign, built as a SEPARATE COPY until it passes the switch-over checklist,
+   then switch. Keep the old layout reachable in the ☰ menu for a couple of weeks after.
    - Where it stands: `app/next.html`, opened from the old page's ☰ menu ("Try the new layout"); all of the below is
      built and published (v45), including the move marker, a UI review and a code review with their fixes. Checklist
      items 1-7 pass in Chromium; item 8, the player's own stretch on the phone, is next. Details in the `NOTES.md`
