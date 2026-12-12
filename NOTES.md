@@ -13,15 +13,29 @@ in Chromium. Left: the player's own stretch on the phone (item 6.8), then the sw
 are on hold. The walking coach is parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and
 `tools/walking/worker-hooks.diff`.
 
+**Fixed in v48 (the player's report: still broken on v46, a full-party catch showed a garbled box name, "Someone's PC
+was full", then a black screen).** v46 only fixed fresh starts. A save made in a v42-v45 session carries the damaged PC
+(in one checked, all the names and every slot of boxes 1-19 were leftover memory), and so does a resume
+point from one; v46 loaded both as they were. Now the game thread checks the PC after every start and repairs it in
+place (`app/emu/pc.js`, `pcCheck` in `emu/play-worker.js`), and the page says so, holding the game until OK, brings back
+the boxed Pokémon from the newest backup of the same game (same trainer id) whose PC is good, and marks backups whose PC
+is damaged ("PC damaged" in the lists). The repair counts in `pcRepairs` (IndexedDB kv): backups from before a repair are
+kept by the clean-up. The page's version and the game thread's show in the new layout's ☰ menu, the old page's Menu
+and More tab, and Settings (`APP_VERSION` in `play.js`, `ENGINE_VERSION` in `play-worker.js`: bump both each publish; a
+test checks they match). Details under "Save files" and "Speed patches". `tests/pc.test.js` (made-up memory and saves)
+and `tests/worker.test.js` (the damage made the v42-v45 way, repaired from a save and a resume point, then a full-party
+catch to the PC) cover it.
+
 **Fixed in v46 (the player's report: garbled player and box names after a catch at 3x, then a black screen).**
 The intro skip (v42-v45) bypassed the title screen, where Radical Red loads the save and sets the PC pointer, so every
 session started that way had junk PC boxes in memory, and an in-game save wrote them into the save file. Not caused by
 v44, not by fast-forward, and not by the app's one memory write (instant text). Now the emulator presses Start through
-the intro and title instead (details under "Speed patches"); `tests/worker.test.js` covers it. **Saves made in-game
-with v42-v45 have a damaged PC** (party, bag, badges and progress are fine): the PC boxes of an older backup, from
-before the first v42 session, are the last good ones. The save-file import (`app/save.js`) can't decode Radical Red's
-PC either way: its box Pokémon are packed (species at +0x1C, not the 80-byte FireRed layout); the live Coach reads the
-PC from memory, which is the 80-byte layout.
+the intro and title instead (details under "Speed patches"); `tests/worker.test.js` covers it. Saves made in-game
+with v42-v45 have a damaged PC (party, bag, badges and progress are fine); v48 repairs it on load (above). The
+save-file import (`app/save.js`) can't decode Radical Red's PC: its box Pokémon are packed (58 bytes, species at
++0x1C), in memory as in the save. **Known, not fixed:** the live Coach's PC reading (`boxes()` in `app/live.js`, the
+worker's `box` sample of 14 × 30 × 80 bytes) assumes FireRed's 80-byte layout with a checksum, so it finds no boxed
+Pokémon; `pc.js` has the real layout for whoever fixes it.
 Also in v46 (only `emu/play-worker.js` changed): fast-forward was jittery (2, 3 or 4 frames a picture); it now shows the same number of frames in every
 picture (see "The game thread"), tested on made-up 60, 90 and 120 Hz screens in `tests/worker.test.js`.
 
@@ -45,7 +59,8 @@ boot test skips itself. CI runs `npm test` on Node 20 for every push; check a co
 **Phone screenshots, before every publish.** `node tools/phone_check.js OUT_DIR [save.sav]` with `RR_ROM` set: a
 OnePlus 15 upright (424×860) and sideways (900×396) at density 3. Both shapes should end with `errors: none`; open the
 PNGs and look. Without a save it starts a new game. Options (`CONTINUE`, `TABS`, `TABSHOTS`, `SHAPE`, `WAIT`,
-`SETTINGS`, and `PAGE=next`, `MENU`, `STATES` for the new layout) are in the script's header. Without `FONTS` the
+`SETTINGS`, `SEED` (backups put in the browser first, e.g. a good one for the PC repair to bring Pokémon back from), and
+`PAGE=next`, `MENU`, `STATES` for the new layout) are in the script's header. Without `FONTS` the
 shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), save them once with
 `tools/get_fonts.sh DIR` (outside the repo) and run with `FONTS=DIR`. `DARK=1` shoots the phone in dark mode.
 
@@ -578,6 +593,27 @@ Radical Red turns on CFRU's `FROSTBITE` option (the in-game text: "A frostbite r
 
 ## Save files
 
+**Radical Red's PC** (`app/emu/pc.js`, read from the game's code: the FireRed box functions at 0x0808BA18-0x0808BDF0
+jump to CFRU code that looks up three tables in the ROM, at 0x09148930 (box addresses), 0x09148994 (name addresses)
+and 0x091489F8 (wallpaper addresses)). 25 boxes of 30. A boxed Pokémon is CFRU's packed form, 58 bytes: personality,
+trainer id, nickname, language (0x12), flags (0x13: bit 1 has a species, bit 0 bad egg), trainer name, markings,
+species (0x1C), item, experience (0x20), ...; no checksum. Boxes 1-19 follow the current box byte at the PC pointer's
+target (0x02029314), from 0x02029318, 1740 bytes each; boxes 20-22 are at 0x0203CB44, 23-24 at 0x02027434 (spare room
+in SaveBlock1), 25 at 0x02024638 (SaveBlock2). Names (9 bytes): boxes 1-14 from 0x02031658, 15-25 just before it,
+backwards (box 15 at 0x0203164F ... box 25 at 0x020315F5). Wallpapers (0-15): 1-14 from 0x020316D6, 15-25 from
+0x0203143C; a new game's are 0 1 0 1 4 5 4 5 8 9 8 9 12 13 12 13 0 1 0 1 4 5 4 5 8. The 430 bytes between
+0x02031447 and 0x020315F5 stay zero. In the save, sections 5-12 and the first 424 bytes of section 13 are the memory
+from 0x02029314 on, byte for byte (boxes 1-18 and 19's first 14 slots); the rest is packed elsewhere (13's remainder,
+sectors 30 and 31). **The damage** the v42-v45 intro skip left: the current box, boxes 1-19, all 25 names and
+wallpapers and the 430 zero bytes are leftover memory (in one damaged save: names like `\x01Q\x01Q\x01G…` with no end
+byte, wallpapers up to 244, 554 of the 570 slots not a Pokémon); boxes 20-25 are fine (they load with SaveBlock1/2).
+`pc.js` calls the PC damaged when the current box is 25 or more, a name has no end byte within 9 or a byte the keyboard
+can't make, a wallpaper is 16 or more, or a slot holds something that isn't a Pokémon (species 1-1535, the has-species
+flag without bad egg, language 1-7, experience up to 2,000,000). The repair keeps every Pokémon, clears the rest,
+renames the bad names Box1..Box25, resets the wallpapers and the current box, and zeroes the 430 bytes. The game
+thread runs it once per start, the first time the game is on the map or at a battle's action menu and not writing
+its save.
+
 FireRed layout: two 14-sector slots of 4 KB, footer at `0xFF4` (section id, checksum, `0x08012025`, counter); the higher counter wins. SaveBlock1 is sections 1-4 (party count `0x34`, party `0x38`, flags `0xEE0`, badges are flags `0x820`-`0x827`); the PC is sections 5-13 (current box, then 14 x 30 box Pokémon of 80 bytes). CFRU keeps Pokémon unencrypted in a fixed growth/attacks/EVs/misc order, with the hidden-ability flag in bit 31 of the IV word; `app/save.js` also accepts the vanilla encrypted layout.
 
 ## The boss AI port
@@ -765,7 +801,7 @@ The Play page is the only page. The Coach's scripts (`app/coach/`) move `#main`,
 
 **Let the Coach battle** (`pilotStart` in `coach/live.js`; `pilotKeys` in `emu/play-worker.js`; `LIVE.pilotRule`). In a single battle, the button at the top of the card hands the controls to the Coach until the battle ends. At the action and move menus it picks what the card says, once the played-out check has had its say (it waits up to 8 s for it). In the party menu after a faint it sends in the simulator's pick (`sendInPick`). Messages go on with B once one has stood still for 1.5 s. The main thread decides (`pilotRule`, from the battle controller at gBattlerControllerFuncs[0] (`ctl` in the status), CB2 and the text on screen); the worker carries out one goal at a time (a move by its id, a switch by the Pokémon's personality, Run, or one key), pressing for 2 frames and reading the cursors back between presses (gActionSelectionCursor 0x02023FF8, gMoveSelectionCursor 0x02023FFC, the party menu's slot at 0x0203B0A9, in the menu's order). It reports done or why not: the game sent it back to the menu, no such move or Pokémon, the cursor didn't get there, or too slow. Questions stay yours: it pauses on a new move to learn or a nickname and carries on after; when their Pokémon faints it keeps yours in. It hands back what it doesn't do yet (throwing a Poké Ball, Z-Moves, double battles), it stops if the same pick comes up twice in one turn (the game didn't take it), and any button you press takes over at once.
 
-**Speed patches** (`emu/play-worker.js`, both on by default in Saves & settings). The ROM is never changed, not even the copy the emulator runs. *Skip the intro*: at a fresh start (not a resume) the emulator presses Start every 8 frames, at full speed and silent, until the title screen hands over to the main menu (`CB2_InitMainMenu` 0x0800C301, then 0x0800C2D5): Continue / New Game is up after about 360 frames, well under a second. It must go through the title screen: like FireRed, Radical Red loads the save when you leave the title screen (it sets the PC pointer `gPokemonStoragePtr`, 0x03005010, reads the PC boxes in, and seeds the random numbers). From v42 to v45 the skip was a ROM patch instead (the copyright screen's literal at ROM 0xEC81C, `CB2_SetUpIntro` 0x080EC5B9, pointed at `CB2_InitMainMenu`): the title's save load never ran, so the PC pointer was 0 at the main menu, a new game's PC was never cleared and a continued game's PC never read in (party, bag and names are in SaveBlock1/2 and did load). The PC in memory was junk: a catch with a full party showed a garbled box name, "Someone's PC was full", or crashed the game (a junk current-box number sends it outside the boxes), and an in-game save wrote the junk boxes into the save. `tests/worker.test.js` plays a new game to a catch at 3x with a full party and checks the names, Box 1 and a Continue on the save after it. *Instant text*: Radical Red's text speeds are Slow, Mid and Instant (SaveBlock2 + 0x14, bits 0–2: 0, 1, 2); the game's own Instant is kept on (checked every 32 frames, never while the game writes its save or before the save is loaded; the pointers are read just before the write). This byte is the app's only write to the game's memory: nothing else writes (no Rare Candies, party or bag changes; the cheat codes are typed in the game). A battle turn took 718 frames at Mid and 457 at Instant (12.0 s and 7.6 s). Move animations are left as they are.
+**Speed patches** (`emu/play-worker.js`, both on by default in Saves & settings). The ROM is never changed, not even the copy the emulator runs. *Skip the intro*: at a fresh start (not a resume) the emulator presses Start every 8 frames, at full speed and silent, until the title screen hands over to the main menu (`CB2_InitMainMenu` 0x0800C301, then 0x0800C2D5): Continue / New Game is up after about 360 frames, well under a second. It must go through the title screen: like FireRed, Radical Red loads the save when you leave the title screen (it sets the PC pointer `gPokemonStoragePtr`, 0x03005010, reads the PC boxes in, and seeds the random numbers). From v42 to v45 the skip was a ROM patch instead (the copyright screen's literal at ROM 0xEC81C, `CB2_SetUpIntro` 0x080EC5B9, pointed at `CB2_InitMainMenu`): the title's save load never ran, so the PC pointer was 0 at the main menu, a new game's PC was never cleared and a continued game's PC never read in (party, bag and names are in SaveBlock1/2 and did load). The PC in memory was junk: a catch with a full party showed a garbled box name, "Someone's PC was full", or crashed the game (a junk current-box number sends it outside the boxes), and an in-game save wrote the junk boxes into the save. `tests/worker.test.js` plays a new game to a catch at 3x with a full party and checks the names, Box 1 and a Continue on the save after it. *Instant text*: Radical Red's text speeds are Slow, Mid and Instant (SaveBlock2 + 0x14, bits 0–2: 0, 1, 2); the game's own Instant is kept on (checked every 32 frames, never while the game writes its save or before the save is loaded; the pointers are read just before the write). This byte and the PC repair (only on a damaged PC, see "Save files"; then the Pokémon brought back from a good backup) are the app's only writes to the game's memory: nothing else writes (no Rare Candies, party or bag changes; the cheat codes are typed in the game). A battle turn took 718 frames at Mid and 457 at Instant (12.0 s and 7.6 s). Move animations are left as they are.
 
 The overworld reader and walker for the Coach playing on its own (`emu/hands.js`) is in the repo but not loaded yet.
 

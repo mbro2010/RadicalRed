@@ -278,6 +278,7 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-menu-in .lc-log li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .nx-menu-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .nx-menu-foot .btn { min-height: 42px; text-decoration: none; color: var(--ink); display: inline-flex; align-items: center; }
+.nx-ver { margin: 8px 0 0; text-align: right; }
 .nx-page { position: fixed; inset: 0; z-index: 34; overflow-y: auto; overscroll-behavior: contain; background: var(--bg) repeating-linear-gradient(135deg, var(--bg) 0 14px, var(--bg-stripe) 14px 28px);
   padding: 0 max(14px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
 .nx-page-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; max-width: 880px; margin: 0 auto 12px; padding: max(10px, env(safe-area-inset-top)) 0 8px; background: var(--bg); }

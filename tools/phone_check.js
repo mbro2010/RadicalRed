@@ -11,6 +11,9 @@
 //   SETTINGS=1                 shoot the settings panel
 //   PAGE=next                  the new layout (next.html) instead of the old page; there TABS does nothing, and
 //   MENU=1                     opens ☰, shoots it, opens each of its screens (over the paused game) and shoots it
+//                              (on the old page: opens its Menu and shoots it)
+//   SEED=a.sav,b.sav           puts these saves in the browser's backups first (a day and two days old), e.g. a good
+//                              backup for the PC repair to bring Pokémon back from
 //   STATES=1                   (next only) shoots the panel in each game state, from made-up states (tools/next_states.js)
 //   DARK=1                     the phone in dark mode
 //   FONTS=DIR                  the real fonts (Pixelify Sans, Inter), saved once into DIR with tools/get_fonts.sh DIR
@@ -72,7 +75,29 @@ const srv = http.createServer((req, res) => {
       const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-p="rom"]')]);
       await fc.setFiles(ROM);
       await page.waitForSelector('[data-p="new"]', { timeout: 30000 });
+      if (process.env.SEED) {
+        const seeds = process.env.SEED.split(',').map((f, i) => ({ at: Date.now() - 86400000 * (i + 1), name: path.basename(f), bytes: [...fs.readFileSync(f)] }));
+        await page.evaluate(seeds => new Promise((res, rej) => {
+          const r = indexedDB.open('rr-play', 1);
+          r.onsuccess = () => {
+            const t = r.result.transaction('saves', 'readwrite');
+            for (const s of seeds) t.objectStore('saves').put({ at: s.at, counter: 0, sha: 'seed-' + s.at, from: 'game', party: [], badges: 0, bytes: new Uint8Array(s.bytes).buffer });
+            t.oncomplete = () => res(); t.onerror = () => rej(t.error);
+          };
+          r.onerror = () => rej(r.error);
+        }), seeds);
+        await page.reload({ waitUntil: 'load' });
+        await page.waitForSelector('[data-p="new"]', { state: 'attached', timeout: 30000 });   // the new layout keeps it under Other saves
+        console.log(name, 'seeded backups:', seeds.map(s => s.name).join(', '));
+      }
       await shot('start');
+      if (!NEXT && process.env.MENU) {
+        await page.click('#menu-btn');
+        await page.waitForTimeout(400);
+        console.log(name, 'menu version line:', await page.evaluate(() => document.getElementById('menu-ver').textContent));
+        await shot('menu');
+        await page.click('#menu-btn');
+      }
       if (process.env.SETTINGS) {
         await page.click('.play-opts [data-p="settings"]').catch(() => {});
         await page.waitForTimeout(600);
@@ -93,6 +118,16 @@ const srv = http.createServer((req, res) => {
       const ask = await page.$(NEXT ? '.nx-acts [data-pc="ask"].primary' : '.lc-ask [data-pc="ask"].primary');
       if (ask) { await ask.click(); await page.waitForTimeout(1500); }
       await shot('game');
+      const msg = await page.evaluate(() => { const m = document.querySelector('.play-msg'); return m && !m.hidden ? m.innerText.replace(/\s+/g, ' ') : ''; });
+      if (msg) console.log(name, 'message:', msg);
+      if (!NEXT && process.env.MENU) {
+        // in a game the old page hides its header (and Menu): the version is at the end of the More tab
+        await page.locator('.pc-tabs button').filter({ hasText: 'More' }).first().click();
+        await page.waitForTimeout(600);
+        console.log(name, 'More tab version line:', await page.evaluate(() => { const v = document.querySelector('.more-ver'); return v ? v.textContent : '(none)'; }));
+        await shot('more');
+        await page.locator('.pc-tabs button').filter({ hasText: 'More' }).first().click();
+      }
       if (process.env.CONTINUE) {
         for (let i = 0; i < 3; i++) { await page.keyboard.down('x'); await page.waitForTimeout(120); await page.keyboard.up('x'); await page.waitForTimeout(1500); }
         await page.waitForTimeout(2500);
@@ -101,6 +136,7 @@ const srv = http.createServer((req, res) => {
       if (NEXT && process.env.MENU) {
         await page.click('.nx-bar [data-nx="menu"]');
         await page.waitForTimeout(500);
+        console.log(name, 'menu version line:', await page.evaluate(() => { const v = document.querySelector('#nx-menu .nx-ver'); return v ? v.textContent : '(none)'; }));
         await shot('menu');
         const items = await page.$$eval('#nx-menu .nx-menu-list [data-go]', bs => bs.map(b => b.dataset.go));
         for (const go of items) {

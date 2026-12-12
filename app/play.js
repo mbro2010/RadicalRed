@@ -14,6 +14,7 @@
   'use strict';
   const K = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
   const GBA_FPS = 59.7275;
+  const APP_VERSION = 'v48';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
   const LOCAL_KEEP = 60, CLOUD_KEEP = 40;
   const LOCAL_ONLY = 'Saved in this browser only, not your Claude account. Browsers can clear that (Safari on iPhone may when it closes).';
 
@@ -79,7 +80,7 @@
   }
 
   function createPlay(env) {
-    const RS = root.RRSaves;
+    const RS = root.RRSaves, PC = root.RRPC;
     const D = env.D, SR = env.SR;
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const speciesName = new Map(D.species.map(s => [s.i, s.n]));
@@ -108,6 +109,8 @@
     let toastTimer = null;
     let lastGame = null;            // whether the game screen was up at the last draw (the Coach is told when it changes)
     let held = false;               // paused from outside (a page that covers the game, such as the new layout's menu)
+    let engine = null;              // the game thread's version, once it's running ('older' for one from before v48)
+    let pcFlags = null;             // save hash -> 'ok' | 'damaged': whether a backup's PC boxes hold sense (pc.js)
 
     // ---------------- what a save holds, in a line ----------------
     function summarize(bytes) {
@@ -167,7 +170,7 @@
         await c.saves.doc(id).set({ at: rec.at, counter: rec.counter, sha: rec.sha, rom: rec.rom || null, from: rec.from, z: packed.z, data: packed.data });
         if (!cloudIndex) await loadCloudIndex();
         const list = (cloudIndex || []).filter(e => e.id !== id);
-        list.unshift({ id, at: rec.at, counter: rec.counter, sha: rec.sha, party: rec.party, badges: rec.badges, from: rec.from });
+        list.unshift({ id, at: rec.at, counter: rec.counter, sha: rec.sha, party: rec.party, badges: rec.badges, pc: rec.pc || null, from: rec.from });
         list.sort((a, b) => b.at - a.at);
         const keep = list.slice(0, CLOUD_KEEP), drop = list.slice(CLOUD_KEEP);
         await c.index.set({ saves: keep });
@@ -204,8 +207,9 @@
       const k = await knownShas();
       if (k.has(sha)) return null;
       k.add(sha);
-      const sum = summarize(bytes);
-      const rec = { at: Date.now(), counter: info.latest.counter, sha, rom: rom && rom.sha1, party: sum.party, badges: sum.badges, from, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
+      const sum = summarize(bytes), pc = pcFlagOf(bytes);
+      if (pc) rememberPc(sha, pc);
+      const rec = { at: Date.now(), counter: info.latest.counter, sha, rom: rom && rom.sha1, party: sum.party, badges: sum.badges, pc, from, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
       try { await store.addSave(rec); await store.prune(LOCAL_KEEP); } catch (e) { note('This browser wouldn’t keep the backup (' + (e && e.message) + ').'); }
       const where = await cloudBackup(rec);
       return { rec, where };
@@ -215,7 +219,75 @@
       if (cloudIndex == null) await loadCloudIndex();
       const seen = new Set(local.map(r => r.at));
       const remote = (cloudIndex || []).filter(e => !seen.has(e.at)).map(e => Object.assign({ cloudOnly: true }, e));
-      return local.map(r => Object.assign({ inCloud: (cloudIndex || []).some(e => e.at === r.at) }, r)).concat(remote).sort((a, b) => b.at - a.at);
+      const flags = await loadPcFlags();
+      return local.map(r => Object.assign({ inCloud: (cloudIndex || []).some(e => e.at === r.at) }, r)).concat(remote)
+        .map(e => (e.pc || !e.sha || !flags[e.sha] ? e : Object.assign({}, e, { pc: flags[e.sha] })))
+        .sort((a, b) => b.at - a.at);
+    }
+
+    // ---------------- the PC boxes: damaged saves from v42-v45, found, repaired, brought back (emu/pc.js) ----------------
+    /** 'ok' or 'damaged' for a save's PC boxes, null when it can't tell (not a finished save). */
+    function pcFlagOf(bytes) {
+      try { const p = PC && PC.fromSave(bytes); return p ? (p.clean ? 'ok' : 'damaged') : null; } catch (e) { return null; }
+    }
+    async function loadPcFlags() {
+      if (!pcFlags) pcFlags = Object.assign({}, (await store.get('pcFlags').catch(() => null)) || {});
+      return pcFlags;
+    }
+    function rememberPc(sha, flag) {
+      if (!sha || !flag) return;
+      loadPcFlags().then(f => { if (f[sha] === flag) return; f[sha] = flag; store.put('pcFlags', Object.assign({}, f)).catch(() => {}); });
+    }
+    /** Looks at the PC of every backup that hasn't been looked at yet (older ones, and those only in the account), once
+     *  a visit; the list redraws if any turns out damaged. */
+    let pcScan = null;
+    function scanPc() {
+      if (!pcScan) {
+        pcScan = (async () => {
+          let found = false;
+          for (const s of await allSaves().catch(() => [])) {
+            if (s.pc || !s.sha) continue;
+            const flag = pcFlagOf(await saveBytes(s).catch(() => null));
+            if (flag) { rememberPc(s.sha, flag); (await loadPcFlags())[s.sha] = flag; if (flag === 'damaged') found = true; }
+          }
+          if (found) { if (view === 'setup') drawSetup(); else if (panel === 'saves') drawPanel(); }
+        })().catch(() => {});
+      }
+      return pcScan;
+    }
+    /** The game thread repaired a damaged PC (m.fixed; null when the PC was fine). Says so, notes when (backups from
+     *  before a repair are never cleaned up), and brings back the boxed Pokémon of the newest backup of this same game
+     *  whose PC is good. */
+    async function onPc(m) {
+      if (!m || !m.fixed) return;
+      const f = m.fixed, at = Date.now();
+      try { const list = (await store.get('pcRepairs').catch(() => null)) || []; list.push({ at, tid: m.tid }); await store.put('pcRepairs', list.slice(-20)); } catch (e) { /* only a note */ }
+      let from = null, brought = [];
+      for (const s of await allSaves().catch(() => [])) {
+        if (s.pc === 'damaged') continue;
+        const bytes = await saveBytes(s).catch(() => null);
+        const p = bytes && PC.fromSave(bytes);
+        if (!p) continue;
+        rememberPc(s.sha, p.clean ? 'ok' : 'damaged');
+        if (!p.clean || (m.tid != null && p.tid !== m.tid)) continue;
+        from = s;
+        if (p.mons.length && worker && playing) {
+          const r = await ask('pcRestore', { mons: p.mons.map(x => ({ box: x.box, slot: x.slot, data: x.data })) });
+          brought = (r && r.placed) || [];
+        }
+        break;
+      }
+      const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+      let text = 'Your PC boxes were damaged by an old bug (the intro skip in versions 42 to 45), which is what garbled the box name and froze the game after a catch. Repaired: the box names, the wallpapers and ' +
+        n(f.cleared, 'broken slot', 'broken slots') + (f.kept ? `, with the ${n(f.kept, 'Pokémon', 'Pokémon')} already in the boxes kept` : '') + '. ';
+      if (brought.length) text += `Brought back from your backup of ${when(from.at)}: ${brought.map(b => `${speciesName.get(b.species) || 'a Pokémon'} (Box ${b.box + 1})`).join(', ')}. `;
+      else if (from) text += `Your newest backup with good boxes (${when(from.at)}) had no Pokémon in the PC to bring back. `;
+      else text += 'No backup of this game with good boxes was found, so the boxes start empty. ';
+      text += 'Save in the game to keep the repair.';
+      message = { kind: 'note', text, hold: true };
+      if (built) setMessage();
+      setRunning(false);
+      if (panel === 'saves' || view === 'setup') draw();
     }
     async function saveBytes(entry) {
       if (!entry.cloudOnly) { const r = await store.getSave(entry.at); if (r && r.bytes) return new Uint8Array(r.bytes); }
@@ -263,12 +335,13 @@
     }
     function onWorker(m, ready, failed) {
       switch (m.type) {
-        case 'ready': ready(m); break;
+        case 'ready': engine = m.version || 'older'; ready(m); break;
         case 'loaded': loading = false; if (pending.has('load')) { pending.get('load')(m); pending.delete('load'); } break;
         case 'frame': if (ctx2d) ctx2d.putImageData(new ImageData(new Uint8ClampedArray(m.pixels), 240, 160), 0, 0); break;
         case 'stats': stats = m; showSpeed(); break;
         case 'saved': onSaved(new Uint8Array(m.save)); break;
-        case 'snapshot': case 'save': if (pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } break;
+        case 'snapshot': case 'save': case 'pcRestored': if (pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } break;
+        case 'pc': onPc(m).catch(() => {}); break;
         case 'note': note(m.message); break;
         case 'live': if (env.onLive) { try { env.onLive(m); } catch (e) { /* the Coach's trouble never stops the game */ } } break;
         case 'pilot': if (env.onPilot) { try { env.onPilot(m); } catch (e) { /* see above */ } } break;
@@ -342,7 +415,7 @@
       if (worker) worker.postMessage({ type: 'run', on });
       if (on) { startSound(); if (!snapTimer) snapTimer = setInterval(() => snapshot(), 20000); pollPads(); }
       else { pauseSound(); clearInterval(snapTimer); snapTimer = null; padKeys = 0; kbKeys = 0; gpKeys = 0; sendKeys(); }
-      const p = host.querySelector('.play-paused'); if (p) p.hidden = on || !playing;
+      const p = host.querySelector('.play-paused'); if (p) p.hidden = on || !playing || !!(message && message.hold);   // a message that holds the game has its own OK
       host.classList.toggle('paused', !on && playing);
     }
     /** Keeps the resume point: the whole machine and the save, so the next visit carries on exactly here. */
@@ -725,6 +798,7 @@
       const resume = await store.get('resume').catch(() => null);
       const resumeOk = resume && resume.rom === rom.sha1 && resume.state;
       const saves = await allSaves().catch(() => []);
+      if (saves.length) scanPc();
       const last = saves[0] || null;
       const romLine = `${esc(rom.known || rom.title || 'GBA game')} · ${esc(rom.name)}`;
       // another layout can draw the start its own way, with the same buttons (data-p) and the same backups
@@ -758,7 +832,7 @@
     }
     function savesList(saves) {
       return `<ul class="play-saves">${saves.map((s, i) => `<li>
-        <span class="t"><b>${esc(when(s.at))}</b> <span class="small muted">${s.from === 'myboy' ? 'from My Boy' : s.from === 'file' ? 'from a file' : 'saved in game'}${s.cloudOnly ? ' · in your account' : s.inCloud ? ' · also in your account' : ' · this device'}</span></span>
+        <span class="t"><b>${esc(when(s.at))}</b> <span class="small muted">${s.from === 'myboy' ? 'from My Boy' : s.from === 'file' ? 'from a file' : 'saved in game'}${s.cloudOnly ? ' · in your account' : s.inCloud ? ' · also in your account' : ' · this device'}</span>${s.pc === 'damaged' ? ' <span class="tag ban" title="Its PC boxes hold leftover memory (the v42-v45 intro skip). Playing from it repairs them.">PC damaged</span>' : ''}</span>
         <span class="small">${esc(partyLine(s.party))} · ${s.badges || 0} badge${s.badges === 1 ? '' : 's'}</span>
         <span class="row"><button class="btn small" data-p="dl" data-i="${i}">Download</button><button class="btn small" data-p="from" data-i="${i}">Play from here</button></span>
       </li>`).join('')}</ul>`;
@@ -770,6 +844,7 @@
       el.hidden = false;
       if (panel === 'saves') {
         listed = await allSaves().catch(() => []);
+        if (listed.length) scanPc();
         const acct = await cloud();
         el.innerHTML = `<div class="card">
           <div class="row spread"><b>Saves</b><button class="btn small" data-p="close">Close</button></div>
@@ -789,6 +864,7 @@
           <label class="row"><input type="checkbox" data-s="skipIntro"${settings.skipIntro ? ' checked' : ''}> Skip the intro: straight to Continue or New Game (from the next start)</label>
           ${stats ? `<p class="small muted">This device runs a frame in ${stats.msPerFrame.toFixed(1)} ms (the game needs one every ${(1000 / GBA_FPS).toFixed(1)} ms).</p>` : ''}
           <p class="small muted">Keys: arrows, X = A, Z = B, A = L, S = R, Enter = Start, Backspace = Select, hold Space for 2×, Tab for 1×, 2× or 3×.</p>
+          <p class="small muted play-ver">${esc(versionLine())}</p>
         </div>`;
       }
     }
@@ -819,7 +895,12 @@
       const b = e.target.closest('[data-p]'); if (!b) return;
       const p = b.dataset.p, i = b.dataset.i != null ? +b.dataset.i : -1;
       switch (p) {
-        case 'dismiss': message = null; setMessage(); break;
+        case 'dismiss': {
+          const h = message && message.hold; message = null; setMessage();
+          if (h && playing && visible && !panel && !held) setRunning(true);
+          else if (h) { const pz = host.querySelector('.play-paused'); if (pz) pz.hidden = running || !playing; }
+          break;
+        }
         case 'dl-last': { message = null; setMessage(); const s = (await allSaves().catch(() => []))[0]; if (s) download(s); break; }
         case 'rom': pickRom(); break;
         case 'save': pickSave(); break;
@@ -893,6 +974,12 @@
     });
     host.addEventListener('input', e => { const t = e.target.closest('[data-s="volume"]'); if (t && anode) anode.port.postMessage({ volume: +t.value }); });
     function saveSettings() { store.put('settings', Object.assign({}, settings)).catch(() => {}); }
+    /** "Coach v48 · game v48": this page's version and the game thread's, which can lag if a browser kept an old copy. */
+    function versionLine() {
+      if (!engine) return `Coach ${APP_VERSION}`;
+      if (engine === APP_VERSION) return `Coach ${APP_VERSION} · game ${engine}`;
+      return `Coach ${APP_VERSION} · game ${engine === 'older' ? 'from before v48' : engine}: reload the page to update it`;
+    }
     /** The Coach's next step over the top of the game screen, when that's on (the Coach hands it over as HTML). */
     let overHtml = '';
     function paintOver() {
@@ -924,6 +1011,9 @@
         if (playing) { setRunning(false); snapshot(); }
       },
       get playing() { return playing; },
+      /** This page's version and the game thread's, in a line (the menus show it). */
+      get version() { return APP_VERSION; },
+      get versionLine() { return versionLine(); },
       /** Whether the touch pad is wanted (the setting; it shows on touch screens with a game up). */
       get padOn() { return !!settings.pad; },
       /** For checks: the core's last speed report. */

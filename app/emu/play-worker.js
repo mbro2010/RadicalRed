@@ -6,8 +6,10 @@
  * again after handing it over, and nothing here goes over the network except fetching mgba.wasm. */
 'use strict';
 self.importScripts('core.js');
+try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
+const ENGINE_VERSION = 'v48';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -78,6 +80,7 @@ function runOne() {
   if (core.savesSettled()) { const save = core.save(); post({ type: 'saved', save: save.buffer, frame: core.frameCount() }, [save.buffer]); }
   if (live) liveSample(false);
   if (textPatch && (core.frameCount() & 31) === 0) keepInstantText();
+  if (pcDue && (core.frameCount() & 15) === 0) pcCheck();
   framesThisSecond++;
   emuMs += performance.now() - t;
 }
@@ -168,14 +171,41 @@ function bootKeys() {
   if (MAIN_MENU.includes(rd32(LA.CB2)) || --bootFrames <= 0) { bootFrames = 0; return 0; }
   return (core.frameCount() & 7) < 2 ? START : 0;
 }
-/** The only write to the game's memory: one byte, the text speed. The pointers are read just before the write (nothing
- *  runs in between), and it waits until the save is in (the PC pointer is set) and isn't being written. */
+/** One of the two writes to the game's memory (the other is the PC repair below, only ever on a damaged PC): one byte,
+ *  the text speed. The pointers are read just before the write (nothing runs in between), and it waits until the save
+ *  is in (the PC pointer is set) and isn't being written. */
 function keepInstantText() {
   if (!core || bootFrames || core.saveBusy()) return;
   const sp = rd32(LA.STORAGE_PTR), p = rd32(LA.SB2_PTR);
   if (!(sp >= 0x02000000 && sp < 0x02040000) || !(p >= 0x02000000 && p + 0x20 <= 0x02040000)) return;
   const e = core.ewram(), o = p - 0x02000000 + 0x14;
   if ((e[o] & 7) !== 2) e[o] = (e[o] & ~7) | 2;
+}
+
+// ---------------- the PC: checked after every start, repaired if a v42-v45 session left it damaged (pc.js) ----------------
+// After a load, a resume point or a reset, the first time the game is somewhere the PC can't be in use (on the map, or
+// a battle's action menu) and its save isn't being written, the PC is checked once. Damaged (leftover memory where the
+// boxes belong: a save or resume point from a v42-v45 session), it is repaired in place and the page is told, so it can
+// say so and bring the boxed Pokémon back from a good backup ('pcRestore'). An in-game save then keeps the repair.
+let pcLayout = null, pcDue = false;
+const OVERWORLD = 0x080565B5;
+const pcRead = (a, n) => core.read(a, n);
+const pcWrite = (a, b) => core.ewram().set(b, a - 0x02000000);
+/** The party's [personality, trainer] pairs (a Pokémon already there isn't brought back from a backup). */
+function partyKeys() {
+  const n = Math.min(6, rd(LA.PARTY_N, 1)[0]), out = [];
+  for (let s = 0; s < n; s++) out.push([rd32(LA.PARTY + 100 * s), rd32(LA.PARTY + 100 * s + 4)]);
+  return out;
+}
+function pcCheck() {
+  if (!core || bootFrames || core.saveBusy()) return;
+  const cb2 = rd32(LA.CB2);
+  if (!(cb2 === OVERWORLD || (cb2 === PA.CB2_BATTLE && rd32(PA.CTRL) === PA.ACT_MENU))) return;
+  if (rd32(LA.STORAGE_PTR) !== pcLayout.sp) return;   // the save isn't in yet
+  pcDue = false;
+  const fixed = self.RRPC.repair(pcRead, pcWrite, pcLayout);
+  const sb2 = rd32(LA.SB2_PTR), tid = sb2 >= 0x02000000 && sb2 < 0x02040000 ? rd32(sb2 + 0x0A) : null;
+  post({ type: 'pc', fixed, tid, frame: core.frameCount() });
 }
 
 // ---------------- the live Coach: what the game shows, read from its memory ----------------
@@ -370,7 +400,7 @@ self.onmessage = async ev => {
         if (m.canvas) setCanvas(m.canvas); else setCanvas(null);
         if (m.audioPort) audioPort = m.audioPort;
         await boot();
-        post({ type: 'ready', offscreen: !!ctx, workerFrames: typeof self.requestAnimationFrame === 'function' });
+        post({ type: 'ready', version: ENGINE_VERSION, offscreen: !!ctx, workerFrames: typeof self.requestAnimationFrame === 'function' });
         break;
       case 'audioPort': audioPort = m.port || null; break;
       case 'load': {
@@ -386,6 +416,7 @@ self.onmessage = async ev => {
         let resumed = false;
         if (m.state) { try { core.loadState(new Uint8Array(m.state)); resumed = true; } catch (e) { post({ type: 'note', message: 'The resume point did not fit this game, so it starts from the save.' }); } }
         bootFrames = skipOn && !resumed ? BOOT_FRAMES : 0;
+        pcLayout = self.RRPC ? self.RRPC.layout(rom) : null; pcDue = !!pcLayout;
         present();
         post({ type: 'loaded', info: core.info(), resumed });
         if (live) liveSample(true);
@@ -419,7 +450,14 @@ self.onmessage = async ev => {
         post({ type: 'save', id: m.id, save: save.buffer }, [save.buffer]);
         break;
       }
-      case 'reset': if (core) { core.reset(); bootFrames = skipOn ? BOOT_FRAMES : 0; present(); if (live) liveSample(true); } break;
+      case 'reset': if (core) { core.reset(); bootFrames = skipOn ? BOOT_FRAMES : 0; pcDue = !!pcLayout; present(); if (live) liveSample(true); } break;
+      case 'pcRestore': {
+        // Pokémon from a backup whose PC is good, after a repair (play.js: onPc); the game is where pcCheck left it
+        let placed = null;
+        if (core && pcLayout && !core.saveBusy() && rd32(LA.STORAGE_PTR) === pcLayout.sp) placed = self.RRPC.place(pcRead, pcWrite, pcLayout, m.mons || [], partyKeys());
+        post({ type: 'pcRestored', id: m.id, placed });
+        break;
+      }
       case 'unload': setRunning(false); if (core) { core.x.emu_unload(); core = null; } break;
       default: break;
     }

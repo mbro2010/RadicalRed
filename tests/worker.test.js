@@ -1,11 +1,14 @@
 // The Play screen's game thread (app/emu/play-worker.js), run in Node with a fake screen and clock: how fast-forward
 // is paced, and, with RR_ROM set to a Radical Red 4.1 ROM, the start pressed through the title and a whole new game up
-// to a catch at 3x with a full party, the Pokémon going to the PC, an in-game save after it and that save continued. Nothing of the game
-// is in the repository: the test plays from the ROM alone.
+// to a catch at 3x with a full party, the Pokémon going to the PC, an in-game save after it and that save continued;
+// then the damage the v42-v45 intro skip did to the PC, made the way it was made, found and repaired from a save and
+// from a resume point, the boxed Pokémon brought back from the good save, and another full-party catch going to the
+// PC. Nothing of the game is in the repository: the test plays from the ROM alone.
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { test, assert, SR } = require('./lib');
+const PCM = require('../app/emu/pc.js');
 
 const EMU = path.join(__dirname, '../app/emu');
 const ROM = process.env.RR_ROM && fs.existsSync(process.env.RR_ROM) ? process.env.RR_ROM : null;
@@ -23,9 +26,9 @@ function workerSandbox() {
   };
   box.self = box;
   const ctx = vm.createContext(box);
-  box.importScripts = f => vm.runInContext(fs.readFileSync(path.join(EMU, f), 'utf8'), ctx, { filename: f });
+  box.importScripts = (...files) => { for (const f of files) vm.runInContext(fs.readFileSync(path.join(EMU, f), 'utf8'), ctx, { filename: f }); };
   box.requestAnimationFrame = cb => { box.raf.push(cb); return box.raf.length; };
-  box.postMessage = m => { if (m && (m.type === 'saved' || m.type === 'loaded' || m.type === 'error' || m.type === 'note')) box.posted.push(m); };
+  box.postMessage = m => { if (m && ['saved', 'loaded', 'error', 'note', 'ready', 'pc', 'pcRestored'].includes(m.type)) box.posted.push(m); };
   vm.runInContext(fs.readFileSync(path.join(EMU, 'play-worker.js'), 'utf8'), ctx, { filename: 'play-worker.js' });
   const canvas = { width: 0, height: 0, getContext: () => ({ putImageData() { box.presents++; } }) };
   return {
@@ -82,6 +85,14 @@ test('play worker: at normal speed the game keeps to the clock (one frame a refr
   }
 });
 
+test('play worker: says its version, the same as the page\'s', async () => {
+  const w = workerSandbox();
+  await w.send({ type: 'init', canvas: w.canvas });
+  const ready = w.box.posted.find(m => m.type === 'ready');
+  const page = /APP_VERSION = '([^']+)'/.exec(fs.readFileSync(path.join(__dirname, '../app/play.js'), 'utf8'));
+  assert(ready && page && ready.version === page[1], `the game thread says ${ready && ready.version}, the page ${page && page[1]}`);
+});
+
 // ---------------- with the game ----------------
 const KEY = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
 const ADDR = { CB2: 0x030030F4, SB1: 0x03005008, SB2: 0x0300500C, STORAGE: 0x03005010, CTRL: 0x03004FE0, PARTY_N: 0x02024029, PARTY: 0x02024284, POCKETS: 0x0203988C };
@@ -95,13 +106,9 @@ const NEW_GAME = 'w300|A w120 A w120|A w200|a600|A w90|A S A w120|S w30|A w60 a4
 // then the rival's battle (mash A), out of the lab and up into Route 1's grass
 const TO_ROUTE_1 = 'D3 w60 A w60 A w60 A w60 A w60 A w200 B w30 L2 D5 w120 A w60 A w60 A w60 w300 A w120 A w120 A w40 w30 A w60 a2400 a3000 D6 w120 L4 U16 w60';
 
-test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1; the names stay, the game carries on, and Continue on its save reads it all back', async () => {
-  if (!ROM) { console.log('     (skipped: set RR_ROM to a Radical Red 4.1 ROM to play it)'); return; }
-  const w = workerSandbox();
-  await w.send({ type: 'init', canvas: w.canvas });
-  await w.send({ type: 'load', rom: fs.readFileSync(ROM).buffer.slice(0), save: null, state: null, patches: { intro: true, text: true } });
-  w.send({ type: 'live', on: true });
-  w.send({ type: 'run', on: true });
+/** Plays a game thread from the test: frames at the console's pace, buttons held for some frames, waits, and the
+ *  token scripts above. */
+function driver(w) {
   const core = w.get('core');
   const rd = (a, n) => core.read(a, n), rd32 = a => { const b = rd(a, 4); return (b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0; };
   const refresh = () => w.refresh(FRAME_MS);
@@ -120,33 +127,17 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
       else throw new Error('bad step ' + tok);
     }
   };
-
-  // the start: Start pressed through the intro and title; the ROM as it is; the PC pointed at
-  until(() => w.get('bootFrames') === 0, 3000, 'the main menu');
-  assert(rd32(0x080EC81C) === 0x080EC5B9, 'the game runs the ROM unchanged');
-  assert(core.frameCount() < 600, `the main menu is up after ${core.frameCount()} frames`);
-  assert(rd32(ADDR.STORAGE) >= 0x02000000, 'the game has pointed at its PC boxes');
-
-  play(NEW_GAME);
-  play(TO_ROUTE_1);
-  const sb1 = rd32(ADDR.SB1), loc = rd(sb1 + 4, 2);
-  assert(rd32(ADDR.CB2) === CB2.OVERWORLD && loc[0] === 3 && loc[1] === 19, `on Route 1 (map ${loc[0]}.${loc[1]})`);
-
-  // set up for the test, between frames as the app's own write is: 20 Poké Balls, and the party filled to six with
-  // copies of the starter, so the catch goes to the PC
-  const e = core.ewram(), t = rd(ADDR.POCKETS + 16, 8), balls = (t[0] | t[1] << 8 | t[2] << 16 | t[3] << 24) - 0x02000000;
-  e.set([4, 0, 20, 0], balls);
-  for (let k = 1; k < 6; k++) e.copyWithin(ADDR.PARTY - 0x02000000 + 100 * k, ADDR.PARTY - 0x02000000, ADDR.PARTY - 0x02000000 + 100);
-  e[ADDR.PARTY_N - 0x02000000] = 6;
-  const sb2 = rd32(ADDR.SB2), sp = rd32(ADDR.STORAGE);
-  const name = text(rd(sb2, 8)), boxNames = () => Array.from({ length: 14 }, (_, i) => text(rd(sp + 0x8344 + 9 * i, 9)));
-  const before = boxNames();
-  assert(name.length >= 1 && !/\?/.test(name), `the player's name reads "${name}"`);
-  assert(before.every((n, i) => n === 'Box' + (i + 1)), 'the PC boxes are named ' + before.join(', '));
-  const inBox = () => { const b = rd(sp + 4, 30 * 80); let n = 0; for (let s = 0; s < 30; s++) if (b[80 * s] | b[80 * s + 1] | b[80 * s + 2] | b[80 * s + 3]) n++; return n; };
-  assert(inBox() === 0, 'Box 1 starts empty');
-
-  // at 3x: walk the grass until a wild Pokémon, throw balls (L) until it's caught, say no to a nickname
+  // Box 1's Pokémon (58 bytes each, CFRU's packed form) and the 25 box names, read the way pc.js lays them out
+  const inBox = () => { const b = rd(PCM.LAYOUT.box[0], 30 * PCM.MON); let n = 0; for (let s = 0; s < 30; s++) if (b[PCM.MON * s] | b[PCM.MON * s + 1] | b[PCM.MON * s + 2] | b[PCM.MON * s + 3]) n++; return n; };
+  const boxNames = () => PCM.LAYOUT.name.map(a => text(rd(a, 9)));
+  const pc = () => PCM.check(rd, PCM.LAYOUT);
+  return { core, rd, rd32, refresh, frames, keys, hold, until, play, inBox, boxNames, pc };
+}
+/** At 3x: walk the grass until a wild Pokémon, throw balls (L) until it's caught (one more in Box 1), say no to a
+ *  nickname and come back to the map. */
+function catchToPC(w, d) {
+  const { core, rd32, frames, keys, hold, until, refresh, inBox } = d;
+  const had = inBox();
   w.send({ type: 'speed', speed: 3 });
   for (let i = 0; rd32(ADDR.CB2) !== CB2.BATTLE; i++) {
     if (i > 300) throw new Error('no wild Pokémon');
@@ -160,19 +151,57 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
     if (++throws > 25) throw new Error('could not catch it');
     hold(KEY.L, 6); frames(30);
     const end = core.frameCount() + 2400;
-    while (rd32(ADDR.CTRL) !== ACT_MENU && rd32(ADDR.CB2) === CB2.BATTLE && core.frameCount() < end) { if (core.frameCount() % 60 < 3 && inBox()) break; refresh(); }
-    if (inBox()) break;
+    while (rd32(ADDR.CTRL) !== ACT_MENU && rd32(ADDR.CB2) === CB2.BATTLE && core.frameCount() < end) { if (core.frameCount() % 60 < 3 && inBox() > had) break; refresh(); }
+    if (inBox() > had) break;
   }
   until(() => { if (core.frameCount() % 24 < 3) keys(KEY.B); else keys(0); return rd32(ADDR.CB2) === CB2.OVERWORLD; }, 6000, 'the overworld after the catch');
   keys(0); frames(60);
+  w.send({ type: 'speed', speed: 1 });
+}
+const screenColours = core => new Set(new Uint32Array(core.screen(new Uint8Array(240 * 160 * 4)).buffer)).size;
+const BOX_NAMES = Array.from({ length: 25 }, (_, i) => 'Box' + (i + 1)).join();
 
+test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1; the names stay, the game carries on, and Continue on its save reads it all back; a PC damaged the v42-v45 way is repaired from a save and from a resume point, its Pokémon brought back, and the next catch goes to the PC', async () => {
+  if (!ROM) { console.log('     (skipped: set RR_ROM to a Radical Red 4.1 ROM to play it)'); return; }
+  const w = workerSandbox();
+  await w.send({ type: 'init', canvas: w.canvas });
+  await w.send({ type: 'load', rom: fs.readFileSync(ROM).buffer.slice(0), save: null, state: null, patches: { intro: true, text: true } });
+  w.send({ type: 'live', on: true });
+  w.send({ type: 'run', on: true });
+  const d = driver(w), { core, rd, rd32, frames, hold, until, play, inBox, boxNames } = d;
+
+  // the start: Start pressed through the intro and title; the ROM as it is; the PC pointed at
+  until(() => w.get('bootFrames') === 0, 3000, 'the main menu');
+  assert(rd32(0x080EC81C) === 0x080EC5B9, 'the game runs the ROM unchanged');
+  assert(core.frameCount() < 600, `the main menu is up after ${core.frameCount()} frames`);
+  assert(rd32(ADDR.STORAGE) >= 0x02000000, 'the game has pointed at its PC boxes');
+
+  play(NEW_GAME);
+  play(TO_ROUTE_1);
+  const sb1 = rd32(ADDR.SB1), loc = rd(sb1 + 4, 2);
+  assert(rd32(ADDR.CB2) === CB2.OVERWORLD && loc[0] === 3 && loc[1] === 19, `on Route 1 (map ${loc[0]}.${loc[1]})`);
+  const firstCheck = w.box.posted.find(m => m.type === 'pc');
+  assert(firstCheck && !firstCheck.fixed, 'a new game\'s PC is checked and left alone');
+
+  // set up for the test, between frames as the app's own write is: 20 Poké Balls, and the party filled to six with
+  // copies of the starter, so the catch goes to the PC
+  const e = core.ewram(), t = rd(ADDR.POCKETS + 16, 8), balls = (t[0] | t[1] << 8 | t[2] << 16 | t[3] << 24) - 0x02000000;
+  e.set([4, 0, 20, 0], balls);
+  for (let k = 1; k < 6; k++) e.copyWithin(ADDR.PARTY - 0x02000000 + 100 * k, ADDR.PARTY - 0x02000000, ADDR.PARTY - 0x02000000 + 100);
+  e[ADDR.PARTY_N - 0x02000000] = 6;
+  const sb2 = rd32(ADDR.SB2), sp = rd32(ADDR.STORAGE);
+  const name = text(rd(sb2, 8));
+  assert(name.length >= 1 && !/\?/.test(name), `the player's name reads "${name}"`);
+  assert(boxNames().join() === BOX_NAMES, 'the PC boxes are named ' + boxNames().join(', '));
+  assert(inBox() === 0, 'Box 1 starts empty');
+
+  catchToPC(w, d);
   assert(text(rd(rd32(ADDR.SB2), 8)) === name, 'the player\'s name is the same');
   assert(rd32(ADDR.STORAGE) === sp, 'the PC is where it was');
-  assert(boxNames().join() === before.join(), 'the box names are the same: ' + boxNames().join(', '));
+  assert(boxNames().join() === BOX_NAMES, 'the box names are the same: ' + boxNames().join(', '));
   assert(inBox() === 1, `the Pokémon went to Box 1 (${inBox()} there)`);
   assert(rd32(ADDR.CB2) === CB2.OVERWORLD, 'the game is back on the map');
-  const px = core.screen(new Uint8Array(240 * 160 * 4)), colours = new Set(new Uint32Array(px.buffer));
-  assert(colours.size > 16, `the screen shows ${colours.size} colours`);
+  assert(screenColours(core) > 16, `the screen shows ${screenColours(core)} colours`);
 
   // an in-game save (Start, Save, yes, overwrite); then that save in a fresh game thread, through the title to
   // Continue: the PC is read back in with the Pokémon in Box 1 and the same names
@@ -185,19 +214,77 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
   assert(!w.box.posted.some(m => m.type === 'error'), 'no errors');
   const saved = SR.read(savedBytes);
   assert(saved.party.length === 6, `the save has ${saved.party.length} in the party`);
+  const good = PCM.fromSave(savedBytes);
+  assert(good && good.clean && good.mons.length === 1 && good.mons[0].box === 0 && good.mons[0].slot === 0, 'the save\'s PC is good, with the Pokémon in Box 1');
 
-  const w2 = workerSandbox();
-  await w2.send({ type: 'init', canvas: w2.canvas });
-  await w2.send({ type: 'load', rom: fs.readFileSync(ROM).buffer.slice(0), save: savedBytes.buffer.slice(0), state: null, patches: { intro: true, text: true } });
-  w2.send({ type: 'run', on: true });
-  const c2 = w2.get('core'), rd2 = a => { const b = c2.read(a, 4); return (b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0; };
-  for (let i = 0; w2.get('bootFrames') > 0; i++) { if (i > 3000) throw new Error('no main menu'); w2.refresh(FRAME_MS); }
-  for (let i = 0; i < 90; i++) w2.refresh(FRAME_MS);
-  w2.send({ type: 'keys', keys: KEY.A }); for (let i = 0; i < 6; i++) w2.refresh(FRAME_MS); w2.send({ type: 'keys', keys: 0 });
-  for (let i = 0; rd2(ADDR.CB2) !== CB2.OVERWORLD; i++) { if (i > 2000) throw new Error('Continue did not reach the map'); w2.refresh(FRAME_MS); }
-  const sp2 = rd2(ADDR.STORAGE);
-  assert(text(c2.read(rd2(ADDR.SB2), 8)) === name, 'after Continue the player\'s name is the same');
-  assert(Array.from({ length: 14 }, (_, i) => text(c2.read(sp2 + 0x8344 + 9 * i, 9))).join() === before.join(), 'after Continue the box names are the same');
-  assert(rd2(sp2 + 4) === caught, 'after Continue the caught Pokémon is in Box 1');
-  assert(!w2.box.posted.some(m => m.type === 'error'), 'no errors after Continue');
+  /** A fresh game thread on a save (and a resume point), through the title to Continue when it starts fresh. */
+  const startOn = async (save, state) => {
+    const wx = workerSandbox();
+    await wx.send({ type: 'init', canvas: wx.canvas });
+    await wx.send({ type: 'load', rom: fs.readFileSync(ROM).buffer.slice(0), save: save.buffer.slice(0), state: state ? state.buffer.slice(0) : null, patches: { intro: true, text: true } });
+    wx.send({ type: 'run', on: true });
+    const dx = driver(wx);
+    if (!state) {
+      dx.until(() => wx.get('bootFrames') === 0, 3000, 'the main menu');
+      dx.frames(90); dx.hold(KEY.A, 6);
+      dx.until(() => dx.rd32(ADDR.CB2) === CB2.OVERWORLD, 2000, 'Continue to reach the map');
+    }
+    dx.until(() => wx.box.posted.some(m => m.type === 'pc'), 600, 'the PC check');
+    return { wx, dx, check: wx.box.posted.find(m => m.type === 'pc') };
+  };
+  const s2 = await startOn(savedBytes);
+  assert(text(s2.dx.rd(s2.dx.rd32(ADDR.SB2), 8)) === name, 'after Continue the player\'s name is the same');
+  assert(s2.dx.boxNames().join() === BOX_NAMES, 'after Continue the box names are the same');
+  assert(s2.dx.rd32(PCM.LAYOUT.box[0]) === caught, 'after Continue the caught Pokémon is in Box 1');
+  assert(s2.check && !s2.check.fixed, 'a good PC is checked and left alone');
+  assert(!s2.wx.box.posted.some(m => m.type === 'error'), 'no errors after Continue');
+
+  // ---- the damage, made the way v42-v45 made it: the old intro skip, a ROM patch that went around the title screen
+  // (where the game reads the PC in), then Continue and an in-game save, on a plain core as those versions ran it
+  const { GBACore } = require('../app/emu/core.js');
+  const oldRom = new Uint8Array(fs.readFileSync(ROM)); oldRom.set([0x01, 0xC3, 0x00, 0x08], 0xEC81C);
+  const c3 = await GBACore.create(new WebAssembly.Module(fs.readFileSync(path.join(EMU, 'mgba.wasm'))));
+  c3.load(oldRom, savedBytes.slice());
+  const r3 = a => { const b = c3.read(a, 4); return (b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0; };
+  const run3 = (n, k) => { for (let i = 0; i < n; i++) { c3.frame(k || 0); c3.audio(); } };
+  for (let i = 0; r3(ADDR.CB2) !== 0x0800C2D5 && r3(ADDR.CB2) !== 0x0800C301; i++) { if (i > 1500) throw new Error('the old skip did not reach the main menu'); run3(1); }
+  run3(60); run3(6, KEY.A);
+  for (let i = 0; r3(ADDR.CB2) !== CB2.OVERWORLD; i++) { if (i > 2000) throw new Error('the old Continue did not reach the map'); run3(1); }
+  run3(120);
+  assert(PCM.check((a, n) => c3.read(a, n), PCM.LAYOUT).damaged, 'the old intro skip leaves the PC damaged');
+  const damagedState = c3.saveState();
+  // Start, down to Save (the cursor starts on Pokémon after a Continue: Pokémon, Bag, the player, Save), yes, overwrite
+  run3(6, KEY.START); run3(45); for (let k = 0; k < 3; k++) { run3(6, KEY.DOWN); run3(12); }
+  run3(6, KEY.A); run3(90); run3(6, KEY.A); run3(240); run3(6, KEY.A);
+  for (let i = 0; !c3.savesSettled(); i++) { if (i > 4000) throw new Error('the old save did not finish'); run3(1); }
+  const damagedSave = c3.save().slice();
+  const bad = PCM.fromSave(damagedSave);
+  assert(bad && !bad.clean && bad.tid === good.tid, 'its in-game save carries the damage');
+
+  // from the damaged save: repaired once the game is on the map; the page brings the Pokémon back from the good save
+  const s3 = await startOn(damagedSave);
+  const fix = s3.check.fixed;
+  assert(fix && fix.names === 25 && fix.cleared > 0 && fix.kept === 0, 'the damaged save\'s PC is repaired: ' + JSON.stringify(fix));
+  assert(s3.check.tid === good.tid, 'the game thread names the trainer, to match a backup');
+  assert(!s3.dx.pc().damaged && s3.dx.boxNames().join() === BOX_NAMES, 'after the repair the PC is good: ' + s3.dx.boxNames().join(', '));
+  s3.wx.send({ type: 'pcRestore', id: 7, mons: good.mons.map(m => ({ box: m.box, slot: m.slot, data: m.data })) });
+  const back = s3.wx.box.posted.find(m => m.type === 'pcRestored');
+  assert(back && back.id === 7 && back.placed && back.placed.length === 1 && back.placed[0].box === 0 && back.placed[0].slot === 0, 'the Pokémon is back in Box 1: ' + JSON.stringify(back));
+  assert(s3.dx.rd32(PCM.LAYOUT.box[0]) === caught && s3.dx.inBox() === 1, 'the caught Pokémon is in Box 1 again');
+  assert(text(s3.dx.rd(s3.dx.rd32(ADDR.SB2), 8)) === name, 'the player\'s name is the same');
+
+  // and with a full party, the next catch goes to the PC: Box 1, after the one brought back
+  catchToPC(s3.wx, s3.dx);
+  assert(s3.dx.inBox() === 2, `the new Pokémon went to Box 1 (${s3.dx.inBox()} there)`);
+  assert(s3.dx.boxNames().join() === BOX_NAMES, 'the box names are the same after the catch');
+  assert(!s3.dx.pc().damaged, 'the PC is still good');
+  assert(text(s3.dx.rd(s3.dx.rd32(ADDR.SB2), 8)) === name, 'the player\'s name is the same after the catch');
+  s3.dx.frames(120);
+  assert(s3.dx.rd32(ADDR.CB2) === CB2.OVERWORLD && screenColours(s3.dx.core) > 16, 'the game is on the map, not a black screen');
+  assert(!s3.wx.box.posted.some(m => m.type === 'error'), 'no errors');
+
+  // from a resume point made in a damaged session: repaired as soon as the game runs (it was on the map)
+  const s4 = await startOn(damagedSave, damagedState);
+  assert(s4.check.fixed && s4.check.fixed.names === 25, 'the damaged resume point\'s PC is repaired: ' + JSON.stringify(s4.check.fixed));
+  assert(!s4.dx.pc().damaged && s4.dx.boxNames().join() === BOX_NAMES, 'after the repair the PC is good');
 });

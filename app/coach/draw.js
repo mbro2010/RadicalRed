@@ -427,6 +427,7 @@ ${lowOdds(res)}
     const menu = $('#menu'), btn = $('#menu-btn'); if (!menu || !btn) return;
     const on = open == null ? menu.hidden : open;
     menu.hidden = !on; btn.setAttribute('aria-expanded', on ? 'true' : 'false');
+    const ver = $('#menu-ver'); if (on && ver && PLAY) ver.textContent = PLAY.versionLine;
   }
   document.addEventListener('click', e => {
     const g = e.target.closest('[data-go]');

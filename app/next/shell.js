@@ -91,6 +91,7 @@
       </div>
       ${D ? followHTML() : ''}
       <div class="nx-menu-foot"><button class="btn ghost" data-go="newrun">Start a new run</button><a class="btn ghost" href="index.html">Old layout</a></div>
+      ${PLAY ? `<p class="nx-ver small muted">${esc(PLAY.versionLine)}</p>` : ''}
     </div>`;
   }
   /** Open or close the menu. keep: something else covers the game next (a screen, the saves panel), so closing doesn't

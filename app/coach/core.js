@@ -505,5 +505,6 @@
       <button class="btn big" data-go="runs">Past runs &amp; starters<small>your runs so far and how each starter does</small></button>
       <button class="btn big" data-go="newrun">Start a new run<small>end this run and start over</small></button>
       ${PLAY && PLAY.inGame ? '<button class="btn big" data-p="saves">Saves &amp; settings<small>your backups, a save for My Boy, sound and the touch pad</small></button>' : ''}
+      ${PLAY ? `<p class="small muted more-ver">${esc(PLAY.versionLine)}</p>` : ''}
     </section>`;
   }
