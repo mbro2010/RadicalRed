@@ -73,7 +73,7 @@ boot test skips itself. CI runs `npm test` on Node 20 for every push; check a co
 **Phone screenshots, before every publish.** `node tools/phone_check.js OUT_DIR [save.sav]` with `RR_ROM` set: a
 OnePlus 15 upright (424×860) and sideways (900×396) at density 3. Both shapes should end with `errors: none`; open the
 PNGs and look. Without a save it starts a new game. Options (`CONTINUE`, `TABS`, `TABSHOTS`, `SHAPE`, `WAIT`,
-`SETTINGS`, `SEED` (backups put in the browser first, e.g. a good one for the PC repair to bring Pokémon back from), and
+`SETTINGS`, `SAVES` (the saves panel in the game), `SEED` (backups put in the browser first, e.g. a good one for the PC repair to bring Pokémon back from), and
 `PAGE=next`, `MENU`, `STATES` for the new layout) are in the script's header. Without `FONTS` the
 shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), save them once with
 `tools/get_fonts.sh DIR` (outside the repo) and run with `FONTS=DIR`. `DARK=1` shoots the phone in dark mode.

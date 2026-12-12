@@ -9,6 +9,7 @@
 //   CONTINUE=1                 press B a few times and shoot the overworld (with a save)
 //   TABS=1 TABSHOTS=1          click every coach tab, print its text (and shoot each)
 //   SETTINGS=1                 shoot the settings panel
+//   SAVES=1                    shoot the saves panel in the game (MSGOK=1: press OK on a message first)
 //   PAGE=next                  the new layout (next.html) instead of the old page; there TABS does nothing, and
 //   MENU=1                     opens ☰, shoots it, opens each of its screens (over the paused game) and shoots it
 //                              (on the old page: opens its Menu and shoots it)
@@ -132,6 +133,17 @@ const srv = http.createServer((req, res) => {
         for (let i = 0; i < 3; i++) { await page.keyboard.down('x'); await page.waitForTimeout(120); await page.keyboard.up('x'); await page.waitForTimeout(1500); }
         await page.waitForTimeout(2500);
         await shot('overworld');
+      }
+      if (process.env.SAVES) {
+        // the saves panel over the paused game (its list: Keep, swipe to delete), then closed again
+        if (process.env.MSGOK) await page.click('.play-msg [data-p="dismiss"]').catch(() => {});
+        if (NEXT) { await page.click('.nx-bar [data-nx="menu"]'); await page.waitForTimeout(400); await page.click('#nx-menu [data-nx="saves"]'); }
+        else await page.click('.play-bar [data-p="saves"]');
+        await page.waitForTimeout(1200);
+        console.log(name, 'saves panel:', await page.evaluate(() => `${document.querySelectorAll('.play-panel .play-saves li').length} backups, ${document.querySelectorAll('.play-panel .play-keep').length} Keep buttons`));
+        await shot('saves');
+        await page.click('.play-panel [data-p="close"]');
+        await page.waitForTimeout(400);
       }
       if (NEXT && process.env.MENU) {
         await page.click('.nx-bar [data-nx="menu"]');
