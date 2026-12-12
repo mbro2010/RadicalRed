@@ -11,6 +11,20 @@ became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let th
 too. The walking coach is parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and
 `tools/walking/worker-hooks.diff`.
 
+**New in v53: ending a run is a clean reset.** The bug (v52): "Start a new run" with the old run's game still up left
+that game running; the Coach followed it into the new, empty run (an empty roster means "follow"), copying its party,
+catches and progress, while `endRun` deleted the same Pokémon (the freeze, most likely). Now the Run tab on the play
+screen (`['end', 'Run']` in `NX_TABS`, `nxEndHTML`/`nxEndGo` in `next/panel.js`) has End run and New run, each asking
+first (Yes, Cancel, how it ended); ☰'s "Start a new run" in the game opens it too (`RRNext.endRun`, from `startNewRun`).
+Yes calls `PLAY.resetToTitle(between)` (`play.js`): the game stops and its save is backed up, it unloads (live-stop
+resets the following), `between` = `closeRun()` (`coach/runs.js`: stops the Coach's battling, `resetLive`, `endRun`, the new
+run empty), then the resume point is replaced by a new game with no save, at the title screen. Saves and backups stay.
+On load, `fixMixedRuns()` (after the first full load, `coach/core.js`) has the app empty a history run mixed up that way
+(`mixedRunFixes`: every Pokémon "From your game", the species the run before ended with, nothing beaten, started within
+a minute of its end); it marks it `fixed` so it happens once. The player's run #9 (run #8's six Pokémon copied in two
+seconds after #8 ended) is the one it empties on the next load; run #8's own record was already complete. Test:
+`tests/coach.test.js` "ending a run and starting a fresh one"; phone check `ENDRUN=1`.
+
 **New in v52: the player's two rules for the play screen (after a run on v50). Keep both.** (1) Plan and battle on the
 play screen: tabs over the Coach panel (Now, Next, Boss, Catches, Party: `NX_TABS`, `nxTab()` in `next/panel.js`) draw the
 Coach's own screens (`renderRun`, `renderPlan`, `renderRoutes`, `renderTeam` plus `nxRunLine()` for the cap) into the
@@ -108,7 +122,7 @@ boot test skips itself. CI runs `npm test` on Node 20 for every push; check a co
 OnePlus 15 upright (424×860) and sideways (900×396) at density 3. Both shapes should end with `errors: none`; open the
 PNGs and look. Without a save it starts a new game. Options (`CONTINUE`, `TABS`, `TABSHOTS`, `SHAPE`, `WAIT`,
 `SETTINGS`, `SAVES` (the saves panel in the game), `SEED` (backups put in the browser first, e.g. a good one for the PC repair to bring Pokémon back from), and
-`MENU`, `STATES`, `PLANTABS` (the play-screen tabs and the pad), `SERVED` (index.html inside the artifact server's shell), and `PAGE=old` with `TABS` for the old layout until it goes) are in the script's header. Without `FONTS` the
+`MENU`, `STATES`, `PLANTABS` (the play-screen tabs and the pad), `ENDRUN` (New run on the play screen), `SERVED` (index.html inside the artifact server's shell), and `PAGE=old` with `TABS` for the old layout until it goes) are in the script's header. Without `FONTS` the
 shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), save them once with
 `tools/get_fonts.sh DIR` (outside the repo) and run with `FONTS=DIR`. `DARK=1` shoots the phone in dark mode.
 
@@ -116,8 +130,9 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v52 is live: version `1797076105-38d4`, from b60507e:
-  `next/panel.js`, `next/shell.js`, `next/next.css`, `play.js`, `emu/play-worker.js`, the play-screen rules above. v51
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v53 is live: version `1797077467-7160`, from 132a9eb:
+  End run / New run and the clean reset above (`coach/core.js`, `coach/extras.js`, `coach/runs.js`, `next/*`, `play.js`,
+  `emu/play-worker.js`). v52 was `1797076105-38d4`, from b60507e: the play-screen rules above. v51
   was `1797074837-b0f8`, from 428cbca (another session, branch `claude/adoring-sagan-0z3zz6`, merged in): `coach/live.js`,
   `play.js`, `emu/play-worker.js`, the pause above. nuzlocke-coach is still at ce088f9 (v50): fast-forward it to this
   branch when the player asks. v50 was `1797056990-ea29`, published
