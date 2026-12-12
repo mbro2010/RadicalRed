@@ -10,8 +10,6 @@
 body.nx { padding-bottom: 32px; }
 /* the old page's "Coach's next step over the game" setting: this layout has the panel instead */
 body.nx label:has(> input[data-s="over"]) { display: none; }
-/* Pixelify Sans draws its "fi" ligature like an A ("Find your Arst encounter"): letters one by one */
-body.nx { font-variant-ligatures: no-common-ligatures; }
 .nx-wrap { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .nx-top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); padding-block: 10px 2px; min-width: 0; }
 .nx-top .titlebar { flex-wrap: nowrap; min-width: 0; }
@@ -189,6 +187,7 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 
 /* what the panel shows: the run tracker, encounters, the checklist, the foes */
 .nx-track { display: grid; gap: 6px; }
+.nx-bteam { padding-top: 8px; border-top: 2px dashed var(--line); }   /* a battle's party HP, under the advice */
 .nx-team, .nx-foes, .nx-encs { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: flex-end; }
 .nx-mon { position: relative; display: inline-grid; justify-items: center; gap: 1px; min-width: 34px; }
 .nx-mon small { font-family: var(--font-display); font-weight: 700; font-size: 11px; color: var(--muted); line-height: 1; }
@@ -220,7 +219,10 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
   .play.ingame .play-screen { width: 100%; min-width: 0; }
   .nx-big { font-size: 19px; }
   .nx-sub { font-size: 13.5px; }
-  .nx-act, .nx-auto { padding-inline: 7px; font-size: 13px; }
+  .nx-act, .nx-auto { padding-inline: 7px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nx-acts { flex-wrap: wrap; }   /* the strip is narrow: two buttons go one under the other before a label breaks */
+  .nx-acts > .nx-act, .nx-acts > .nx-auto, .nx-acts > .nx-acts > .nx-auto { flex-basis: max-content; }
+  .nx-bteam { display: none; }   /* sideways the strip has no room under the advice for the party */
   .nx-enc-n { display: none; }   /* the strip is narrow: the encounters as pictures and chances (the name is the title) */
   /* A, B, R and Start under the panel, for the right thumb */
   .play.ingame:not(.nopad) .pad-half.right { grid-area: right; grid-template-columns: auto auto; grid-template-areas: "r ab" "st ab"; align-items: center; justify-content: end; gap: 8px 12px; padding: 0 2px 0 0; }
@@ -259,10 +261,12 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-status { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .nx-status-warn { color: var(--risky); font-weight: 600; }
 .nx-menu-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px; }
-.nx-menu-list button { position: relative; display: grid; gap: 1px; min-height: 48px; padding: 7px 8px 7px 22px; border: 0; border-radius: 8px; background: transparent; text-align: left; font-family: var(--font-display); font-weight: 700; font-size: 17px; line-height: 1.15; }
+.nx-menu-list button { position: relative; display: grid; gap: 1px; min-height: 48px; padding: 7px 28px 7px 22px; border: 0; border-radius: 8px; background: transparent; text-align: left; font-family: var(--font-display); font-weight: 700; font-size: 17px; line-height: 1.15; }
 .nx-menu-list button small { font-family: var(--font-body); font-weight: 500; font-size: 12px; color: var(--muted); }
 .nx-menu-list button::before { content: ""; position: absolute; left: 6px; top: 13px; border: 5px solid transparent; border-left: 7px solid var(--cursor); visibility: hidden; }
+.nx-menu-list button::after { content: ""; position: absolute; right: 12px; top: 50%; width: 7px; height: 7px; margin-top: -5px; border: solid var(--muted); border-width: 0 3px 3px 0; transform: rotate(-45deg); }   /* each row opens a screen */
 .nx-menu-list button:hover, .nx-menu-list button:focus-visible { background: var(--surface-2); }
+.nx-menu-list button:hover::after, .nx-menu-list button:focus-visible::after { border-color: var(--ink); }
 .nx-menu-list button:hover::before, .nx-menu-list button:focus-visible::before { visibility: visible; }
 .nx-menu-game { display: flex; flex-wrap: wrap; gap: 6px; }
 .nx-menu-game .btn { min-height: 42px; }

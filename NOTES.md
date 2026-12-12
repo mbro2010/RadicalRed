@@ -112,15 +112,14 @@ database: never delete records directly; wrong records are removed by the app it
   menu (single battles, only while that menu takes input: `LIVE.CTL.MOVE`). Slots are the 2x2 grid FireRed draws
   (names at x 16 and 88, rows at y 120 and 136 of 240x160); checked on a real battle, it sat on the right move.
 - Reviews (v45). UI review: Pixelify Sans drew "fi" like an A ("Find your Arst encounter", "Plan any Aght"), so the
-  new page turns common ligatures off (the old page still has this: one CSS line there would fix it, not done
-  because the old layout is left as it is); a plain trainer battle keeps the blue box with an amber faint warning,
+  old page's body style turns common ligatures off (since v47; `base.css` carries it to the new page); a plain trainer battle keeps the blue box with an amber faint warning,
   only danger (35%+, `NX_DANGER`) turns the box and warning solid red; the route view shows the encounters only (time
   of day first), pictures and chances when sideways; a box with more than shows fades at its bottom; the fold line is
   a 44 px target. Code review: a held game ignores the keyboard (`keyOk` in `play.js`), so Tab and Enter work in the
   menu; a later milestone's boss waits in Normal mode too (`nxBossHere` uses this difficulty's caps); going from the
-  menu to a screen keeps the game held throughout. Offered to the player, not done: the empty lower half of the panel
-  upright in a battle (could hold the party's HP), two-line buttons in the narrow sideways strip, chevrons on the
-  menu's rows.
+  menu to a screen keeps the game held throughout. Added in v47 at the player's request: upright, a battle's panel shows the
+  party's HP under the advice (`nxBattleTeam()`, hidden sideways); sideways, the action buttons keep one line and
+  stack instead of breaking a label; the menu's rows end in a chevron.
 - Checklist items 1-7, checked in Chromium on v45 (scripts in a scratchpad, not the repo; a save made in Oak's lab
   right after picking the starter, where walking down starts the rival battle): 1 a save file loads and is backed up,
   an in-game save adds a backup, and after a reload the one-tap Continue resumes on the same tile (the account backup

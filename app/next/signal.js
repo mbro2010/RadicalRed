@@ -78,13 +78,22 @@
     if (g.length) return g.map(x => ({ s: x.s, lv: x.lv, hp: x.hp, max: x.maxHp, st: x.status, name: gameName(x) }));
     return party().map(m => ({ s: m.s, lv: m.lv, hp: null, max: null, st: null, name: monShort(m) }));
   }
-  /** The run tracker: party HP, the graveyard, the level cap and badges. */
-  function nxTracker() {
-    const cap = capNow(), p = nxParty(), dead = S.roster.filter(m => m.box === 'dead');
-    const team = p.map(m => {
+  /** Your party, a picture each with its level and HP bar. */
+  function nxTeam(p, cap) {
+    return p.map(m => {
       const pc = m.max ? Math.max(0, Math.min(100, Math.round(100 * m.hp / m.max))) : null;
       return `<span class="nx-mon${m.max && m.hp === 0 ? ' out' : ''}${m.lv > cap ? ' over' : ''}" title="${esc(m.name)} Lv ${m.lv}${m.max ? `, ${m.hp}/${m.max} HP` : ''}">${icon(m.s)}<small>${m.lv}</small>${pc == null ? '' : `<i class="nx-hp"><b class="${pc <= 20 ? 'lo' : pc <= 50 ? 'mid' : ''}" style="width:${pc}%"></b></i>`}</span>`;
     }).join('');
+  }
+  /** In a battle, under the advice (upright only: the CSS hides it sideways): your party's HP. */
+  function nxBattleTeam() {
+    const team = nxTeam(nxParty(), capNow());
+    return team ? `<div class="nx-bteam"><div class="nx-team">${team}</div></div>` : '';
+  }
+  /** The run tracker: party HP, the graveyard, the level cap and badges. */
+  function nxTracker() {
+    const cap = capNow(), p = nxParty(), dead = S.roster.filter(m => m.box === 'dead');
+    const team = nxTeam(p, cap);
     const top = Math.max(0, ...p.map(m => m.lv)), badges = milestonesDone();
     const facts = [`<span class="nx-fact${top > cap ? ' bad' : ''}">Cap ${cap}${top > cap ? ': over it' : ''}</span>`,
       `<span class="nx-fact">${badges} badge${badges === 1 ? '' : 's'}</span>`,
@@ -165,7 +174,7 @@
     const B = s.B, adv = B.adv, t = B.t ? B.t.b : null;
     const head = `vs ${t ? esc(t.n) : 'a trainer'}${B.turn ? ` · turn ${B.turn}` : ''}`;
     const foe = GL.enemy[((GL.st && GL.st.idx) || [])[1] || 0] || GL.enemy[0];   // the one on the field
-    const v = { ico: nxIco(foe ? foe.s : null), head, tone: s.danger ? 'fight' : '', act: nxPilot() };   // red only in danger
+    const v = { ico: nxIco(foe ? foe.s : null), head, tone: s.danger ? 'fight' : '', act: nxPilot(), body: nxBattleTeam() };   // red only in danger
     const down = sendInPick(B);
     if (down) return Object.assign(v, { big: `Send in ${esc(down.name)}`, sub: 'The Coach’s pick for this one' });
     if (adv && adv.err) return Object.assign(v, { big: 'The Coach couldn’t read this turn', sub: '' });
@@ -193,7 +202,7 @@
     if (!foe) return { ico: nxIco(null), head: 'A wild Pokémon', big: 'A wild Pokémon appeared', sub: '' };
     const call = encounterCall(B.area, foe.s, B.shiny, B.encOn), mine = call.kind === 'first' || call.kind === 'shiny';
     const head = `Wild ${esc(spName(foe.s))} Lv ${foe.lv}${mine ? (call.kind === 'shiny' ? ' · shiny!' : ' · your encounter') : ''}`;
-    const v = { ico: nxIco(foe.s), head, tone: mine ? 'go' : '', act: nxPilot() };
+    const v = { ico: nxIco(foe.s), head, tone: mine ? 'go' : '', act: nxPilot(), body: nxBattleTeam() };
     if (foe.maxHp > 0 && foe.hp === 0) return Object.assign(v, { big: 'It fainted', sub: mine ? 'That was your encounter here' : 'Not your encounter: nothing lost' });
     const down = sendInPick(B);
     if (down) return Object.assign(v, { big: `Send in ${esc(down.name)}`, sub: 'The Coach’s pick against it' });

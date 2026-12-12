@@ -63,7 +63,8 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { background: var(--bg) repeating-linear-gradient(135deg, var(--bg) 0 14px, var(--bg-stripe) 14px 28px); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.45;
-  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 56px; }
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 56px;
+  font-variant-ligatures: no-common-ligatures; /* Pixelify Sans draws its "fi" ligature like an A ("Find your Arst encounter") */ }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
