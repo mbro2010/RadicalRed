@@ -9,7 +9,12 @@ the person it was written for. How to run things and how to publish: the Handoff
 The walking-coach work: kept unpublished; it moves to Phase 3. **DONE (parked).** `app/emu/hands.js` is in the repo
 but not loaded (its header says how to wire it), and `tools/walking/worker-hooks.diff` holds the worker hooks it needs.
 
-## Phase 1 (do now, in this order)
+## Phase 1: DONE (v50, 2026-12-12)
+
+All of it is built, published and approved: the new layout is the Coach's page (`app/index.html`) since v50, after the
+player played a gym on the phone, upright and sideways, on v49 (switch-over item 8). The old layout stays reachable
+from the ☰ menu until 2026-12-26 (`app/old.html`); what to remove then is in the `NOTES.md` Handoff. Phase 2 is next,
+but stays on HOLD until the player says to start it.
 
 1. **DONE** (commit a2f28f4, published v41). Berry bug: the coach recommends no held item over healing berries. Fix it.
    - Matchups now count Leftovers, Black Sludge, Poison Heal, Sitrus/Oran/pinch berries and Berry Juice (Ripen,
@@ -26,12 +31,13 @@ but not loaded (its header says how to wire it), and `tools/walking/worker-hooks
      Hurricane is checked as "learn or skip, never forget Roost or Quick Attack"; the coach skips there (see the notes
      at the end). Party awareness (7) and the planFight tie-break (8) were left out. What was built is under "Item 4:
      what was built" at the end.
-5. **BUILT (v45); waiting on item 6.** Redesign, built as a SEPARATE COPY until it passes the switch-over checklist,
+5. **DONE** (built v45, switched v50). Redesign, built as a SEPARATE COPY until it passes the switch-over checklist,
    then switch. Keep the old layout reachable in the ☰ menu for a couple of weeks after.
-   - Where it stands: `app/next.html`, opened from the old page's ☰ menu ("Try the new layout"); all of the below is
-     built and published (v45), including the move marker, a UI review and a code review with their fixes. Checklist
-     items 1-7 pass in Chromium; item 8, the player's own stretch on the phone, is next. Details in the `NOTES.md`
-     Handoff, "For item 5".
+   - Built as `app/next.html` (v45: the move marker, a UI review and a code review with their fixes; v47 extras), then
+     switched in v50 once item 6 passed: the new layout is `app/index.html` (its own scripts and styles still in
+     `app/next/`), the old one `app/old.html`, linked from the ☰ menu ("Old layout, until Dec 26") through
+     2026-12-26, and `app/next.html` only sends an old tab on to `index.html`. Details in the `NOTES.md` Handoff,
+     "For item 5".
    - Open to the save picker with one-tap Continue into the last save, and a small "Other saves" link.
    - Then game + coach panel. One game-state signal drives what the panel shows, no tabs, no manual switching or
      scrolling:
@@ -48,9 +54,9 @@ but not loaded (its header says how to wire it), and `tools/walking/worker-hooks
      the middle, touch pad at the bottom. Touch pad hidden when a controller is connected. Tablet shows both.
    - ☰ menu holds everything else.
    - Use the frontend-design, code-review and UI Design Review skills for the redesign and reviews.
-6. **WAITING FOR THE PLAYER.** Switch-over checklist (the new layout replaces the old only when all pass on the player's
-   phone, sideways and upright). Items 1-7 pass in Chromium on v45 (how, in the `NOTES.md` Handoff); the phone is the
-   player's:
+6. **DONE** (v49 on the player's phone; switched in v50). Switch-over checklist (the new layout replaces the old only
+   when all pass on the player's phone, sideways and upright). Items 1-7 passed in Chromium on v45 (how, in the
+   `NOTES.md` Handoff); item 8 passed on the player's OnePlus 15, upright and sideways, on v49:
    1. Saves load, back up to phone and account, and resume where the player left off.
    2. Plan for this fight gives the same advice as today (now in boss checklist + Full plan).
    3. Live battle best move, damage and death risk match the old screen.
@@ -60,7 +66,7 @@ but not loaded (its header says how to wire it), and `tools/walking/worker-hooks
    7. Intro skip, instant text and faster battles still on. (Intro skip and instant text are in since a2f28f4:
       Play page settings, on by default. The intro skip is now Start pressed through the title, not a ROM patch:
       the patch left the PC boxes unloaded; see NOTES "Speed patches".)
-   8. The player plays a real stretch (e.g. a gym) and approves.
+   8. The player plays a real stretch (e.g. a gym) and approves. (Done: a gym, on v49.)
 
 ## Coach rules (apply wherever the coach decides or plays)
 
@@ -76,7 +82,7 @@ under Network access in the environment's settings to use it; the skills work wi
 
 ## HOLD for later (don't start)
 
-**Phase 2 (HOLD):**
+**Phase 2 (HOLD: next, once the player says to start):**
 - Install as app. Icon: Venusaur's sprite from sprites/front.png, large and centered on a dark background with red
   glow, shaded RR ball bottom-right.
 - Auto party setup by pressing buttons in-game: party order, items, Rare Candies anywhere; PC swaps, heal, nature

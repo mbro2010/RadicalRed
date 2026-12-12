@@ -1,4 +1,4 @@
-/* The new layout (next.html), 1 of 3: the one game-state signal, and the panel's words for each state.
+/* The Coach's layout (index.html; built as next.html), 1 of 3: the one game-state signal, and the panel's words for each state.
  * nxSignal() reads what the Coach already follows (GL: the game's status, party, battle and messages; the run) and says
  * what the panel is about right now: one mode, a key that changes only when the subject does, its rank (how much it
  * matters), and whether there is danger. nxView() turns that into the panel's few short lines. The panel (panel.js)

@@ -1,4 +1,4 @@
-/* The new layout (next.html), 2 of 3: the panel. One box in the game's own text-box look that says what matters now,
+/* The Coach's layout (index.html; built as next.html), 2 of 3: the panel. One box in the game's own text-box look that says what matters now,
  * drawn from nxSignal() and nxView() (signal.js), and a bar under it (the action, the speed, ☰) where a thumb reaches.
  * Quiet by default: it changes in place, and only pops (the box comes in, the game's ▼ cursor bobs) when the subject
  * changes to something that matters, or danger appears. Swipe it away (down, or right when sideways) and it keeps

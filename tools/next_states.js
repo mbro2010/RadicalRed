@@ -1,5 +1,5 @@
-/* Made-up game states for the new layout's phone check (tools/phone_check.js with PAGE=next STATES=1): it adds this
- * script to next.html once the game is up, then calls each window.nxCheckStates[name]() and takes a screenshot. Each
+/* Made-up game states for the Coach's layout's phone check (tools/phone_check.js with STATES=1): it adds this
+ * script to index.html once the game is up, then calls each window.nxCheckStates[name]() and takes a screenshot. Each
  * one holds the game (so it doesn't overwrite the state), sets what the Coach follows (GL) as if the game had shown it,
  * and draws the panel. Never part of the app: the page itself never loads this.
  * The game is held, so the "paused" cover is hidden for the pictures. */

@@ -10,7 +10,7 @@
     GL.timer = setTimeout(() => { GL.timer = 0; paintCoach(); }, Math.max(0, 300 - (Date.now() - GL.lastPaint)));
   }
   function paintCoach() {
-    if (window.RRNext) { if (D) RRNext.paint(); return; }   // the new layout (next.html) draws its own panel
+    if (window.RRNext) { if (D) RRNext.paint(); return; }   // the layout (index.html, app/next/) draws its own panel
     const d = DOCK; if (!d || !D) return;
     GL.lastPaint = Date.now();
     const showSheet = sheetShown();

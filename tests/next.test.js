@@ -1,6 +1,7 @@
-// The new layout (app/next.html, Phase 1 item 5), built beside the old page until the switch-over. These checks keep it
-// a true copy (the same scripts in the same order, the same styles) and check the one game-state signal: made-up game
-// states give the right panel mode, the panel's big line stays short, and the panel pops only for what matters.
+// The Coach's layout (app/index.html since v50; built as next.html, Phase 1 item 5) and the old layout kept beside it
+// until 2026-12-26 (app/old.html). These checks keep the two in step (the same scripts in the same order, the same
+// styles), check the links between them, and check the one game-state signal: made-up game states give the right panel
+// mode, the panel's big line stays short, and the panel pops only for what matters.
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const C = require('@smogon/calc');
 const { test, assert } = require('./lib');
@@ -10,8 +11,8 @@ const read = f => fs.readFileSync(path.join(APP, f), 'utf8');
 const localScripts = html => [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]).filter(s => !/^https?:/.test(s));
 const DECL = /^ {2}(?:async )?(?:function\*? |const |let |var )([A-Za-z_$][\w$]*)/gm;
 
-test('next: next.html loads the old page’s scripts in the same order, its own just before the boot', () => {
-  const old = localScripts(read('index.html')), now = localScripts(read('next.html'));
+test('next: index.html loads the old layout’s scripts in the same order, its own just before the boot', () => {
+  const old = localScripts(read('old.html')), now = localScripts(read('index.html'));
   const own = now.filter(s => s.startsWith('next/'));
   assert(JSON.stringify(now.filter(s => !s.startsWith('next/'))) === JSON.stringify(old), 'the same scripts in the same order:\n' + now.join(', '));
   const onDisk = fs.readdirSync(path.join(APP, 'next')).filter(f => f.endsWith('.js')).map(f => 'next/' + f);
@@ -20,12 +21,29 @@ test('next: next.html loads the old page’s scripts in the same order, its own 
   assert(runs === now.length - 1 && first === runs - own.length && now.slice(first, runs).every(s => s.startsWith('next/')), 'next/ scripts sit right before coach/runs.js (the boot): ' + now.join(', '));
   // the CDN scripts (the damage calculator) are the same too
   const cdn = h => [...h.matchAll(/<script src="(https?:[^"]+)"><\/script>/g)].map(m => m[1]).join(' ');
-  assert(cdn(read('next.html')) === cdn(read('index.html')), 'the same damage calculator');
-  // the old page's one change: a way to the new layout
-  assert(/<a class="menu-link" href="next.html">/.test(read('index.html')), 'the old page links to the new layout');
+  assert(cdn(read('index.html')) === cdn(read('old.html')), 'the same damage calculator');
 });
 
-test('next: base.css is the old page’s styles, copied (run node tools/next_css.js after changing index.html)', () => {
+test('next: the switch (v50): both layouts are whole documents and link to each other; next.html sends on', () => {
+  for (const f of ['index.html', 'old.html', 'next.html']) {
+    const h = read(f);
+    assert(/^<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">/.test(h) && /<\/body>\n<\/html>\n$/.test(h), f + ' is a complete document');
+    assert(/<title>Radical Red Nuzlocke Coach<\/title>\n<meta name="claude:search" content="[^"<>]{40,600}">/.test(h), f + ' has its title and search line');
+  }
+  assert(/<a class="menu-link" href="index.html">Use the new layout<\/a>/.test(read('old.html')), 'the old layout links back');
+  assert(!/href="next\.html"/.test(read('old.html') + read('index.html')), 'nothing links to next.html any more');
+  assert(/location\.replace\('index\.html'\)/.test(read('next.html')) && /<a href="index\.html">/.test(read('next.html')), 'next.html sends an old tab on to index.html');
+  // the ☰ menu's link to the old layout: through Dec 26, then gone
+  const shell = read('next/shell.js');
+  const until = shell.match(/const NX_OLD_UNTIL = new Date\((\d+), (\d+), (\d+)\)\.getTime\(\);/);
+  assert(until && new Date(+until[1], +until[2], +until[3]).toDateString() === new Date(2026, 11, 27).toDateString(), 'the old layout stays in the menu through 2026-12-26');
+  const link = new Function('Date', shell.match(/const nxOldLink = ([^\n]+);/)[1].replace(/^\(\) => /, 'const NX_OLD_UNTIL = ' + new Date(2026, 11, 27).getTime() + '; return '));
+  const at = t => Object.assign(function () {}, { now: () => t });
+  assert(/href="old\.html"/.test(link(at(new Date(2026, 11, 20).getTime()))), 'shown on Dec 20');
+  assert(link(at(new Date(2026, 11, 27, 0, 0, 1).getTime())) === '', 'gone from Dec 27');
+});
+
+test('next: base.css is the old layout’s styles, copied (run node tools/next_css.js after changing old.html)', () => {
   assert(fs.readFileSync(BASE_CSS, 'utf8') === baseCss(), 'app/next/base.css is out of date');
   assert(!/url\((?!\.\.\/|data:|https?:)/.test(fs.readFileSync(BASE_CSS, 'utf8')), 'image paths reach up out of app/next/');
   // the new layout's own classes start nx-, so they can't meet one of the old page's (its .pop is a damage number)
@@ -37,7 +55,7 @@ test('next: base.css is the old page’s styles, copied (run node tools/next_css
 
 /** The page's scripts in one shared scope, with the game data loaded as boot() would and a stand-in for the page. */
 function nextPage() {
-  const files = localScripts(read('next.html')).filter(s => s.startsWith('coach/') || s.startsWith('next/'));
+  const files = localScripts(read('index.html')).filter(s => s.startsWith('coach/') || s.startsWith('next/'));
   const any = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), set: () => true, apply: () => any, construct: () => any });
   const box = { console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, requestAnimationFrame: () => 0,
     document: any, navigator: any, location: any, localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, sessionStorage: any, matchMedia: any,

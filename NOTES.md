@@ -2,16 +2,27 @@
 
 ## Handoff (start here)
 
-**Where things stand.** The plan, item by item with its status, is in `PHASES.md`. Done: Phase 1 items 1 (healing
-berries and Leftovers count in matchups, published v41), 2 (the UI split into `app/coach/`, published v42) and 4
-(smarter level-up move choices, published v43: roles, reliability, real-gain threshold, why codes, the decision log;
-"Item 4: what was built" at the end of `PHASES.md`), plus the speed patches (intro skip, instant text). In progress:
-item 5, the redesign, built as a SEPARATE PAGE, `app/next.html` (the old `index.html` stays the live one; its ☰ menu
-has "Try the new layout") until the item 6 switch-over checklist passes on the player's phone. All of it is built
-and published (v45): the move marker, a UI review and a code review with their fixes, and checklist items 1-7 checked
-in Chromium. Left: the player's own stretch on the phone (item 6.8), then the switch. Details under "For item 5". Phases 2 and 3
-are on hold. The walking coach is parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and
+**Where things stand.** Phase 1 is DONE (v50): the plan, item by item with its status, is in `PHASES.md`. Items 1
+(healing berries and Leftovers count in matchups, v41), 2 (the UI split into `app/coach/`, v42), 4 (smarter level-up
+move choices, v43; "Item 4: what was built" at the end of `PHASES.md`) and 5-6 (the redesign and its switch-over
+checklist), plus the speed patches (intro skip, instant text), the PC repair (v48) and save cleanup (v49). The player
+played a gym on the phone, upright and sideways, on v49 and approved the new layout (checklist item 8), so in v50 it
+became the Coach's page. **Phase 2 is next but on HOLD: don't start it until the player says so**; Phase 3 is on hold
+too. The walking coach is parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and
 `tools/walking/worker-hooks.diff`.
+
+**Switched in v50: the new layout is `app/index.html`.** It was built as `app/next.html`; its own scripts and styles
+stay in `app/next/` (the folder keeps that name, and its names keep the `nx` prefix). The old layout is `app/old.html`,
+now a whole document of its own (as `index.html` it was a fragment the server wrapped), unchanged otherwise but for its
+Menu link, "Use the new layout". The new layout's ☰ menu links to it through 2026-12-26 ("Old layout, until Dec 26":
+`NX_OLD_UNTIL` and `nxOldLink()` in `next/shell.js`; after that date the link hides itself). `app/next.html` is now a
+small page that sends an old tab (whose Menu still says "Try the new layout") on to `index.html`.
+**After 2026-12-26, remove the old layout** in one publish: delete `app/old.html` and `app/next.html` (and from the
+artifact: `publish_files` with `remove`), the menu link (`NX_OLD_UNTIL`, `nxOldLink`), `tools/next_css.js` and its test
+in `tests/next.test.js` (`next/base.css` becomes the stylesheet to edit by hand), the switch test there, the old layout's
+options in the tools (`PAGE=old`, `TABS`, `TABSHOTS` in `tools/phone_check.js`, `'old'` in `tools/saves_check.js`), and
+the old page's own code paths if wanted (`RRNext` seams, the coach tabs). `tests/coach.test.js` checks `old.html` only
+while it exists.
 
 **New in v49: save cleanup.** The fixed caps (this browser's last 60 backups, the account's last 40) are gone. After
 every backup, and once a visit after reading what older backups don't carry, `cleanup()` in `play.js` deletes what
@@ -54,9 +65,11 @@ Also in v46 (only `emu/play-worker.js` changed): fast-forward was jittery (2, 3 
 picture (see "The game thread"), tested on made-up 60, 90 and 120 Hz screens in `tests/worker.test.js`.
 
 **Branch.** `nuzlocke-coach` on GitHub `mbro2010/radicalred` (GitHub may say the repository moved to
-`mbro2010/RadicalRed`; pushes work). No pull requests unless asked. A cloud session may be given its own
-`claude/...` branch to push to: start it from `origin/nuzlocke-coach`, push there, and ask the player before moving
-`nuzlocke-coach` to it (item 4 went through `claude/confident-fermi-hyrhkj` this way and is on `nuzlocke-coach`).
+`mbro2010/RadicalRed`; pushes work; the repository's default branch is `main`, which this work doesn't touch). No pull
+requests unless asked. A cloud session may be given its own `claude/...` branch to push to: start it from
+`origin/nuzlocke-coach`, push there, and ask the player before moving `nuzlocke-coach` to it (item 4 went through
+`claude/confident-fermi-hyrhkj` this way; items 5-6, the PC repair and save cleanup through
+`claude/tender-ride-xq8m3l`, fast-forwarded into `nuzlocke-coach` with v50 at the player's request).
 
 **Setup in a fresh session.** From the repo root: `. tools/env.sh /path/to/the/rom` (installs @smogon/calc 0.12.0 into
 `node_modules` once, puts it and the container's Playwright on `NODE_PATH`, sets `RR_ROM`). The ROM, saves and
@@ -74,7 +87,7 @@ boot test skips itself. CI runs `npm test` on Node 20 for every push; check a co
 OnePlus 15 upright (424×860) and sideways (900×396) at density 3. Both shapes should end with `errors: none`; open the
 PNGs and look. Without a save it starts a new game. Options (`CONTINUE`, `TABS`, `TABSHOTS`, `SHAPE`, `WAIT`,
 `SETTINGS`, `SAVES` (the saves panel in the game), `SEED` (backups put in the browser first, e.g. a good one for the PC repair to bring Pokémon back from), and
-`PAGE=next`, `MENU`, `STATES` for the new layout) are in the script's header. Without `FONTS` the
+`MENU`, `STATES`, and `PAGE=old` with `TABS` for the old layout until it goes) are in the script's header. Without `FONTS` the
 shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), save them once with
 `tools/get_fonts.sh DIR` (outside the repo) and run with `FONTS=DIR`. `DARK=1` shoots the phone in dark mode.
 
@@ -121,12 +134,13 @@ database: never delete records directly; wrong records are removed by the app it
   never reaches a level-up prompt: after changing them, load the coach scripts in a `vm` context the way
   `tests/coach.test.js` does, set `E`/`ADV` to the real ones, and call `learnContext` on a made-up prompt.
 
-**For item 5 (the redesign): the new page.**
-- Files: `app/next.html` (the same scripts as `index.html`, in the same order, plus `next/signal.js`, `next/panel.js`,
-  `next/shell.js` just before `coach/runs.js`, the boot), `app/next/next.css` (the new arrangement) and
-  `app/next/base.css`, a generated copy of `index.html`'s styles up to its Play screen section: after changing those
-  styles run `node tools/next_css.js` (`tests/next.test.js` fails until you do). The new page's top-level names and
-  CSS classes start `nx` / `nx-` (the old page already has a `.pop`; a clash once hid the panel).
+**For item 5 (the redesign): the layout, `app/index.html` since v50.**
+- Files: `app/index.html` (built as `next.html`: the same scripts as `old.html`, in the same order, plus
+  `next/signal.js`, `next/panel.js`, `next/shell.js` just before `coach/runs.js`, the boot), `app/next/next.css` (the
+  arrangement) and `app/next/base.css`, a generated copy of `old.html`'s styles up to its Play screen section: after
+  changing those styles run `node tools/next_css.js` (`tests/next.test.js` fails until you do; once `old.html` goes,
+  edit `base.css` itself). The layout's top-level names and CSS classes start `nx` / `nx-` (the old page has a
+  `.pop`; a clash once hid the panel).
 - Seams in shared code, inert on the old page: `window.RRNext` (defined only by `next/shell.js`) takes over
   `dock()`, `paintCoach()`, `render()` and `onView()` (`coach/core.js`, `coach/draw.js`); `render()`'s screen
   dispatch is `renderScreen(scr)`. `play.js` gained an optional `env.setupView` (the start screen), `hold(on)` (pause
@@ -134,9 +148,9 @@ database: never delete records directly; wrong records are removed by the app it
 - The one signal: `nxSignal()` in `next/signal.js` (first match wins: start, title, ask, learn, battle/wild, nature,
   boss up now, route with an encounter that can be had now, a trainer you can't walk past, walk) and `nxView()` for
   the panel's lines. The pop rule is `nxPopKind()` in `next/panel.js`. Both are tested on made-up states.
-- Phone check: `PAGE=next` (with `MENU=1`: every ☰ screen, each must say "(game paused)"; `STATES=1`: the panel in
-  each made-up state from `tools/next_states.js`, a script the check adds to the page; the page never loads it).
-  Run the old page's check too (`TABS=1`): it must stay unchanged.
+- Phone check: the default page (with `MENU=1`: every ☰ screen, each must say "(game paused)"; `STATES=1`: the panel
+  in each made-up state from `tools/next_states.js`, a script the check adds to the page; the page never loads it).
+  Until the old layout goes, run its check too (`PAGE=old TABS=1`): it must stay unchanged.
 - The move marker: `nxMarkMove()` in `next/panel.js` draws a red box around the Coach's move on the game's own move
   menu (single battles, only while that menu takes input: `LIVE.CTL.MOVE`). Slots are the 2x2 grid FireRed draws
   (names at x 16 and 88, rows at y 120 and 136 of 240x160); checked on a real battle, it sat on the right move.

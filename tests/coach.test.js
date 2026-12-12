@@ -1,17 +1,21 @@
 // The Coach's UI is one program split into plain scripts that share one scope (app/coach/*.js, loaded in order by
-// index.html). These checks keep it that way: every file is loaded, core.js first and runs.js (the boot) last, each
+// index.html, and by old.html while the old layout is kept). These checks keep it that way: every file is loaded, core.js first and runs.js (the boot) last, each
 // name is declared once, and nothing a file runs while it loads needs a later file.
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { test, assert } = require('./lib');
 const APP = path.join(__dirname, '..', 'app');
 
 test('coach: the UI scripts load in order in one shared scope, each name declared once', () => {
-  const html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8');
-  const files = [...html.matchAll(/<script src="(coach\/[^"]+\.js)"><\/script>/g)].map(m => m[1]);
   const onDisk = fs.readdirSync(path.join(APP, 'coach')).filter(f => f.endsWith('.js')).map(f => 'coach/' + f);
-  assert(files.length === onDisk.length && onDisk.every(f => files.includes(f)), 'index.html loads every coach file: ' + files.join(', '));
-  assert(files[0] === 'coach/core.js' && files[files.length - 1] === 'coach/runs.js', 'core.js first, runs.js last: ' + files.join(', '));
-  assert(!/<script src="app\.js">/.test(html), 'the old single file is gone');
+  const coachOf = page => [...fs.readFileSync(path.join(APP, page), 'utf8').matchAll(/<script src="(coach\/[^"]+\.js)"><\/script>/g)].map(m => m[1]);
+  // index.html, and the old layout (old.html) while it is kept
+  for (const page of ['index.html', 'old.html'].filter(p => fs.existsSync(path.join(APP, p)))) {
+    const list = coachOf(page);
+    assert(list.length === onDisk.length && onDisk.every(f => list.includes(f)), page + ' loads every coach file: ' + list.join(', '));
+    assert(list[0] === 'coach/core.js' && list[list.length - 1] === 'coach/runs.js', page + ': core.js first, runs.js last: ' + list.join(', '));
+    assert(!/<script src="app\.js">/.test(fs.readFileSync(path.join(APP, page), 'utf8')), page + ': the old single file is gone');
+  }
+  const files = coachOf('index.html');
   // a stand-in for the page: any property, call or assignment works
   const any = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), set: () => true, apply: () => any, construct: () => any });
   const box = { console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, requestAnimationFrame: () => 0,

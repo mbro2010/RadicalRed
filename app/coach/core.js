@@ -445,7 +445,7 @@
   // ---------------- screens: your run, and the tools in the menu ----------------
   let PLAY = null;
   function ensurePlay() {
-    // the new layout (next.html, app/next/) adds its own options, such as how the start screen looks
+    // the layout (index.html, app/next/) adds its own options, such as how the start screen looks
     if (!PLAY && window.createPlay) { try { PLAY = window.createPlay(Object.assign({ D, SR, onLive, onView, account, onPilot, onKeys }, window.RRNext ? RRNext.playEnv : null)); } catch (e) { PLAY = null; } }
     return PLAY;
   }
@@ -459,7 +459,7 @@
   let DOCK = null;
   /** The panel, made once: the strip, the tabs, and the body holding the Coach's sheet and the screens (#main). */
   function dock() {
-    if (window.RRNext) return RRNext.dock();   // the new layout (next.html) has its own panel
+    if (window.RRNext) return RRNext.dock();   // the layout (index.html, app/next/) has its own panel; old.html docks
     if (DOCK) return DOCK;
     if (!ensurePlay()) return null;
     const el = PLAY.coachEl; if (!el) return null;

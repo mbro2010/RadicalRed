@@ -1,14 +1,18 @@
-/* The new layout (next.html), 3 of 3: the page around the game. The start (a save picker: one tap carries on, the rest
+/* The Coach's layout (index.html; built as next.html), 3 of 3: the page around the game. The start (a save picker: one tap carries on, the rest
  * behind "Other saves"), the ☰ menu and the screens it opens over the paused game, the speed button, a controller
  * hiding the touch pad, and the see-through d-pad that shows only under a thumb. It hands the coach/ scripts their
  * hooks (window.RRNext): the panel (panel.js), the screens, the start screen.
  * A classic script in the coach/ scripts' shared scope, loaded after them and before coach/runs.js (the boot); its
- * top-level names start with nx. The old page (index.html) never loads app/next/, so there the Coach draws as before. */
+ * top-level names start with nx. The old layout (old.html, until 2026-12-26) never loads app/next/, so there the Coach
+ * draws as before. */
 'use strict';
   const NXS = { page: null, menu: false, others: false, ctl: false, hint: 0, fingers: new Set(), touchOff: 0 };
   const nxById = id => document.getElementById(id);
   const NX_TITLES = { run: 'Your run', team: 'Pokémon', areas: 'All areas', fight: 'Plan any fight', side: 'Side quests & services', check: 'Quick check', runs: 'Past runs & starters', more: 'More' };
   const NX_HOST = () => nxById('play');
+  /** The ☰ menu links to the old layout (old.html) for two weeks after the switch (v50, 2026-12-12): through Dec 26. */
+  const NX_OLD_UNTIL = new Date(2026, 11, 27).getTime();
+  const nxOldLink = () => (Date.now() < NX_OLD_UNTIL ? '<a class="btn ghost" href="old.html">Old layout, until Dec 26</a>' : '');
 
   // ---------------- the start: carry on in one tap ----------------
   /** A save's party as a row of icons, with its badges. */
@@ -90,7 +94,7 @@
         <button class="btn" data-nx="quit">Stop playing</button>` : ''}
       </div>
       ${D ? followHTML() : ''}
-      <div class="nx-menu-foot"><button class="btn ghost" data-go="newrun">Start a new run</button><a class="btn ghost" href="index.html">Old layout</a></div>
+      <div class="nx-menu-foot"><button class="btn ghost" data-go="newrun">Start a new run</button>${nxOldLink()}</div>
       ${PLAY ? `<p class="nx-ver small muted">${esc(PLAY.versionLine)}</p>` : ''}
     </div>`;
   }

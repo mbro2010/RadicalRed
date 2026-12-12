@@ -1,4 +1,4 @@
-/* A copy of the shared part of index.html's styles, made by tools/next_css.js: change index.html, then run it. */
+/* A copy of the shared part of old.html's styles, made by tools/next_css.js: change old.html, then run it. */
 /* Layout: sticky header with a menu; the run page is one path of steps (the step to do now open, the rest one line each);
    the menu's tools (team, all areas, any fight, quick check, past runs) open as pages with a way back; editors open as sheets. */
 :root {

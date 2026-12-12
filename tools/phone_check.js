@@ -7,15 +7,16 @@
 // Options (environment):
 //   SHAPE=portrait|landscape   one shape only            WAIT=7000   ms to let the game run before the first shot
 //   CONTINUE=1                 press B a few times and shoot the overworld (with a save)
-//   TABS=1 TABSHOTS=1          click every coach tab, print its text (and shoot each)
+//   TABS=1 TABSHOTS=1          (old only) click every coach tab, print its text (and shoot each)
 //   SETTINGS=1                 shoot the settings panel
 //   SAVES=1                    shoot the saves panel in the game (MSGOK=1: press OK on a message first)
-//   PAGE=next                  the new layout (next.html) instead of the old page; there TABS does nothing, and
+//   PAGE=old                   the old layout (old.html, kept until 2026-12-26) instead of the Coach's layout
+//                              (index.html; PAGE=next, its name while it was built, means the same as no PAGE)
 //   MENU=1                     opens ☰, shoots it, opens each of its screens (over the paused game) and shoots it
-//                              (on the old page: opens its Menu and shoots it)
+//                              (on the old layout: opens its Menu and shoots it)
 //   SEED=a.sav,b.sav           puts these saves in the browser's backups first (a day and two days old), e.g. a good
 //                              backup for the PC repair to bring Pokémon back from
-//   STATES=1                   (next only) shoots the panel in each game state, from made-up states (tools/next_states.js)
+//   STATES=1                   (not old) shoots the panel in each game state, from made-up states (tools/next_states.js)
 //   DARK=1                     the phone in dark mode
 //   FONTS=DIR                  the real fonts (Pixelify Sans, Inter), saved once into DIR with tools/get_fonts.sh DIR
 // app/sprites/ is not in the repo: make it once with `RR_ROM=... python3 -I tools/extract_sprites.py app/sprites`,
@@ -28,7 +29,7 @@ const path = require('path');
 const APP = path.join(__dirname, '..', 'app');
 const CALC = path.join(path.dirname(require.resolve('@smogon/calc/package.json')), 'dist');
 const OUT = process.argv[2], ROM = process.env.RR_ROM, SAV = process.argv[3] || null;
-const NEXT = process.env.PAGE === 'next';
+const NEXT = process.env.PAGE !== 'old';   // the Coach's layout (index.html); PAGE=old: old.html
 if (!OUT || !ROM || !fs.existsSync(ROM)) {
   console.log('usage: RR_ROM=/path/to/rom node tools/phone_check.js OUT_DIR [save.sav]');
   process.exit(2);
@@ -41,8 +42,6 @@ const srv = http.createServer((req, res) => {
   const f = path.join(APP, p);
   if (!f.startsWith(APP) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
   let body = fs.readFileSync(f);
-  // the artifact viewer wraps index.html in a document skeleton; do the same here
-  if (p === '/index.html') body = Buffer.from('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>' + body.toString() + '</body></html>');
   if (p === '/worker.js') body = Buffer.from(body.toString().replace(/https:\/\/cdn\.jsdelivr\.net/g, ''));
   res.writeHead(200, { 'content-type': TYPES[path.extname(p)] || 'text/html; charset=utf-8' });
   res.end(body);
@@ -71,7 +70,7 @@ const srv = http.createServer((req, res) => {
       body: fs.readFileSync(path.join(FONTS, new URL(r.request().url()).pathname.slice(1).replace(/\//g, '_'))) }));
     const shot = async tag => { const f = path.join(OUT, `${name}_${tag}.png`); await page.screenshot({ path: f }); console.log(name, tag, '->', f); };
     try {
-      await page.goto(`http://localhost:${port}/${NEXT ? 'next.html' : ''}`, { waitUntil: 'load' });
+      await page.goto(`http://localhost:${port}/${NEXT ? '' : 'old.html'}`, { waitUntil: 'load' });
       await page.waitForSelector('[data-p="rom"]', { timeout: 20000 });
       const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-p="rom"]')]);
       await fc.setFiles(ROM);

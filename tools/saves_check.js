@@ -3,7 +3,7 @@
 // trainer ID), and the Claude account is a stand-in kept in the page's localStorage, so what the app writes to it can
 // be read back. Prints what it checked; exits 1 if anything is off.
 //   node tools/saves_check.js [OUT_DIR]       (OUT_DIR: also take screenshots there)
-// Options (environment): PAGE=old|next (default both), SHAPE=portrait|landscape (default both), FONTS=DIR as in
+// Options (environment): PAGE=next|old (default both; next is the Coach's layout, index.html; old is old.html), SHAPE=portrait|landscape (default both), FONTS=DIR as in
 // tools/phone_check.js.
 const { chromium } = require('playwright');
 const http = require('http');
@@ -51,7 +51,6 @@ const srv = http.createServer((req, res) => {
   const f = path.join(APP, p);
   if (!f.startsWith(APP) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
   let body = fs.readFileSync(f);
-  if (p === '/index.html') body = Buffer.from('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>' + body.toString() + '</body></html>');
   res.writeHead(200, { 'content-type': TYPES[path.extname(p)] || 'text/html; charset=utf-8' });
   res.end(body);
 }).listen(0, async () => {
@@ -61,7 +60,7 @@ const srv = http.createServer((req, res) => {
   const shapes = [['portrait', { width: 424, height: 860 }], ['landscape', { width: 900, height: 396 }]];
   let bad = 0;
   const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) bad++; };
-  for (const pageName of ['old', 'next']) {
+  for (const pageName of ['next', 'old']) {
     if (process.env.PAGE && process.env.PAGE !== pageName) continue;
     for (const [shape, viewport] of shapes) {
       if (process.env.SHAPE && process.env.SHAPE !== shape) continue;
@@ -79,7 +78,7 @@ const srv = http.createServer((req, res) => {
       if (FONTS) await page.route('https://fonts.gstatic.com/**', r => r.fulfill({ status: 200, contentType: 'font/woff2',
         body: fs.readFileSync(path.join(FONTS, new URL(r.request().url()).pathname.slice(1).replace(/\//g, '_'))) }));
       const shot = async name => { if (!OUT) return; const f = path.join(OUT, `${pageName}_${shape}_${name}.png`); await page.screenshot({ path: f }); console.log('     ', name, '->', f); };
-      const url = `http://localhost:${port}/${pageName === 'next' ? 'next.html' : ''}`;
+      const url = `http://localhost:${port}/${pageName === 'next' ? '' : 'old.html'}`;
       try {
         await page.goto(url, { waitUntil: 'load' });
         await page.waitForSelector('[data-p="rom"]', { timeout: 20000 });
