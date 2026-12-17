@@ -3184,15 +3184,17 @@
   const actionKey = a => (a.type === 'switch' ? 's:' + a.to : (a.z ? 'z:' : 'm:') + a.id);
   /** The actions worth checking now: the planner's best few, plus its best attack and its best switch when they aren't
    *  among them. Each is { type, id, z } or { type, to } with the planner's key, label, risk and cost. None when the
-   *  move is forced (a lock, a charge, a recharge) or in doubles. */
+   *  move is forced (a lock, a charge, a recharge) or in doubles. opts.sure (v99): a sure knockout is checked too. */
   function candidateActions(st, side, opts) {
     const o = Object.assign({ top: 4 }, opts || {});
     side = side || 'p';
     const me = act(st, side);
     if (st.size > 1 || !me || me.fainted || me.charging || (me.rampage && me.lock) || me.recharge) return [];
     const list = o.options || (o.player || plannerPolicy(o.plannerOpts)).evaluate(st, side);
-    // (v92) a sure knockout before they move: nothing to play out (the played-out check overruled such picks in a run)
-    if (list[0] && list[0].sureKO) return [];
+    // (v92) a sure knockout before they move: nothing to play out (the played-out check overruled such picks in a run).
+    // (v99) The live battle checks it too (sure): the check decides every turn (taking a sure knockout can still lose
+    // the battle, e.g. into a revenge kill the check sees)
+    if (list[0] && list[0].sureKO && !o.sure) return [];
     const out = [];
     const add = x => {
       if (!x) return;
@@ -3272,6 +3274,8 @@
       yield* take(alive, o.rounds[r]);
       const best = bestOf(alive);
       alive = alive.filter(row => { if (row === best) return true; const d = paired(best.u, row.u); return !(d.mean > o.z * d.se && d.mean > 0.02); });
+      // (v99) the leader so far, as each round finishes (the card shows it while the check deepens)
+      if (o.onRound && r < o.rounds.length - 1) o.onRound(result(r + 1));
     }
     // (v96) still a close call between the best and the planner's own pick: more battles for both
     if (o.closeRound > 0) {
@@ -3279,21 +3283,28 @@
       const best = bestOf(top), mine = rows[0];
       if (mine !== best && mine.u.length === n0) {
         const d = paired(best.u, mine.u);
-        if (d.mean > 0 && d.mean <= Math.max(0.02, (o.zPick + 1) * d.se)) yield* take([best, mine], o.closeRound);
+        if (d.mean > 0 && d.mean <= Math.max(0.02, (o.zPick + 1) * d.se)) {
+          if (o.onRound) o.onRound(result(o.rounds.length, true));   // (v99) the answer so far, while the close call deepens
+          yield* take([best, mine], o.closeRound);
+        }
       }
     }
-    const n = Math.max(...rows.map(x => x.u.length));
-    const best = bestOf(rows.filter(x => x.u.length === n));
-    const list = rows.map(row => ({ key: row.c.key || actionKey(row.c), label: row.c.label, n: row.u.length, pWin: meanOf(row.w, row.w.length), pNoLoss: meanOf(row.clean, row.clean.length),
-      expLosses: meanOf(row.l, row.l.length), u: mean(row), vs: row === best ? { mean: 0, se: 0, n: row.u.length } : paired(row.u, best.u) })).sort((x, y) => (y.n - x.n) || (y.u - x.u));
-    const mine = rows[0], gain = paired(best.u, mine.u);
-    // (Dec 13) a sacrifice (a switch-in that likely faints coming in) has to win clearly in the played-out battles too
-    // (Dec 14) ...and a choice that lost nobody in any of its battles, against a pick that loses one now and then (a
-    // crit on a 35% Arbok), needs only to be clearly ahead, not ahead by 0.02: in a nuzlocke a death is for good
-    const noLoss = !best.c.sac && meanOf(best.l, best.l.length) === 0 && meanOf(mine.l, mine.l.length) >= 0.03;
-    const bar = best.c.sac && !mine.c.sac ? Math.max(0.1, (o.zPick + 1) * gain.se) : noLoss ? Math.max(0.005, o.zPick * gain.se) : Math.max(0.02, o.zPick * gain.se);
-    const pick = best !== mine && gain.mean > bar ? best.c : mine.c;
-    return { n, pick, best: best.c, list, battles: done };
+    return result(o.rounds.length);
+    /** The answer from the battles so far (round: how many rounds are done; partial before the last, or with more to come). */
+    function result(round, more) {
+      const n = Math.max(...rows.map(x => x.u.length));
+      const best = bestOf(rows.filter(x => x.u.length === n));
+      const list = rows.map(row => ({ key: row.c.key || actionKey(row.c), label: row.c.label, n: row.u.length, pWin: meanOf(row.w, row.w.length), pNoLoss: meanOf(row.clean, row.clean.length),
+        expLosses: meanOf(row.l, row.l.length), u: mean(row), vs: row === best ? { mean: 0, se: 0, n: row.u.length } : paired(row.u, best.u) })).sort((x, y) => (y.n - x.n) || (y.u - x.u));
+      const mine = rows[0], gain = paired(best.u, mine.u);
+      // (Dec 13) a sacrifice (a switch-in that likely faints coming in) has to win clearly in the played-out battles too
+      // (Dec 14) ...and a choice that lost nobody in any of its battles, against a pick that loses one now and then (a
+      // crit on a 35% Arbok), needs only to be clearly ahead, not ahead by 0.02: in a nuzlocke a death is for good
+      const noLoss = !best.c.sac && meanOf(best.l, best.l.length) === 0 && meanOf(mine.l, mine.l.length) >= 0.03;
+      const bar = best.c.sac && !mine.c.sac ? Math.max(0.1, (o.zPick + 1) * gain.se) : noLoss ? Math.max(0.005, o.zPick * gain.se) : Math.max(0.02, o.zPick * gain.se);
+      const pick = best !== mine && gain.mean > bar ? best.c : mine.c;
+      return Object.assign({ n, pick, best: best.c, list, battles: done }, more || round < o.rounds.length ? { partial: true, round } : {});
+    }
   }
   /** Each action played out from this battle to its end, many times: the boss AI with its real coin flips and real
    *  dice, the planner for you after the first turn. Battle k of every action gets the same dice (seed k), so they're
@@ -3397,7 +3408,7 @@
     return {
       evaluate: pl.evaluate, replace: (...x) => pl.replace(...x),
       choose(st, side, rng, e, pk, slot) {
-        const cands = side === 'p' && !pk ? candidateActions(st, side, { player: pl, top: o.top }) : [];
+        const cands = side === 'p' && !pk ? candidateActions(st, side, { player: pl, top: o.top, sure: !!o.sure }) : [];
         if (cands.length < 2) return pl.choose(st, side, rng, e, pk, slot);
         const res = checkActionsSync(st, cands, Object.assign({}, o.check, { player: plannerPolicy(o.plannerOpts), seed: (o.seed || 101) + 7 * st.turn }));
         return { type: res.pick.type, id: res.pick.id, z: !!res.pick.z, to: res.pick.to };

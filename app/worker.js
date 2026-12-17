@@ -128,7 +128,12 @@ self.onmessage = async ev => {
     if (kind === 'live') {
       // (v96) with three or more helper threads the check plays more battles (opts.deeper) in about the same time
       const deep = opts && opts.deeper && RUNNER.lanes() >= 3 ? opts.deeper : null;
-      const res = await SIM.checkActions(SIM.cloneState(input.st), input.cands, Object.assign({}, opts, deep || {}, { onProgress: frac => self.postMessage({ id, progress: frac, text: '' }), stop: () => stopped.has(id) }));
+      // (v99) the leader so far goes back as each round finishes (partial), so the card can show it while the check deepens
+      let frac = 0;
+      const res = await SIM.checkActions(SIM.cloneState(input.st), input.cands, Object.assign({}, opts, deep || {}, {
+        onProgress: f => { frac = f; self.postMessage({ id, progress: f, text: '' }); },
+        onRound: r => self.postMessage({ id, progress: frac, text: '', partial: r }),
+        stop: () => stopped.has(id) }));
       self.postMessage({ id, result: res });
       return;
     }

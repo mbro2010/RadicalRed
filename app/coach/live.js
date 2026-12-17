@@ -789,26 +789,36 @@
     return { id, name: mv.f, lo: Math.round(d.minPct), hi: Math.round(d.maxPct), pKO, safe: pKO <= 0.0005, hits: Math.ceil(hp / Math.max(1, d.min)) };
   }
   /** Plays the rest of the battle out from here for the top few options (in the background worker), like the Coach's own
-   *  live battles: the pick changes only when another clearly wins more. */
+   *  live battles: the pick changes only when another clearly wins more. (v99) The check decides every turn: a sure
+   *  knockout is played out too (sure), the bar is plain noise (zPick 1), and the leader so far comes back as each round
+   *  finishes (job.lead: the card shows it while the check deepens; the pick is kept for the turn once it's done). */
   function startCheck(B, sim) {
     const sig = B.adv.sig;
     if (B.check && B.check.sig === sig) return;
     if (B.check && B.check.ctl && B.check.ctl.cancel) B.check.ctl.cancel();
     let opts;
     try { opts = dropNoEffect(sim.policies.p.evaluate(sim, 'p'), B, SIM.actives(sim, 'a')[0]); } catch (e) { B.check = null; return; }
-    const cands = SIM.candidateActions(sim, 'p', { options: opts });
+    const cands = SIM.candidateActions(sim, 'p', { options: opts, sure: true });
     if (cands.length < 2) { B.check = null; return; }
-    const job = B.check = { sig, state: 'running', frac: 0, res: null, ctl: {}, at: Date.now() };
+    const job = B.check = { sig, state: 'running', frac: 0, res: null, lead: null, ctl: {}, at: Date.now() };
     const plain = SIM.cloneState(sim); plain.policies = null; plain.log = []; plain.events = [];
     const input = { st: plain, cands: cands.map(c => ({ type: c.type, id: c.id, z: !!c.z, to: c.to, key: c.key, label: c.label })) };
-    const o = { rounds: [16, 16, 32], seed: 101 + sim.turn, deeper: { rounds: [24, 24, 48], closeRound: 48 } };   // (v96) deeper: on phones with cores to spare
+    // (v99) the study's rounds (8, 8, then 16) give the first answers; one more round of 32 for the best and the planner's
+    // own pick firms it up. (v96) deeper: on phones with cores to spare
+    const o = { rounds: CHECK_ROUNDS, zPick: 1, seed: 101 + sim.turn, deeper: CHECK_DEEPER };
     const live = () => GL.battle === B && B.check === job;
-    const onProgress = frac => { if (!live()) return; job.frac = frac || 0; paintSoon(false); };
+    const onProgress = (frac, text, lead) => {
+      if (!live()) return;
+      job.frac = frac || 0;
+      if (lead && lead.pick) { const was = job.lead && job.lead.pick.key; job.lead = lead; paintSoon(was !== lead.pick.key); } else paintSoon(false);
+    };
     inWorker({ kind: 'live', input, opts: Object.assign({ mode: modeNow(), cleared: !!S.run.postgame }, o) }, onProgress,
-      () => SIM.checkActions(input.st, input.cands, Object.assign({}, o, { onProgress, stop: () => !live() })), job.ctl)
+      () => SIM.checkActions(input.st, input.cands, Object.assign({}, o, { onProgress, onRound: r => onProgress(job.frac, '', r), stop: () => !live() })), job.ctl)
       .then(res => { if (!live()) return; job.res = res; job.state = 'done'; paintSoon(true); })
-      .catch(() => { if (live()) { job.state = 'failed'; paintSoon(false); } });
+      .catch(() => { if (live()) { job.state = 'failed'; paintSoon(true); } });
   }
+  // (v99) the singles check's rounds (and with three or more helper threads, more battles a round with a close-call round)
+  const CHECK_ROUNDS = [8, 8, 16, 32], CHECK_DEEPER = { rounds: [12, 12, 24, 48], closeRound: 48 };
   /** (v96) A double battle: the doubles planner's best few pairs of actions, each played out to the end of the battle on
    *  the same dice (like startCheck in singles). The card waits for it (8 seconds at most), then keeps its pick for the
    *  turn: dblRecs. */
@@ -860,7 +870,7 @@
   // ---------------- the Coach battles for you ----------------
   /** "Let the Coach battle": each time this battle waits on you, the Coach takes its own advice and presses the game's
    *  buttons for it (the game thread presses: play-worker.js pilotKeys; LIVE.pilotRule says when and what): the turn's
-   *  pick once the played-out check is done (8 seconds at most), who to send in after a faint (the planner's pick), Run
+   *  pick once the played-out check is done (v99: CHECK_CAP at most), who to send in after a faint (the planner's pick), Run
    *  from a wild Pokémon that doesn't count, and a B for messages that wait for a button. It pauses on a question that's
    *  yours (a new move, a nickname) and carries on once you've answered; it stops when the battle ends, when you press a
    *  button or Stop, and when the step is yours to take (a double battle, a Z-Move, throwing a ball), saying why. */
@@ -922,11 +932,12 @@
     // the battle's own step (the strip can be showing a new move's advice for a few seconds after it's learned)
     const bc = ctx.next && (ctx.next.act || ctx.next.sendIn) ? ctx : B.kind === 'wild' ? wildContext(B) : trainerContext(B);
     const next = bc.next || {};
-    const wait = B.kind !== 'wild' && thinking(B);
+    // (v99) it waits for the played-out check's answer (the card shows the leader so far meanwhile)
+    const wait = B.kind !== 'wild' && checking(B);
     const r = LIVE.pilotRule({ ctl: st.ctl, cb2: st.cb2, text: GL.textNow, still: Date.now() - GL.seenAt, act: next.act || null, wait, sendIn: next.sendIn || null });
     // the menu is up and no pick comes (the Coach couldn't read the turn): give it 10 seconds, then hand over
     const atMenu = st.cb2 === LIVE.CB2.BATTLE && (st.ctl === LIVE.CTL.ACTION || st.ctl === LIVE.CTL.MOVE);
-    if (atMenu && !next.act) { if (!P.noPick) P.noPick = Date.now(); else if (Date.now() - P.noPick > 10000) { pilotStop('The Coach has no pick for this turn, so the controls are yours.'); return; } }
+    if (atMenu && !next.act && !wait) { if (!P.noPick) P.noPick = Date.now(); else if (Date.now() - P.noPick > 10000) { pilotStop('The Coach has no pick for this turn, so the controls are yours.'); return; } }
     else P.noPick = 0;
     if (!r) return;
     if (r.pause) { if (P.paused !== r.pause) { P.paused = r.pause; paintSoon(true); } return; }
@@ -1024,12 +1035,40 @@
     if (!P) return wrap(`<div class="nx-acts"><button class="btn primary nx-auto" data-pc="pilot">▶ Let the Coach battle</button></div>`);
     return wrap(`<div class="nx-acts nx-auto-on" role="status"><span class="nx-auto-what">${P.paused ? `⏸ Your call: ${esc(P.paused)} The Coach carries on after.` : '🤖 The Coach is battling for you. Any button takes over.'}</span><button class="btn small" data-pc="pilot-stop">Stop</button></div>`);
   }
-  /** (Dec 13) Still thinking: the played-out check for this turn is running (8 seconds at most). The card shows
-   *  "Thinking…" instead of a pick that might change a moment later. */
-  function thinking(B) {
+  /** (v99) Where this turn's played-out check is: 'wait' (running, no answer yet: CHECK_FIRST at most), 'lead' (running,
+   *  with a leader so far: CHECK_CAP at most, then what it has counts as its answer), 'done', or 'none' (no check this
+   *  turn, it failed, or it's another turn's). */
+  const CHECK_FIRST = 20000, CHECK_CAP = 45000;
+  function checkState(B) {
     const adv = B.adv, j = B.check;
-    if (!adv || !adv.opts || (B.locked && B.locked.turn === B.turn)) return false;
-    return !!j && j.sig === adv.sig && j.state === 'running' && Date.now() - (j.at || 0) < 8000;
+    if (!adv || !j || j.dbl || j.sig !== adv.sig) return 'none';
+    if (j.state === 'done') return j.res ? 'done' : 'none';
+    if (j.state !== 'running') return 'none';
+    const t = Date.now() - (j.at || 0);
+    if (j.lead) return t < CHECK_CAP ? 'lead' : 'done';
+    return t < CHECK_FIRST ? 'wait' : 'none';
+  }
+  const lockedNow = B => { const L = B.locked; return !!L && L.turn === B.turn; };
+  /** (Dec 13) Still thinking: the played-out check for this turn has no answer yet. The card shows "Thinking…" instead
+   *  of a pick that might change a moment later. (v99) Only until its first round is in (it used to wait for the whole
+   *  check, 8 seconds at most, then keep the planner's pick). */
+  function thinking(B) {
+    const adv = B.adv;
+    if (!adv || !adv.opts || lockedNow(B)) return false;
+    return checkState(B) === 'wait';
+  }
+  /** (v99) While the check is still deepening (the pick shown is its leader so far): a short line for the card. */
+  function checkSoFar(B) {
+    if (lockedNow(B) || checkState(B) !== 'lead') return '';
+    return `Still playing it out… ${Math.round(100 * (B.check.frac || 0))}%`;
+  }
+  /** (v99) The check is still at work on this turn (the card shows its leader so far): the Coach battling for you waits
+   *  for its answer. */
+  function checking(B) {
+    const adv = B.adv;
+    if (!adv || !adv.opts || lockedNow(B)) return false;
+    const s = checkState(B);
+    return s === 'wait' || s === 'lead';
   }
   /** (Dec 13) The turn's pick: thought through first (null while thinking), then kept for the rest of the turn so it
    *  doesn't flip when the screen re-reads. It's dropped only if the Pokemon out changes or the pick can't be done any
@@ -1044,10 +1083,12 @@
       if (!gone) return o;
     }
     if (thinking(B)) { if (typeof logCall === 'function') logCall(B, 'think'); return null; }
-    const chk = checkedPick(B), pick = chk || adv.opts[0];
-    // (v94) the run log: the pick the card shows, and when (a pick dropped and picked again later in the turn shows too)
-    if (typeof logCall === 'function') logCall(B, 'pick', pick, chk ? 'check' : L && L.turn === B.turn ? 'again' : 'plan');
-    B.locked = { turn: B.turn, who, key: pick.key, pick };
+    const cs = checkState(B), chk = checkedPick(B), pick = chk || adv.opts[0];
+    // (v94) the run log: the pick the card shows, and when (a pick dropped and picked again later in the turn shows too).
+    // (v99) 'lead': the check's leader so far, while it deepens
+    if (typeof logCall === 'function') logCall(B, 'pick', pick, cs === 'lead' ? 'lead' : chk ? 'check' : L && L.turn === B.turn ? 'again' : 'plan');
+    // (v99) kept for the rest of the turn once the check is done (until then the leader can still change)
+    if (cs !== 'lead') B.locked = { turn: B.turn, who, key: pick.key, pick };
     return pick;
   }
   /** (v95) What the card says when the turn is hard: asleep and still staying in (why), or a lost position (say so, don't
@@ -1065,23 +1106,19 @@
     }
     return bits.join('. ');
   }
-  /** The played-out check's pick when it overrules the planner's (null otherwise). */
+  /** The played-out check's pick when it overrules the planner's (null otherwise): its answer once done, its leader so far
+   *  while it runs. (v99) The check decides: no more vetoes over it (v83 a pick that likely faints, v92 away from a sure
+   *  knockout, v95 a likely knockout into a switch). Played out over whole battles they cost more than they saved: on
+   *  four late boss fights (8 battles each) the planner alone won 0.53 of the time and lost 4.4 Pokémon a fight, the
+   *  check every turn 0.94 and 1.7. Its own bars stay: a sacrifice has to win clearly, and the pick is the planner's unless
+   *  another beats it by more than the noise. */
   function checkedPick(B) {
-    const j = B.check, adv = B.adv;
-    if (!j || j.state !== 'done' || !j.res || !j.res.pick || !adv || !adv.opts || j.sig !== adv.sig) return null;
-    const p = j.res.pick, top = adv.opts[0];
+    const j = B.check, adv = B.adv, s = checkState(B);
+    if (!adv || !adv.opts || (s !== 'done' && s !== 'lead')) return null;
+    const res = j.state === 'done' ? j.res : j.lead;
+    if (!res || !res.pick) return null;
+    const p = res.pick, top = adv.opts[0];
     if (!top || p.key === top.key) return null;
-    const o = adv.opts.find(x => x.key === p.key);
-    // (v83) the played-out check follows the likeliest dice only: it never overrules a safe pick into one that likely
-    // faints (e.g. it kept Gible in with Metal Burst against Shadow Sneak when a switch was safe)
-    if (o && o.risk >= 0.85 && top.risk + 0.3 < o.risk) return null;
-    // (v92) never away from a sure knockout before they move (e.g. Gyarados's Bite on a 9% Scizor became a switch)
-    if (top.sureKO || (p.type === 'switch' && adv.opts.some(x => x.sureKO))) return null;
-    // (v95) nor away from a likely knockout that goes first into a switch, unless the switch clearly wins more
-    if (p.type === 'switch' && top.likelyKO) {
-      const rp = j.res.list.find(x => x.key === p.key), rt = j.res.list.find(x => x.key === top.key);
-      if (!rp || !rt || rp.pWin < rt.pWin + 0.15) return null;
-    }
-    return o || { type: p.type, id: p.id, to: p.to, label: p.label, key: p.key, dmg: null };
+    return adv.opts.find(x => x.key === p.key) || { type: p.type, id: p.id, z: !!p.z, to: p.to, label: p.label, key: p.key, dmg: null };
   }
 

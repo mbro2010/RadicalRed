@@ -113,7 +113,7 @@ function coachScope() {
   box.window = box; box.self = box; box.globalThis = box;
   const ctx = vm.createContext(box);
   for (const f of files) vm.runInContext(fs.readFileSync(path.join(APP, f), 'utf8'), ctx, { filename: f });
-  const lib = require('./lib'); box.__D = lib.D; box.__E = lib.E;
+  const lib = require('./lib'); box.__D = lib.D; box.__E = lib.E; box.__SIM = lib.SIM; box.__mon = lib.mon;
   const run = src => vm.runInContext(src, ctx);
   return run;
 }
@@ -255,6 +255,47 @@ test('coach: the party set-up teaches the plan\'s Move Relearner moves in the ga
   const log = JSON.parse(run('JSON.stringify(__log)'));
   assert(log.length === 1 && log[0].ops === 'rr' && log[0].nolearn === 'nolist', 'in the run log: ' + JSON.stringify(log));
   assert(/moves not taught \(not in its list\)/.test(run(`runLogText(__log.map(e => Object.assign({ at: 0 }, e)), 1)`)), 'and in its words');
+});
+
+test('coach: the played-out check decides each turn (v99): sure knockouts checked too, its leader shown as rounds finish, no vetoes, kept once done', async () => {
+  const run = coachScope();
+  run(`D = __D; E = __E; SIM = __SIM; S.example = false; S.run = { postgame: false }; paintSoon = () => {};
+    __st = SIM.newBattle([__mon('Pikachu', 15, { moves: ['Growl', 'Thunder Shock'] }), __mon('Onix', 20, { moves: ['Rock Throw', 'Tackle'] })], [__mon('Pidgey', 10, { moves: ['Gust', 'Tackle'] })], { lead: 0 });
+    __st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
+    SIM.begin(__st, SIM.expectedDice());
+    __st.p.team[0].hp = Math.ceil(__st.p.team[0].maxHp * 0.1); __st.a.team[0].hp = Math.ceil(__st.a.team[0].maxHp * 0.2);
+    GL.mons = [{ s: 25, lv: 15 }]; GL.party = [{ pid: 1, s: 25, hp: 4 }, { pid: 2, s: 95, hp: 40 }];
+    __B = GL.battle = { kind: 'trainer', turn: 1, turns: [], prompt: { at: Date.now() }, adv: { sig: 'x' } };
+    inWorker = (msg, onP) => { __msg = msg; __onP = onP; return new Promise((res, rej) => { __res = res; __rej = rej; }); };
+    startCheck(__B, __st);`);
+  // a sure knockout (Thunder Shock on a 20% Pidgey before it moves) is played out too, on the study's rounds and plain noise
+  const msg = JSON.parse(run('JSON.stringify(__msg)'));
+  assert(msg.kind === 'live' && msg.input.cands.length >= 2 && msg.input.cands[0].label === 'Use Thunder Shock', 'the sure knockout and the rest go to the check: ' + msg.input.cands.map(c => c.label).join(', '));
+  assert(JSON.stringify(msg.opts.rounds) === '[8,8,16,32]' && msg.opts.zPick === 1 && msg.opts.deeper && msg.opts.deeper.closeRound > 0, 'rounds of 8, 8, 16, then 32; zPick 1: ' + JSON.stringify(msg.opts));
+  run(`__c = __msg.input.cands; __B.adv.opts = __c.map((c, k) => Object.assign({}, c, { risk: k === 1 ? 0.9 : 0, sureKO: k === 0 }));
+    __sw = __c.findIndex(c => c.type === 'switch');
+    __row = c => ({ key: c.key, label: c.label, n: 8, pWin: 0.5, pNoLoss: 0.5, expLosses: 1, u: 0 })`);
+  // no answer yet: thinking, and the Coach battling for you waits
+  assert(run('thinking(__B)') && run('turnPick(__B)') === null && run('checking(__B)'), 'thinking until the first round is in');
+  // the first round's leader: a switch away from the sure knockout (v92 kept the knockout), into one that likely faints
+  // (v83 kept the safe pick): shown, not kept, and the Coach battling for you still waits
+  run(`__onP(0.3, '', { partial: true, round: 1, pick: __c[__sw], list: __c.map(__row) })`);
+  assert(!run('thinking(__B)') && run('turnPick(__B).key') === run('__c[__sw].key') && run('checking(__B)'), 'the leader so far is shown, no vetoes');
+  assert(!run('lockedNow(__B)') && /Still playing it out… 30%/.test(run('checkSoFar(__B)')), 'not kept while it deepens; the card says so');
+  run(`__onP(0.6, '', { partial: true, round: 2, pick: __c[0], list: __c.map(__row) })`);
+  assert(run('turnPick(__B).key') === run('__c[0].key'), 'a new leader shows');
+  // done: its pick for the rest of the turn; nothing to wait for
+  run(`__res({ n: 64, pick: __c[__sw], best: __c[__sw], list: __c.map(__row), battles: 120 })`);
+  await new Promise(r => setImmediate(r));
+  assert(run('__B.check.state') === 'done' && run('turnPick(__B).key') === run('__c[__sw].key') && run('lockedNow(__B)') && !run('checking(__B)') && run('checkSoFar(__B)') === '', 'done: kept for the turn');
+  const calls = JSON.parse(run('JSON.stringify(__B.calls)'));
+  assert(calls.map(c => c.k + ':' + (c.by || '')).join(' ') === 'think: pick:lead pick:lead pick:check', 'the run log has each pick with where it came from: ' + JSON.stringify(calls));
+  // a check with no answer after 20 seconds: the planner's pick, kept; one still deepening after 45: its leader, kept
+  run(`__B.turn = 2; __B.check = { sig: 'x', state: 'running', frac: 0.1, at: Date.now() - 21000, lead: null }`);
+  assert(!run('thinking(__B)') && run('turnPick(__B).key') === run('__c[0].key') && run('lockedNow(__B)'), 'no answer in 20 s: the planner\'s pick');
+  run(`__B.turn = 3; __B.check = { sig: 'x', state: 'running', frac: 0.8, at: Date.now() - 46000, lead: { partial: true, round: 3, pick: __c[__sw], list: [] } }`);
+  assert(run('turnPick(__B).key') === run('__c[__sw].key') && run('lockedNow(__B)') && !run('checking(__B)'), 'still deepening after 45 s: its leader, kept');
+  assert(/c\.by === 'lead' \? ' \[check so far\]'/.test(fs.readFileSync(path.join(APP, 'coach/battle.js'), 'utf8')), 'the run log text names a leader so far');
 });
 
 test('coach: "Set up my party like this" brings the plan\'s Pokémon out of the PC (v57): room made first, items handed over before a deposit', () => {

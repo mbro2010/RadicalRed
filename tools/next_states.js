@@ -35,6 +35,14 @@
     boss() { reset('Route 22'); return show(); },
     battle() { reset('Pewter City', 'battle'); trainer(0.08, 'Tackle'); return show(); },
     danger() { reset('Pewter City', 'battle'); trainer(0.52, 'Rock Tomb'); return show(); },
+    // (v99) the played-out check still deepening: its leader so far (here the switch) shows, with how far it is
+    checking() {
+      reset('Pewter City', 'battle'); trainer(0.08, 'Tackle');
+      const B = GL.battle, o = B.adv.opts;
+      o[0].key = 'm:' + o[0].id; o[1].key = 's:1'; o[1].to = 1; B.adv.sig = 'state';
+      B.check = { sig: 'state', state: 'running', frac: 0.4, at: Date.now(), lead: { partial: true, round: 2, pick: o[1], list: [] } };
+      return show();
+    },
     wild() {
       reset('Route 2', 'battle');
       GL.enemy = [{ s: sp('Caterpie'), lv: 4, hp: 17, maxHp: 17 }];

@@ -320,6 +320,8 @@ ${lowOdds(res)}
       if (adv.locked) l2 = `🔒 ${lockedLine(adv)}${l2 ? ' · ' + l2 : ''}`;
       const hard = hardTurnLine(B, pick);   // (v95) asleep and staying in, or a lost position
       if (hard) l2 = `⚠ ${esc(hard)}${l2 ? ' · ' + l2 : ''}`;
+      const more = checkSoFar(B);   // (v99) the pick is the check's leader so far
+      if (more) l2 += `${l2 ? ' · ' : ''}${more}`;
     } else if (!B.prompt) l2 = B.mode && B.mode !== modeNow() ? `This team is the ${B.mode === 'normal' ? 'Normal' : 'Hardcore'} mode one; your Coach is set to ${modeNow() === 'normal' ? 'Normal' : 'Hardcore'}.` : 'Advice comes when you pick your move.';
     const fi = LIVE.enemyAt(GL.enemy, ((GL.st && GL.st.idx) || [])[1] || 0), foe = GL.enemy[fi] || GL.enemy[0];
     let next;
@@ -370,7 +372,7 @@ ${lowOdds(res)}
       }).join('')}`;
       const j = B.check;
       if (j && j.sig === adv.sig) {
-        if (j.state === 'running') h += `<p class="small muted">🎲 Playing the battle out from here… ${Math.round(100 * j.frac)}%</p>`;
+        if (j.state === 'running') h += `<p class="small muted">🎲 Playing the battle out from here… ${Math.round(100 * j.frac)}%${j.lead && j.lead.list && j.lead.list.length ? `. So far: ${j.lead.list.slice(0, 3).map(x => `${esc(x.label.replace(/^Use /, ''))} wins ${fmtPct(x.pWin)}`).join(' · ')}` : ''}</p>`;
         else if (j.state === 'done' && j.res && j.res.list && j.res.list.length) h += `<p class="small">🎲 Played out ${j.res.list[0].n} times from here: ${j.res.list.slice(0, 3).map(x => `${esc(x.label.replace(/^Use /, ''))} wins ${fmtPct(x.pWin)}`).join(' · ')}.${pick && pick.key !== adv.opts[0].key ? ' The pick is the one that wins more.' : ''}</p>`;
       }
       if (adv.threat) h += `<p class="small">Their likely move: ${adv.threat}</p>`;

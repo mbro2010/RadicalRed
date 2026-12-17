@@ -101,7 +101,7 @@
       // (v94) what the Coach saw at the start of the turn, each pick it showed (seconds into the turn), who couldn't move
       const side = l => (l || []).map(x => `${x.n} ${x.hp}%${x.st ? ' ' + x.st : ''}${x.conf ? ' confused' : ''}${x.b ? ' (' + x.b + ')' : ''}`).join(', ');
       if (t.start) out.push(`  start: you ${side(t.start.p)}; them ${side(t.start.a)}`);
-      if ((t.calls || []).length) out.push(`  coach: ${t.calls.map(c => `${c.k === 'think' ? 'thinking…' : (c.k === 'top' ? 'top ' : '') + (c.rec || '?') + (c.ko ? ' [sure KO]' : '') + (c.by === 'check' ? ' [played-out check]' : c.by === 'again' ? ' [picked again]' : '')} @${c.s}s`).join(' → ')}${t.shown ? `; card showed ${t.shown}` : ''}${t.secs != null ? `; turn took ${t.secs}s` : ''}`);
+      if ((t.calls || []).length) out.push(`  coach: ${t.calls.map(c => `${c.k === 'think' ? 'thinking…' : (c.k === 'top' ? 'top ' : '') + (c.rec || '?') + (c.ko ? ' [sure KO]' : '') + (c.by === 'check' ? ' [played-out check]' : c.by === 'lead' ? ' [check so far]' : c.by === 'again' ? ' [picked again]' : '')} @${c.s}s`).join(' → ')}${t.shown ? `; card showed ${t.shown}` : ''}${t.secs != null ? `; turn took ${t.secs}s` : ''}`);
       else if (t.coach) out.push(`  coach: ${t.coach}`);
       if (t.cant) out.push(`  couldn't move: ${[].concat(t.cant.p || [], (t.cant.a || []).map(x => 'their ' + x)).join(', ')}`);
       if (t.sent) out.push(`  came in: ${[].concat(t.sent.p || [], (t.sent.a || []).map(x => 'their ' + x)).join(', ')}`);

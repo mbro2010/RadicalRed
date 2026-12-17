@@ -251,6 +251,8 @@
     if (pick.type === 'move') v.mark = pick.id;   // marked on the game's own move menu
     v.sub = pick.type === 'switch' ? (pick.entryPct >= 1 ? `It takes about ${Math.round(pick.entryPct)}% coming in` : '')
       : d && !d.status ? (d.none ? 'No effect on it' : `${d.lo}–${d.hi}% of its HP${d.pKO >= 0.995 ? ', a KO' : d.pKO > 0.005 ? `, KO ${fmtPct(d.pKO)}` : ''}`) : '';
+    const more = checkSoFar(B);   // (v99) the pick is the check's leader so far
+    if (more) v.sub = v.sub ? `${v.sub} · ${more}` : more;
     v.pred = adv.predName ? `They’ll likely use ${esc(adv.predName)}${adv.predAlts && adv.predAlts.length ? ` (or ${esc(adv.predAlts[0].name)}${adv.predAlts[0].p > 0 ? ` ${Math.round(100 * adv.predAlts[0].p)}%` : ''})` : adv.predMaybe ? ` (maybe ${esc(adv.predMaybe)}${adv.predSeen ? ': it used it earlier' : ''})` : ''}` : adv.predSwitch ? `They’ll likely switch to ${esc(adv.predSwitch)}` : '';
     // (v83) what the one out holds, when it changes the fight
     const bmf = GL.mons && GL.mons[1], itId = bmf && bmf.s ? bmf.item : foe && foe.it, itn = itId ? E.itemName(itId) : null, note = itemNote(itn);   // the battle's own copy: a used-up item is gone

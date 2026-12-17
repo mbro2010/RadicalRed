@@ -92,6 +92,10 @@ test('check: playing each action out picks the one that wins more, on the same d
   assert(JSON.stringify(r1.list) === JSON.stringify(r2.list), 'same seed, same answer');
   // (v92) Thunder Shock knocks Pidgey out before it moves: a sure knockout, so there is nothing to play out
   assert(SIM.candidateActions(make(), 'p').length === 0, 'a sure knockout first: nothing to check');
+  // (v99) the live battle checks it too (sure): the sure knockout first, and the check keeps it here
+  const sure = SIM.candidateActions(make(), 'p', { sure: true });
+  assert(sure.length >= 2 && sure[0].label === 'Use Thunder Shock', 'sure: checked as well: ' + sure.map(c => c.label).join(', '));
+  assert(SIM.checkActionsSync(make(), sure, { rounds: [8, 8, 16], zPick: 1 }).pick.key === sure[0].key, 'keeps the sure knockout');
   // without that rule the planner already picks Thunder Shock, so the check keeps it; nothing to check in doubles or
   // when the move is forced
   const auto = SIM.candidateActions(make(), 'p', { plannerOpts: { koFirst: false } });
@@ -122,6 +126,25 @@ test('check: an action clearly behind gets no more battles; the last round is th
     const all = SIM.checkActionsSync(st, cands, { rounds: [6, 6, 12], z: 99 });
     const n2 = all.list.map(x => x.n);
     assert(n2.filter(n => n === 24).length === 2 && n2.every(n => n === 24 || n === 12), 'two get the last round: ' + n2.join(','));
+  } finally { E.setMode('hardcore', false); }
+});
+
+test('check (v99): the leader so far comes back as each round finishes, and the answer is the same with or without it', async () => {
+  E.setMode('normal', false);
+  try {
+    const six = ['Azumarill', 'Ariados', 'Staravia', 'Quagsire', 'Raticate', 'Pignite'].map(n => mon(n, 27));
+    const st = SIM.newBattle(six, normalBugsy(27), { lead: 0 });
+    st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
+    SIM.begin(st, SIM.expectedDice());
+    const cands = SIM.candidateActions(st, 'p', { sure: true });
+    const o = { rounds: [4, 4, 8, 8], z: 99, zPick: 1 };
+    const seen = [];
+    const res = await SIM.checkActions(st, cands, Object.assign({ onRound: r => seen.push(r) }, o));
+    assert(seen.length === 3 && seen.every((r, k) => r.partial && r.round === k + 1 && r.pick && r.list.length === cands.length), 'one answer so far after each round but the last: ' + seen.map(r => r.round).join(','));
+    assert(seen[0].list.every(x => x.n === 4) && seen[2].list.every(x => x.n === 16), 'each from the battles played so far');
+    assert(!res.partial && res.round == null, 'the last answer is the whole one');
+    const plain = SIM.checkActionsSync(st, cands, o);
+    assert(JSON.stringify(plain) === JSON.stringify(res), 'the same answer without onRound');
   } finally { E.setMode('hardcore', false); }
 });
 

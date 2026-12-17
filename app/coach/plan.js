@@ -795,7 +795,7 @@
           started = true;
           if (m.result) { end(); resolve(m.result); }
           else if (m.error) { end(); if (m.error === 'stopped') reject(new Error('stopped')); else onPageNow(); }
-          else if (onProgress) onProgress(m.progress, m.text);
+          else if (onProgress) onProgress(m.progress, m.text, m.partial);   // (v99) partial: a live check's answer so far
         },
         onFail() { end(); onPageNow(); },
       });
