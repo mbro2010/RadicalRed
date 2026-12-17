@@ -886,9 +886,13 @@
       if (full && document.fullscreenEnabled && host.requestFullscreen) full.hidden = false;
       document.addEventListener('fullscreenchange', () => { host.classList.toggle('fs', document.fullscreenElement === host); zones = null; });
       // (Dec 13) full screen on the first tap on a touch screen (a browser allows it only on a tap); once per visit, so
-      // leaving full screen sticks
+      // leaving full screen sticks. A tap can open only one thing: asking for full screen used it up, so a first tap on
+      // "Pick the game file" opened no file picker. A tap on something that needs the tap itself (a file picker, the
+      // Full screen button) is left alone, and full screen comes with the next tap that doesn't
       if (document.fullscreenEnabled && host.requestFullscreen && window.matchMedia && matchMedia('(pointer: coarse)').matches) {
-        const first = () => {
+        const OWN_TAP = '[data-p="rom"], [data-p="save"], [data-p="full"], input[type="file"], label, .dropzone';
+        const first = e => {
+          if (e.target && e.target.closest && e.target.closest(OWN_TAP)) return;
           document.removeEventListener('pointerup', first, true);
           if (!document.fullscreenElement) host.requestFullscreen().catch(() => {});
         };

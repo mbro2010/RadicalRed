@@ -29,8 +29,12 @@ the code's own `(vNN)` comments. Fixes found by the full suite, which Duet could
 - `plannerPolicy({ koFirst: false })` turns off v92/v95's "a knockout that goes first beats a switch", for tests that
   compare the scoring alone. Tests updated for v74 (`GL.pc`), v83 (a rampage held at counter 0 is its last locked turn),
   v87 (`.threats` styles and `odds.js` in old.html).
-Still open: v59's first-tap full screen spends the tap's activation, so the first tap on "Pick the game file" opens no
-picker (`tools/phone_check.js` stops there; with that hook off both layouts pass, upright and sideways). Duet's new
+- v59's first-tap full screen (`play.js`) asked for full screen on the first `pointerup`, which spends the tap's user
+  activation. A touch tap gets activation again later in the tap, so with Chromium's touch taps the picker still opened; a mouse-style
+  click gets it only on `mousedown`, so "Pick the game file" opened no picker (`tools/phone_check.js`, which clicks,
+  stopped there). The hook now leaves alone a tap on something that needs the tap itself (`OWN_TAP`: the file pickers,
+  the Full screen button) and goes full screen on the next tap; checked with clicks and with touch taps, both layouts.
+Still open: Duet's new
 worker code (bag, TM Case, cheat codes, forget-a-move) has no repo tests; the S.S. Anne and Silph Co. doubles and Lass
 Anne are runtime patches (`fixBossData`, coach/runs.js), not in `rrdata.json`; Duet's starter-ranking generator isn't in
 the repo. The PokéVial's uses left are a u16 at 0x0203B5C6 and its maximum at 0x0203B5C8 (v89 guesses the count).
