@@ -2238,7 +2238,9 @@
   const UNDO_EFF = new Set([28, 25, 222, 90]);
   const undoesSetup = b => b.ability === 'Unaware' || (b.moves || []).some(id => UNDO_EFF.has((meta(id) || {}).eff));
   function plannerPolicy(opts) {
-    const o = Object.assign({ hpWeight: 0.15, hpLost: true, again: 0.1, chain: 0.08, feedSetup: 0.05, sweep: 0.5, sweepMax: 0.6, tspikes: [0, 0.05, 0.08] }, opts || {});
+    const o = Object.assign({ hpWeight: 0.15, hpLost: true, again: 0.1, chain: 0.08, feedSetup: 0.05, sweep: 0.5, sweepMax: 0.6, tspikes: [0, 0.05, 0.08], koFirst: true }, opts || {});
+    // koFirst: false turns off v92/v95's "a knockout that goes first beats a switch", so a test can compare the scoring
+    // under it (hpLost and the rest) on its own
     const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : 1);
     // what a line costs in HP: what this Pokemon loses from where it is now. (Counting the HP it ends with instead
     // makes a switch to a healthy bench Pokemon look better than finishing a weakened foe, and the team bleeds HP
@@ -2760,7 +2762,7 @@
       }
       // (v92) a sure knockout now, before they move (or one they can't answer): take it. Switching away from one handed
       // them free turns in a run (Gyarados's Bite on a 9% Scizor, Granbull's Brick Break on Pawniard)
-      if (!sleepingNow) {
+      if (!sleepingNow && o.koFirst) {
         const foeBest = bestDamage(st, foe, me).reduce((a, b) => (b.ko > a.ko ? b : a), { ko: 0, pri: 0 });
         const pAct = (me.status === 'par' ? 0.75 : 1) * (confTries > 0 ? 2 / 3 : 1);
         for (const x of options) {

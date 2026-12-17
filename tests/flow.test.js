@@ -8,9 +8,15 @@ test('flow: every boss fight is on the path once, in the boss table order (unles
   const all = D.bosses.filter(b => !b.route).map(b => b.i);
   assert(seen.slice().sort((a, b) => a - b).join() === all.join(), 'each fight once');
   assert(fights.length === F.groups.length, 'one step per fight');
-  // in the table's order, except fights moved to right after the milestone that opens them
-  const kept = fights.filter(s => s.g.after == null).flatMap(s => s.g.members);
+  // in the table's order, except fights moved to right after the milestone that opens them, and those the order the
+  // game is played in moves (v83)
+  const kept = fights.filter(s => s.g.after == null && !s.moved).flatMap(s => s.g.members);
   assert(kept.join() === kept.slice().sort((a, b) => a - b).join(), 'the rest keep the table order');
+  // (v83) that order: Jeff before Misty; Route 9, Rock Tunnel, Route 10 and Route 8's trainers before Lt. Surge; the
+  // Rocket Hideout's second Grunt before its first
+  const at = t => F.steps.findIndex(s => s.kind === 'fight' && s.g.members.some(i => D.bosses[i].id === t));
+  for (const [t, before] of [[146, 415], [154, 416], [155, 416], [474, 416], [163, 416], [171, 416], [367, 366]])
+    if (at(t) >= 0 && at(before) >= 0) assert(at(t) < at(before), `trainer ${t} before ${before}, as the game is played`);
   for (const s of fights.filter(x => x.g.after != null)) {
     const gate = F.steps.findIndex(x => x.kind === 'fight' && x.g.first === s.g.after);
     assert(gate >= 0 && gate < s.k, `${D.bosses[s.g.first].n} comes after the fight that opens it`);
@@ -231,10 +237,13 @@ test("flow: a route never moves a milestone, never crosses the Champion, and a l
   const misty = F0.steps[msStep(F0, 'Misty')].g, bugsy = F0.steps.find(s => s.kind === 'fight' && D.bosses[s.g.first].n === 'Bugsy').g;
   const post = F0.steps.find(s => s.kind === 'fight' && s.post && !s.g.ms);
   const jeff = F0.groupOfTrainer(146);
-  assert(!createFlow(D, 'hardcore', [{ f: misty.first, at: bugsy.first }]).route.length, 'a badge stays where the story has it');
-  if (post) assert(!createFlow(D, 'hardcore', [{ f: post.g.first, at: bugsy.first }]).route.length, 'a post-game fight stays after the Champion');
+  // (v83) the route always holds the order the game is played in (F0.route); a move that isn't allowed leaves it as it is
+  const same = r => JSON.stringify(r) === JSON.stringify(F0.route);
+  assert(same(createFlow(D, 'hardcore', [{ f: misty.first, at: bugsy.first }]).route), 'a badge stays where the story has it');
+  if (post) assert(same(createFlow(D, 'hardcore', [{ f: post.g.first, at: bugsy.first }]).route), 'a post-game fight stays after the Champion');
   const loop = createFlow(D, 'hardcore', [{ f: jeff.first, at: bugsy.first }, { f: bugsy.first, at: jeff.first }]);
-  assert(loop.route.length === 1 && loop.route[0].f === jeff.first, 'the move that would loop is dropped');
+  assert(loop.route.filter(m => m.f === jeff.first).map(m => m.at).join() === String(bugsy.first) && !loop.route.some(m => m.f === bugsy.first),
+    'the move that would loop is dropped');
   assert(loop.steps.filter(s => s.kind === 'fight').length === F0.steps.filter(s => s.kind === 'fight').length, 'every fight still once');
 });
 test('advice: the big fights ahead follow the run\'s order (with the Dig Grunt brought before Bugsy, Bugsy and Misty come next)', () => {

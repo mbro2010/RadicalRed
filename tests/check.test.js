@@ -26,8 +26,13 @@ test('planner: finishes a weakened foe rather than switching to a healthy bench 
     me.hp = Math.round(0.62 * me.maxHp); foe.hp = Math.round(0.29 * foe.maxHp); foe.boosts.atk = -1; foe.firstTurn = false; me.firstTurn = false;
     const opts = st.policies.p.evaluate(st, 'p');
     assert(opts[0].type === 'move', 'attack, not ' + opts.slice(0, 3).map(o => label(st, o) + ' ' + o.cost.toFixed(3)).join(', '));
-    // the old way (HP left) sends in the full-HP Raticate: it ends the duel with more HP, having lost more
-    const old = SIM.plannerPolicy({ hpLost: false, again: 0 }).evaluate(st, 'p');
+    // (v92) Play Rough is a sure knockout before Lokix moves, which beats any switch whatever the HP count; the
+    // scoring alone, with that rule off: counting HP lost still attacks...
+    assert(opts[0].sureKO, 'a sure knockout: ' + label(st, opts[0]));
+    const lost = SIM.plannerPolicy({ koFirst: false }).evaluate(st, 'p');
+    assert(lost[0].type === 'move', 'counting HP lost attacks on its own: ' + label(st, lost[0]));
+    // ...and the old way (HP left) sends in the full-HP Raticate: it ends the duel with more HP, having lost more
+    const old = SIM.plannerPolicy({ hpLost: false, again: 0, koFirst: false }).evaluate(st, 'p');
     assert(old[0].type === 'switch', 'counting HP left switches: ' + label(st, old[0]));
   } finally { E.setMode('hardcore', false); }
 });
@@ -85,8 +90,11 @@ test('check: playing each action out picks the one that wins more, on the same d
   assert(SIM.act(st, 'p').hp === Math.ceil(st.p.team[0].maxHp * 0.1) && !st.over, 'the battle it checked is untouched');
   const r2 = SIM.checkActionsSync(make(), cands, { rounds: [8, 8, 16] });
   assert(JSON.stringify(r1.list) === JSON.stringify(r2.list), 'same seed, same answer');
-  // the planner already picks Thunder Shock, so the check keeps it; nothing to check in doubles or when the move is forced
-  const auto = SIM.candidateActions(make(), 'p');
+  // (v92) Thunder Shock knocks Pidgey out before it moves: a sure knockout, so there is nothing to play out
+  assert(SIM.candidateActions(make(), 'p').length === 0, 'a sure knockout first: nothing to check');
+  // without that rule the planner already picks Thunder Shock, so the check keeps it; nothing to check in doubles or
+  // when the move is forced
+  const auto = SIM.candidateActions(make(), 'p', { plannerOpts: { koFirst: false } });
   assert(auto.length >= 2 && auto[0].label === 'Use Thunder Shock', 'the planner\'s own pick first: ' + auto.map(c => c.label).join(', '));
   assert(SIM.checkActionsSync(make(), auto, { rounds: [8, 8, 16] }).pick.key === auto[0].key, 'keeps the planner\'s pick');
   const dbl = SIM.newBattle([mon('Pikachu', 15), mon('Onix', 20)], [mon('Pidgey', 10), mon('Rattata', 10)], { doubles: true });

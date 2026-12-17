@@ -163,8 +163,10 @@
   const route = [...movedF].map(([f, at]) => ({ f, at })).concat([...movedA].map(([a, at]) => ({ a, at })));
   const atAnchor = new Map();
   for (const m of Array.isArray(routeIn) ? routeIn : []) {
-    const f = m && m.f != null ? firstOf(m.f) : null;
-    const it = f != null && movedF.has(f) ? { f, at: movedF.get(f) } : m && m.a != null && movedA.has(m.a) ? { a: m.a, at: movedA.get(m.a) } : null;
+    // each move at its own fight: the next lines drop it where the item didn't stay (a built-in played move your own
+    // route overrides, v83), so an item sits where its move to that fight put it, not where an earlier move did
+    const f = m && m.f != null ? firstOf(m.f) : null, at0 = m && m.at != null ? firstOf(m.at) : null;
+    const it = f != null && movedF.has(f) ? { f, at: at0 } : m && m.a != null && movedA.has(m.a) ? { a: m.a, at: at0 } : null;
     if (!it) continue;
     const l = atAnchor.get(it.at) || [];
     if (!l.some(x => (it.f != null ? x.f === it.f : x.a === it.a))) l.push(it);
@@ -481,8 +483,12 @@
     const needs = f => f.missing.map(t => byG.get(groupOfTrainer.get(t))).filter(Boolean);
     // the fights you'd bring forward, and what they need that's already on your way
     const move = new Set(), stay = new Set();
+    // (v83) a fight the played order already puts on your way before the milestone (Jeff, before Misty) still comes
+    // forward when it opens somewhere past the milestone (Vermilion, the S.S. Anne, Route 11)
+    const past = n => { const s = steps.find(x => x.kind === 'areas' && x.areas.includes(n)); return !!s && s.k > lim; };
+    const opensPast = f => f.ahead && f.step.k > O.at.k && f.opens.areas.some(past);
     for (const f of O.fights) {
-      if (!f.beyond || !useful(f) || move.has(f)) continue;
+      if (!(f.beyond || opensPast(f)) || !useful(f) || move.has(f)) continue;
       const pre = needs(f), mv = [f].concat(pre.filter(x => x.beyond));
       const cap = (chapters[O.at.ch] || {}).cap;
       if (cap != null && mv.some(x => topLevelAt(x.g, cap) > cap)) continue;

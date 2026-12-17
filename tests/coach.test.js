@@ -193,7 +193,7 @@ test('coach: "Set up my party like this" brings the plan\'s Pokémon out of the 
     S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {};
     S.roster = 'abcdefg'.split('').map((key, i) => ({ key, pid: i + 1, s: 1 + i, lv: 10, box: i < 6 ? 'party' : 'box' }));
     GL.party = [1, 2, 3, 4, 5, 6].map(pid => ({ pid, s: pid, it: pid === 6 ? 300 : null }));
-    GL.box = [{ pid: 7, s: 7, it: 50, boxNo: 2, slot: 4 }];`);
+    GL.pc = [{ pid: 7, s: 7, it: 50, boxNo: 2, slot: 4 }];`);   // (v74) the PC as Radical Red stores it (coach/setup.js pcMons)
   // the plan brings g (lead, in the PC, to hold nothing) and a, which gets f's item; f stays behind
   const res = `({ lineup: [0, 1], roster: [{ key: 'g' }, { key: 'a' }], lead: 0, script: null, grid: [[], []],
     setupBy: { a: { it: 300, itFrom: null }, g: { it: null, itFrom: 50 } }, gives: { f: 'a' }, before: {} })`;
@@ -208,6 +208,6 @@ test('coach: "Set up my party like this" brings the plan\'s Pokémon out of the 
   const s2 = JSON.parse(run(`JSON.stringify(setupSteps(${res}))`));
   assert(!s2.some(x => x.op === 'deposit') && s2.some(x => x.op === 'withdraw' && x.pid === 7), 'room: only g comes out: ' + JSON.stringify(s2));
   // a Pokémon of the plan that isn't in the game's PC (yet) stays on the checklist
-  run(`GL.box = []`);
+  run(`GL.pc = []`);
   assert(!JSON.parse(run(`JSON.stringify(setupSteps(${res}))`)).some(x => x.op === 'withdraw'), 'not in the PC: no withdrawal');
 });

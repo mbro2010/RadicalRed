@@ -816,6 +816,17 @@
         return done({ learn: true, forget: best.forget, gain, why: w.why, boss: w.boss, reason: (reasonOf(best, now, nm, lead) + tail).trim() }, `Learn ${nm.f}, forget ${mvF(best.forget)}: ${w.words}`);
       }
     }
+    // 4) (v84) hard filler (a one-stage drop like Growl or Leer, Harden, Disable...) makes way for a move that isn't
+    // filler whenever the swap loses nothing over the run: the move plan never keeps it over a real move, and the team
+    // page lists it under "Moves to swap out"
+    if (!filler(newId) && weighable(newId)) {
+      const fill = options.find(x => filler(x.forget) === 2 && !x.keeps && x.v >= now.v - EPS);
+      if (fill) {
+        const w = whyLearn(fill, now, newId, known, spec, H, changeText(fill, now));
+        return done({ learn: true, forget: fill.forget, gain: fill.v - now.v, why: w.why, boss: w.boss,
+          reason: reasonOf(fill, now, nm, `${mvF(fill.forget)} rarely helps in a boss fight.`) }, `Learn ${nm.f}, forget ${mvF(fill.forget)}: ${w.words}`);
+      }
+    }
     // skip: why not
     const top = options[0], gain = best ? best.v - now.v : top.v - now.v;
     const flaky = unreliable(newId, spec);

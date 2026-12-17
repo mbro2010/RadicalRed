@@ -488,9 +488,14 @@ test('sim: the game\'s own battle state (live.js volatileOf) holds moves the way
   f = foe();
   SIM.fromGame(f, { held: mid('Solar Beam') });
   assert(f.charging === mid('Solar Beam') && !f.invuln, 'charging Solar Beam, still in reach');
+  // (v83) the game holds the move (its multi-turn bit, 0x1000) through a rampage's last turn, when the counter already
+  // reads 0, and clears the bit as the rampage ends: held at 0 is still locked in, with no switch
   f = foe();
   SIM.fromGame(f, { held: mid('Outrage'), rampage: 0 });
-  assert(!f.lock && !f.charging, 'a held move with nothing left holds nothing');
+  assert(f.lockKind === 'rampage' && f.rampage === 1 && SIM.usable(f, st).join() === String(mid('Outrage')) && !SIM.canSwitch(st, f), 'held at 0: its last locked turn');
+  f = foe();
+  SIM.fromGame(f, { held: null, rampage: 0 });
+  assert(!f.lock && !f.charging && !f.rampage, 'nothing held holds nothing');
   f = foe();
   SIM.fromGame(f, { recharge: true });
   assert(f.recharge && !SIM.canSwitch(st, f), 'recharging after Hyper Beam');

@@ -7,9 +7,34 @@
 move choices, v43; "Item 4: what was built" at the end of `PHASES.md`) and 5-6 (the redesign and its switch-over
 checklist), plus the speed patches (intro skip, instant text), the PC repair (v48) and save cleanup (v49). The player
 played a gym on the phone, upright and sideways, on v49 and approved the new layout (checklist item 8), so in v50 it
-became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let the Coach battle with the game; v52 puts planning on the play screen and keeps the left pad shown (below). **Phase 2 is IN PROGRESS (started 2026-12-12 at the player's word): step 2a, Rare Candies, is done in v55, 2b, party order and held items, in v56 and 2c, Pokémon from the PC, in v57 (below); 2d the PokéVial is next, tested, committed, pushed, published and written up here like the others.** Phase 3 is on hold
+became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let the Coach battle with the game; v52 puts planning on the play screen and keeps the left pad shown (below). **Phase 2 is IN PROGRESS (started 2026-12-12 at the player's word): step 2a, Rare Candies, is done in v55, 2b, party order and held items, in v56 and 2c, Pokémon from the PC, in v57 (below); 2d the PokéVial is on hold: v89 shows the vial's count, nothing heals on its own yet.** Phase 3 is on hold
 too. The walking coach is parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and
 `tools/walking/worker-hooks.diff`.
+
+
+**v58 to v97 were made in Claude Duet, straight on the published artifact, then brought into the repo (2026-12-17).**
+The live artifact is Duet's v97; the repo has it (commit 85234d0, comments made anonymous: no player name or run numbers
+in the repo) plus the fixes below, not yet published (`APP_VERSION` is still 'v97'). What each version changed is in
+the code's own `(vNN)` comments. Fixes found by the full suite, which Duet couldn't run (228 pass, with `RR_ROM` too):
+- v91's prediction record was a second `predictionHTML` (coach/runs.js, loaded last), so the battle report showed the
+  record where each foe's likely move belongs: renamed `predictionRecordHTML`.
+- v83's played order (`PLAYED` in flow.js: Jeff before Misty, Route 9 to 8's trainers before Lt. Surge, the Hideout's
+  second Grunt first) put Jeff "on your way", so the Coach's pick at Bugsy only offered the Dig Grunt. `suggest` now
+  also brings forward a fight on your way that opens places past the next milestone; and a route move is placed at its
+  own fight (a built-in move your route overrides no longer decides where the item sits). At Bugsy it's the Dig Grunt,
+  Routes 5 and 6, Jeff, Vermilion, the S.S. Anne and Route 11, then Bugsy and Misty, as in v57.
+- `learnAdvice` now follows v84's filler rule: hard filler (Growl, Leer...) makes way for a real move whenever the swap
+  loses nothing (Venusaur kept Growl over Synthesis). The Gengar Sucker Punch case is 'either' now: with v86 counting
+  sleep once, it's a close call.
+- `plannerPolicy({ koFirst: false })` turns off v92/v95's "a knockout that goes first beats a switch", for tests that
+  compare the scoring alone. Tests updated for v74 (`GL.pc`), v83 (a rampage held at counter 0 is its last locked turn),
+  v87 (`.threats` styles and `odds.js` in old.html).
+Still open: v59's first-tap full screen spends the tap's activation, so the first tap on "Pick the game file" opens no
+picker (`tools/phone_check.js` stops there; with that hook off both layouts pass, upright and sideways). Duet's new
+worker code (bag, TM Case, cheat codes, forget-a-move) has no repo tests; the S.S. Anne and Silph Co. doubles and Lass
+Anne are runtime patches (`fixBossData`, coach/runs.js), not in `rrdata.json`; Duet's starter-ranking generator isn't in
+the repo. The PokéVial's uses left are a u16 at 0x0203B5C6 and its maximum at 0x0203B5C8 (v89 guesses the count).
+v57's PC set-up read `GL.box`, FireRed's 80-byte form, always empty in Radical Red: v74 reads the PC as CFRU packs it.
 
 **New in v57: the plan's Pokémon brought out of the PC (Phase 2, step 2c).** "Set up my party like this" now also does
 the PC, from anywhere: Radical Red's Start menu has a second page (Right: DexNav, PC, Exit), and its PC opens the boxes

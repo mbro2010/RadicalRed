@@ -93,7 +93,7 @@
   /** (v91) The prediction record: how often the trainer did what the Coach expected, for this version of the Coach (the
    *  one that counts: every version changes the AI), this run, and all older versions folded into one line. Misses
    *  shown are this version's, newest first. */
-  function predictionHTML(AC) {
+  function predictionRecordHTML(AC) {
     const ver = coachVer(), V = (AC.vers || {})[ver] || { n: 0, ok: 0 }, R = (AC.runs || {})[String(S.run.no || 0)];
     const pc = (a, b) => Math.round(100 * a / b);
     // older: everything not counted under this version (other versions, checks from before versions were kept, before v66)
@@ -141,7 +141,7 @@
       const caught = H.reduce((a, h) => a + ((h.enc || {}).caught || 0), 0), missed = H.reduce((a, h) => a + ((h.enc || {}).missed || 0), 0);
       if (caught + missed) parts.push(`<div class="small">Encounters: ${caught} caught, ${missed} missed (${Math.round(100 * caught / (caught + missed))}% caught).</div>`);
     }
-    if (AC && (AC.n || AC.before)) parts.push(predictionHTML(AC));
+    if (AC && (AC.n || AC.before)) parts.push(predictionRecordHTML(AC));
     return `<section class="section"><div class="head"><h2>Insights</h2></div><div class="card" style="gap:10px">${parts.join('')}</div></section>`;
   }
   function renderRuns() {
