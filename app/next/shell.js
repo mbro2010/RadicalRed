@@ -185,7 +185,7 @@
   // ---------------- the hooks the coach/ scripts call (core.js, draw.js) ----------------
   window.RRNext = {
     /** Options for play.js: the start screen is drawn here. */
-    playEnv: { setupView: nxStartView },
+    playEnv: { setupView: nxStartView, fullOnTap: true },   // fullOnTap: this layout's menu and screens follow full screen (above)
     /** The panel on the Play page (built once). */
     dock() {
       const d = nxDock();

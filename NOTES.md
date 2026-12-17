@@ -34,6 +34,9 @@ the code's own `(vNN)` comments. Fixes found by the full suite, which Duet could
   click gets it only on `mousedown`, so "Pick the game file" opened no picker (`tools/phone_check.js`, which clicks,
   stopped there). The hook now leaves alone a tap on something that needs the tap itself (`OWN_TAP`: the file pickers,
   the Full screen button) and goes full screen on the next tap; checked with clicks and with touch taps, both layouts.
+  It is also only on the Coach's layout now (`env.fullOnTap`, set in `RRNext.playEnv`): that layout moves its menu,
+  screens and overlays into the Play section when it goes full screen, but the old layout's header, ☰ and tabs sit
+  outside it and were hidden behind the game (the old page's check stopped at its ☰). The old page keeps its button.
 Still open: Duet's new
 worker code (bag, TM Case, cheat codes, forget-a-move) has no repo tests; the S.S. Anne and Silph Co. doubles and Lass
 Anne are runtime patches (`fixBossData`, coach/runs.js), not in `rrdata.json`; Duet's starter-ranking generator isn't in
