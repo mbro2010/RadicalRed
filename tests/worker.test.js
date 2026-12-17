@@ -272,6 +272,57 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
     e0[ADDR.PARTY_N - 0x02000000] = 1; e0[F1] = f0[0]; e0[F2] = f0[1];   // as it was (the Start menu without the Pokédex: Save fourth)
   }
 
+  // v98: a set-up as the Coach sends one for a full party with three to swap (dep, wd, dep, wd, dep, wd), then a swap
+  // with the Pokémon that came out last. In the PC the party's count is only set on the way out, so that swap used to
+  // stop the set-up ('nomon'); and a scene at the start (the player locked) used to spend its Start presses in a second
+  // and a half ('busy'). Now it waits for the scene and finds the party slot by slot.
+  {
+    const e0 = core.ewram(), P = ADDR.PARTY - 0x02000000;
+    const F1 = rd32(0x03005008) + 0xEE0 + (0x829 >> 3) - 0x02000000, F2 = 0x0203B174 + (0x1E >> 3) - 0x02000000, f0 = [e0[F1], e0[F2]];
+    e0[F1] |= 1 << (0x829 & 7); e0[F2] |= 1 << (0x91E & 7);
+    const fill = salt => { for (let k = 1; k < 6; k++) { e0.copyWithin(P + 100 * k, P, P + 100); e0[P + 100 * k] ^= salt + k; } e0[ADDR.PARTY_N - 0x02000000] = 6; };
+    const party = () => [0, 1, 2, 3, 4, 5].map(s => rd32(ADDR.PARTY + 100 * s));
+    // scene: frames the player is held (the script engine's lock, 0x03000F9C, set before the goal and let go after)
+    const run = (id, steps, scene) => {
+      w.box.posted.length = 0;
+      w.send({ type: 'speed', speed: 3 });
+      let free = scene ? core.frameCount() + scene : 0;
+      if (scene) core.iwram()[0xF9C] = 1;
+      w.send({ type: 'pilot', id, goal: { kind: 'party', steps } });
+      until(() => { if (free && core.frameCount() >= free) { core.iwram()[0xF9C] = 0; free = 0; } return w.box.posted.some(m => m.type === 'pilot'); }, 60 * 240, 'the set-up');
+      w.send({ type: 'speed', speed: 1 });
+      return w.box.posted.find(m => m.type === 'pilot');
+    };
+    fill(0x40);
+    const boxed = party().slice(3);
+    let r = run(82, boxed.map(pid => ({ op: 'deposit', pid })));   // three in the PC to take out again below
+    assert(r.ok && r.why === 'done' && r.done === 3, 'three put in the PC: ' + JSON.stringify(r));
+    fill(0x70);
+    const p0 = party();
+    const steps = [{ op: 'deposit', pid: p0[5] }, { op: 'withdraw', pid: boxed[0] }, { op: 'deposit', pid: p0[4] }, { op: 'withdraw', pid: boxed[1] },
+      { op: 'deposit', pid: p0[3] }, { op: 'withdraw', pid: boxed[2] }, { op: 'swap', pid: p0[0], with: boxed[2] }];
+    r = run(83, steps);
+    assert(r.ok && r.why === 'done' && r.done === steps.length, 'all seven, the swap with the last one out of the PC too: ' + JSON.stringify(r));
+    const p1 = party();
+    assert(p1[0] === boxed[2] && p1.includes(boxed[0]) && p1.includes(boxed[1]) && p1.includes(p0[0]) && !p1.includes(p0[3]) && !p1.includes(p0[4]) && !p1.includes(p0[5]) && rd(ADDR.PARTY_N, 1)[0] === 6,
+      'the three out of the PC, the last one now first: ' + p1.map(x => x.toString(16)).join(' '));
+    // the other way round, with a scene holding the player for 600 frames first
+    const back = [{ op: 'deposit', pid: boxed[0] }, { op: 'withdraw', pid: p0[3] }, { op: 'deposit', pid: boxed[1] }, { op: 'withdraw', pid: p0[4] },
+      { op: 'deposit', pid: boxed[2] }, { op: 'withdraw', pid: p0[5] }, { op: 'swap', pid: p1[1], with: p0[5] }];
+    const f0r = core.frameCount();
+    r = run(84, back, 600);
+    assert(r.ok && r.why === 'done' && r.done === back.length, 'it waited for the scene, then did all seven: ' + JSON.stringify(r));
+    assert(core.frameCount() - f0r > 600, `it took longer than the scene (${core.frameCount() - f0r} frames)`);
+    const p2 = party();
+    assert([p0[0], p0[3], p0[4], p0[5]].every(x => p2.includes(x)) && !boxed.some(x => p2.includes(x)) && p2[0] === p0[5] && p2[5] === p1[1],
+      'the first three back, the swap made (deposits close the gaps, so the one swapped was first by then): ' + [p1, p2].map(a => a.map(x => x.toString(16)).join(' ')).join(' / '));
+    // as it was: the starter alone, the PC's three back out of the way (Box 1 cleared), the flags put back
+    for (let s = 0; s < 30; s++) e0.fill(0, PCM.LAYOUT.box[0] + PCM.MON * s - 0x02000000, PCM.LAYOUT.box[0] + PCM.MON * (s + 1) - 0x02000000);
+    e0.copyWithin(P, P + 100 * p2.indexOf(p0[0]), P + 100 * p2.indexOf(p0[0]) + 100);
+    for (let k = 1; k < 6; k++) e0.fill(0, P + 100 * k, P + 100 * (k + 1));
+    e0[ADDR.PARTY_N - 0x02000000] = 1; e0[F1] = f0[0]; e0[F2] = f0[1];
+  }
+
   // set up for the test, between frames as the app's own write is: 20 Poké Balls, and the party filled to six with
   // copies of the starter, so the catch goes to the PC
   const e = core.ewram(), t = rd(ADDR.POCKETS + 16, 8), balls = (t[0] | t[1] << 8 | t[2] << 16 | t[3] << 24) - 0x02000000;

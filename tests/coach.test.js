@@ -187,6 +187,42 @@ test('coach: "Set up my party like this" in the game (v56): items handed over ar
   assert(run(`setupSteps(${res}).length`) === 0, 'set up already: nothing to press');
 });
 
+test('coach: a party set-up that stops (v98) starts once more by itself for a snag, then keeps the reason on the card and in the run log', () => {
+  const run = coachScope();
+  run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
+    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {};
+    S.roster = 'abcdefg'.split('').map((key, i) => ({ key, pid: i + 1, s: 1 + i, lv: 10, box: i < 6 ? 'party' : 'box' }));
+    GL.party = [1, 2, 3, 4, 5, 6].map(pid => ({ pid, s: pid, it: null }));
+    GL.pc = [{ pid: 7, s: 7, it: 0, boxNo: 2, slot: 4 }];
+    __goals = []; __log = []; __t = [];
+    PLAY = { inGame: true, speed: 1, setSpeed(v) { this.speed = v; }, pilot(g) { if (g) __goals.push(g); return g ? __goals.length : 0; } };
+    runLog = (k, d) => __log.push(Object.assign({ k }, d));
+    setTimeout = (f, ms) => { __t.push([f, ms]); return __t.length; };`);
+  const res = `({ lineup: [0, 1], roster: [{ key: 'g' }, { key: 'a' }], lead: 0, script: null, grid: [[], []], setupBy: {}, gives: {}, before: {} })`;
+  run(`__res = ${res}; setupParty(__res, 0)`);
+  assert(run('__goals.length') === 1 && run('GL.setup.retry') === 0, 'the set-up is pressed in the game');
+  // a snag: it starts once more from the map after a moment, its steps worked out again
+  run(`onSetup({ id: 1, ok: false, why: 'nomon', done: 2 })`);
+  assert(run('GL.setup') === null && run(`__t.some(([f, ms]) => ms === 2500)`), 'a second try is on its way');
+  run(`__t.filter(([f, ms]) => ms === 2500).forEach(([f]) => f())`);
+  assert(run('__goals.length') === 2 && run('GL.setup.retry') === 1, 'the second try is pressed');
+  // the second try stops too: no third, the reason stays on the card
+  run(`onSetup({ id: 2, ok: false, why: 'nomon', done: 1 })`);
+  assert(run(`__t.filter(([f, ms]) => ms === 2500).length`) === 1, 'no third try');
+  const L = JSON.parse(run('JSON.stringify(setupStopped(0))'));
+  assert(L && L.why === 'nomon' && L.done === 1 && /isn’t in your party/.test(L.txt), 'the stop is kept for the card: ' + JSON.stringify(L));
+  assert(run('setupStopped(1)') === null, 'only for its own fight');
+  const log = JSON.parse(run('JSON.stringify(__log)'));
+  assert(log.length === 2 && log.every(e => e.k === 'setup' && e.why === 'nomon' && /^[dwtgs]+$/.test(e.ops) && e.ops.length === e.of) && log[0].retry === 0 && log[1].retry === 1 && log[0].ops.startsWith('dw'),
+    'both tries in the run log, each with its steps: ' + JSON.stringify(log));
+  assert(/Party set-up for .+ stopped \(a Pokémon of the plan isn’t in your party\) after 1 of \d+ changes/.test(run(`runLogText(__log.map(e => Object.assign({ at: 0 }, e)), 1)`)), 'the run log says it in words');
+  // a stop the player made isn't tried again; one that ends done clears the card
+  run(`setupParty(__res, 0); onSetup({ id: 3, ok: false, why: 'you', done: 0 })`);
+  assert(run(`__t.filter(([f, ms]) => ms === 2500).length`) === 1 && run('setupStopped(0).why') === 'you', 'a button you pressed: stopped, not tried again');
+  run(`setupParty(__res, 0); onSetup({ id: 4, ok: true, why: 'done', done: 3 })`);
+  assert(run('setupStopped(0)') === null, 'done: nothing to say on the card');
+});
+
 test('coach: "Set up my party like this" brings the plan\'s Pokémon out of the PC (v57): room made first, items handed over before a deposit', () => {
   const run = coachScope();
   run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
@@ -207,6 +243,18 @@ test('coach: "Set up my party like this" brings the plan\'s Pokémon out of the 
   run(`GL.party = GL.party.slice(0, 4)`);
   const s2 = JSON.parse(run(`JSON.stringify(setupSteps(${res}))`));
   assert(!s2.some(x => x.op === 'deposit') && s2.some(x => x.op === 'withdraw' && x.pid === 7), 'room: only g comes out: ' + JSON.stringify(s2));
+  // (v98) the PC is read every few seconds, so what a boxed Pokémon holds can be out of date: one that comes out gets
+  // the plan's give all the same (the game thread skips it if it's already so), and a giver its take
+  run(`GL.party = [1, 2, 3, 4, 5, 6].map(pid => ({ pid, s: pid, it: null })); GL.pc = [{ pid: 7, s: 7, it: 300, boxNo: 2, slot: 4 }]`);
+  const res3 = `({ lineup: [0, 1], roster: [{ key: 'g' }, { key: 'a' }], lead: 0, script: null, grid: [[], []],
+    setupBy: { g: { it: 300, itFrom: 50 } }, gives: {}, before: {} })`;
+  const s3 = JSON.parse(run(`JSON.stringify(setupSteps(${res3}))`));
+  assert(s3.some(x => x.op === 'withdraw' && x.pid === 7) && s3.some(x => x.op === 'give' && x.pid === 7 && x.item === 300), 'g comes out and gets its item, though the PC read says it has it: ' + JSON.stringify(s3));
+  const res4 = `({ lineup: [0, 1], roster: [{ key: 'g' }, { key: 'a' }], lead: 0, script: null, grid: [[], []],
+    setupBy: { a: { it: 300, itFrom: null }, g: { it: null, itFrom: 300 } }, gives: { g: 'a' }, before: {} })`;
+  run(`GL.pc = [{ pid: 7, s: 7, it: 0, boxNo: 2, slot: 4 }]`);
+  const s4 = JSON.parse(run(`JSON.stringify(setupSteps(${res4}))`));
+  assert(s4.some(x => x.op === 'take' && x.pid === 7), 'g hands its item over: taken, though the PC read says it holds nothing: ' + JSON.stringify(s4));
   // a Pokémon of the plan that isn't in the game's PC (yet) stays on the checklist
   run(`GL.pc = []`);
   assert(!JSON.parse(run(`JSON.stringify(setupSteps(${res}))`)).some(x => x.op === 'withdraw'), 'not in the PC: no withdrawal');

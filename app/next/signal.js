@@ -212,11 +212,14 @@
     const lead = S.roster.find(r => r.key === planOrder(res)[0]), t = w < 0.6 ? topLoss(res) : null;
     const list = `<ul class="nx-check">${items.map(x => `<li class="${x.info ? 'info' : x.ok ? 'ok' : ''}"><span aria-hidden="true">${x.info ? 'i' : x.ok ? '✓' : ''}</span><span>${x.txt}</span></li>`).join('')}</ul>`;
     const can = setupInGame() ? !GL.battle && setupSteps(res).length > 0 : todo.length > 0;   // in the game: its order and items
-    const setup = can ? `<button class="btn primary nx-act" data-nx="setup" data-bi="${b.i}">Set up my party like this</button>` : '';
+    // (v98) a set-up that stopped says why on the card, and the button carries on from where the game is
+    const stop = can && typeof setupStopped === 'function' ? setupStopped(b.i) : null;
+    const setup = can ? `<button class="btn primary nx-act" data-nx="setup" data-bi="${b.i}">${stop ? 'Carry on setting up' : 'Set up my party like this'}</button>` : '';
+    const stopLine = stop ? `The set-up stopped: ${esc(stop.txt)} (${stop.done} of ${stop.of} changes done)` : '';
     const redo = st.redo ? `<button class="btn primary nx-act" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button>` : '';
     const nIt = items.filter(x => !x.info).length;
     return { ico, head, tone: st.redo ? 'warn' : nxTone(w),
-      warn: heal || (st.warn ? esc(st.warn) : '') || (t ? `Get stronger first: ${esc(t[0])} hurts most` : ''),
+      warn: heal || stopLine || (st.warn ? esc(st.warn) : '') || (t ? `Get stronger first: ${esc(t[0])} hurts most` : ''),
       big: `You win ${nxPct(w)}`, sub: `${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${nIt - todo.length} of ${nIt} done, next: ${todo[0].short || todo[0].txt.replace(/ ?<small>.*?<\/small>/g, '')}` : `${lead ? ' · ' : ''}all set up`}`,
       body: foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + list, act: redo + (st.redo ? '' : setup) + full };
   }

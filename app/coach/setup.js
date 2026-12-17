@@ -12,7 +12,7 @@
   // to make room), then each Pokémon gets the item the plan gives it, then the party is put in the plan's order (lead
   // first). The game thread checks each step in the game before the next; once the party is read again the Coach says
   // what's still to do (a nature, a move). Without a game up it still only notes the set-up in your run (applyPlanSetup, coach/plan.js).
-  const SETUP_WHY = { battle: 'a battle started', busy: 'the game was busy (someone talking, a scene)', nomon: 'a Pokémon of the plan isn’t in your party',
+  const SETUP_WHY = { battle: 'a battle started', busy: 'the game stayed busy for a minute (someone talking, a scene)', nomon: 'a Pokémon of the plan isn’t in your party',
     stuck: 'a menu’s cursor didn’t move', menu: 'a menu wasn’t the one expected', party: 'the party menu was in another mode', slow: 'it took too long',
     gone: 'the game isn’t up', you: 'you pressed a button', stop: 'you stopped it', full: 'your party was full',
     nopc: 'the PC isn’t on the Start menu yet', pcfull: 'every PC box is full',
@@ -56,14 +56,18 @@
     for (const g of cur) if (givers.has(g.pid) && g.it) take(g.pid);
     const out = team.filter(pid => !has(pid)), spare = cur.filter(g => !team.includes(g.pid)).reverse();
     const dep = spare.slice(0, Math.max(0, cur.length + out.length - 6)), wd = out.slice(0, 6 - cur.length + dep.length);
+    // (v98) what a PC Pokémon holds is read every few seconds, so it can be out of date (a run's set-up left a give out
+    // because the Coach still saw the item on it): one that comes out gets its take and its give all the same; the
+    // game thread skips a step that's already so in the game
+    const fromPc = new Set();
     while (wd.length) {
-      if (cur.length < 6) { const pid = wd.shift(); steps.push({ op: 'withdraw', pid }); cur.push({ pid, it: boxIt.get(pid) }); }
+      if (cur.length < 6) { const pid = wd.shift(); steps.push({ op: 'withdraw', pid }); cur.push({ pid, it: boxIt.get(pid) }); fromPc.add(pid); }
       else { const pid = dep.shift().pid; steps.push({ op: 'deposit', pid }); cur = cur.filter(g => g.pid !== pid); }
     }
-    for (const g of cur) if (givers.has(g.pid) && g.it) take(g.pid);   // what came out of the PC
+    for (const g of cur) if (givers.has(g.pid) && (g.it || fromPc.has(g.pid))) take(g.pid);   // what came out of the PC
     for (const k of planOrder(res)) {
       const x = set[k], pid = pidOf(k);
-      if (x && x.it && has(pid) && (x.it || null) !== (x.itFrom || null) && itOf(pid) !== x.it) steps.push({ op: 'give', pid, item: x.it });
+      if (x && x.it && has(pid) && (x.it || null) !== (x.itFrom || null) && (fromPc.has(pid) || itOf(pid) !== x.it)) steps.push({ op: 'give', pid, item: x.it });
     }
     const ids = cur.map(g => g.pid), order = team.filter(has), goal = order.concat(ids.filter(p => !order.includes(p)));
     for (let j = 0; j < ids.length; j++) {
@@ -78,15 +82,16 @@
   const setupInGame = () => !!(PLAY && PLAY.inGame && following());
   /** The button: in the game when it's up (only the order and items; the rest stays on the checklist), else noted in
    *  your run as before. */
-  function setupParty(res, bi) {
+  function setupParty(res, bi, opt) {
     if (!setupInGame()) return applyPlanSetup(res);
+    if (!(opt && opt.retry)) GL.setupLast = null;
     if (GL.battle) { flash('After the battle: the Coach sets your party up once you’re back on the map.'); return Promise.resolve(); }
     if (GL.candy || GL.setup) { flash('One thing at a time: the Coach is already pressing the game’s buttons.'); return Promise.resolve(); }
     // (v74) a PC move needs your PC read first (every few seconds while the game runs)
     if (!setupPc() && prepItems(res).some(x => !x.ok && x.short && /out of your PC/.test(x.short))) { flash('The Coach is still reading your PC: try again in a few seconds.'); return Promise.resolve(); }
     const steps = setupSteps(res);
-    if (!steps.length) { setupAfter(res, 0, []); return Promise.resolve(); }
-    GL.setup = { res, bi, steps, speed: PLAY.speed, busy: null, at: Date.now(), census: setupPc() ? setupCensus() : null };
+    if (!steps.length) { GL.setupLast = null; setupAfter(res, 0, []); return Promise.resolve(); }
+    GL.setup = { res, bi, steps, speed: PLAY.speed, busy: null, at: Date.now(), census: setupPc() ? setupCensus() : null, retry: (opt && opt.retry) || 0 };
     if (PLAY.speed < 3) PLAY.setSpeed(3);
     const id = PLAY.pilot({ kind: 'party', steps });
     if (!id) { setupEnd('gone'); return Promise.resolve(); }
@@ -102,6 +107,9 @@
     setupEnd(m.why || (m.ok ? 'done' : 'odd'), m);
     return true;
   }
+  /** (v98) Stops that a fresh start from the map gets past (a cursor that didn't move, a menu not the one expected):
+   *  the set-up starts once more on its own, its steps worked out again from the game as it is then. */
+  const SETUP_AGAIN = new Set(['stuck', 'menu', 'party', 'nomon', 'odd']);
   /** It's over: the speed as it was, what was done, and (once the game's party is read again) what's left. */
   function setupEnd(why, m) {
     const U = GL.setup; if (!U) return;
@@ -109,9 +117,31 @@
     if (U.busy && PLAY) PLAY.pilot(null);
     if (PLAY && PLAY.speed !== U.speed) PLAY.setSpeed(U.speed);
     const done = (m && m.done) || 0, missed = (m && m.missed) || [];
-    if (why !== 'done') addNote(`The party set-up stopped (${esc(SETUP_WHY[why] || 'the game went a way the Coach didn’t expect')}) after ${done} of ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}.`, null);
+    const b = D.bosses[U.bi], txt = SETUP_WHY[why] || 'the game went a way the Coach didn’t expect';
+    // (v98) every set-up goes in the run log, how it ended included, so a stop can be looked into after
+    runLog('setup', { f: b ? b.n : null, why, done, of: U.steps.length, ops: U.steps.map(x => x.op[0]).join(''), retry: U.retry || 0, missed: missed.length || undefined });
+    if (why !== 'done' && SETUP_AGAIN.has(why) && !U.retry) {
+      addNote(`The party set-up hit a snag (${esc(txt)}) after ${done} of ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}: it starts again from the map.`, null);
+      setTimeout(() => {
+        if (GL.setup || GL.candy || GL.lvl || GL.battle || !setupInGame()) { setupAfter(U.res, -1, missed, U); return; }
+        GL.setupLast = { bi: U.bi, why, txt, done, of: U.steps.length, at: Date.now() };   // shown if the second try stops too
+        setupParty(U.res, U.bi, { retry: 1 });
+      }, 2500);
+      paintSoon(true);
+      return;
+    }
+    // (v98) a stop stays on the card (the checklist's warning line, with Carry on) until the next set-up or the fight,
+    // not only in a note that fades: "it sometimes just stops"
+    GL.setupLast = why === 'done' ? null : { bi: U.bi, why, txt, done, of: U.steps.length, at: Date.now() };
+    if (why !== 'done') addNote(`The party set-up stopped (${esc(txt)}) after ${done} of ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}.`, null);
     setTimeout(() => setupAfter(U.res, why === 'done' ? done : -1, missed, U), 1500);
     paintSoon(true);
+  }
+  /** (v98) The last set-up's stop for this fight, while it's worth saying (null once it's done or a fight starts). */
+  function setupStopped(bi) {
+    const L = GL.setupLast;
+    if (!L || GL.setup || GL.battle || (bi != null && L.bi !== bi) || Date.now() - L.at > 10 * 60000) return null;
+    return L;
   }
   /** After the game's party is read again: your run takes the game's order, and the Coach says how it went. */
   function setupAfter(res, done, missed, U) {

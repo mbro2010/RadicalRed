@@ -9,7 +9,7 @@ self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v97';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v98';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -598,12 +598,16 @@ function forgetKeys(p, g, press) {
   if (cb2 === CA.CB2_FIELD || cb2 === CA.CB2_BAG) return back();
   return 0;   // fading: wait
 }
+/** (v98) The script engine's lock: 1 while the player can't move (a scene, someone talking, a menu, the map fading in;
+ *  emu/hands.js), and how long the map waits for it to end (frames), pressing Start once every so often. */
+const FL = { LOCKED: 0x03000F9C, WAIT: 60 * 60, EVERY: 300 };
 /** The map and its Start menu, for the goals that start there: Start, the entry `entry` (the menu's own ids: 1 Pokémon,
  *  2 Bag), A; once p.done, the cursor back where the player left it, B, and a wait for the map (back from the bag or the
  *  party menu the game fades the map in and then opens the Start menu again). end(ok, why) once it's all closed. */
 function fieldKeys(p, entry, has, press, move, end) {
   const K = PA.K;
   if (has(CA.T_START)) {
+    p.opens = 0; p.locked = 0;   // (v98) the menu is up: the next time the map needs Start, it gets its own tries
     const n = rd(CA.START_N, 1)[0], order = rd(CA.START_ORDER, n), want = order.indexOf(entry), at = rd(CA.START_CUR, 1)[0];
     const page = rd(PC.PAGE, 1)[0];   // Radical Red's second page (Right): DexNav, the PC
     if (p.cur0 == null && !page) p.cur0 = at;   // where the player left the cursor: put back when done
@@ -614,10 +618,19 @@ function fieldKeys(p, entry, has, press, move, end) {
       end(false, entry === PC.ENTRY ? 'nopc' : 'menu'); return 0;
     }
     if (at !== want) return move(at < want ? K.DOWN : K.UP);
+    p.pages = 0;
     return press(K.A, 40);
   }
   if (p.done) { if (++p.out >= 90) end(p.why === 'done' || p.why === 'cap', p.why); return 0; }
-  // the map: Start opens the menu; if it doesn't (someone talking, a scene) the game is busy
+  // (v98) a scene, someone talking, the map fading back in: the player can't move (the script engine's lock) and Start
+  // does nothing. Before, its seven tries were spent in about a second and a half of that, and the set-up stopped
+  // ('busy') with nothing done, though a moment later the game was free. Now it waits for the lock to end, up to a
+  // minute of game time, with a Start now and then in case the lock reads wrong; 'busy' only after that
+  if (rd(FL.LOCKED, 1)[0]) {
+    if (++p.locked > FL.WAIT) { end(false, 'busy'); return 0; }
+    return p.locked % FL.EVERY ? 0 : press(K.START, 40);
+  }
+  // the map: Start opens the menu; if it doesn't, the game is busy
   if (++p.opens > 6) { end(false, 'busy'); return 0; }
   return press(K.START, 40);
 }
@@ -732,7 +745,7 @@ function pcKeys(p, s, has, press, move) {
     // Mark and Release; if it's ever below it, or it takes more than a few moves, stop instead of hunting for it
     if (c > PC.ITEM || ++p.pcMenuMoves > 6) { pilotEnd(false, 'pcodd', { done: p.stepsDone }); return 0; }
     if (c !== PC.ITEM) return move(K.DOWN);
-    p.pcMenuMoves = 0; p.pcArmed = { op: s.op, pid: s.pid, t: 0 };
+    p.pcMenuMoves = 0; p.pcArmed = { op: s.op, pid: s.pid, t: 0 }; p.boxes = 0;
     return press(K.A, 40);   // Store / Withdraw
   }
   if (!has(PC.T_MAIN)) { if (++p.idle > 240) { p.idle = 0; return press(K.B, 20); } return 0; }   // a message or a move: wait (B past a message)
@@ -771,7 +784,11 @@ function setupKeys(p, g, press) {
       if (inParty !== (s.op === 'withdraw')) break;
       p.si++; p.stepsDone++; p.moves = 0; continue;
     }
-    const a = partySlotOf(s.pid), b = s.op === 'swap' ? partySlotOf(s.with) : 0;
+    // (v98) in the PC the party's count is only set on the way out (a withdrawal there leaves it one short), so the
+    // party is looked at slot by slot: before, the step after the PC's last withdrawal didn't find the Pokémon that
+    // came out last and the set-up stopped there ('nomon'), with the items and the order not done
+    const slotOf = cb2 === PC.CB2 ? pcPartySlot : partySlotOf;
+    const a = slotOf(s.pid), b = s.op === 'swap' ? slotOf(s.with) : 0;
     if (a < 0 || b < 0) { p.done = true; p.why = 'nomon'; break; }
     if (s.op === 'swap' && !p.sw) p.sw = { a, b };
     const so = s.op === 'swap' ? a === p.sw.b && b === p.sw.a : heldItem(a) === (s.op === 'take' ? 0 : s.item);
@@ -890,7 +907,7 @@ self.onmessage = async ev => {
       case 'keys': keys = m.keys | 0; if (keys && pilot) pilotEnd(false, 'you'); break;
       case 'pilot':
         if (pilot) pilotEnd(false, 'replaced');
-        if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0, si: 0, stepsDone: 0, idle: 0, gone: 0, pages: 0, boxes: 0, pcMenuMoves: 0, pcArmed: null };
+        if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0, locked: 0, si: 0, stepsDone: 0, idle: 0, gone: 0, pages: 0, boxes: 0, pcMenuMoves: 0, pcArmed: null };
         break;
       case 'run': setRunning(!!m.on); break;
       case 'rec': if (m.on) rec = { runs: [] }; else if (rec) recStop(); else post({ type: 'rec', runs: [] }); break;   // (v89)
