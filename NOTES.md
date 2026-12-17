@@ -43,6 +43,44 @@ experience too (`SR.expFor`). Tests: the ROM worker test (relearns on a new game
 and two coach tests. The planner already counted relearnable moves after Cerulean (`movePools`); it was the set-up
 that never did them.
 
+**v99 (2026-12-17, not published, kept on the branch until the player says): the played-out check decides every
+battle turn.** Asked for after a study of the run logs: the check rarely chose the pick, because the card waited 8
+seconds at most and then kept the planner's pick, sure knockouts were never checked, and three vetoes (v83, v92, v95)
+overruled it. What changed:
+- `candidateActions(st, side, { sure: true })` plays a sure knockout out too (the default still skips it, for
+  `checkedPolicy` and the old page). `checkCore` calls `onRound(result)` after each round but the last (and before a
+  close-call round) with the answer so far (`partial: true, round`); the final answer is the same with or without it.
+  The worker posts it as `partial`, `inWorker` passes it to `onProgress` as a third argument.
+- `startCheck` (live.js): sure knockouts checked, rounds 8, 8, 16 and 32 (with three or more helper threads 12, 12, 24,
+  48 and a close-call round of 48), `zPick` 1, the leader so far kept in `job.lead`. `checkState(B)`: `wait` (no answer
+  yet, 20 s at most), `lead` (running with a leader, 45 s at most), `done` or `none`. "Thinking…" only while `wait`; the
+  card shows the leader with "Still playing it out… N%" (`checkSoFar`); `turnPick` keeps the pick for the turn only once
+  the check is done (or failed, or past 45 s). `checkedPick` has no vetoes. Let the Coach battle waits for the answer
+  (`checking`), and its "no pick for 10 seconds" stop doesn't count while it waits. The run log marks a leader as
+  "[check so far]".
+- Doubles (`startCheckDoubles`, `dblRecs`: still 8 seconds, then the pick is kept) and the old page are unchanged: the
+  doubles check was not measured.
+
+Measured in the simulator, whole battles (scratch scripts, not in the repo): four late boss fights (Giovanni, Morty,
+Caitlin, Terry), each with a team that fought it, 24 battles a fight on seed 77's dice. Won / Pokémon lost a fight:
+the planner alone 0.61 / 3.94; the study's player (`checkedPolicy`, rounds 8, 8, 16, zPick 1.5, sure knockouts not
+checked) 0.92 / 1.56; v99's settings (sure knockouts checked, zPick 1, rounds 8, 8, 16, 32) 0.89 / 2.02. V99 is far
+ahead of the planner alone but behind the study's player by about half a Pokémon a fight: on Giovanni it lost 3.13
+against 2.08 and on Morty 2.29 against 1.13 (on Caitlin and Terry a little fewer: 1.71 against 2.00, 0.96 against 1.04).
+On those two fights (24 battles each), each change alone does about as well as the study's player (zPick 1 alone: 1.71
+and 1.46 lost; sure knockouts with zPick 1.5: 2.46 and 1.00), and v99's rounds with sure knockouts and zPick 1.5 match it
+(2.08 and 1.04 lost, 0.92 and 0.96 won). Both at once is what costs: with a sure knockout checked against a bar of one
+standard error, chance alone talks the check out of it now and then. Suggested next step, waiting on the player's
+word: zPick 1.5 in `startCheck` (one number), keeping the rest of v99.
+How long it takes: over 32 positions from those fights, v98's check played 189 battles a turn; v99's first answer comes
+after 36 and the last after 180. The app's own worker in Chromium here, told it has 8 cores as the OnePlus 15 does (5
+helper threads, so the deeper rounds) on a busy 4-core machine: v99's first answer in 1.0-1.2 s and its last in 2.0-5.3
+s, against 3.4-10.6 s for v98's whole check (which showed nothing until done, or 8 s). Not yet timed on the phone itself.
+Checked: the full suite (with `RR_ROM` too), new tests in `check.test.js` (sure, onRound) and `coach.test.js` (the
+leader shown, no vetoes, kept once done, the 20 s and 45 s fallbacks, the run log), the phone check on both layouts with
+a new made-up state (`checking` in `tools/next_states.js`), and the replay gate: replaying every saved fight log gives
+byte-for-byte the same report before and after (the change doesn't touch the battle mechanics).
+
 **v58 to v97 were made in Claude Duet, straight on the published artifact, then brought into the repo (2026-12-17).**
 The live artifact is Duet's v97; the repo has it (commit 85234d0, comments made anonymous: no player name or run numbers
 in the repo) plus the fixes below and v98 (above), none of it published yet. What each version changed is in
@@ -73,6 +111,8 @@ worker code (bag, TM Case, cheat codes) has no repo tests (forget-a-move's summa
 Anne are runtime patches (`fixBossData`, coach/runs.js), not in `rrdata.json`; Duet's starter-ranking generator isn't in
 the repo. The PokéVial's uses left are a u16 at 0x0203B5C6 and its maximum at 0x0203B5C8 (v89 guesses the count).
 v57's PC set-up read `GL.box`, FireRed's 80-byte form, always empty in Radical Red: v74 reads the PC as CFRU packs it.
+v99's check has not been timed on the phone itself (how long "Thinking…" shows and when the pick stops changing), and
+the doubles check was left as it was.
 
 **New in v57: the plan's Pokémon brought out of the PC (Phase 2, step 2c).** "Set up my party like this" now also does
 the PC, from anywhere: Radical Red's Start menu has a second page (Right: DexNav, PC, Exit), and its PC opens the boxes
@@ -974,7 +1014,7 @@ The fights on the way are played with your Pokémon as they are now (their level
 
 An example of what it finds: with an unevolved Lv 21 trio (Wartortle, Pidgeotto, Mankey), Hardcore Falkner first drops their Brock odds from 60% to 8% (the run ends there in 63% of battles), while the free catches alone (a Grass or Psychic type in two of three draws) raise them to 80%.
 
-**The next action in a live battle** (`candidateActions`, `checkActions`). The planner's best few actions (its top four, plus its best attack and best switch when they aren't among them) are each played out from the battle as it stands to its end: the boss AI with its real coin flips and dice, the planner for you after the first turn, battle k of every action on the dice of seed k. In rounds of 16, 16 and 32 battles: an action behind the best by more than two standard errors of the paired difference (and 0.02) gets no more, and the last round only goes to the best and the planner's own pick. The pick changes only when the best beats the planner's by more than 1.5 standard errors (and 0.02); otherwise the planner's stands. It runs in the worker (`kind: 'live'`; the battle goes over as a plain copy, `cloneState` rebuilds it there) and takes a few seconds; a new turn cancels it. Losses count only Pokémon that faint from here on. `checkedPolicy` is a player that does this every turn, for testing. Played against the planner on the same dice (20 battles a fight, rounds of 8, 8 and 16): Hardcore Archer 50% → 100% wins (Pokémon lost 4.0 → 0.4), Hardcore Bugsy 25% → 90% (5.7 → 4.4), Normal Misty 65% → 95% (4.0 → 1.2), Normal Erika 80% → 95% (3.9 → 1.3). That's inside the simulator, where the boss AI is the model itself; in the game the gain is smaller where the port misses.
+**The next action in a live battle** (`candidateActions`, `checkActions`). The planner's best few actions (its top four, plus its best attack and best switch when they aren't among them) are each played out from the battle as it stands to its end: the boss AI with its real coin flips and dice, the planner for you after the first turn, battle k of every action on the dice of seed k. In rounds (v99: 8, 8, 16 and 32 battles; 12, 12, 24 and 48 plus a close-call round of 48 with three or more helper threads; before v99 16, 16 and 32): an action behind the best by more than two standard errors of the paired difference (and 0.02) gets no more, and the last round only goes to the best and the planner's own pick. The pick changes only when the best beats the planner's by more than `zPick` standard errors (and 0.02; v99 uses 1, the default is 1.5); otherwise the planner's stands. It runs in the worker (`kind: 'live'`; the battle goes over as a plain copy, `cloneState` rebuilds it there) and takes a few seconds; a new turn cancels it. (v99) The live battle checks sure knockouts too (`candidateActions` `sure`), its pick is not vetoed any more, and its leader so far comes back after each round (`onRound`, posted by the worker as `partial`): the card shows it ("Still playing it out… N%"), the pick is kept for the turn once the check is done (45 s at most), and Let the Coach battle waits for that. Doubles still wait 8 seconds at most and keep the doubles check's pick (`dblRecs`). Losses count only Pokémon that faint from here on. `checkedPolicy` is a player that does this every turn, for testing. Played against the planner on the same dice (20 battles a fight, rounds of 8, 8 and 16): Hardcore Archer 50% → 100% wins (Pokémon lost 4.0 → 0.4), Hardcore Bugsy 25% → 90% (5.7 → 4.4), Normal Misty 65% → 95% (4.0 → 1.2), Normal Erika 80% → 95% (3.9 → 1.3). That's inside the simulator, where the boss AI is the model itself; in the game the gain is smaller where the port misses.
 
 **What the planner counts** (`plannerPolicy`). Each action's cost is the chance the Pokémon doing it faints in the one-on-one race it starts (times its value, plus what handling that foe then costs the bench), plus 0.15 × the HP it loses, plus 0.03 for a switch. Two things changed after a Normal-mode Bugsy battle (now in `tests/check.test.js`) where it switched Azumarill (62%) out against a Lokix at 29% instead of finishing it, and then kept switching while Lokix healed and Scyther set up:
 
