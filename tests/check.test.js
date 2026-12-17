@@ -95,7 +95,7 @@ test('check: playing each action out picks the one that wins more, on the same d
   // (v99) the live battle checks it too (sure): the sure knockout first, and the check keeps it here
   const sure = SIM.candidateActions(make(), 'p', { sure: true });
   assert(sure.length >= 2 && sure[0].label === 'Use Thunder Shock', 'sure: checked as well: ' + sure.map(c => c.label).join(', '));
-  assert(SIM.checkActionsSync(make(), sure, { rounds: [8, 8, 16], zPick: 1 }).pick.key === sure[0].key, 'keeps the sure knockout');
+  assert(SIM.checkActionsSync(make(), sure, { rounds: [8, 8, 16, 32] }).pick.key === sure[0].key, 'keeps the sure knockout');
   // without that rule the planner already picks Thunder Shock, so the check keeps it; nothing to check in doubles or
   // when the move is forced
   const auto = SIM.candidateActions(make(), 'p', { plannerOpts: { koFirst: false } });

@@ -790,8 +790,10 @@
   }
   /** Plays the rest of the battle out from here for the top few options (in the background worker), like the Coach's own
    *  live battles: the pick changes only when another clearly wins more. (v99) The check decides every turn: a sure
-   *  knockout is played out too (sure), the bar is plain noise (zPick 1), and the leader so far comes back as each round
-   *  finishes (job.lead: the card shows it while the check deepens; the pick is kept for the turn once it's done). */
+   *  knockout is played out too (sure), and the leader so far comes back as each round finishes (job.lead: the card shows
+   *  it while the check deepens; the pick is kept for the turn once it's done). The bar stays 1.5 standard errors (zPick):
+   *  at 1, with sure knockouts checked, chance now and then talked it out of a sure knockout (about one Pokémon more lost
+   *  a fight on two late boss fights in the simulator). */
   function startCheck(B, sim) {
     const sig = B.adv.sig;
     if (B.check && B.check.sig === sig) return;
@@ -805,7 +807,7 @@
     const input = { st: plain, cands: cands.map(c => ({ type: c.type, id: c.id, z: !!c.z, to: c.to, key: c.key, label: c.label })) };
     // (v99) the study's rounds (8, 8, then 16) give the first answers; one more round of 32 for the best and the planner's
     // own pick firms it up. (v96) deeper: on phones with cores to spare
-    const o = { rounds: CHECK_ROUNDS, zPick: 1, seed: 101 + sim.turn, deeper: CHECK_DEEPER };
+    const o = { rounds: CHECK_ROUNDS, zPick: 1.5, seed: 101 + sim.turn, deeper: CHECK_DEEPER };
     const live = () => GL.battle === B && B.check === job;
     const onProgress = (frac, text, lead) => {
       if (!live()) return;
