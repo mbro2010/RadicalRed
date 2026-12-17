@@ -550,41 +550,48 @@ function partyMoves(slot) {
 }
 const ramNow = () => { const a = rd(0x02000000, 0x40000), b = rd(0x03000000, 0x8000), out = new Uint8Array(a.length + b.length); out.set(a); out.set(b, a.length); return out; };
 const ramAddr = i => (i < 0x40000 ? 0x02000000 + i : 0x03000000 + i - 0x40000);
+/** (v98) The summary screen's move pick, shared by the forget goal and the set-up's relearns: finds the screen's cursor
+ *  (above), moves it to `slot` (0-3, or 4 the new move) and presses A, then sets q.chosen. q holds the search's own
+ *  state; fail(why, more) ends it ('pickodd': the cursor wasn't found, nothing chosen; 'stuck'). */
+function summaryPick(q, slot, press, fail) {
+  const K = PA.K, cb2 = rd32(LA.CB2);
+  if (q.cb2 !== cb2) { q.cb2 = cb2; q.still = 0; }
+  if (++q.still < FG.WAIT && !q.snaps) return 0;   // the screen sliding in
+  if (q.found == null) {
+    if (!q.snaps) { q.snaps = [ramNow()]; q.dir = [K.DOWN, K.DOWN, K.UP, K.UP]; q.d = [1, 1, -1, -1]; return press(q.dir[0], FG.STEP); }
+    const n = q.snaps.length;
+    if (n <= 4) {
+      q.snaps.push(ramNow());
+      if (n < 4) return press(q.dir[n], FG.STEP);
+    }
+    // the bytes that moved with every press, by one, and are a row number (0-4) to start with
+    const S = q.snaps, hits = [];
+    for (let i = 0; i < S[0].length; i++) {
+      if (S[0][i] > 4) continue;
+      let ok = true;
+      for (let k = 1; k < 5 && ok; k++) ok = S[k][i] === ((S[k - 1][i] + q.d[k - 1]) & 0xFF);
+      if (ok) { hits.push(i); if (hits.length > FG.MAX_COPIES) break; }
+    }
+    if (!hits.length && !q.flipped) {   // from the bottom row Down moves nowhere: the other way round
+      q.flipped = true; q.snaps = [ramNow()]; q.dir = [K.UP, K.UP, K.DOWN, K.DOWN]; q.d = [-1, -1, 1, 1];
+      return press(q.dir[0], FG.STEP);
+    }
+    if (!hits.length || hits.length > FG.MAX_COPIES || hits.some(i => S[4][i] !== S[4][hits[0]])) { fail('pickodd', { hits: hits.length }); return 0; }
+    q.found = ramAddr(hits[0]); q.snaps = null;
+  }
+  const at = rd(q.found, 1)[0];
+  if (at > 4) { fail('pickodd', { at, found: q.found }); return 0; }
+  if (at !== slot) { if (++q.moves > 12) { fail('stuck'); return 0; } return press(at < slot ? K.DOWN : K.UP, FG.STEP); }
+  q.chosen = true;
+  return press(K.A, 40);
+}
 function forgetKeys(p, g, press) {
   const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f);
   if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
   const back = () => { const slot = partySlotOf(g.pid); pilotEnd(true, 'done', { moves: slot >= 0 ? partyMoves(slot) : null }); return 0; };
   if (!p.chosen) {
     if (!CA.CB2_SUMMARY.includes(cb2)) { if (++p.out > 120) pilotEnd(false, 'pickodd'); return 0; }
-    if (p.cb2 !== cb2) { p.cb2 = cb2; p.still = 0; }
-    if (++p.still < FG.WAIT && !p.snaps) return 0;   // the screen sliding in
-    if (!p.snaps) { p.snaps = [ramNow()]; p.dir = [K.DOWN, K.DOWN, K.UP, K.UP]; p.d = [1, 1, -1, -1]; return press(p.dir[0], FG.STEP); }
-    if (p.found == null) {
-      const n = p.snaps.length;
-      if (n <= 4) {
-        p.snaps.push(ramNow());
-        if (n < 4) return press(p.dir[n], FG.STEP);
-      }
-      // the bytes that moved with every press, by one, and are a row number (0-4) to start with
-      const S = p.snaps, hits = [];
-      for (let i = 0; i < S[0].length; i++) {
-        if (S[0][i] > 4) continue;
-        let ok = true;
-        for (let k = 1; k < 5 && ok; k++) ok = S[k][i] === ((S[k - 1][i] + p.d[k - 1]) & 0xFF);
-        if (ok) { hits.push(i); if (hits.length > FG.MAX_COPIES) break; }
-      }
-      if (!hits.length && !p.flipped) {   // from the bottom row Down moves nowhere: the other way round
-        p.flipped = true; p.snaps = [ramNow()]; p.dir = [K.UP, K.UP, K.DOWN, K.DOWN]; p.d = [-1, -1, 1, 1];
-        return press(p.dir[0], FG.STEP);
-      }
-      if (!hits.length || hits.length > FG.MAX_COPIES || hits.some(i => S[4][i] !== S[4][hits[0]])) { pilotEnd(false, 'pickodd', { hits: hits.length }); return 0; }
-      p.found = ramAddr(hits[0]); p.snaps = null;
-    }
-    const at = rd(p.found, 1)[0];
-    if (at > 4) { pilotEnd(false, 'pickodd'); return 0; }
-    if (at !== g.slot) { if (++p.moves > 12) { pilotEnd(false, 'stuck'); return 0; } return press(at < g.slot ? K.DOWN : K.UP, FG.STEP); }
-    p.chosen = true;
-    return press(K.A, 40);
+    return summaryPick(p, g.slot, press, (why, more) => pilotEnd(false, why, more));
   }
   // picked: the screen should close; back on it means the game said no (an HM, say): stop there for you
   if (CA.CB2_SUMMARY.includes(cb2)) { pilotEnd(false, 'pickodd', { again: true }); return 0; }
@@ -621,7 +628,15 @@ function fieldKeys(p, entry, has, press, move, end) {
     p.pages = 0;
     return press(K.A, 40);
   }
-  if (p.done) { if (++p.out >= 90) end(p.why === 'done' || p.why === 'cap', p.why); return 0; }
+  if (p.done) {
+    // (v98) the Move Relearner closes straight to the map, the Start menu's cursor left on Pokémon: the menu opened once
+    // more (up to three tries) to put it back where the player had it
+    const off = p.cur0 != null && rd(CA.START_CUR, 1)[0] !== p.cur0 && (p.curBack || 0) < 3;
+    if (off && ++p.out >= 30 && !rd(FL.LOCKED, 1)[0]) { p.curBack = (p.curBack || 0) + 1; p.out = 0; return press(K.START, 40); }
+    if (!off) ++p.out;
+    if (p.out >= 90) end(p.why === 'done' || p.why === 'cap', p.why);
+    return 0;
+  }
   // (v98) a scene, someone talking, the map fading back in: the player can't move (the script engine's lock) and Start
   // does nothing. Before, its seven tries were spent in about a second and a half of that, and the set-up stopped
   // ('busy') with nothing done, though a moment later the game was free. Now it waits for the lock to end, up to a
@@ -641,7 +656,9 @@ function fieldKeys(p, entry, has, press, move, end) {
 // in the bag (a berry: Key Items -> Berry Pouch -> the berry; "... is already holding ..." then Yes to switch the two);
 // -> Switch -> the other Pokémon. A step already so in the game is skipped, and each one is checked in the game before
 // the next (the held item; the two slots swapped). A give whose item isn't in the bag is skipped (answered in missed).
-// Then back out to the map. why: 'done', or where it stopped: 'nomon', 'menu', 'battle', 'busy', 'stuck', 'you' (answered with done: the steps that took).
+// (v98) { op: 'relearn', pid, move, forget, keep }: the move from the Move Relearner (below, RL).
+// Then back out to the map. why: 'done', or where it stopped: 'nomon', 'menu', 'battle', 'busy', 'stuck', 'you',
+// 'relearnodd', 'pickodd' (answered with done: the steps that took; nolearn: the relearns skipped, and why).
 // Addresses (Radical Red 4.1, found in the game): the party menu's own state (sPartyMenuInternal, a pointer at
 // 0x0203B09C): the Pokémon's menu's actions at +15 and how many at +23 (0 Summary, 1 Switch, 3 Item, 6 Nickname, 2
 // Cancel; under Item: 4 Give, 5 Take, 18 Move, 9 Cancel), its cursor the generic menu's (0x0203ADE6); while switching
@@ -767,11 +784,87 @@ function pcKeys(p, s, has, press, move) {
   return press(K.A, 30);
 }
 /** The keys for a party goal this frame (see above). */
+// (v98) { op: 'relearn', pid, move, forget, keep }: a move back from the Move Relearner, which Radical Red puts in the
+// Pokémon's menu in the party menu (Move Relearn, the menu's action 7) once his trial in Cerulean is won. It opens
+// FireRed's own relearner screen (main callback 0x080E4871): the move is picked in its list (the list menu task
+// 0x08106ECD keeps the list in its data: the items at +0, how many at +12, rows scrolled past at +24, the row at +26;
+// each item { name, its place in the relearnable moves }, Cancel 254), "Teach ...?" Yes; with four moves known, "Delete
+// an older move?" Yes and the summary screen picks the move to forget (summaryPick): `forget` if it still knows it,
+// else the first it knows that isn't in `keep` (the plan's four). Then A through the messages, and the game goes back
+// to the map (the next step opens the party menu again). The screen's state is the first byte of its own heap block
+// (the list's items sit 0x20 into it; the count at +0x1A; the relearnable move ids right after the items, whose
+// number Radical Red changed). A move not in its list is skipped ("Give up?" Yes), and so are all of them when the
+// menu has no Move Relearn: answered in nolearn [{ pid, move, why: 'nolist' | 'locked' | 'nofit' }].
+const RL = {
+  CB2: 0x080E4871, T_LIST: 0x08106ECD, A_RELEARN: 7, CANCEL: 254,
+  IDLE: 4, TEACH_YN: 9, GIVEUP_YN: 13, DELETE_YN: 18, STOP_YN: 26,
+  TEXT: [17, 19, 25, 30, 31, 32, 33],   // messages that wait for A (the last: "... learned ...!", then the map)
+  SETTLE: 12, ODD: 900,
+};
+/** The relearner's list and state as the game has them: { state, at (the cursor), items: [move id per row; 0 Cancel] },
+ *  or null while it isn't up (or doesn't read as expected). */
+function relearnList() {
+  const T = (() => { const b = rd(CA.TASKS, 16 * 40); for (let i = 0; i < 16; i++) if (b[40 * i + 4] && rd32(CA.TASKS + 40 * i) === RL.T_LIST) return CA.TASKS + 40 * i; return 0; })();
+  if (!T) return null;
+  const d = rd(T + 8, 28), u16 = o => d[o] | d[o + 1] << 8;
+  const items = (d[0] | d[1] << 8 | d[2] << 16 | d[3] << 24) >>> 0, total = u16(12);
+  if (items < 0x02000020 || items > 0x0203F000 || !total || total > 64) return null;
+  const base = items - 0x20, head = rd(base, 0x20);
+  if (head[0x1A] !== total) return null;
+  // the relearnable moves: the first non-zero after the used items (the rest of the items are zero)
+  const raw = rd(items, 8 * 80 + 2 * 80), w16 = o => raw[o] | raw[o + 1] << 8;
+  let L = -1;
+  for (let o = 8 * total; o < 8 * 80; o += 2) if (w16(o)) { L = o; break; }
+  if (L < 0) return null;
+  const learn = []; for (let k = 0; k < total - 1; k++) learn.push(w16(L + 2 * k));
+  if (learn.some(id => !id || id > 0xFFF) || w16(L + 2 * (total - 1))) return null;
+  const rows = [];
+  for (let k = 0; k < total; k++) { const ix = raw[8 * k + 4]; rows.push(ix === RL.CANCEL ? 0 : learn[ix] || 0); }
+  return { state: head[0], at: u16(24) + u16(26), rows };
+}
+/** The move slot (0-3) a relearn forgets: `forget` while it knows it, else the first it knows not in `keep`; -1 if none. */
+function relearnForget(s, moves) {
+  if (s.forget != null && moves.includes(s.forget)) return moves.indexOf(s.forget);
+  return moves.findIndex(m => m && !(s.keep || []).includes(m));
+}
+/** The keys in the relearner screen for the step at hand (another step, or none left: out, teaching nothing). */
+function relearnKeys(p, s, press, move, end, skip) {
+  const K = PA.K, L = relearnList();
+  if (!L) { if (++p.rlOdd > RL.ODD) return end(false, 'relearnodd'); return 0; }
+  if (L.state !== p.rlSt) { p.rlSt = L.state; p.rlSince = 0; p.rlOdd = 0; }
+  if (++p.rlSince < RL.SETTLE) return 0;   // a new state: let it draw (a Yes/No's cursor, a message)
+  if (++p.rlOdd > RL.ODD) return end(false, 'relearnodd');   // a state that never moves on
+  const mine = !p.done && s.op === 'relearn' && s.pid === p.rlPid;
+  const yes = () => (rd(CA.MENU_CUR, 1)[0] !== 0 ? move(K.UP) : press(K.A, 24));
+  const slot = partySlotOf(s.pid), moves = mine && slot >= 0 ? partyMoves(slot) : null;
+  switch (L.state) {
+    case RL.IDLE: {
+      if (!mine) return press(K.B, 30);   // out: "Give up ...?" Yes
+      const k = L.rows.indexOf(s.move);
+      if (k < 0) { skip('nolist'); return press(K.B, 30); }
+      if (L.at !== k) return move(L.at < k ? K.DOWN : K.UP);
+      p.rlPicked = s.move;
+      return press(K.A, 30);
+    }
+    case RL.TEACH_YN: return mine && p.rlPicked === s.move ? yes() : press(K.B, 24);
+    case RL.GIVEUP_YN: return mine ? press(K.B, 24) : yes();
+    case RL.DELETE_YN: {
+      const f = moves ? relearnForget(s, moves) : -1;
+      if (!mine || f < 0) { if (mine) skip('nofit'); return press(K.B, 24); }   // No: "Stop trying to teach ...?" next
+      p.rlForget = f; p.pk = { moves: 0, after: 0 };
+      return yes();
+    }
+    case RL.STOP_YN: return yes();   // "Stop trying to teach ...?" Yes: back to the list
+    default: return RL.TEXT.includes(L.state) ? press(K.A, 24) : 0;   // a message: on; anything else (a fade): wait
+  }
+}
 function setupKeys(p, g, press) {
   const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f);
-  const end = (ok, why) => { pilotEnd(ok, why, { done: p.stepsDone }); return 0; };
+  const end = (ok, why, more) => { pilotEnd(ok, why, Object.assign({ done: p.stepsDone, nolearn: p.nolearn || [] }, more)); return 0; };
   const move = k => { if (++p.moves > 60) return end(false, 'stuck'); return press(k, 10); };
   if (cb2 === PA.CB2_BATTLE) return end(false, 'battle');
+  /** (v98) a relearn not done: noted (nolearn) and on to the next step */
+  const noLearn = (s, why) => { (p.nolearn = p.nolearn || []).push({ pid: s.pid, move: s.move, why }); p.si++; p.moves = 0; p.rlTries = 0; p.rlPicked = null; };
   // the step at hand: what's already so in the game is done
   while (!p.done) {
     const s = g.steps[p.si];
@@ -790,6 +883,14 @@ function setupKeys(p, g, press) {
     const slotOf = cb2 === PC.CB2 ? pcPartySlot : partySlotOf;
     const a = slotOf(s.pid), b = s.op === 'swap' ? slotOf(s.with) : 0;
     if (a < 0 || b < 0) { p.done = true; p.why = 'nomon'; break; }
+    if (s.op === 'relearn') {
+      if (p.noRelearner) { noLearn(s, 'locked'); continue; }
+      const mv = partyMoves(a);
+      if (!mv) { p.done = true; p.why = 'odd'; break; }
+      if (!mv.includes(s.move)) break;
+      p.si++; p.stepsDone++; p.moves = 0; p.rlTries = 0; p.rlPicked = null;
+      continue;
+    }
     if (s.op === 'swap' && !p.sw) p.sw = { a, b };
     const so = s.op === 'swap' ? a === p.sw.b && b === p.sw.a : heldItem(a) === (s.op === 'take' ? 0 : s.item);
     if (!so) break;
@@ -800,6 +901,14 @@ function setupKeys(p, g, press) {
   const inPc = s.op === 'deposit' || s.op === 'withdraw';   // the PC's step: out of the party menu to it
   if (inPc && p.gone && !p.done) return 0;   // neither in the party nor the boxes this frame: wait and see
   if (cb2 === PC.CB2) return pcKeys(p, s, has, press, move);
+  if (cb2 === RL.CB2) return relearnKeys(p, s, press, move, end, why => noLearn(s, why));
+  if (CA.CB2_SUMMARY.includes(cb2) && p.pk && !p.pk.chosen && s.op === 'relearn' && s.pid === p.rlPid && p.rlForget != null) {
+    return summaryPick(p.pk, p.rlForget, press, (why, more) => end(false, why, more));   // the move to forget, for the relearner
+  }
+  if (CA.CB2_SUMMARY.includes(cb2) && p.pk && p.pk.chosen) {   // picked: it closes (one that stays up said no: an HM)
+    if (++p.pk.after > 120) return end(false, 'pickodd', { again: true });
+    return 0;
+  }
   if (cb2 === PA.CB2_PARTY) {
     if (has(PM.T_YESNO)) { if (rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP); return press(K.A, 24); }   // "switch the two items?": Yes
     if (PM.T_MSG.some(has)) return press(K.A, 24);
@@ -808,11 +917,17 @@ function setupKeys(p, g, press) {
     if (has(PM.T_CTX)) {
       if (p.done || inPc || at !== partySlotOf(s.pid)) return press(K.B, 20);
       const ptr = rd32(PM.INTERNAL), n = rd(ptr + 23, 1)[0], acts = Array.from(rd(ptr + 15, Math.min(8, n)));
-      const sub = s.op === 'give' ? PM.A_GIVE : PM.A_TAKE, want = s.op === 'swap' ? PM.A_SWITCH : acts.includes(sub) ? sub : PM.A_ITEM;
+      const sub = s.op === 'give' ? PM.A_GIVE : PM.A_TAKE;
+      const want = s.op === 'swap' ? PM.A_SWITCH : s.op === 'relearn' ? RL.A_RELEARN : acts.includes(sub) ? sub : PM.A_ITEM;
       const i = acts.indexOf(want), cur = rd(CA.MENU_CUR, 1)[0];
+      if (i < 0 && want === RL.A_RELEARN) { p.noRelearner = true; return press(K.B, 20); }   // not won yet: none of them
       if (i < 0) return end(false, 'menu');
       if (cur !== i) return move(cur < i ? K.DOWN : K.UP);
       if (want === PM.A_GIVE) p.giveFor = p.si;   // the bag that opens is this step's
+      if (want === RL.A_RELEARN) {   // twice and still not in its screen (a message instead): it has nothing to relearn
+        if (++p.rlTries > 2) { noLearn(s, 'nolist'); return press(K.B, 20); }
+        p.rlPid = s.pid; p.rlPicked = null; p.rlForget = null; p.pk = null; p.rlSt = -1;
+      }
       return press(K.A, 30);
     }
     if (!has(CA.T_PICK)) return 0;
@@ -907,7 +1022,7 @@ self.onmessage = async ev => {
       case 'keys': keys = m.keys | 0; if (keys && pilot) pilotEnd(false, 'you'); break;
       case 'pilot':
         if (pilot) pilotEnd(false, 'replaced');
-        if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0, locked: 0, si: 0, stepsDone: 0, idle: 0, gone: 0, pages: 0, boxes: 0, pcMenuMoves: 0, pcArmed: null };
+        if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0, locked: 0, si: 0, stepsDone: 0, idle: 0, gone: 0, pages: 0, boxes: 0, pcMenuMoves: 0, pcArmed: null, rlOdd: 0, rlSince: 0, rlSt: -1, rlTries: 0 };
         break;
       case 'run': setRunning(!!m.on); break;
       case 'rec': if (m.on) rec = { runs: [] }; else if (rec) recStop(); else post({ type: 'rec', runs: [] }); break;   // (v89)

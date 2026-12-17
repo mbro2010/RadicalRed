@@ -223,6 +223,40 @@ test('coach: a party set-up that stops (v98) starts once more by itself for a sn
   assert(run('setupStopped(0)') === null, 'done: nothing to say on the card');
 });
 
+test('coach: the party set-up teaches the plan\'s Move Relearner moves in the game (v98), each over the move the plan drops, and says which it couldn\'t', () => {
+  const run = coachScope();
+  run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
+    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {}; hasRelearner = () => true;
+    S.roster = [{ key: 'a', pid: 1, s: 1, lv: 20, box: 'party', mv: [33, 45, 22, 14] }, { key: 'b', pid: 2, s: 4, lv: 20, box: 'party', mv: [10, 45, 52, 43] }];
+    GL.party = [{ pid: 1, s: 1, it: null, mv: [33, 45, 22, 14] }, { pid: 2, s: 4, it: null, mv: [10, 45, 52, 43] }];
+    __goals = []; __log = []; __t = [];
+    PLAY = { inGame: true, speed: 1, setSpeed(v) { this.speed = v; }, pilot(g) { if (g) __goals.push(g); return g ? __goals.length : 0; } };
+    runLog = (k, d) => __log.push(Object.assign({ k }, d));
+    setTimeout = (f, ms) => { __t.push([f, ms]); return __t.length; };`);
+  // a gets two old level-up moves back (the Move Relearner) and a TM; b a move on the way to the cap and a tutor's:
+  // only a's two are pressed in the game, each with the move it replaces and the plan's four
+  const res = `({ lineup: [0, 1], roster: [{ key: 'a' }, { key: 'b' }], lead: 0, script: null, grid: [[], []], gives: {}, before: {},
+    setupBy: { a: { mv: [33, 73, 79, 92], mvFrom: [33, 45, 22, 14], teach: [{ id: 73, lv: 7, forget: 45 }, { id: 79, lv: 13, forget: 22 }, { id: 92, tm: 6, forget: 14 }] },
+      b: { mv: [10, 98, 52, 108], mvFrom: [10, 45, 52, 43], teach: [{ id: 98, lv: 22, up: 22, forget: 45 }, { id: 108, tutor: true, forget: 43 }] } } })`;
+  const keep = [33, 73, 79, 92], want = [{ op: 'relearn', pid: 1, move: 73, forget: 45, keep }, { op: 'relearn', pid: 1, move: 79, forget: 22, keep }];
+  const steps = JSON.parse(run(`JSON.stringify(setupSteps(${res}))`));
+  assert(JSON.stringify(steps) === JSON.stringify(want), 'a\'s two relearns, nothing else: ' + JSON.stringify(steps));
+  run('hasRelearner = () => false');
+  assert(run(`setupSteps(${res}).length`) === 0, 'before the trial in Cerulean: none (they stay on the checklist)');
+  run('hasRelearner = () => true');
+  // pressed in the game: Leech Seed taught, Sleep Powder not in the relearner's list
+  run(`__res = ${res}; setupParty(__res, 0)`);
+  assert(JSON.stringify(JSON.parse(run('JSON.stringify(__goals[0])')).steps) === JSON.stringify(want), 'the goal carries them');
+  run(`GL.party[0].mv = [33, 73, 22, 14]; onSetup({ id: 1, ok: true, why: 'done', done: 1, missed: [], nolearn: [{ pid: 1, move: 79, why: 'nolist' }] })`);
+  run(`__t.filter(([f, ms]) => ms === 1500).forEach(([f]) => f())`);
+  const note = run('GL.notes[0].html'), nm = id => run(`mvName(${id})`);
+  assert(new RegExp(`Taught at the Move Relearner: .*${nm(73)}`).test(note) && new RegExp(`Not taught: .*${nm(79)} \\(it isn’t in the Move Relearner’s list\\)`).test(note), 'the note says which: ' + note);
+  assert(run(`setupSteps(${res}).length`) === 0, 'not tried again: one taught, the other not in the list');
+  const log = JSON.parse(run('JSON.stringify(__log)'));
+  assert(log.length === 1 && log[0].ops === 'rr' && log[0].nolearn === 'nolist', 'in the run log: ' + JSON.stringify(log));
+  assert(/moves not taught \(not in its list\)/.test(run(`runLogText(__log.map(e => Object.assign({ at: 0 }, e)), 1)`)), 'and in its words');
+});
+
 test('coach: "Set up my party like this" brings the plan\'s Pokémon out of the PC (v57): room made first, items handed over before a deposit', () => {
   const run = coachScope();
   run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};

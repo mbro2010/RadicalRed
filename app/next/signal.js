@@ -211,7 +211,7 @@
     const res = P.res, st = planStanding(res), w = st.redo && res.check ? res.check.odds.pWin : res.odds.pWin, items = prepItems(res), todo = items.filter(x => !x.ok && !x.info);
     const lead = S.roster.find(r => r.key === planOrder(res)[0]), t = w < 0.6 ? topLoss(res) : null;
     const list = `<ul class="nx-check">${items.map(x => `<li class="${x.info ? 'info' : x.ok ? 'ok' : ''}"><span aria-hidden="true">${x.info ? 'i' : x.ok ? '✓' : ''}</span><span>${x.txt}</span></li>`).join('')}</ul>`;
-    const can = setupInGame() ? !GL.battle && setupSteps(res).length > 0 : todo.length > 0;   // in the game: its order and items
+    const can = setupInGame() ? !GL.battle && setupSteps(res).length > 0 : todo.length > 0;   // in the game: the PC, order, items, relearns
     // (v98) a set-up that stopped says why on the card, and the button carries on from where the game is
     const stop = can && typeof setupStopped === 'function' ? setupStopped(b.i) : null;
     const setup = can ? `<button class="btn primary nx-act" data-nx="setup" data-bi="${b.i}">${stop ? 'Carry on setting up' : 'Set up my party like this'}</button>` : '';
@@ -344,7 +344,7 @@
   function nxSetupView(s) {
     const U = s.U, b = D.bosses[U.bi], lead = S.roster.find(m => m.key === planOrder(U.res)[0]);
     return { ico: nxIco(lead ? lead.s : null), head: 'Party set-up', big: b ? `Setting up for ${esc(b.n)}` : 'Setting up your party', tone: 'go',
-      sub: `${U.steps.some(x => x.op === 'withdraw') ? 'The PC, order' : 'Order'} and held items: ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}, pressed on fast-forward and checked in the game. Tap the banner or any button to stop.`,
+      sub: `${listAnd([U.steps.some(x => x.op === 'withdraw') ? 'the PC' : '', U.steps.some(x => x.op === 'swap') ? 'order' : '', U.steps.some(x => x.op === 'take' || x.op === 'give') ? 'held items' : '', U.steps.some(x => x.op === 'relearn') ? 'moves from the Move Relearner' : ''].filter(Boolean)).replace(/^./, c => c.toUpperCase()) || 'Your party'}: ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}, pressed on fast-forward and checked in the game. Tap the banner or any button to stop.`,
       act: '<button class="btn nx-act" data-pc="setup-stop">Stop</button>' };
   }
   function nxView(s) {

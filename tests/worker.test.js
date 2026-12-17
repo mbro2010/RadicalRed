@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { test, assert, SR } = require('./lib');
+const { test, assert, SR, D, E } = require('./lib');
 const PCM = require('../app/emu/pc.js');
 
 const EMU = path.join(__dirname, '../app/emu');
@@ -321,6 +321,46 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
     e0.copyWithin(P, P + 100 * p2.indexOf(p0[0]), P + 100 * p2.indexOf(p0[0]) + 100);
     for (let k = 1; k < 6; k++) e0.fill(0, P + 100 * k, P + 100 * (k + 1));
     e0[ADDR.PARTY_N - 0x02000000] = 1; e0[F1] = f0[0]; e0[F2] = f0[1];
+  }
+
+  // v98: moves back from the Move Relearner, from the party menu (the Pokémon -> Move Relearn, which Radical Red shows
+  // once its own flag 0x1049 is set: the trial in Cerulean won). Before that every relearn is skipped ('locked'); after
+  // it, the starter at Lv 30 gets two moves into free slots, one over a named move (the summary screen picks it), and a
+  // move not in the relearner's list is skipped ('nolist'); each checked in the party data, then back on the map
+  {
+    const e0 = core.ewram(), P = ADDR.PARTY - 0x02000000, FR = 0x0203B174 + (0x749 >> 3) - 0x02000000, fr0 = e0[FR];
+    const was = e0.slice(P, P + 100), pid = rd32(ADDR.PARTY), sp = rd(ADDR.PARTY + 32, 2), species = sp[0] | sp[1] << 8;
+    const moves = () => [0, 1, 2, 3].map(k => { const b = rd(ADDR.PARTY + 44 + 2 * k, 2); return b[0] | b[1] << 8; });
+    const run = (id, steps) => {
+      w.box.posted.length = 0;
+      w.send({ type: 'speed', speed: 3 });
+      w.send({ type: 'pilot', id, goal: { kind: 'party', steps } });
+      until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the relearns');
+      w.send({ type: 'speed', speed: 1 });
+      return w.box.posted.find(m => m.type === 'pilot');
+    };
+    // a level with moves to relearn, its experience to match (the summary screen that picks the move to forget never
+    // finishes opening on a Pokémon whose experience is under its level)
+    const x30 = SR.expFor((E.sp(species) || {}).gr, 30);
+    e0[P + 84] = 30; e0.set([x30 & 255, x30 >> 8 & 255, x30 >> 16 & 255, 0], P + 36);
+    e0.fill(0, P + 48, P + 52);   // two moves known, two slots free
+    const known = moves(), L = D.learn[species] || { l: [] };
+    const can = [...new Set(L.l.filter(([l, id]) => l >= 2 && l <= 30 && !known.includes(id)).map(([, id]) => id))];
+    const bad = [33, 45, 1, 10, 52].find(id => !known.includes(id) && !L.l.some(([, x]) => x === id));
+    assert(known[0] && known[1] && can.length >= 3 && bad, `the starter (species ${species}) knows ${known.join(',')} and can relearn ${can.join(',')}`);
+    let r = run(85, [{ op: 'relearn', pid, move: can[0], forget: null, keep: [] }, { op: 'relearn', pid, move: can[1], forget: null, keep: [] }]);
+    assert(r.ok && r.why === 'done' && r.done === 0 && r.nolearn.length === 2 && r.nolearn.every(x => x.why === 'locked'), 'no Move Relearn in the menu yet: both skipped: ' + JSON.stringify(r));
+    assert(moves().join() === known.join(), 'its moves as they were');
+    e0[FR] |= 1 << (0x749 & 7);
+    const cur0 = rd(0x020370F4, 1)[0];
+    const steps = [{ op: 'relearn', pid, move: can[0], forget: null, keep: [] }, { op: 'relearn', pid, move: bad, forget: known[0], keep: [] },
+      { op: 'relearn', pid, move: can[1], forget: null, keep: [] }, { op: 'relearn', pid, move: can[2], forget: known[1], keep: [] }];
+    r = run(86, steps);
+    assert(r.ok && r.why === 'done' && r.done === 3 && r.nolearn.length === 1 && r.nolearn[0].move === bad && r.nolearn[0].why === 'nolist', 'three taught, the one not in its list skipped: ' + JSON.stringify(r));
+    assert(moves().join() === [known[0], can[2], can[0], can[1]].join(), `two into the free slots, one over ${known[1]}: ${moves().join(',')}`);
+    const menu = () => { const b = rd(0x03005090, 640); for (let i = 0; i < 16; i++) if (b[40 * i + 4] && rd32(0x03005090 + 40 * i) === 0x0806F1F1) return true; return false; };
+    assert(rd32(ADDR.CB2) === CB2.OVERWORLD && !menu() && rd(0x020370F4, 1)[0] === cur0, `back on the map, the Start menu closed, its cursor where it was (${rd32(ADDR.CB2).toString(16)}, ${menu()}, ${rd(0x020370F4, 1)[0]} for ${cur0})`);
+    e0.set(was, P); e0[FR] = fr0;   // as it was
   }
 
   // set up for the test, between frames as the app's own write is: 20 Poké Balls, and the party filled to six with

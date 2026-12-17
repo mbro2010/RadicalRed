@@ -1,5 +1,5 @@
-/* Nuzlocke Coach UI: the party set up for a fight in the game itself: its order and held items (Phase 2, v56), and
- * who comes out of the PC (v57).
+/* Nuzlocke Coach UI: the party set up for a fight in the game itself: its order and held items (Phase 2, v56), who
+ * comes out of the PC (v57) and the moves the plan has back from the Move Relearner (v98).
  * The coach/*.js files are one program split into plain scripts that share one scope, loaded in order by index.html
  * (core.js first, runs.js last, which boots it). */
 'use strict';
@@ -10,12 +10,15 @@
   // items of the Pokémon that hand theirs over are taken (so every give comes from the bag), then the plan's Pokémon in
   // the PC come out (Start, Right, PC: Radical Red's PC works anywhere; with a full party the last of the others go in
   // to make room), then each Pokémon gets the item the plan gives it, then the party is put in the plan's order (lead
-  // first). The game thread checks each step in the game before the next; once the party is read again the Coach says
-  // what's still to do (a nature, a move). Without a game up it still only notes the set-up in your run (applyPlanSetup, coach/plan.js).
+  // first), then (v98) each move the plan has back from the Move Relearner is taught there (the Pokémon -> Move Relearn
+  // in the party menu, over the move the plan drops). The game thread checks each step in the game before the next;
+  // once the party is read again the Coach says what's still to do (a nature, a TM, a tutor's move). Without a game up
+  // it still only notes the set-up in your run (applyPlanSetup, coach/plan.js).
   const SETUP_WHY = { battle: 'a battle started', busy: 'the game stayed busy for a minute (someone talking, a scene)', nomon: 'a Pokémon of the plan isn’t in your party',
     stuck: 'a menu’s cursor didn’t move', menu: 'a menu wasn’t the one expected', party: 'the party menu was in another mode', slow: 'it took too long',
     gone: 'the game isn’t up', you: 'you pressed a button', stop: 'you stopped it', full: 'your party was full',
     nopc: 'the PC isn’t on the Start menu yet', pcfull: 'every PC box is full',
+    relearnodd: 'the Move Relearner’s screen didn’t go the way the Coach expected', pickodd: 'the Coach couldn’t work the screen that picks the move to forget (pick it yourself, or press B)',
     pcodd: 'the PC showed something the Coach didn’t expect, so it pressed nothing more. Look at the screen before you press anything: if it asks a question, answer No' };
   /** (v74) Who's in your PC: [{ pid, s, it, boxNo, slot }] from the game thread's 'pcb' (all 25 boxes, each Pokémon in
    *  CFRU's packed 58 bytes: personality at 0, species at 0x1C, held item at 0x1E; emu/pc.js). Before v74 the set-up
@@ -41,9 +44,15 @@
   const setupCensus = () => new Set(GL.party.filter(Boolean).concat(setupPc() || []).map(g => g.pid));
   /** The game's party: [{ pid, it }] in slot order (eggs left out). */
   const setupParty0 = () => GL.party.filter(Boolean).map(g => ({ pid: g.pid, it: g.it || 0 }));
+  /** (v98) The relearns the game said no to this session ("pid:move" -> why), left out of the next set-ups so the
+   *  button doesn't try them again and again: no Move Relearn in the menu yet, a move not in its list. */
+  const setupNoLearn = () => GL.noLearn || (GL.noLearn = new Map());
+  /** The moves a Pokémon knows in the game (its party entry, else its PC one), or null while unknown. */
+  const gameMoves = pid => { const g = GL.party.find(x => x && x.pid === pid) || (setupPc() || []).find(x => x.pid === pid); return g && g.mv ? g.mv : null; };
   /** The steps for the game thread: the items of the party's Pokémon that hand theirs over (or hold nothing) taken,
    *  the plan's Pokémon in the PC brought out (v57; to make room, the last of the others go in, never fewer than one
-   *  left), then the rest of the takes, the gives, and swaps into the plan's order. */
+   *  left), then the rest of the takes, the gives, swaps into the plan's order, and (v98) the plan's moves from the Move
+   *  Relearner (level-up moves it has passed; not TMs, tutors or moves still to come on the way to the cap). */
   function setupSteps(res) {
     const set = res.setupBy || {}, byKey = new Map(S.roster.map(m => [m.key, m])), pidOf = k => (byKey.get(k) || {}).pid;
     const boxIt = new Map((setupPc() || []).map(g => [g.pid, g.it || 0]));
@@ -76,12 +85,23 @@
       steps.push({ op: 'swap', pid: ids[j], with: goal[j] });
       [ids[j], ids[k]] = [ids[k], ids[j]];
     }
+    // (v98) each relearned move with the move it replaces (forget) and the plan's four (keep: if it no longer knows
+    // `forget`, the game thread replaces the first move it knows that the plan drops)
+    if (hasRelearner() !== false) for (const k of planOrder(res)) {
+      const x = set[k], pid = pidOf(k);
+      if (!x || !x.mv || !has(pid)) continue;
+      const gm = gameMoves(pid) || [];
+      for (const t of x.teach || []) {
+        if (t.lv == null || t.tm != null || t.tutor || t.up || gm.includes(t.id) || setupNoLearn().has(pid + ':' + t.id)) continue;
+        steps.push({ op: 'relearn', pid, move: t.id, forget: t.forget != null ? t.forget : null, keep: x.mv.slice() });
+      }
+    }
     return steps;
   }
   /** The game is up, followed and on the map: the set-up can be pressed in it. */
   const setupInGame = () => !!(PLAY && PLAY.inGame && following());
-  /** The button: in the game when it's up (only the order and items; the rest stays on the checklist), else noted in
-   *  your run as before. */
+  /** The button: in the game when it's up (the PC, order, items and relearned moves; natures, TMs and tutors stay on
+   *  the checklist), else noted in your run as before. */
   function setupParty(res, bi, opt) {
     if (!setupInGame()) return applyPlanSetup(res);
     if (!(opt && opt.retry)) GL.setupLast = null;
@@ -116,14 +136,15 @@
     GL.setup = null;
     if (U.busy && PLAY) PLAY.pilot(null);
     if (PLAY && PLAY.speed !== U.speed) PLAY.setSpeed(U.speed);
-    const done = (m && m.done) || 0, missed = (m && m.missed) || [];
+    const done = (m && m.done) || 0, missed = (m && m.missed) || [], nolearn = (m && m.nolearn) || [];
+    for (const x of nolearn) setupNoLearn().set(x.pid + ':' + x.move, x.why);
     const b = D.bosses[U.bi], txt = SETUP_WHY[why] || 'the game went a way the Coach didn’t expect';
     // (v98) every set-up goes in the run log, how it ended included, so a stop can be looked into after
-    runLog('setup', { f: b ? b.n : null, why, done, of: U.steps.length, ops: U.steps.map(x => x.op[0]).join(''), retry: U.retry || 0, missed: missed.length || undefined });
+    runLog('setup', { f: b ? b.n : null, why, done, of: U.steps.length, ops: U.steps.map(x => x.op[0]).join(''), retry: U.retry || 0, missed: missed.length || undefined, nolearn: nolearn.length ? nolearn.map(x => x.why).join(',') : undefined });
     if (why !== 'done' && SETUP_AGAIN.has(why) && !U.retry) {
       addNote(`The party set-up hit a snag (${esc(txt)}) after ${done} of ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}: it starts again from the map.`, null);
       setTimeout(() => {
-        if (GL.setup || GL.candy || GL.lvl || GL.battle || !setupInGame()) { setupAfter(U.res, -1, missed, U); return; }
+        if (GL.setup || GL.candy || GL.lvl || GL.battle || !setupInGame()) { setupAfter(U.res, -1, missed, U, nolearn); return; }
         GL.setupLast = { bi: U.bi, why, txt, done, of: U.steps.length, at: Date.now() };   // shown if the second try stops too
         setupParty(U.res, U.bi, { retry: 1 });
       }, 2500);
@@ -134,7 +155,7 @@
     // not only in a note that fades: "it sometimes just stops"
     GL.setupLast = why === 'done' ? null : { bi: U.bi, why, txt, done, of: U.steps.length, at: Date.now() };
     if (why !== 'done') addNote(`The party set-up stopped (${esc(txt)}) after ${done} of ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}.`, null);
-    setTimeout(() => setupAfter(U.res, why === 'done' ? done : -1, missed, U), 1500);
+    setTimeout(() => setupAfter(U.res, why === 'done' ? done : -1, missed, U, nolearn), 1500);
     paintSoon(true);
   }
   /** (v98) The last set-up's stop for this fight, while it's worth saying (null once it's done or a fight starts). */
@@ -144,7 +165,7 @@
     return L;
   }
   /** After the game's party is read again: your run takes the game's order, and the Coach says how it went. */
-  function setupAfter(res, done, missed, U) {
+  function setupAfter(res, done, missed, U, nolearn) {
     const ids = setupParty0().map(g => g.pid), base = Math.min(0, ...S.roster.map(x => x.ord || 0)) - ids.length - 1;
     ids.forEach((pid, j) => { const m = S.roster.find(x => x.pid === pid && x.box !== 'dead'); if (m && m.ord !== base + j) { m.ord = base + j; store.saveMon(m); } });
     S.roster.sort((a, b) => (a.ord || 0) - (b.ord || 0));
@@ -152,12 +173,21 @@
     const gone = missed.map(id => esc(E.itemName(id) || 'an item')).filter((x, i, a) => a.indexOf(x) === i);
     const bits = [];
     if (done > 0) bits.push(`Party set up in the game (${done} change${done === 1 ? '' : 's'}).`);
-    else if (done === 0) bits.push('Your party’s order and items already match the plan.');
+    else if (done === 0 && !(nolearn || []).length) bits.push('Your party’s order, items and relearned moves already match the plan.');
     if (gone.length) bits.push(`Not in your bag: ${listAnd(gone)}.`);
+    // (v98) the moves taught at the Move Relearner, and the ones it couldn't teach, and why
+    const nameOf = pid => { const m = S.roster.find(x => x.pid === pid); return m ? monShort(m) : 'a Pokémon'; };
+    const taught = (U ? U.steps : []).filter(x => x.op === 'relearn' && (gameMoves(x.pid) || []).includes(x.move));
+    if (taught.length) bits.push(`Taught at the Move Relearner: ${listAnd(taught.map(x => `${esc(nameOf(x.pid))}’s ${esc(mvName(x.move))}`))}.`);
+    const NOLEARN = { locked: 'there’s no Move Relearn in your party menu until you win his trial in Cerulean', nolist: 'it isn’t in the Move Relearner’s list', nofit: 'the Coach couldn’t tell which move it replaces' };
+    for (const why of Object.keys(NOLEARN)) {
+      const xs = (nolearn || []).filter(x => x.why === why);
+      if (xs.length) bits.push(`Not taught: ${listAnd(xs.map(x => `${esc(nameOf(x.pid))}’s ${esc(mvName(x.move))}`))} (${NOLEARN[why]}).`);
+    }
     // (v73) checked in the game: the plan's Pokémon in the party, and nobody missing from the party and boxes
     const pc = U ? U.steps.filter(x => x.op === 'withdraw' || x.op === 'deposit') : [];
     if (pc.length) {
-      const inParty = new Set(setupParty0().map(g => g.pid)), nameOf = pid => { const m = S.roster.find(x => x.pid === pid); return m ? monShort(m) : 'a Pokémon'; };
+      const inParty = new Set(setupParty0().map(g => g.pid));
       const outOk = pc.filter(x => x.op === 'withdraw' && inParty.has(x.pid)), inOk = pc.filter(x => x.op === 'deposit' && !inParty.has(x.pid));
       if (outOk.length) bits.push(`Out of the PC: ${listAnd(outOk.map(x => esc(nameOf(x.pid))))}.`);
       if (inOk.length) bits.push(`Into the PC: ${listAnd(inOk.map(x => esc(nameOf(x.pid))))}.`);

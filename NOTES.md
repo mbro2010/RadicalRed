@@ -12,9 +12,40 @@ too. The walking coach is parked: `app/emu/hands.js` (not loaded; its header say
 `tools/walking/worker-hooks.diff`.
 
 
+**v98 (2026-12-17, not published): the party set-up finishes, and teaches the plan's Move Relearner moves.** The
+player said "when it goes to set up my team it sometimes just stops". The run log showed three causes:
+- After the PC's last withdrawal the next step (a swap with that Pokémon) ended with `nomon`: in the PC the party's
+  count byte (0x02024029) is only set on the way out, so `partySlotOf` didn't see the Pokémon that came out last. The
+  step loop now reads the party slot by slot while the PC is up (`pcPartySlot`).
+- With a scene or someone talking on the map, `fieldKeys` spent its seven Start presses in about a second and a half
+  and ended `busy` with nothing done. It now waits for the script engine's lock (0x03000F9C, 1 while the player can't
+  move) for up to a minute, pressing Start every 300 frames; `busy` only after that.
+- Moves and natures were never part of the set-up, so it "stopped" with moves on the checklist. Natures still need the
+  Nature Change service; moves from the Move Relearner are now done (below).
+A stop for a snag (`stuck`, `menu`, `party`, `nomon`, `odd`) starts once more on its own from the map (`setupEnd`,
+`SETUP_AGAIN`); a second stop stays on the boss card ("The set-up stopped: ...", the button reads Carry on setting up,
+`setupStopped`), and every set-up goes in the run log (`runLog('setup', ...)`, with how it ended and its step letters).
+
+The relearner: Radical Red adds Move Relearn to a Pokémon's menu in the party menu (the action table at 0x09148820,
+action 7, callback 0x090B32F9) once its own flag 0x1049 is set (the trial in Cerulean; flags from 0x900 on are at
+0x0203B174). It opens FireRed's relearner screen (main callback 0x080E4871): the state machine's state is the first byte
+of its heap block, the list task 0x08106ECD keeps the list in its data (items +0, count +12, scroll +24, row +26), each
+item is { name, place in the relearnable moves }, the relearnable move ids follow the items array, and after a move it
+goes straight back to the map. The states are those of pokefirered's `src/learn_move.c` (4 the list, 9 "Teach ...?",
+18 "Delete an older move?", 13 "Give up?", 26 "Stop trying?", 17/19/25/30-33 messages). `setupSteps` adds
+`{ op: 'relearn', pid, move, forget, keep }` for each `teach` entry with `lv` (not a TM, tutor or a move still to come);
+`relearnKeys` (`play-worker.js`) picks the move in the game's own list, answers Yes, and the summary screen's pick
+(`summaryPick`, split out of v79's `forgetKeys`) forgets `forget`, or the first move the plan's four don't keep. Skipped
+and reported in `nolearn`: `locked` (no Move Relearn in the menu yet), `nolist` (not in its list), `nofit`. The page
+names what was taught and what wasn't, and doesn't try a skipped one again this session (`GL.noLearn`). The summary
+screen never finishes opening on a Pokémon whose experience is under its level, so tests that raise a level set the
+experience too (`SR.expFor`). Tests: the ROM worker test (relearns on a new game with flag 0x1049 set, and before it)
+and two coach tests. The planner already counted relearnable moves after Cerulean (`movePools`); it was the set-up
+that never did them.
+
 **v58 to v97 were made in Claude Duet, straight on the published artifact, then brought into the repo (2026-12-17).**
 The live artifact is Duet's v97; the repo has it (commit 85234d0, comments made anonymous: no player name or run numbers
-in the repo) plus the fixes below, not yet published (`APP_VERSION` is still 'v97'). What each version changed is in
+in the repo) plus the fixes below and v98 (above), none of it published yet. What each version changed is in
 the code's own `(vNN)` comments. Fixes found by the full suite, which Duet couldn't run (228 pass, with `RR_ROM` too):
 - v91's prediction record was a second `predictionHTML` (coach/runs.js, loaded last), so the battle report showed the
   record where each foe's likely move belongs: renamed `predictionRecordHTML`.
@@ -38,7 +69,7 @@ the code's own `(vNN)` comments. Fixes found by the full suite, which Duet could
   screens and overlays into the Play section when it goes full screen, but the old layout's header, ☰ and tabs sit
   outside it and were hidden behind the game (the old page's check stopped at its ☰). The old page keeps its button.
 Still open: Duet's new
-worker code (bag, TM Case, cheat codes, forget-a-move) has no repo tests; the S.S. Anne and Silph Co. doubles and Lass
+worker code (bag, TM Case, cheat codes) has no repo tests (forget-a-move's summary pick is now covered by v98's relearn test); the S.S. Anne and Silph Co. doubles and Lass
 Anne are runtime patches (`fixBossData`, coach/runs.js), not in `rrdata.json`; Duet's starter-ranking generator isn't in
 the repo. The PokéVial's uses left are a u16 at 0x0203B5C6 and its maximum at 0x0203B5C8 (v89 guesses the count).
 v57's PC set-up read `GL.box`, FireRed's 80-byte form, always empty in Radical Red: v74 reads the PC as CFRU packs it.

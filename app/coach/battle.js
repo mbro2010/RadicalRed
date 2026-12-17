@@ -134,7 +134,7 @@
         case 'lock': return `Plan locked on ${e.f}${e.from ? ' (was ' + e.from + ')' : ''}`;
         case 'unlock': return `Plan lock on ${e.f} let go: ${e.why}`;
         case 'card': return `Card: ${e.says}`;
-        case 'setup': return `Party set-up${e.f ? ' for ' + e.f : ''}${e.retry ? ' (second try)' : ''}: ${e.why === 'done' ? 'done' : 'stopped (' + ((typeof SETUP_WHY !== 'undefined' && SETUP_WHY[e.why]) || e.why) + ')'} after ${e.done} of ${e.of} changes${e.ops ? ' [' + e.ops + ']' : ''}${e.missed ? ' · ' + e.missed + ' item' + (e.missed === 1 ? '' : 's') + ' not in the bag' : ''}`;
+        case 'setup': return `Party set-up${e.f ? ' for ' + e.f : ''}${e.retry ? ' (second try)' : ''}: ${e.why === 'done' ? 'done' : 'stopped (' + ((typeof SETUP_WHY !== 'undefined' && SETUP_WHY[e.why]) || e.why) + ')'} after ${e.done} of ${e.of} changes${e.ops ? ' [' + e.ops + ']' : ''}${e.missed ? ' · ' + e.missed + ' item' + (e.missed === 1 ? '' : 's') + ' not in the bag' : ''}${e.nolearn ? ' · moves not taught (' + e.nolearn.split(',').map(w => ({ locked: 'no Move Relearn yet', nolist: 'not in its list', nofit: 'nothing to replace' })[w] || w).join(', ') + ')' : ''}`;
         default: return `${e.k}: ${JSON.stringify(e)}`;
       }
     };
