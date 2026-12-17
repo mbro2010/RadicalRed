@@ -10,6 +10,13 @@
     for (const b of D.bosses) if (!b.route && S.run.beaten.includes(b.i) && (b.ms || b.cat === 'gym' || b.cat === 'e4' || b.cat === 'rival')) last = b;
     return last;
   }
+  /** (Dec 13) The fight the run ended at: the trainer you're battling now or last lost to, else the next fight. */
+  function endedAtBoss() {
+    const B = GL.battle, L = GL.last;
+    if (B && B.kind === 'trainer' && B.t && B.t.b) return B.t.b;
+    if (L && L.kind === 'trainer' && L.result === 'lost' && L.t && L.t.b && Date.now() - L.at < 6 * 3600000) return L.t.b;
+    return D.bosses[nextBoss()] || null;
+  }
   function runSummary() {
     const enc = Object.values(S.run.enc || {});
     const last = lastBeatenMajor();
@@ -30,6 +37,17 @@
     return tiersLoading;
   }
   const TIER_COLORS = { S: '#e0523e', A: '#e8963a', B: '#e8c22c', C: '#5bb36a', D: '#5b8fd6' };
+  /** (v90) What gear the ranking counted for a starter: its Mega, the held items and TMs its best sets used, and where
+   *  it stood before gear was counted. */
+  function gearRows(pick) {
+    const g = pick.gear; if (!g) return '';
+    const rows = [];
+    if (g.mega) rows.push(`<dt>Mega</dt><dd>${esc(E.sp(g.mega.to).n)} with the ${esc(E.itemName(g.mega.stone) || 'Mega Stone')}, from the cap ${g.mega.cap} fights on (${g.mega.fights} fights)</dd>`);
+    if (g.items.length) rows.push(`<dt>Held items</dt><dd>${g.items.map(([id, n]) => `${esc(E.itemName(id) || '?')} (${n} fight${n > 1 ? 's' : ''})`).join(', ')}</dd>`);
+    if (g.tms.length) rows.push(`<dt>TMs it used</dt><dd>${g.tms.map(([id]) => esc(E.mv(id) ? E.mv(id).f : '?')).join(', ')}</dd>`);
+    if (pick.was) rows.push(`<dt>Before gear</dt><dd>#${pick.was.rank}, tier ${esc(pick.was.tier)} (now #${pick.rank}, tier ${esc(pick.tier)})</dd>`);
+    return rows.join('');
+  }
   function tierListHTML(choose) {
     if (!TIERS) { loadTiers(); return '<div class="empty">Loading the starter tier list…</div>'; }
     if (TIERS.error || !TIERS.starters) return '<div class="empty">The starter tier list didn’t load.</div>';
@@ -60,22 +78,38 @@
         <dl class="kv"><dt>Nature</dt><dd>${esc(pick.nature)} tested best (set it free with the Nature Change service)</dd>
           <dt>Ability</dt><dd>${esc(pick.ability || '—')}${pick.hidden ? ` · hidden: ${esc(pick.hidden)}` : ''}</dd>
           <dt>Rival</dt><dd>He takes the ${esc(pick.rival)} line, so his ${esc(pick.rival)} fights are the ones scored here</dd>
-          <dt>Key moves</dt><dd>${pick.keyMoves.map(k => esc(E.mv(k.id) ? E.mv(k.id).f : '?') + (k.lv === 0 ? ' (on evolving)' : k.lv ? ` (Lv ${k.lv})` : '')).join(', ')}</dd>
+          <dt>Key moves</dt><dd>${pick.keyMoves.map(k => esc(E.mv(k.id) ? E.mv(k.id).f : '?') + (k.tm != null ? ' (TM)' : k.lv === 0 ? ' (on evolving)' : k.lv ? ` (Lv ${k.lv})` : '')).join(', ')}</dd>${gearRows(pick)}
           <dt>Best vs</dt><dd>${pick.best.map(fightLine).join('<br>')}</dd>
           <dt>Struggles vs</dt><dd>${pick.worst.map(fightLine).join('<br>')}</dd></dl>
         ${choose ? `<div class="row"><button class="btn primary" data-choose="${pick.s}">Choose ${esc(pick.name)}</button><span class="note">Then set the nature and ability you got.</span></div>` : ''}
       </div>`;
     }
-    return `<div class="card"><p class="small" style="margin:0">All 27 starters Oak's Lab offers (the generation setting changes the three balls), ranked for ${esc(MODE_NAME[modeNow()])} from the game's data. Each one is tested at every major fight's level cap up to the Champion (${TIERS.fights} fights), evolved by level as it would be by then, with its best level-up moves and nature, one-on-one against each of the boss's Pokémon. The first fights (the rival, Falkner, Brock and Archer) are also played out whole, the starter alone against their whole team, and count 40%: a nuzlocke ends at its first wipe, and that's when your starter is most of your team. Tap one for details.</p>
+    return `<div class="card"><p class="small" style="margin:0">All 27 starters Oak's Lab offers (the generation setting changes the three balls), ranked for ${esc(MODE_NAME[modeNow()])} from the game's data. Each one is tested at every major fight's level cap up to the Champion (${TIERS.fights} fights), evolved by level as it would be by then, with its best nature and its best moves${TIERS.gear ? ' from leveling and the TMs you can get by then, holding the best held item you can reach by then, and Mega Evolved once its Mega Stone is somewhere you can reach' : ' from leveling'}, one-on-one against each of the boss's Pokémon. The first fights (the rival, Falkner, Brock and Archer) are also played out whole, the starter alone against their whole team, and count 40%: a nuzlocke ends at its first wipe, and that's when your starter is most of your team. Tap one for details.</p>
       <div class="row small"><span class="seg" role="group" aria-label="Rank by"><button data-tiersort="run" aria-pressed="${!byFirst}">Whole run</button><button data-tiersort="first" aria-pressed="${byFirst}">First fights</button></span>${byFirst ? '<span class="muted">Their Pokémon knocked out in a row, alone, no items</span>' : ''}</div>
       ${rows}${detail}
       <p class="note" style="margin:0">Scores run from 3 (beats every boss Pokémon safely) to −1 (loses to all of them); one Pokémon alone rarely beats a whole boss team, so even the best sit near 1. TMs and tutors aren't assumed, so Pokémon that rely on them can do better than this.</p></div>`;
   }
   /** What your runs say: where you lose Pokemon, how each starter did, who you rely on, encounter luck, the AI check. */
+  /** (v91) The prediction record: how often the trainer did what the Coach expected, for this version of the Coach (the
+   *  one that counts: every version changes the AI), this run, and all older versions folded into one line. Misses
+   *  shown are this version's, newest first. */
+  function predictionHTML(AC) {
+    const ver = coachVer(), V = (AC.vers || {})[ver] || { n: 0, ok: 0 }, R = (AC.runs || {})[String(S.run.no || 0)];
+    const pc = (a, b) => Math.round(100 * a / b);
+    // older: everything not counted under this version (other versions, checks from before versions were kept, before v66)
+    const old = { n: AC.n - V.n + ((AC.before && AC.before.n) || 0), ok: AC.ok - V.ok + ((AC.before && AC.before.ok) || 0) };
+    const mine = (AC.misses || []).filter(c => c.ver === ver).slice(-3).reverse();
+    return `<div><div class="lbl">Prediction record</div>
+      <div class="small">${V.n ? `This version (${esc(ver)}): the trainer did what the Coach predicted <b>${V.ok} of ${V.n}</b> times (${pc(V.ok, V.n)}%).` : `No battles with this version (${esc(ver)}) yet: your next trainer battle starts its count.`}</div>
+      ${R && R.n ? `<div class="small">This run: ${R.ok} of ${R.n} (${pc(R.ok, R.n)}%).</div>` : ''}
+      ${mine.map(c => `<div class="small muted">Missed: ${c.boss ? esc(c.boss) + "'s " : ''}${esc(c.mon)} used ${esc(c.actual)}, the Coach predicted ${esc(c.predicted)}.</div>`).join('')}
+      ${old.n > 0 ? `<div class="small muted">Older versions of the Coach, together: ${old.ok} of ${old.n} (${pc(old.ok, old.n)}%).</div>` : ''}
+      ${V.n >= 10 && V.n - V.ok >= 3 ? '<div class="note">If you send me the misses, I can check them against the engine and tighten the AI.</div>' : ''}</div>`;
+  }
   function insightsHTML() {
     const H = S.history || [];
-    const AC = S.run.aiChecks;
-    if (!H.length && !(AC && AC.n)) return '';
+    const AC = S.run.aiChecks ? aiTally() : null;
+    if (!H.length && !(AC && (AC.n || AC.before))) return '';
     const parts = [];
     if (H.length) {
       const ms = H.map(h => (h.progress || {}).milestones || 0);
@@ -107,11 +141,7 @@
       const caught = H.reduce((a, h) => a + ((h.enc || {}).caught || 0), 0), missed = H.reduce((a, h) => a + ((h.enc || {}).missed || 0), 0);
       if (caught + missed) parts.push(`<div class="small">Encounters: ${caught} caught, ${missed} missed (${Math.round(100 * caught / (caught + missed))}% caught).</div>`);
     }
-    if (AC && AC.n) {
-      parts.push(`<div><div class="lbl">AI check (all your live battles)</div><div class="small">The boss did what the ported AI predicted ${AC.ok} of ${AC.n} times (${Math.round(100 * AC.ok / AC.n)}%).</div>
-        ${(AC.misses || []).slice(-3).reverse().map(c => `<div class="small muted">${esc(c.boss)}: ${esc(c.mon)} used ${esc(c.actual)}, predicted ${esc(c.predicted)}</div>`).join('')}
-        ${AC.n >= 10 ? '<div class="note">If you send me the misses, I can check them against the engine and tighten the AI.</div>' : ''}</div>`);
-    }
+    if (AC && (AC.n || AC.before)) parts.push(predictionHTML(AC));
     return `<section class="section"><div class="head"><h2>Insights</h2></div><div class="card" style="gap:10px">${parts.join('')}</div></section>`;
   }
   function renderRuns() {
@@ -126,6 +156,7 @@
       ${S.roster.length ? teamIcons(S.roster) : '<p class="small muted" style="margin:0">No Pokémon yet. Pick a starter below, or add one under Pokémon.</p>'}
       <div class="row"><button class="btn primary" id="run-end" ${S.example || (!S.roster.length && !S.run.beaten.length) ? 'disabled' : ''}>End this run…</button><button class="btn" data-go="run">Back to the run</button>
         <span class="note">Saves it to your history, then clears your party, boxes, encounters, beaten bosses and TMs for a fresh start. Your settings stay.</span></div></div></section>`;
+    { const lc = lessonsCardHTML() + progressChartHTML(); if (lc) html += `<section class="section">${lc}</section>`; }
     html += insightsHTML();
     html += `<section class="section"><div class="head"><h2>Starter tier list</h2></div>${tierListHTML(false)}</section>`;
     html += `<section class="section"><div class="head"><h2>Past runs</h2>${S.history.length ? `<span class="muted small">${S.history.length} run${S.history.length > 1 ? 's' : ''} · ${wins} won${best && best.progress ? ` · furthest: ${best.progress.milestones} milestones (run #${best.no})` : ''}</span>` : ''}</div>
@@ -144,7 +175,7 @@
           ${teamIcons(h.team || [])}
           <div class="row"><button class="btn small ghost" data-delhist="${esc(h.id)}">Delete…</button></div></div>`;
       }).join('') : '<div class="empty">Finished runs show up here: how far you got, your team, who fell and where.</div>'}</section>`;
-    html += battleLogsHTML();
+    html += runLogHTML() + battleLogsHTML();
     main.innerHTML = html;
     const end = $('#run-end'); if (end) end.onclick = () => openEndRun(alive().length ? 'quit' : 'wipe');
     const fl = $('#fl-load');
@@ -153,6 +184,15 @@
       try { S.fightLogs = await store.loadFights(); } catch (e) { S.fightLogs = { error: (e && e.code) || 'error' }; }
       if (S.screen === 'runs') renderRuns();
     };
+    // (v94) the run log: loaded when you ask, with a button to copy it for a review
+    const rl = $('#rl-load');
+    if (rl) rl.onclick = async () => {
+      S.runLogView = 'loading'; renderRuns();
+      try { await runLogFlush(); S.runLogView = { ev: await store.loadRunLog(S.run.no || 0) }; } catch (e) { S.runLogView = { error: (e && e.code) || 'error' }; }
+      if (S.screen === 'runs') renderRuns();
+    };
+    const rc = $('#rl-copy');
+    if (rc) rc.onclick = () => { const pre = $('#rl-text'); if (pre && navigator.clipboard) navigator.clipboard.writeText(pre.textContent).then(() => flash('Copied the run log.'), () => flash('Couldn’t copy: select the text instead.')); };
     // a log's text is filled in when you open it (a long list stays light)
     main.querySelectorAll('details[data-fl]').forEach(el => el.addEventListener('toggle', () => {
       const pre = el.querySelector('pre'), d = Array.isArray(S.fightLogs) ? S.fightLogs.find(x => x.key === el.dataset.fl) : null;
@@ -178,7 +218,17 @@
       b.dataset.armed = '1'; b.textContent = 'Confirm delete'; b.classList.add('primary');
     });
   }
-  const FIGHT_RESULT = { won: 'won', lost: 'lost', draw: 'draw (a loss)', ended: 'left unfinished', open: 'in progress' };
+  /** (v94) Past runs → Run log: this run's events (plans, team changes, fights, faints, the card's calls), oldest first. */
+  function runLogHTML() {
+    const V = S.runLogView;
+    let body;
+    if (!V) body = `<div class="row"><button class="btn" id="rl-load">Show run log</button><span class="note">Everything around your battles this run, in order: plans made and dropped (and why), each planned change as you made it, team changes, the card's calls, fights and faints.</span></div>`;
+    else if (V === 'loading') body = '<p class="small muted" style="margin:0">Loading…</p>';
+    else if (V.error) body = `<p class="small" style="margin:0">Couldn’t load it (${esc(V.error)}).</p>`;
+    else body = `<div class="row"><button class="btn small" id="rl-copy">Copy</button><span class="note">${V.ev.length} events this run.</span></div><pre class="fightlog" id="rl-text">${esc(runLogText(V.ev, S.run.no || 0))}</pre>`;
+    return `<section class="section"><div class="head"><h2>Run log</h2></div><div class="card">${body}</div></section>`;
+  }
+  const FIGHT_RESULT = { won: 'won', lost: 'lost', draw: 'draw (a loss)', ended: 'left unfinished', open: 'in progress', caught: 'caught', ran: 'ran', fled: 'it fled' };
   /** Past runs: your saved battle logs, loaded when you ask, newest first; each opens to its turn-by-turn text. */
   function battleLogsHTML() {
     const F = S.fightLogs;
@@ -187,7 +237,7 @@
     else if (F === 'loading') body = '<p class="small muted" style="margin:0">Loading…</p>';
     else if (F.error) body = `<p class="small" style="margin:0">Couldn’t load them (${esc(F.error)}).</p>`;
     else if (!F.length) body = '<p class="small muted" style="margin:0">No battle logs yet. Play a fight live in the Coach and every turn you report is saved here.</p>';
-    else body = F.map(d => `<details data-fl="${esc(d.key)}"><summary class="small"><b>${esc(d.fight || '?')}</b> · run #${esc(d.run || '?')} · ${fmtDate(d.started)} · ${(d.turns || []).length} turn${(d.turns || []).length === 1 ? '' : 's'} · ${esc(FIGHT_RESULT[d.result] || d.result || '')}</summary>${RP ? `<div class="row"><button class="btn small" data-flcheck="${esc(d.key)}">Check against the simulator</button></div><div class="small fl-check" hidden></div>` : ''}<pre class="fightlog"></pre></details>`).join('');
+    else body = F.map(d => `<details data-fl="${esc(d.key)}"><summary class="small"><b>${esc(d.fight || '?')}</b> · run #${esc(d.run || '?')} · ${fmtDate(d.started)} · ${(d.turns || []).length} turn${(d.turns || []).length === 1 ? '' : 's'} · ${esc(FIGHT_RESULT[d.result] || d.result || '')}</summary>${RP && !d.wild && !d.scripted ? `<div class="row"><button class="btn small" data-flcheck="${esc(d.key)}">Check against the simulator</button></div><div class="small fl-check" hidden></div>` : ''}<pre class="fightlog"></pre></details>`).join('');
     return `<section class="section"><div class="head"><h2>Battle logs</h2>${Array.isArray(F) && F.length ? `<span class="muted small">${F.length} saved</span>` : ''}</div><div class="card">${body}</div></section>`;
   }
   function wireTiers() {
@@ -204,7 +254,7 @@
     sheet.hidden = false;
     const close = () => { sheet.hidden = true; sheet.innerHTML = ''; document.body.style.overflow = ''; };
     let result = preset || 'wipe';
-    const nb = at || D.bosses[nextBoss()];
+    const nb = at || endedAtBoss();
     const majors = D.bosses.filter(b => !b.route && (b.ms || b.cat === 'gym' || b.cat === 'e4' || b.cat === 'rival')).filter((b, k, arr) => k === arr.findIndex(x => x.n === b.n && x.cap === b.cap));
     function draw() {
       const r = runSummary();
@@ -281,8 +331,12 @@
       started: S.run.started || (S.roster.length ? Math.min(...S.roster.map(m => m.ord || Date.now())) : Date.now()), ended: Date.now(),
       progress: { milestones: r.milestones, cap: r.cap, beaten: r.beaten, lastBeaten: r.lastBeaten }, mode: r.mode,
       enc: { caught: r.caught, missed: r.missed, areas: r.areas },
+      // (Dec 13) each area's encounter by name: caught, missed (failed) or skipped, and the species
+      encList: Object.entries(S.run.enc || {}).filter(([, e]) => e).map(([area, e]) => ({ area, r: e.r || null, s: e.s != null ? e.s : null })),
       team: S.roster.map(m => ({ s: m.s, lv: m.lv, nick: m.nick || '', box: m.box, met: m.met || '', died: m.died || null })),
     };
+    // (v91) what this run teaches, kept in the memo for the next runs; the card shows them
+    try { const wb = h.result !== 'win' ? endedAtBoss() : null; h.lessons = learnFromRun(h, wb && !wb.route ? wb : null, h.started).map(x => x.key); } catch (e) { h.lessons = []; }
     S.history = [h].concat(S.history);
     await store.saveHist(h);
     const keys = S.roster.map(m => m.key);
@@ -309,6 +363,175 @@
     }
   }
 
+  /** (Dec 13, v62, from in-game battle logs) Viridian Forest's boss is Lass Anne, not Bug Catcher Sammy. The data
+   *  had Sammy (trainer 104) as the forest's boss with a made-up hard team; in the game he has one Lv 9 Grubbin (his
+   *  regular team, np), and Lass Anne (trainer 4: Stufful, Clefairy with a Life Orb, Audino) is the fight that stands in
+   *  your way and gives the Infinite Repel. Anne takes Sammy's boss slot (same index, milestone and cap), and Sammy
+   *  becomes a regular trainer there with his real team. Runs that beat "boss 4" beat the forest's boss either way. */
+  function fixBossData(D) {
+    pairDoubles(D);
+    const b = D.bosses.find(x => x.id === 104 && x.n === 'Sammy' && !x.route), anne = (D.trainers || {})['4'];
+    if (!b || !anne || anne.n !== 'Anne') return;
+    const sammy = (b.np && b.np.length ? b.np : b.party).map(m => Object.assign({}, m));
+    Object.assign(b, { id: 4, n: 'Anne', cls: 'Lass', party: anne.party.map(m => Object.assign({}, m)), np: null, dbl: anne.dbl || 0, ndbl: anne.dbl || 0, ai: anne.ai || 7, way: anne.way || 1 });
+    delete D.trainers['4'];   // no second Anne among the route trainers
+    if (!D.trainers['104']) D.trainers['104'] = { n: 'Sammy', cls: 'Bug Catcher', dbl: 0, a: (b.loc || ['Viridian Forest']).slice(), party: sammy, ai: 7 };
+  }
+
+  /** (Dec 13, v63/v64, from in-game battle logs) On the S.S. Anne two pairs of trainers battle you together,
+   *  each pair as one double battle: Lass Ann (126) with Gentleman Brooks (482), and Sailor Edmond (134) with Sailor
+   *  Trevor (135). The data had them as four single battles. The first trainer's boss becomes the double with both
+   *  teams (leads first: the first trainer's, then the partner's), each Pokemon marked with its trainer (tr 0 or 1) so
+   *  the simulator refills each slot from its own trainer's Pokemon only; the partner's own entry leaves the fight list
+   *  (it stays in the table so saved runs' boss numbers hold). */
+  // (v83, from a battle log) Silph Co.'s Rocket Admins Archer (53) and Ariana (54) battle you together, with Brendan on your side
+  const DOUBLE_PAIRS = [[126, 'Ann', 482, 'Brooks'], [134, 'Edmond', 135, 'Trevor'], [53, 'Archer', 54, 'Ariana']];
+  function pairDoubles(D) {
+    for (const [ia, na, ib, nb] of DOUBLE_PAIRS) {
+      const a = D.bosses.find(x => x.id === ia && x.n === na && !x.route), b = D.bosses.find(x => x.id === ib && x.n === nb && !x.route);
+      if (!a || !b || a.dbl || a.ndbl) continue;
+      const both = (p, q) => {
+        if (!(p && p.length) || !(q && q.length)) return p;
+        const A = p.map(m => Object.assign({}, m, { tr: 0 })), B = q.map(m => Object.assign({}, m, { tr: 1 }));
+        return [A[0], B[0], ...A.slice(1), ...B.slice(1)];
+      };
+      const hard = both(a.party, b.party), norm = a.np && a.np.length && b.np && b.np.length ? both(a.np, b.np) : null;
+      Object.assign(a, { party: hard, np: norm, dbl: 1, ndbl: 1, with: `${b.cls} ${b.n}`, v: a.v || b.v, nv: a.nv || b.nv });
+      Object.assign(b, { route: true, areas: [], partOf: a.i });   // fought only alongside its partner
+    }
+  }
+
+  // ---------------- (v91) lessons from each run, the progress chart ----------------
+  /** Lessons the Coach takes from a run when it ends (player's ask, Dec 12: "lessons learned" card after each run, applied to the
+   *  next run automatically, each one droppable). They live in the run memo, so they go into every new run with it:
+   *  - wall: the fight that ended a run. The threat check for that boss opens with it in the next runs.
+   *  - killer: a Pokémon's move that took yours. The threat check for any boss with that Pokémon names it, and who
+   *    in your party resists it.
+   *  - habit: what a trainer's Pokémon did when the Coach guessed something else (the v87 memory). The Coach already
+   *    expects these; dropping one takes it out of that memory too.
+   *  At most LESSON_MAX, newest first; the same lesson again counts up instead of repeating. */
+  const LESSON_MAX = 12;
+  function lessonsOf() { const M = memoOf(); if (!Array.isArray(M.lessons)) M.lessons = []; return M.lessons; }
+  /** "Marowak's Bonemerang (critical hit)" → { mon, move }; null for anything else (poison, recoil, a fall with no record). */
+  function causeOf(c) { const m = /^(.+?)'s (.+?)(?: \(critical hit\))?$/.exec(String(c || '')); return m ? { mon: m[1], move: m[2] } : null; }
+  let MOVE_IDS = null;
+  const moveIdByName = n => { if (!MOVE_IDS) { MOVE_IDS = new Map(); for (const m of D.moves || []) if (m && m.f) MOVE_IDS.set(m.f.toLowerCase(), m.i); } return MOVE_IDS.get(String(n || '').toLowerCase()) || null; };
+  /** What run h (just ended; wall: the boss it ended at, or null) teaches. Merges them into the memo's lessons and
+   *  returns the new or counted-up ones, for the card. */
+  function learnFromRun(h, wall, sinceAt) {
+    const found = [], mode = h.mode || modeNow();
+    if (wall && h.result !== 'win') found.push({ k: 'wall', key: `wall:${mode}:${wall.id}`, mode, tid: wall.id, boss: `${wall.cls ? wall.cls + ' ' : ''}${wall.n}` });
+    const kills = new Map();
+    for (const m of h.team || []) {
+      if (m.box !== 'dead' || !m.died) continue;
+      const c = causeOf(m.died.cause); if (!c) continue;
+      const key = `killer:${c.mon.toLowerCase()}:${c.move.toLowerCase()}`;
+      const x = kills.get(key) || { k: 'killer', key, mon: c.mon, move: c.move, took: [], before: m.died.before || '' };
+      x.took.push(E.sp(m.s) ? E.sp(m.s).n : '?'); kills.set(key, x);
+    }
+    found.push(...[...kills.values()].sort((a, b) => b.took.length - a.took.length).slice(0, 3));
+    // the habits this run added: the most-seen two
+    const M = memoOf(), hs = [];
+    for (const [hk, T] of Object.entries(M.habits || {})) {
+      if ((M.at[hk] || 0) < (sinceAt || 0)) continue;
+      const tid = +hk.split(':')[1], b = D.bosses.find(x => x.id === tid);
+      for (const [mon, H] of Object.entries(T || {})) for (const [move, n] of Object.entries(H || {})) if (n >= 2) hs.push({ k: 'habit', key: `habit:${hk}:${mon}:${move}`, hk, mon, move, seen: n, boss: b ? `${b.cls ? b.cls + ' ' : ''}${b.n}` : '' });
+    }
+    found.push(...hs.sort((a, b) => b.seen - a.seen).slice(0, 2));
+    const L = lessonsOf(), out = [];
+    for (const f of found) {
+      const had = L.find(x => x.key === f.key);
+      if (had) { had.n = (had.n || 1) + 1; had.run = h.no; had.at = Date.now(); if (f.took) had.took = f.took; if (f.seen) had.seen = f.seen; out.push(had); }
+      else { const x = Object.assign({ n: 1, run: h.no, at: Date.now() }, f); L.unshift(x); out.push(x); }
+    }
+    L.sort((a, b) => (b.at || 0) - (a.at || 0));
+    if (L.length > LESSON_MAX) L.length = LESSON_MAX;
+    return out;
+  }
+  /** One lesson in words (HTML-escaped), and what the Coach does with it. */
+  function lessonText(x) {
+    const times = x.n > 1 ? ` (${x.n} runs)` : '';
+    if (x.k === 'wall') return `<b>${esc(x.boss)}</b> ended run #${esc(String(x.run))}${times}. Its threat check now opens with that, so you see which of their Pokémon to answer before you go in.`;
+    if (x.k === 'killer') return `<b>${esc(x.mon)}'s ${esc(x.move)}</b> took ${esc((x.took || []).join(' and ') || 'one of yours')}${x.before ? ` (before ${esc(x.before)})` : ''}${times}. Any boss with a ${esc(x.mon)} now names it in the threat check, with who in your party resists it.`;
+    if (x.k === 'habit') return `<b>${esc(x.mon.replace(/\b\w/g, c => c.toUpperCase()))}</b>${x.boss ? ` (${esc(x.boss)})` : ''} used ${esc(x.move)} ${x.seen} times when the Coach guessed something else. The Coach now expects it.`;
+    return '';
+  }
+  /** Drop one lesson (and, for a habit, that habit in the Coach's memory). */
+  function dropLesson(key) {
+    const L = lessonsOf(), i = L.findIndex(x => x.key === key); if (i < 0) return false;
+    const x = L[i]; L.splice(i, 1);
+    if (x.k === 'habit') { const T = (memoOf().habits || {})[x.hk], H = T && T[x.mon]; if (H) { delete H[x.move]; if (!Object.keys(H).length) delete T[x.mon]; } }
+    return true;
+  }
+  /** The card: the lessons from the run that just ended (first, with its number), then the others still in use. */
+  function lessonsCardHTML() {
+    if (S.example) return '';
+    const L = (S.run.memo && Array.isArray(S.run.memo.lessons)) ? S.run.memo.lessons : [];
+    if (!L.length) return '';
+    const lastNo = (S.run.no || 1) - 1, fresh = L.filter(x => x.run === lastNo), rest = L.filter(x => x.run !== lastNo);
+    const row = x => `<li><span>${lessonText(x)}</span> <button class="btn small ghost" data-lesson="${esc(x.key)}">Drop</button></li>`;
+    return `<section class="card lessons"><div class="lbl">${fresh.length ? `Lessons from run #${lastNo}` : 'Lessons the Coach is using'}</div>
+      ${fresh.length ? `<ul class="small" style="margin:0;padding-left:1.1em">${fresh.map(row).join('')}</ul>` : ''}
+      ${rest.length ? `${fresh.length ? '<div class="small muted">From earlier runs, still in use:</div>' : ''}<ul class="small" style="margin:0;padding-left:1.1em">${rest.map(row).join('')}</ul>` : ''}
+      <p class="small muted" style="margin:0">The Coach uses these in your next runs on its own. Drop any you don't want.</p></section>`;
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-lesson]'); if (!b) return;
+    e.preventDefault();
+    if (!dropLesson(b.dataset.lesson)) return;
+    flash('Dropped. The Coach won’t use that lesson.');
+    if (typeof NXP !== 'undefined' && NXP.tab === 'end' && typeof nxTab === 'function') nxTab('end'); else render();
+    await store.saveRun();
+  });
+  /** The threat check's lines from lessons, for boss bi against its team (plan.js). */
+  function lessonLines(bi, team) {
+    const L = (S.run.memo && Array.isArray(S.run.memo.lessons)) ? S.run.memo.lessons : [];
+    if (!L.length) return [];
+    const b = D.bosses[bi], out = [], mode = modeNow();
+    const wall = L.find(x => x.k === 'wall' && x.mode === mode && x.tid === b.id);
+    if (wall) out.push(`<li class="warn">This fight ended run #${esc(String(wall.run))}${wall.n > 1 ? ` (and ${wall.n - 1} run${wall.n > 2 ? 's' : ''} before)` : ''}. Check that each of their Pokémon below has an answer before you go in.</li>`);
+    const names = new Set((team || []).map(t => (E.sp(t.s) ? E.sp(t.s).n : '').toLowerCase()));
+    const pt = party();
+    for (const x of L.filter(x => x.k === 'killer' && names.has(String(x.mon).toLowerCase()))) {
+      const mv = E.mv(moveIdByName(x.move)), type = mv && mv.t;
+      let who = '';
+      if (type && pt.length) {
+        const res = pt.filter(r => { const f = capForm(r); const sp = E.sp(f.s || r.s); return sp && E.typeEff(type, sp.t) < 1; }).map(monShort);
+        who = res.length ? ` In your party, ${res.slice(0, 2).map(esc).join(' and ')} ${res.length > 1 ? 'resist' : 'resists'} it.` : ` Nobody in your party resists ${esc(type)} moves.`;
+      }
+      out.push(`<li class="warn">Last time, <b>${esc(x.mon)}'s ${esc(x.move)}</b> took ${esc((x.took || []).join(' and ') || 'one of yours')}.${who}</li>`);
+    }
+    return out;
+  }
+  /** (v91) How far each run got, boss by boss: one row per run (this one first, then the last 11), one square per
+   *  milestone in order, filled when beaten, the one it ended at marked. */
+  function progressChartHTML() {
+    const ms = [];
+    for (const b of D.bosses) if (b.ms && !b.route && ms[b.mi] == null) ms[b.mi] = b;
+    const list = ms.filter(Boolean), N = list.length;
+    if (!N) return '';
+    const rows = [{ no: S.run.no || S.history.length + 1, k: milestonesDone(), now: true }]
+      .concat(S.history.slice(0, 11).map(h => ({ no: h.no, k: (h.progress || {}).milestones || 0, result: h.result, endedAt: h.endedAt || '' })));
+    if (rows.length < 2 && !rows[0].k) return '';
+    const cell = (r, i) => {
+      const done = i < r.k, end = !r.now && r.result !== 'win' && i === r.k;
+      const b = list[i], tip = `${b.n}${/Badge/.test(b.ms) ? ' · ' + b.ms : ''}`;
+      const bg = done ? 'var(--safe)' : end ? 'var(--lose)' : r.now && i === r.k ? 'var(--ok-soft)' : 'var(--chip)';
+      return `<span title="${esc(tip)}" style="display:inline-block;width:12px;height:14px;border-radius:2px;background:${bg};${r.now && i === r.k ? 'outline:2px solid var(--ok);outline-offset:-2px;' : ''}"></span>`;
+    };
+    const tail = r => r.now ? `now: next is ${esc(list[Math.min(r.k, N - 1)].n)}` : r.result === 'win' ? 'won' : `ended at ${esc(r.endedAt || (list[r.k] || list[N - 1]).n)}`;
+    const ends = new Map(); for (const r of rows) if (!r.now && r.result !== 'win') { const n = (list[r.k] || list[N - 1]).n; ends.set(n, (ends.get(n) || 0) + 1); }
+    const wall = [...ends.entries()].sort((a, b) => b[1] - a[1])[0];
+    const best = rows.slice(1).sort((a, b) => b.k - a.k)[0];
+    const marks = list.map((b, i) => (i % 4 === 0 ? `<span style="display:inline-block;width:${4 * 14 - 2}px;font-size:10px" class="muted">${esc(b.n)}</span>` : '')).join('');
+    return `<section class="card run-chart"><div class="lbl">How far each run got</div>
+      <div style="overflow-x:auto"><div style="display:grid;grid-template-columns:auto auto 1fr;gap:4px 8px;align-items:center;min-width:max-content">
+        <span></span><span style="display:flex;gap:2px;white-space:nowrap">${marks}</span><span></span>
+        ${rows.map(r => `<span class="small num"${r.now ? ' style="font-weight:700"' : ''}>#${esc(String(r.no))}</span><span style="display:flex;gap:2px">${list.map((b, i) => cell(r, i)).join('')}</span><span class="small muted">${r.k} of ${N} · ${tail(r)}</span>`).join('')}
+      </div></div>
+      <p class="small muted" style="margin:0">Green: beaten · red: where the run ended · outlined: your next milestone.${best ? ` Furthest: run #${esc(String(best.no))} (${best.k} of ${N}).` : ''}${wall && wall[1] > 1 ? ` ${wall[1]} runs ended at ${esc(wall[0])}.` : ''}</p></section>`;
+  }
+
   // ---------------- boot ----------------
   async function boot() {
     if (!window.calc || !window.createEngine || !window.createSim || !window.createAdvice || !window.createFlow) { main.innerHTML = '<div class="empty">The damage calculator didn’t load. Check your connection and reload.</div>'; return; }
@@ -316,6 +539,7 @@
       const r = await fetch('rrdata.json'); if (!r.ok) throw new Error('HTTP ' + r.status);
       D = await r.json();
     } catch (e) { main.innerHTML = `<div class="empty">The game data didn’t load (${esc(e.message)}). Reload to try again.</div>`; return; }
+    fixBossData(D);
     E = window.createEngine(window.calc, D);
     SIM = window.createSim(E);
     ADV = window.createAdvice(E, SIM);

@@ -91,6 +91,31 @@
     return out;
   }
 
+  /** (v75) One boxed Pokemon in Radical Red's PC memory: CFRU's packed 58 bytes, no checksum, nothing shuffled
+   *  (emu/pc.js has the layout). Checked against a real save: personality 0, trainer ID 4, nickname 8 (10),
+   *  language 0x12, species 0x1C, item 0x1E, experience 0x20, ball 0x26, four 10-bit moves from 0x27 (5 bytes), EVs
+   *  0x2D (6), met place 0x33, met level 0x34 (low 7 bits), IVs 0x36 (5 bits each; bit 30 egg, bit 31 hidden ability).
+   *  null when it doesn't read as a real Pokemon. Same fields as readMon. */
+  function readPacked(b, o) {
+    const pid = u32(b, o), otid = u32(b, o + 4), s = u16(b, o + 0x1C), sp = species.get(s);
+    if (!sp || (!pid && !otid)) return null;
+    let q = 0n;
+    for (let i = 4; i >= 0; i--) q = (q << 8n) | BigInt(b[o + 0x27 + i]);
+    const mv = [0, 1, 2, 3].map(k => Number((q >> BigInt(10 * k)) & 1023n)).filter(Boolean);
+    const ivw = u32(b, o + 0x36), exp = u32(b, o + 0x20), e = o + 0x2D;
+    if (!mv.length || !mv.every(m => moves.has(m)) || exp >= 2000000 || (ivw >>> 30 & 1)) return null;
+    const item = u16(b, o + 0x1E), hidden = !!(ivw >>> 31 & 1);
+    const out = {
+      s, lv: levelFromExp(sp.gr || 0, exp), nat: pid % 25, ab: hidden && sp.a[2] ? sp.a[2] : (pid & 1) && sp.a[1] ? sp.a[1] : sp.a[0],
+      it: item && D.items[item] ? item : null, mv,
+      iv: [ivw & 31, ivw >>> 5 & 31, ivw >>> 10 & 31, ivw >>> 20 & 31, ivw >>> 25 & 31, ivw >>> 15 & 31],   // hp atk def spa spd spe
+      ev: [b[e], b[e + 1], b[e + 2], b[e + 4], b[e + 5], b[e + 3]],
+      nick: text(b, o + 8, 10), pid, ot: otid, metAt: b[o + 0x33], metLv: b[o + 0x34] & 0x7F, ball: b[o + 0x26], exp,
+    };
+    if (out.nick && out.nick.toUpperCase() === (sp.g || sp.n).toUpperCase()) out.nick = '';
+    return out;
+  }
+
   function read(buffer) {
     const b = new Uint8Array(buffer);
     if (b.length < 0x20000) throw new Error('This file is too small to be a GBA save (expected 128 KB).');
@@ -148,5 +173,5 @@
     return { counter: sl.counter, party, boxes, badges, bag, notes };
   }
 
-  return { read, readMon, levelFromExp, expFor };
+  return { read, readMon, readPacked, levelFromExp, expFor };
 });

@@ -196,12 +196,16 @@
     if (from.ability !== 'Contrary' && (r = pick(statDrop(old), statDrop(cur)))) return r;
     return null;
   }
-  const USEFUL_HIT = new Set([139, 138, 135, 110, 96, 140, 3, 8]);   // raises a stat, drains (MoveHasUsefulSecondaryEffectToKOWith)
+  const USEFUL_HIT = new Set([139, 138, 135, 110, 96, 140, 3, 8]);
+  const RAISE_HIT = new Set(['Scale Shot']);   // a sure stat raise under another effect number   // raises a stat, drains (MoveHasUsefulSecondaryEffectToKOWith)
   /** PickMoveHumanLikelyToChoose: of two equal moves, the one a player would pick: a likely stat raise or drain, the move
    *  that last landed, super effective, not resisted, STAB, more power; else either (the first one kept here). */
   function humanPick(st, from, to, m1, m2) {
-    const useful = id => USEFUL_HIT.has(meta(id).eff) && (meta(id).ec || 0) * (from.ability === 'Serene Grace' ? 2 : 1) >= 50;
-    if (useful(m1)) { if (!USEFUL_HIT.has(meta(m2).eff)) return m1; } else if (useful(m2)) return m2;
+    // (v83) Scale Shot raises its Speed on every use: Radical Red's AI finishes with it (Giovanni's Garchomp used it 4 times
+    // out of 5 when Earthquake knocked out just as well, and the Coach kept saying Earthquake)
+    const raises = id => USEFUL_HIT.has(meta(id).eff) || RAISE_HIT.has(meta(id).name);
+    const useful = id => RAISE_HIT.has(meta(id).name) || (USEFUL_HIT.has(meta(id).eff) && (meta(id).ec || 0) * (from.ability === 'Serene Grace' ? 2 : 1) >= 50);
+    if (useful(m1)) { if (!raises(m2)) return m1; } else if (useful(m2)) return m2;
     if (from.lastMove && m1 === from.lastMove) return m1;
     if (from.lastMove && m2 === from.lastMove) return m2;
     const eff = id => { const r = E.rawRolls(specNow(from), specNow(to), id, fieldOpts(st, to.side)); return r ? r.eff : 1; };
@@ -925,13 +929,25 @@
       if (e === 189 && me.hp > (me.hp + foe.hp) / 2) return -10;   // Endeavor
       if (e === 237 && (!c.predicted || meta(c.predicted).cat === 'X')) return -10;
       if (e === 170 && c.foeStrongest && !c.hitsFirst(id)) return -10;
-      if (e === 7) return -10;   // the explosion check; the positives add some back when it's the right call
+      if (e === 7) {
+        // (v96) Radical Red's trainers use Explosion and Self-Destruct like any other attack: in the logs they did it 6 of
+        // the 7 times it was their strongest move, at full HP too (Brock's Geodude on turn 1, Ricardo's Weezings, Erika's
+        // Electrode). They hold it into a Protect they see coming, into Damp, and as their last Pokemon against more than one
+        if (c.predicted && meta(c.predicted).eff === 111) return -10;
+        if (foe.ability === 'Damp' && !mold) return -10;
+        if (!bench(st, me.side).length && bench(st, foe.side).length) return -10;
+      }
       return 0;
     }
     const foeTargeted = (!(BOOST_EFFECTS.has(e) || H.SETUP[n] || HEAL_EFFECTS.has(e) || [37, 111, 112, 35, 65, 136, 137, 115, 164, 228, 239, 98, 153, 124, 79, 142, 160, 127, 179, 114].includes(e))
       && n !== 'Healing Wish' && n !== 'Lunar Dance') || n === 'Parting Shot';
     if (foeTargeted && foe.ability === 'Magic Bounce' && !mold) return -10;
     if (foeTargeted && foe.sub && !mm.sound && me.ability !== 'Infiltrator' && e !== 28) return -10;
+    // (v96) a trainer puts only one of your Pokemon to sleep at a time: in the logs no trainer ever used Yawn, Sleep
+    // Powder, Hypnosis or the like while one of yours slept, in the party too (Lass Anne's Audino stopped using Yawn the
+    // turn Bulbasaur went back asleep, and used it again once it woke). Bad Dreams ignores that
+    if ((STATUS_EFFECT[e] === 'slp' || e === 187) && me.side === 'a' && foe.side !== me.side && me.ability !== 'Bad Dreams'
+      && (st[foe.side].team || []).some(x => x !== foe && !x.fainted && x.status === 'slp')) return -10;
     if (STATUS_EFFECT[e]) {
       if (!canStatus(st, foe, STATUS_EFFECT[e], n, me)) return -10;
       // Radical Red: a status move that paralyses a foe that's slower already loses 2 (Thunder Wave, Glare; Nuzzle and the
@@ -978,7 +994,7 @@
       if (!c.doubles && (residual(st, foe, true) > 0 || foe.confused)) return pct >= 100 ? -1 : 0;
       return pct >= 100 ? -10 : pct >= 90 ? -9 : 0;
     }
-    if (e === 37) return me.hp >= me.maxHp || ['Insomnia', 'Vital Spirit', 'Comatose', 'Purifying Salt'].includes(me.ability) || (st.terrain === 'Electric' && grounded(me)) ? -10 : 0;
+    if (e === 37) return me.hp >= me.maxHp || me.status === 'slp' || ['Insomnia', 'Vital Spirit', 'Comatose', 'Purifying Salt'].includes(me.ability) || (st.terrain === 'Electric' && grounded(me)) ? -10 : 0;
     if (e === 112) {
       const hz = st[foe.side].hazards;
       const done = (n === 'Stealth Rock' && hz.sr) || (n === 'Spikes' && hz.spikes >= 3) || (n === 'Toxic Spikes' && hz.tspikes >= 2) || (n === 'Sticky Web' && hz.web);
@@ -992,6 +1008,7 @@
     if (e === 239 && n === 'Tailwind') return st[me.side].tailwind || st.trickRoom > 1 ? -10 : 0;
     if (e === 98) return me.destinyBond ? -10 : 0;
     if (e === 79) return me.sub || me.hp <= me.maxHp / 4 ? -10 : 0;
+    if (n === 'Shed Tail') return me.hp <= me.maxHp / 2 || !bench(st, me.side).length ? -10 : 0;   // (v84) it fails at half HP or less
     if (e === 28) return !bench(st, foe.side).length || foe.ability === 'Suction Cups' ? -10 : 0;
     if (e === 25) return !Object.values(foe.boosts).some(v => v > 0) ? -10 : 0;
     if (e === 175) return foe.taunt ? -10 : 0;
@@ -1045,6 +1062,8 @@
     let sb;   // the set-up cases' bonus
     let st0 = STATUS_EFFECT[e];
     if (!st0 && ec >= 75 && !blockedBySub) st0 = { 6: 'par', 4: 'brn', 2: 'psn', 209: 'tox', 5: 'frz' }[e];
+    // (v96) asleep, a trainer's Pokemon with Sleep Talk or Snore uses it (Clamperl in a run, picked over Rest twice)
+    if ((n === 'Sleep Talk' || n === 'Snore') && me.status === 'slp') add(10, 'acts while asleep');
     if (e === 1 || e === 187) {
       // IncreaseSleepViability
       let skip = badIdeaToStatus(c, 'slp');
@@ -1145,7 +1164,7 @@
     } else if (e === 84) {
       if (!hasType(foe, 'Grass') && !foe.seeded) add(statusBonus(c, 3), 'Leech Seed');
     } else if (e === 98) {
-      if (!c.hitsFirst(id) && c.foeKOsMe) add(statusBonus(c, 3), 'Destiny Bond');
+      if (c.hitsFirst(id) && c.foeKOsMe) add(statusBonus(c, 3), 'Destiny Bond');   // (v83) it must go first to take the foe down with it
     } else if (e === 175) {
       if (c.predicted && meta(c.predicted).cat === 'X') add(statusBonus(c, 2), 'Taunt');
     } else if (e === 90) {
@@ -1159,7 +1178,14 @@
     } else if (n === 'Charge' && usable(me, st).some(x => meta(x).cat !== 'X' && meta(x).type === 'Electric' && c.dmg(me, foe, x) > 0)) {
       add(statusBonus(c, 2), 'Charge (powers up its Electric attack)');   // EFFECT_CHARGE
     } else if (e === 239 && n === 'Tailwind') {
-      if (!st[me.side].tailwind && c.meSpe <= c.foeSpe && c.meSpe * 2 > c.foeSpe) add(statusBonus(c, 3), 'Tailwind');
+      if (c.doubles && !st[me.side].tailwind && !(st.trickRoom > 1)) {
+        // (v84) doubles, from a run (Talonflame with Shiftry: Tailwind on turn 1): set it up first when its partner has
+        // Wind Rider (the wind raises its Attack) or when either of them is slower than one of yours
+        const ally = actives(st, me.side).find(m => m !== me);
+        const slow = [me, ally].filter(Boolean).some(m => actives(st, foe.side).some(f => speed(st, m) <= speed(st, f)));
+        if (ally && ally.ability === 'Wind Rider' && me.firstTurn) add(12, 'Tailwind (its partner has Wind Rider)');
+        else if (me.firstTurn || slow) add(slow ? 10 : 6, 'Tailwind');
+      } else if (!st[me.side].tailwind && c.meSpe <= c.foeSpe && c.meSpe * 2 > c.foeSpe) add(statusBonus(c, 3), 'Tailwind');
     } else if ([136, 137, 115, 164].includes(e)) {
       add(statusBonus(c, 1), 'weather');
     } else if (H.EFFECT_DROP[e]) {
@@ -1191,6 +1217,13 @@
       if (H.canLoseItem && H.canLoseItem(foe) && !['Iron Ball', 'Lagging Tail', 'Sticky Barb'].includes(it) && !me.moves.some(x => meta(x).eff === 185)) {
         if (n === 'Corrosive Gas') add(statusBonus(c, 2), 'Corrosive Gas');
         else if (!koWithout(c, id)) add(3, 'knocks off its item');
+      }
+    } else if (n === 'Shed Tail') {
+      // (v84) from a run: Orthworm used Shed Tail at 83% and 58% HP against Ferrothorn and Alakazam rather than attack.
+      // Scored like Substitute by fighting style (it makes one for the Pokémon coming in), while it's above half HP
+      if (!me.sub && me.hp > me.maxHp / 2 && bench(st, me.side).length) {
+        const x = cls === 'setup' ? 8 : cls === 'baton' ? 6 : cls === 'status' || cls === 'stall' ? statusBonus(c, 2) : statusBonus(c, 1);
+        if (x) add(x, 'Shed Tail (a Substitute for the Pokémon coming in)');
       }
     } else if (e === 79) {
       // IncreaseSubstituteViability, by fighting style, when ShouldUseSubstitute agrees (never behind one already)
@@ -1236,7 +1269,7 @@
     const helpsHit = () => usable(me, st).some(x => ([15, 55, 24, 64, 94].includes(meta(x).eff) && meta(x).name !== 'Laser Focus') || ['Hone Claws', 'Coil', 'Defog'].includes(meta(x).name));
     const koFirst = !c.predSwitch && koBestAccuracy(c, id, true) && (c.rawAcc(me, foe, id) >= 70 || !helpsHit() || c.foeCanKOMe);
     if (koFirst) {
-      if (okVsSucker && (!foe.destinyBond || c.foeCanKOMe)) add(9, 'knocks out first');
+      if (okVsSucker && (!foe.destinyBond || c.foeCanKOMe)) { add(9, 'knocks out first'); if (RAISE_HIT.has(mm.name)) add(1, 'raises its Speed as it knocks out'); }
       return;
     }
     const foeSelfFaint = willFaintResidual(st, foe);
@@ -1247,6 +1280,7 @@
         baton: last ? 9 : (!c.foeCan2HKOMe ? 3 : 8), cleric: last ? 9 : (!c.foeCan2HKOMe ? 6 : 7),
         screens: last ? 9 : (!c.foeCan2HKOMe ? 6 : 9), setupScreens: last ? 9 : (!c.foeCan2HKOMe ? 6 : 9), hazards: last ? 9 : (!c.foeCan2HKOMe ? 3 : 6) };
       add(slow[cls] || 8, 'knocks out (moves second)');
+      if (RAISE_HIT.has(mm.name)) add(1, 'raises its Speed as it knocks out');
       return;
     }
     // desperate: the player is about to knock it out, so use the strongest move that goes first
@@ -1375,6 +1409,16 @@
       let v = 100 + negatives(c, id);
       if (why && v !== 100) why.push(`${v - 100} ${v <= 80 ? 'absorbed or immune' : 'would fail or backfire'}`);
       v = positives(c, id, v, why);
+      // (v86) Salt Cure on a foe that isn't salt cured yet: Radical Red's AI goes for it over a stronger hit (Giovanni's
+      // Garganacl used it on each new Pokémon in a run, twice on a Water type, while the Coach kept saying Body Press)
+      if (meta(id).name === 'Salt Cure' && c.foe && !c.foe.saltCure && !c.foe.fainted) {
+        const b = hasType(c.foe, 'Water') || hasType(c.foe, 'Steel') ? 9 : statusBonus(c, 3);
+        if (b) { v += b; if (why) why.push(`+${b} salt cures it`); }
+      }
+      // (v86) what this Pokémon has been doing in this battle when the model guessed wrong: each miss toward the move it
+      // really used adds 3 (8 at most), so a habit the model can't see wins the close calls (sim.js habitFrom)
+      const hb = me.habit && me.habit[id];
+      if (hb) { v += hb; if (why) why.push(`+${hb} what it keeps doing this battle`); }
       return { id, score: v, why };
     });
   }
@@ -1858,7 +1902,9 @@
     if (best.top < 95 && bench(st, side).length && !((me.swCooldown || 0) > 0) && canSwitch(st, me)) {
       const total = new Map();
       for (const f of foes) for (const r of switchScores(st, side, null, f)) total.set(r.i, (total.get(r.i) || 0) + r.score);
-      const ranked = [...total.entries()].filter(([i]) => !st[side].slots.includes(i)).sort((x, y) => y[1] - x[1]);
+      // (Dec 13, v63) with two trainers on one side (spec.tr), each switches only to its own Pokemon
+      const own = me.spec ? me.spec.tr : undefined, mine = i => own == null || st[side].team[i].spec.tr === own;
+      const ranked = [...total.entries()].filter(([i]) => !st[side].slots.includes(i) && mine(i)).sort((x, y) => y[1] - x[1]);
       if (ranked.length && ranked[0][1] > 0) return { type: 'switch', to: ranked[0][0], why: 'only bad moves left' };
     }
     if (!peek) me.absorbCooldown = false;

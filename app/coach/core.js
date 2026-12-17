@@ -16,8 +16,84 @@
   function newRun(no, keep) {
     keep = keep || {};
     return { beaten: [], tms: [], enc: {}, dupes: keep.dupes !== false, checks: [], tutors: !!keep.tutors, no, started: null, starter: null,
-      aiChecks: keep.aiChecks || null, bag: [], skipped: [], passed: [], variants: {}, postgame: false, care: !!keep.care, tr: {}, at: null,
+      aiChecks: keep.aiChecks || null, memo: keep.memo || null, vial: null, codesRec: keep.codesRec || null, codesDone: false, bag: [], skipped: [], passed: [], variants: {}, postgame: false, care: !!keep.care, tr: {}, at: null,
       mode: keep.mode === 'normal' ? 'normal' : 'hardcore', prep: keep.prep != null ? keep.prep : null, route: [], sugOff: null, tmNo: [] };
+  }
+  /** The prediction record (did the trainer do what the Coach expected their AI to do), across your runs.
+   *  (Dec 14, v66) It only counted battles you reported turn by turn, so battles read from the game never added to it;
+   *  and its count reached back to older versions of the Coach's AI. It starts again here: the old count is kept apart
+   *  (`before`), each check carries its run, and misses are shown from the run you're on. */
+  function aiTally() {
+    let AC = S.run.aiChecks;
+    if (!AC || typeof AC !== 'object') AC = S.run.aiChecks = { v: 2, n: 0, ok: 0, misses: [], runs: {} };
+    if (AC.v !== 2) {
+      const before = AC.n ? { n: AC.n | 0, ok: AC.ok | 0 } : null;
+      AC = S.run.aiChecks = { v: 2, n: 0, ok: 0, misses: [], runs: {} };
+      if (before) AC.before = before;
+    }
+    if (!AC.runs || typeof AC.runs !== 'object') AC.runs = {};
+    if (!Array.isArray(AC.misses)) AC.misses = [];
+    if (!AC.vers || typeof AC.vers !== 'object') AC.vers = {};   // (v91) by Coach version: { v91: { n, ok } }
+    return AC;
+  }
+  /** (v91) The Coach version a check is made with (the page's own). */
+  const coachVer = () => (typeof PLAY !== 'undefined' && PLAY && PLAY.version) || 'unknown';
+  /** Add one turn's check (c: { boss, mon, predicted, actual, turn, at }) to the record. */
+  function addAiCheck(c, ok) {
+    const AC = aiTally(), r = String(S.run.no || 0), R = AC.runs[r] || (AC.runs[r] = { n: 0, ok: 0 });
+    const ver = coachVer(), V = AC.vers[ver] || (AC.vers[ver] = { n: 0, ok: 0 });
+    AC.n++; R.n++; V.n++;
+    if (ok) { AC.ok++; R.ok++; V.ok++; }
+    else AC.misses = AC.misses.concat([Object.assign({ run: S.run.no || null, ver }, c)]).slice(-60);
+    const vk = Object.keys(AC.vers);
+    if (vk.length > 12) vk.sort((a, b) => (parseInt(a.slice(1)) || 0) - (parseInt(b.slice(1)) || 0)).slice(0, vk.length - 12).forEach(k => { AC.oldVers = AC.oldVers || { n: 0, ok: 0 }; AC.oldVers.n += AC.vers[k].n; AC.oldVers.ok += AC.vers[k].ok; delete AC.vers[k]; });
+    const keys = Object.keys(AC.runs);
+    if (keys.length > 30) keys.sort((a, b) => a - b).slice(0, keys.length - 30).forEach(k => delete AC.runs[k]);
+    return AC;
+  }
+  /** (v87) What the Coach remembers across runs: each trainer's Pokémon's habits, the moves they used when the model
+   *  guessed something else (memo.habits['normal:349'].garchomp['Scale Shot'] = 4). It goes with you into every new run,
+   *  so the next try at a boss starts from what it did last time. */
+  function memoOf() {
+    let M = S.run.memo;
+    if (!M || typeof M !== 'object' || M.v !== 1) M = S.run.memo = { v: 1, habits: {}, at: {}, seeded: false };
+    if (!M.habits || typeof M.habits !== 'object') M.habits = {};
+    if (!M.at || typeof M.at !== 'object') M.at = {};
+    return M;
+  }
+  const habitKey = (mode, tid) => (mode === 'normal' ? 'normal' : 'hardcore') + ':' + tid;
+  /** One miss: trainer tid's Pokémon mon used move when the model guessed another. */
+  function noteHabit(mode, tid, mon, move, when) {
+    if (tid == null || tid === '' || !mon || !move) return;
+    const M = memoOf(), k = habitKey(mode, tid), T = M.habits[k] || (M.habits[k] = {}), m = String(mon).toLowerCase();
+    const H = T[m] || (T[m] = {});
+    H[move] = Math.min(9, (H[move] | 0) + 1);
+    // a Pokémon's tally stays small: past 16 misses it halves, so newer habits win over old ones
+    if (Object.values(H).reduce((a, b) => a + b, 0) > 16) for (const x of Object.keys(H)) { H[x] = H[x] >> 1; if (!H[x]) delete H[x]; }
+    M.at[k] = Math.max(M.at[k] || 0, when || Date.now());
+    const keys = Object.keys(M.habits);
+    if (keys.length > 150) keys.sort((a, b) => (M.at[a] || 0) - (M.at[b] || 0)).slice(0, keys.length - 150).forEach(x => { delete M.habits[x]; delete M.at[x]; });
+  }
+  /** The tally for one trainer's Pokémon ({move name: misses}), or null. */
+  function habitTally(mode, tid, mon) {
+    const M = S.run.memo; if (!M || !M.habits || tid == null) return null;
+    const T = M.habits[habitKey(mode, tid)]; return (T && T[String(mon || '').toLowerCase()]) || null;
+  }
+  /** Once: what the battle logs already saved say (runs before v87), so the memory doesn't start empty. */
+  let seeding = false;
+  async function seedHabits() {
+    if (S.example || seeding || (S.run.memo && S.run.memo.seeded)) return;
+    seeding = true;
+    try {
+      const logs = await store.loadFights();
+      const M = memoOf(); if (M.seeded) return;
+      for (const f of logs.slice().reverse()) {
+        if (f.tid == null || !Array.isArray(f.checks) || f.trial) continue;   // (v97) a trial's fight teaches nothing about your run
+        for (const c of f.checks) if (c && !c.ok) noteHabit(f.mode, f.tid, c.mon, c.actual, f.started);
+      }
+      M.seeded = true;
+      store.saveRun();
+    } catch (e) { /* no logs: it fills from your next battles */ } finally { seeding = false; }
   }
   let SPR = null;   // sprite index (sprites/index.json); without it the page simply shows no sprites
   const S = {
@@ -104,7 +180,8 @@
     const caps = D.caps[mode];
     for (const b of D.bosses) if (!b.route) b.cap = caps[b.mi];
     for (const st of FLOW.steps) if (st.kind === 'fight' && !st.g.ms && !st.post) { const c = FLOW.chapters[st.ch]; if (c) for (const i of st.g.members) D.bosses[i].cap = c.cap; }
-    ADV.setOrder(FLOW.steps.filter(st => st.kind === 'fight').map(st => ({ m: st.g.members, post: !!st.post, g: st.g })), e => fightOf(e.g));
+    ADV.setOrder(FLOW.steps.filter(st => st.kind === 'fight').map(st => ({ m: st.g.members, post: !!st.post, g: st.g })), e => fightOf(e.g),
+      e => !!(S.run && e.m.some(i => S.run.beaten.includes(i))));
     // matchups and catch advice worked out for fights at other caps or in another order
     ANSWERS.clear(); CANDS.clear(); CATCH.clear(); PREPV.clear(); planCache = { key: '', plan: null };
   }
@@ -136,7 +213,10 @@
   function nextBoss() {
     const skipped = new Set(S.run.skipped || []), beaten = new Set(S.run.beaten);
     if (FLOW) {
-      const st = FLOW.steps.find(s => s.kind === 'fight' && !s.g.members.some(i => beaten.has(i)) && !skipped.has(s.g.first));
+      // (Dec 13) bosses are checkpoints: a fight before the last level-cap boss you beat is behind you
+      let from = 0;
+      FLOW.steps.forEach((s, k) => { if (s.kind === 'fight' && s.g.ms && s.g.members.some(i => beaten.has(i))) from = k + 1; });
+      const st = FLOW.steps.find((s, k) => k >= from && s.kind === 'fight' && !s.g.members.some(i => beaten.has(i)) && !skipped.has(s.g.first));
       if (st) return st.g.members.find(i => !beaten.has(i));
     }
     const b = D.bosses.find(b => !b.route && !beaten.has(b.i) && !(FLOW && skipped.has((FLOW.groupOf(b.i) || {}).first)));
@@ -153,7 +233,7 @@
   }
   /** Versions of one fight (the rival's three teams, a leader's alternates); separate Grunts stay separate (flow.js). */
   function variantsOf(i) { return FLOW ? FLOW.variantsOf(i) : [i]; }
-  function bossLabel(b) { return `${b.n} (${b.cls})${b.v ? ' · has ' + b.v : ''}${b.dbl ? ' · double' : ''}`; }
+  function bossLabel(b) { return `${b.n} (${b.cls})${b.with ? ' and ' + b.with : ''}${b.v ? ' · has ' + b.v : ''}${b.dbl ? ' · double' : ''}`; }
 
   // ---------------- storage: your account (db), or this device ----------------
   const LS_KEY = 'rrcoach:v1';
@@ -169,16 +249,22 @@
     return { beaten: Array.isArray(run.beaten) ? run.beaten.slice() : [], tms: Array.isArray(run.tms) ? run.tms.slice() : [], tmNo: Array.isArray(run.tmNo) ? run.tmNo.slice() : [],
       enc: run.enc && typeof run.enc === 'object' ? Object.assign({}, run.enc) : {}, dupes: run.dupes !== false, checks: Array.isArray(run.checks) ? run.checks.slice(-50) : [], tutors: !!run.tutors,
       moveLog: Array.isArray(run.moveLog) ? run.moveLog.slice(-100) : [],
-      no: run.no || (histLen + 1), started: run.started || null, starter: run.starter || null, aiChecks: run.aiChecks || null, bag: Array.isArray(run.bag) ? run.bag.slice() : [],
+      no: run.no || (histLen + 1), started: run.started || null, starter: run.starter || null, aiChecks: run.aiChecks || null, memo: run.memo && typeof run.memo === 'object' ? plain(run.memo) : null, vial: run.vial && typeof run.vial === 'object' ? plain(run.vial) : null, codesRec: run.codesRec && Array.isArray(run.codesRec.runs) ? plain(run.codesRec) : null, codesDone: !!run.codesDone, bag: Array.isArray(run.bag) ? run.bag.slice() : [],
       skipped: Array.isArray(run.skipped) ? run.skipped.slice() : [], passed: Array.isArray(run.passed) ? run.passed.slice() : [],
       variants: run.variants && typeof run.variants === 'object' ? Object.assign({}, run.variants) : {}, postgame: !!run.postgame, care: run.care != null ? !!run.care : run.anyItems !== false,
       tr: run.tr && typeof run.tr === 'object' ? Object.assign({}, run.tr) : {}, at: run.at || null, mode: run.mode === 'normal' ? 'normal' : 'hardcore',
       prep: Number.isInteger(run.prep) ? run.prep : null,
+      // (v79) the level cap "Level up Pokémon?" was last asked for; (v80) only an answer from v80 on counts (v79's Yes could
+      // start nothing, so that cap is asked again), and lvlLog: what the last levelling did, step by step (for a look later)
+      lvlAsked: run.lvlV === 81 && Number.isInteger(run.lvlAsked) ? run.lvlAsked : null,   // (v81) v80's answer is asked again too
+      lvlLog: Array.isArray(run.lvlLog) ? run.lvlLog.slice(-60) : [],
       route: Array.isArray(run.route) ? run.route.filter(m => m && typeof m === 'object' && m.at != null).map(m => Object.assign({}, m)) : [],
       sugOff: typeof run.sugOff === 'string' ? run.sugOff : null,
-      encKeep: Array.isArray(run.encKeep) ? run.encKeep.slice() : [], loanKeep: Array.isArray(run.loanKeep) ? run.loanKeep.slice() : [],
+      encKeep: Array.isArray(run.encKeep) ? run.encKeep.slice() : [], giftKeep: Array.isArray(run.giftKeep) ? run.giftKeep.slice() : [], loanKeep: Array.isArray(run.loanKeep) ? run.loanKeep.slice() : [],
       goneKeep: Array.isArray(run.goneKeep) ? run.goneKeep.slice() : [], apart: Array.isArray(run.apart) ? run.apart.slice() : [],
-      balls: run.balls || null };
+      balls: run.balls || null,
+      // (v94) the fight you planned (v93's lock): it wasn't saved to your account, so a reload let it go
+      planLock: run.planLock && Number.isInteger(run.planLock.bi) ? Object.assign({}, run.planLock) : null };
   }
   // ---------------- whether the Coach can save to this person's Claude account ----------------
   /** The owner always can, and so can people it's shared with as Editors. Someone it's shared with by link, or as a
@@ -229,7 +315,7 @@
             this.ready = true;
             render();
             dropLoaners();
-            if (this.loaded) fixMixedRuns();
+            if (this.loaded) { fixMixedRuns(); seedHabits(); runLogOpen(); if (typeof plansOpen === 'function') plansOpen(); }
             return;
           }
           // after that, what's on the page is the truth: the echoes of its own saves are ignored (replacing the run
@@ -251,6 +337,8 @@
         try { const v = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); if (v) { S.roster = v.roster || []; S.history = v.history || []; S.run = Object.assign(newRun(S.history.length + 1), v.run || {}); ADV.setOptions({ tutors: S.run.tutors }); } } catch (e) { /* storage blocked */ }
         render();
         dropLoaners();
+        runLogOpen();
+        if (typeof plansOpen === 'function') plansOpen();
       }
     },
     applyAll(snap) {
@@ -329,6 +417,56 @@
       });
       return this.fq;
     },
+    /** (v94) The run log: what happened between and around the battles (plans, team changes, fights, faints), in pages
+     *  of 300 events under logs/runs, so no one write grows too big. */
+    runsCol() { return this.col.doc('logs').collection('runs'); },
+    rq: Promise.resolve(), runNote: false,
+    saveRunPage(no, page, ev) {
+      if (S.example) return this.rq;
+      const id = `run-${no}-${page}`, body = { run: no, page, updated: Date.now(), v: 1, ev: plain(ev) };
+      if (this.mode !== 'db') {
+        try { localStorage.setItem(LS_KEY + ':runlog:' + id, JSON.stringify(body)); } catch (e) { /* storage blocked */ }
+        return this.rq;
+      }
+      this.rq = this.rq.then(() => this.runsCol().doc(id).set(body)).catch(e => {
+        if (!this.runNote) { this.runNote = true; flash('Couldn’t save the run log (' + ((e && e.code) || 'error') + ').'); }
+      });
+      return this.rq;
+    },
+    /** (v95) Player's report: "I'll plan a fight then I do a bunch of the changes and it asks me to plan again". Plans used to live
+     *  only while the page was open; now each one is saved with the run (logs/plans, one document per fight), so a
+     *  reload or a resume keeps it. */
+    plansCol() { return this.col.doc('logs').collection('plans'); },
+    pq: Promise.resolve(),
+    savePlan(no, bi, mode, res) {
+      if (S.example || no == null) return this.pq;
+      const id = `plan-${no}-${mode}-${bi}`, body = { run: no, bi, mode, updated: Date.now(), v: 1, res: plain(res) };
+      if (this.mode !== 'db') {
+        try { const k = LS_KEY + ':plans:' + no, all = JSON.parse(localStorage.getItem(k) || '{}'); all[id] = body; localStorage.setItem(k, JSON.stringify(all)); } catch (e) { /* storage blocked */ }
+        return this.pq;
+      }
+      this.pq = this.pq.then(() => this.plansCol().doc(id).set(body)).catch(() => { /* the plan still works on this page */ });
+      return this.pq;
+    },
+    /** This run's saved plans: [{ bi, mode, res }], newest first. */
+    async loadPlans(no) {
+      let docs = [];
+      if (this.mode !== 'db') { try { docs = Object.values(JSON.parse(localStorage.getItem(LS_KEY + ':plans:' + no) || '{}')); } catch (e) { docs = []; } }
+      else { const snap = await this.plansCol().orderBy('updated', 'desc').limit(30).get(); docs = snap.docs.map(d => plain(d.data())); }
+      return docs.filter(d => d && d.run === no && d.res).sort((a, b) => b.updated - a.updated);
+    },
+    /** This run's log pages saved so far, in order: events, oldest first. */
+    async loadRunLog(no) {
+      let pages = [];
+      if (this.mode !== 'db') {
+        for (let p = 0; p < 200; p++) { let v = null; try { v = JSON.parse(localStorage.getItem(LS_KEY + ':runlog:' + `run-${no}-${p}`) || 'null'); } catch (e) { v = null; } if (!v) break; pages.push(v); }
+      } else {
+        const snap = await this.runsCol().orderBy('updated', 'desc').limit(80).get();
+        pages = snap.docs.map(d => plain(d.data())).filter(d => d && d.run === no);
+      }
+      pages.sort((a, b) => a.page - b.page);
+      return [].concat(...pages.map(d => d.ev || []));
+    },
     /** Your saved battle logs, newest first. */
     async loadFights() {
       if (this.mode !== 'db') { try { return JSON.parse(localStorage.getItem(LS_KEY + ':fights') || '[]').reverse(); } catch (e) { return []; } }
@@ -338,14 +476,70 @@
     async saveRun() {
       if (S.example) return;
       if (!S.run.started && S.roster.length) S.run.started = Math.min(...S.roster.map(m => m.ord || Date.now()));
-      if (this.mode === 'db') { try { await this.put('run', plain({ beaten: S.run.beaten, tms: S.run.tms || [], enc: S.run.enc || {}, dupes: S.run.dupes !== false, moveLog: (S.run.moveLog || []).slice(-100), checks: (S.run.checks || []).slice(-50), tutors: !!S.run.tutors, aiChecks: S.run.aiChecks || null, bag: S.run.bag || [],
+      if (this.mode === 'db') { try { await this.put('run', plain({ beaten: S.run.beaten, tms: S.run.tms || [], enc: S.run.enc || {}, dupes: S.run.dupes !== false, moveLog: (S.run.moveLog || []).slice(-100), checks: (S.run.checks || []).slice(-50), tutors: !!S.run.tutors, aiChecks: S.run.aiChecks || null, memo: S.run.memo || null, vial: S.run.vial || null, codesRec: S.run.codesRec || null, codesDone: !!S.run.codesDone, bag: S.run.bag || [],
         no: S.run.no || 1, started: S.run.started || null, starter: S.run.starter || null,
         skipped: S.run.skipped || [], passed: S.run.passed || [], variants: S.run.variants || {}, postgame: !!S.run.postgame, care: !!S.run.care, tr: S.run.tr || {}, at: S.run.at || null, mode: modeNow(),
         prep: S.run.prep != null ? S.run.prep : null, route: S.run.route || [], sugOff: S.run.sugOff || null, tmNo: S.run.tmNo || [],
-        encKeep: S.run.encKeep || [], loanKeep: S.run.loanKeep || [], goneKeep: S.run.goneKeep || [], apart: S.run.apart || [], balls: S.run.balls || null })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
+        encKeep: S.run.encKeep || [], giftKeep: S.run.giftKeep || [], loanKeep: S.run.loanKeep || [], goneKeep: S.run.goneKeep || [], apart: S.run.apart || [], balls: S.run.balls || null, lvlAsked: Number.isInteger(S.run.lvlAsked) ? S.run.lvlAsked : null, lvlV: 81, lvlLog: (S.run.lvlLog || []).slice(-60), planLock: S.run.planLock || null })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
       else this.saveLocal();
     },
   };
+  // ---------------- (v94) the run log: everything a review of the run needs ----------------
+  /** Player's ask (Dec 16): "add some updates where all of the details of the run is logged for review". Each fight already has
+   *  its own log (logs/fights); this one keeps the rest, in order, saved with your account: when the Coach opened (and
+   *  which version), every fight's start (your team as it went in) and end, every change to your team between fights
+   *  (levels, moves, items, natures, evolutions, party order, box), plans made, locked, let go, and whether the plan
+   *  still fits your team (and if not, exactly what differs), each planned change as it gets done, the card's call when
+   *  it changes, and every faint with its cause. Text only, in the Coach's own words. */
+  const RLOG = { no: null, ev: [], loaded: false, loading: false, dirty: new Set(), timer: 0, opened: false };
+  const RPAGE = 300;
+  function runLog(k, data) {
+    if (S.example || typeof store === 'undefined' || !store.ready) return;
+    const no = (S.run && S.run.no) || 0;
+    if (RLOG.no !== no) { if (RLOG.no != null) runLogFlush(); Object.assign(RLOG, { no, ev: [], loaded: false, loading: false, dirty: new Set(), base: 0 }); }
+    RLOG.ev.push(Object.assign({ at: Date.now(), k }, data || {}));
+    if (RLOG.loaded) RLOG.dirty.add(Math.floor((RLOG.ev.length - 1) / RPAGE));
+    if (!RLOG.timer) RLOG.timer = setTimeout(runLogFlush, 3000);
+  }
+  /** The Coach opened (once a page load): which version, so a review knows what was running. */
+  function runLogOpen() {
+    if (RLOG.opened) return; RLOG.opened = true;
+    runLog('open', { v: typeof APP_VERSION !== 'undefined' ? APP_VERSION : (PLAY && PLAY.version) || null });
+  }
+  async function runLogFlush() {
+    RLOG.timer = 0;
+    if (typeof store === 'undefined' || !store.ready || RLOG.no == null) { RLOG.timer = setTimeout(runLogFlush, 3000); return; }
+    const no = RLOG.no;
+    if (!RLOG.loaded) {
+      if (RLOG.loading) return;
+      RLOG.loading = true;
+      let old = [];
+      try { old = await store.loadRunLog(no); } catch (e) { old = []; }
+      if (RLOG.no !== no) return;
+      const fresh = RLOG.ev;
+      RLOG.ev = old.concat(fresh);
+      RLOG.loaded = true; RLOG.loading = false;
+      for (let i = old.length; i < RLOG.ev.length; i++) RLOG.dirty.add(Math.floor(i / RPAGE));
+    }
+    for (const p of [...RLOG.dirty].sort((a, b) => a - b)) store.saveRunPage(no, p, RLOG.ev.slice(p * RPAGE, (p + 1) * RPAGE));
+    RLOG.dirty.clear();
+  }
+  /** A Pokémon as the run log names it: "Snorlax (Lv 41)". */
+  const logMon = m => `${(m && (m.nick || (D && D.species[m.s] ? D.species[m.s].n : '?'))) || '?'}`;
+  /** What changed on one of your Pokémon, as words: "Lv 40 → 41", "learned Bite, forgot Splash", "item Sitrus Berry →
+   *  Leftovers", "nature Modest → Bold", "evolved into Gyarados", "to the box". */
+  function monDiff(a, b) {
+    const out = [], mvN = id => ((E && E.mv(id)) || {}).f || '?', itN = id => (id ? (E && E.itemName(id)) || '?' : 'nothing'), natN = n => (D.natures[n] || {}).n || '?';
+    if (a.s !== b.s) out.push(`evolved into ${(D.species[b.s] || {}).n || '?'}`);
+    if (a.lv !== b.lv) out.push(`Lv ${a.lv} → ${b.lv}`);
+    const am = a.mv || [], bm = b.mv || [], add = bm.filter(x => !am.includes(x)), gone = am.filter(x => !bm.includes(x));
+    if (add.length || gone.length) out.push([add.length ? 'learned ' + add.map(mvN).join(', ') : '', gone.length ? 'forgot ' + gone.map(mvN).join(', ') : ''].filter(Boolean).join(', '));
+    if ((a.it || null) !== (b.it || null)) out.push(`item ${itN(a.it)} → ${itN(b.it)}`);
+    if (a.nat !== b.nat && a.nat != null) out.push(`nature ${natN(a.nat)} → ${natN(b.nat)}`);
+    if (a.ab !== b.ab && a.ab != null) out.push(`ability ${a.ab} → ${b.ab}`);
+    if (a.box !== b.box) out.push(b.box === 'party' ? 'to the party' : b.box === 'dead' ? 'fainted' : 'to the box');
+    return out;
+  }
   // ---------------- messages and celebrations ----------------
   const REDUCE = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   let toastTimer = null;
@@ -447,7 +641,7 @@
   let PLAY = null;
   function ensurePlay() {
     // the layout (index.html, app/next/) adds its own options, such as how the start screen looks
-    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay(Object.assign({ D, SR, onLive, onView, account, onPilot, onKeys }, window.RRNext ? RRNext.playEnv : null)); } catch (e) { PLAY = null; } }
+    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay(Object.assign({ D, SR, onLive, onView, account, onPilot, onKeys, onRec }, window.RRNext ? RRNext.playEnv : null)); } catch (e) { PLAY = null; } }
     return PLAY;
   }
   // ---------------- the Play page's panel: the live strip, the tabs, and the screen open in them ----------------

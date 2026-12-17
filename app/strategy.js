@@ -224,6 +224,37 @@
     return out;
   }
 
+  /** (v84) Combos on a boss team, each { t: the note, starter: the team index of the Pokémon that starts it, or null }. */
+  function comboNotes(team, ab, dbl) {
+    const out = [];
+    const nm = t => E.sp(t.s).n;
+    const has = (t, re) => (t.mv || []).some(id => re.test(mvName(id)));
+    const who = re => team.map((t, j) => (has(t, re) ? j : -1)).filter(j => j >= 0);
+    const tw = who(/^Tailwind$/);
+    if (tw.length) {
+      const riders = team.map((t, j) => (ab[j] === 'Wind Rider' ? j : -1)).filter(j => j >= 0);
+      const t = team[tw[0]];
+      out.push({ starter: tw[0], t: `Tailwind (${nm(t)}): ${dbl ? 'in a double battle it sets it on its first turn' : 'it sets it when it is slower than you'}, and for 4 turns their side's Speed doubles${riders.length ? `. ${riders.map(j => nm(team[j])).join(' and ')} ${riders.length > 1 ? 'have' : 'has'} Wind Rider: the tailwind also gives +1 Attack` : ''}. Lead with something that knocks ${nm(t)} out or stops it first (Fake Out, a priority move, a fast hit), or Protect and stall the 4 turns.` });
+    }
+    const shed = who(/^Shed Tail$/);
+    if (shed.length) {
+      const t = team[shed[0]];
+      const after = team.filter((x, j) => j !== shed[0] && (x.mv || []).some(id => SIM.statusEffect && (SIM.statusEffect(id) || {}).self)).map(nm);
+      out.push({ starter: shed[0], t: `Shed Tail (${nm(t)}): above half HP it gives up half its HP to leave a Substitute for the Pokémon that comes in${after.length ? ` (${after.join(', ')} can set up behind it)` : ''}. Hit ${nm(t)} hard on the first turn to keep it under half, and keep a multi-hit, sound or Infiltrator move ready for the Substitute.` });
+    }
+    const costly = who(/^(Fillet Away|Belly Drum|Shell Smash|Clangorous Soul)$/);
+    for (const j of costly) {
+      const mv = (team[j].mv || []).map(mvName).find(n => /^(Fillet Away|Belly Drum|Shell Smash|Clangorous Soul)$/.test(n));
+      const lowHp = /^(Fillet Away|Belly Drum|Clangorous Soul)$/.test(mv);
+      out.push({ starter: j, t: `${mv} (${nm(team[j])}): one turn of set-up makes it a sweeper${lowHp ? ', but it pays HP for it: afterwards a priority move or any solid hit finishes it' : ', but its defenses drop: a strong hit right after knocks it out'}. Don't switch into it while it boosts: switching hands it the free turn. Lead with something faster that threatens it, or that can Roar, Haze or Encore.` });
+    }
+    const fo = who(/^Fake Out$/);
+    if (fo.length && dbl) out.push({ starter: fo[0], t: `Fake Out (${fo.map(j => nm(team[j])).join(', ')}): on its first turn it flinches one of your leads, usually to let its partner set up or hit. A Ghost type or an Inner Focus Pokémon in front ignores it.` });
+    const tr = who(/^Trick Room$/);
+    if (tr.length && team.some(t => E.sp(t.s).s && E.sp(t.s).s[5] <= 50)) out.push({ starter: tr[0], t: `Trick Room (${nm(team[tr[0]])}) with slow hitters on the team: for 5 turns the slowest moves first. Knock out the setter first, or stall the turns out.` });
+    return out;
+  }
+
   function bossNotes(bi, top) {
     const b = D.bosses[bi];
     const team = E.bossTeam(bi, top || b.cap).map((m, i) => Object.assign({ key: 'b' + i, label: E.sp(m.s).n }, m));
@@ -252,7 +283,7 @@
     // the fight as a whole
     const teamNotes = [];
     const lead = team[0];
-    teamNotes.push({ k: 'field', t: `It leads with ${E.sp(lead.s).n}${b.dbl ? ' and ' + E.sp((team[1] || lead).s).n + ' (a double battle)' : ''}, then sends the rest by the AI's switch-in scoring: whoever outspeeds and knocks out, resists your moves or walls you best.` });
+    teamNotes.push({ k: 'field', t: `It leads with ${E.sp(lead.s).n}${b.dbl ? ' and ' + E.sp((team[1] || lead).s).n + (b.with ? ` (a double battle: ${b.with} sends the second, and each trainer replaces only their own)` : ' (a double battle)') : ''}, then sends the rest by the AI's switch-in scoring: whoever outspeeds and knocks out, resists your moves or walls you best.` });
     const ab = team.map(t => E.canonAbility(t.ab));
     const weather = team.filter((t, j) => /^(Drizzle|Drought|Sand Stream|Snow Warning|Primordial Sea|Desolate Land|Delta Stream|Orichalcum Pulse)$/.test(ab[j]));
     if (weather.length) teamNotes.push({ k: 'field', t: `Weather: ${weather.map((t, j) => `${E.sp(t.s).n} (${E.canonAbility(t.ab)})`).join(', ')} sets it as it comes in.` });
@@ -260,6 +291,10 @@
     if (terr.length) teamNotes.push({ k: 'field', t: `Terrain: ${terr.map(t => `${E.sp(t.s).n} (${E.canonAbility(t.ab)})`).join(', ')}.` });
     const intim = team.filter((t, j) => ab[j] === 'Intimidate');
     if (intim.length) teamNotes.push({ k: 'field', t: `Intimidate x${intim.length} (${intim.map(t => E.sp(t.s).n).join(', ')}): physical attackers lose Attack each time one comes in.` });
+    // (v84) combos: moves and abilities on one team that work together, and what to lead with against them (from a run:
+    // Talonflame's Tailwind with Shiftry's Wind Rider, Orthworm's Shed Tail into a sweeper, Veluza's Fillet Away)
+    const combos = comboNotes(team, ab, !!b.dbl);
+    for (const x of combos) teamNotes.push({ k: 'combo', t: x.t, starter: x.starter });
     // the map's own weather: the battle starts with it and it stays until a weather ability or move replaces it
     if (b.wx) {
       const where = (b.loc && b.loc[0]) || (b.areas && b.areas[0]) || 'this place';
@@ -294,5 +329,5 @@
     if (anyAb(/^(Defiant|Competitive)$/)) ex.push({ k: 'cheese', t: 'Defiant and Competitive: no Intimidate, no stat-lowering moves against them.' });
     return { lead: E.sp(lead.s).n, team: teamNotes, mons, exploits: ex };
   }
-  return { bossNotes };
+  return { bossNotes, comboNotes };
 });

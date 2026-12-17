@@ -270,7 +270,9 @@
       const o = C && C.pick;
       if (!o) return null;
       const rows = [];
-      for (const r of o.ranked) {
+      // (Dec 13, v61) a fossil trade is a pick: plan with the best one, for sure
+      const pickFrom = o.fossil ? o.ranked.filter(r => !r.dupe).slice(0, 1) : o.ranked;
+      for (const r of pickFrom) {
         const sp = E.sp(r.sid);
         if (!sp || r.dupe || !r.pct) continue;
         // you get one of its two regular abilities at random

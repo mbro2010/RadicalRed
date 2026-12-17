@@ -269,8 +269,8 @@
       const c = { turn: st.turn + 1, boss: D.bosses[L.bi].n, mon: m.name, predicted: actionLabel(st, 'a', p), actual: actionLabel(st, 'a', a), ok: same, at: Date.now() };
       if (flagged) c.flagged = true;
       L.checks.push(c);
-      const AC = S.run.aiChecks || (S.run.aiChecks = { n: 0, ok: 0, misses: [] });
-      AC.n++; if (same) AC.ok++; else AC.misses = AC.misses.concat([c]).slice(-60);
+      addAiCheck(c, same);
+      if (!same && D.bosses[L.bi] && D.bosses[L.bi].id != null) noteHabit(modeNow(), D.bosses[L.bi].id, m.name, c.actual);   // (v87) remembered across runs
     });
     if (!S.example) store.saveRun();
     for (const [key, pct] of Object.entries(L.hpEdits)) {

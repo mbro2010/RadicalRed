@@ -284,7 +284,32 @@
       AREA_AT = new Map();
       for (const a of D.areas || []) for (const p of a.parts || []) { const k = p.g + '.' + p.m; if (!AREA_AT.has(k)) AREA_AT.set(k, a.n); }
     }
-    return AREA_AT.get(g + '.' + n) || null;
+    const k = g + '.' + n;
+    if (AREA_AT.has(k)) return AREA_AT.get(k);
+    const l = learnedMaps()[k];   // (Dec 14, v68) another map of a split route, learned from a wild Pokémon met there
+    return l && (D.areas || []).some(a => a.n === l) ? l : null;
+  }
+  // (Dec 14, v68) Route 2, Route 4 and Diglett's Cave are several maps in the game under one name; rrdata.json lists
+  // only some of them. A wild battle on one it doesn't list names the area by the game's map section (coach/follow.js),
+  // and that map is kept here on this device, so walking there again shows the route by its name.
+  const MAP_KEY = 'rr-coach-maps-v1';
+  let LEARNED = null;
+  function learnedMaps() {
+    if (!LEARNED) {
+      LEARNED = {};
+      try { if (typeof localStorage !== 'undefined') LEARNED = JSON.parse(localStorage.getItem(MAP_KEY) || '{}') || {}; } catch (e) { LEARNED = {}; }
+    }
+    return LEARNED;
+  }
+  /** Remember a map the data doesn't list as part of an area. Never changes a map the data has. */
+  function learnMap(g, n, area) {
+    if (g == null || n == null || !area || !(D.areas || []).some(a => a.n === area)) return false;
+    areaAt(0, 0);   // builds the data's table
+    const k = g + '.' + n, L = learnedMaps();
+    if (AREA_AT.has(k) || L[k] === area) return false;
+    L[k] = area;
+    try { if (typeof localStorage !== 'undefined') localStorage.setItem(MAP_KEY, JSON.stringify(L)); } catch (e) { /* kept for this visit */ }
+    return true;
   }
 
   // ---------------- what the game thread sends ----------------
@@ -321,12 +346,20 @@
     for (let i = 0; i < count; i++) out.push(b.length >= (i + 1) * PARTY_SIZE ? partyMon(b, i * PARTY_SIZE) : null);
     return out;
   }
-  /** The other side's party: slots until the first empty one (the game leaves its count at 0 in wild battles). */
-  function enemyParty(b) {
+  /** The other side's party: slots until the first empty one (the game leaves its count at 0 in wild battles). Each
+   *  keeps its party slot as pi. (Dec 13, v64) Two trainers battling you together keep their Pokemon in slots 0-2 (the
+   *  first trainer) and 3-5 (the partner): when the first has fewer than three (Lass Ann's two), slots 3-5 are read too,
+   *  so the partner's Pokemon (Gentleman Brooks') aren't lost. partner: a trainer double battle (only then). */
+  function enemyParty(b, partner) {
     const out = [];
-    for (let i = 0; i < 6 && b.length >= (i + 1) * PARTY_SIZE; i++) { const m = partyMon(b, i * PARTY_SIZE); if (!m) break; out.push(m); }
+    const at = i => (b.length >= (i + 1) * PARTY_SIZE ? partyMon(b, i * PARTY_SIZE) : null);
+    let i = 0;
+    for (; i < 6; i++) { const m = at(i); if (!m) break; m.pi = i; out.push(m); }
+    if (partner && i > 0 && i < 3) for (let k = 3; k < 6; k++) { const m = at(k); if (!m) break; m.pi = k; out.push(m); }
     return out;
   }
+  /** Where the enemy party slot pi (gBattlerPartyIndexes) is in the list enemyParty read (-1: not read). */
+  function enemyAt(enemy, pi) { return (enemy || []).findIndex((g, i) => (g.pi != null ? g.pi : i) === pi); }
   /** The PC: every Pokemon in the boxes with its box (1-14) and slot. A box Pokemon's data must add up to its checksum,
    *  so a slot the game uses for something else is never read as a Pokemon. */
   function boxes(b) {
@@ -454,7 +487,9 @@
       return Math.max(...sets.map(s => have.filter(x => s.includes(x)).length));
     };
     list.sort((x, y) => (x.route ? 1 : 0) - (y.route ? 1 : 0) || score(y) - score(x));
-    const b = list[0];
+    let b = list[0];
+    // (v83) a trainer fought only alongside a partner (Ariana with Archer): the paired fight is the partner's entry
+    if (b.partOf != null && D.bosses[b.partOf]) b = D.bosses[b.partOf];
     return { bi: b.i, b, match: score(b), of: have.length };
   }
 
@@ -484,6 +519,7 @@
     out.area = out.phase === 'overworld' || out.phase === 'battle' ? areaAt(st.g, st.n) : null;
     out.trainer = !!(st.flags & FLAG.TRAINER);
     out.double = !!(st.flags & FLAG.DOUBLE);
+    out.ghost = !!(st.flags & FLAG.GHOST);   // (v83) the Pokémon Tower's scripted battles
     out.result = OUTCOME[st.outcome] || null;
     out.wxRaw = st.wx || 0;
     out.wx = weather(st.wx || 0);
@@ -496,6 +532,10 @@
     out.yawn = (st.st3 || [0, 0, 0, 0]).map(v => (v >>> 11) & 3);
     // the Poke Balls you carry (the ball pocket's item IDs; null: the bag couldn't be read yet)
     out.balls = Array.isArray(st.balls) ? st.balls.filter(id => D.items[id] && / Ball$/.test(D.items[id].n)).length : null;
+    // (v70) the bag's Items and Berries pockets: a Map of item ID -> count (null: the bag couldn't be read yet)
+    out.bag = Array.isArray(st.bag) ? st.bag.filter(x => Array.isArray(x) && D.items[x[0]]).reduce((m, [id, n]) => m.set(id, (m.get(id) || 0) + Math.max(1, Math.min(n, 999))), new Map()) : null;
+    // (v86) the TM Case: the TMs you have (indexes into D.tms, HMs after the 120 TMs; null: it couldn't be read yet)
+    out.tmCase = Array.isArray(st.tmc) ? st.tmc.reduce((set, id) => { const x = /^(TM|HM)(\d+)$/.exec((D.items[id] || {}).n || ''); if (x) set.add(x[1] === 'TM' ? +x[2] - 1 : 119 + +x[2]); return set; }, new Set()) : null;
     // a trial's flags: picking its Pokemon for a battle, a rental battle, looking at what it lends
     const xf = st.xf || 0;
     out.trial = { pick: !!(xf & TRIAL.PICK), rent: !!(xf & TRIAL.RENT), view: !!(xf & TRIAL.VIEW) };
@@ -504,8 +544,8 @@
 
   return {
     ADDR, CB2, CTL, FLAG, OUTCOME, TRIAL, MON_SIZE, PARTY_SIZE, pilotRule,
-    text, battleLine, learnLine, natureLine, natureOf, status1, weather, terrain, areaAt, phase, badges, partyMon, party,
-    enemyParty, boxes, checksumOk, battler, battleExtras, volatileOf, battleOrder, TYPE_NAME, trainerFor, decodeStatus, loans, lentSet, u16, u32, s16,
+    text, battleLine, learnLine, natureLine, natureOf, status1, weather, terrain, areaAt, learnMap, phase, badges, partyMon, party,
+    enemyParty, enemyAt, boxes, checksumOk, battler, battleExtras, volatileOf, battleOrder, TYPE_NAME, trainerFor, decodeStatus, loans, lentSet, u16, u32, s16,
     familyOf, bornOf, genderOf, sameMon, sameAsBefore, goneFrom, rerolledFrom, copiesToMerge,
   };
 });

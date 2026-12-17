@@ -37,8 +37,11 @@
   // moves that lock the user in, trap the target or lock a move out (the ROM's effect numbers, as the engine runs them):
   // Thrash/Petal Dance/Outrage, Rollout/Ice Ball, Uproar, Bide; Bind/Wrap/Fire Spin...; Mean Look/Block/Spider Web/Jaw Lock...;
   // Disable, Torment; the charge-turn moves Sky Attack/Freeze Shock/Ice Burn and Razor Wind; Focus Energy
+  const SELF_KO = new Set(['Self-Destruct', 'Explosion', 'Misty Explosion', 'Final Gambit']);   // (v92) the user faints
   const RAMPAGE = 27, ROLLOUT = 117, UPROAR = 159, BIDE = 26, BIND = 42, MEAN_LOOK = 106, DISABLE = 86, TORMENT = 165, SKY_ATTACK = 75, RAZOR_WIND = 39, FOCUS_ENERGY = 47;
   const LOCK_WORDS = { rampage: 'is rampaging', rollout: 'keeps rolling', uproar: 'is in an uproar', bide: 'is storing energy' };
+  const COND_NOW = new Set(['Upper Hand', 'Focus Punch', 'First Impression']);   // (Dec 13) see conditionalOption
+  const BIG_DROP = new Set(['Leaf Storm', 'Overheat', 'Draco Meteor', 'Psycho Boost', 'Fleur Cannon']);   // (Dec 13) -2 to the attacking stat per use
   const LOCKS_IN = mm => mm.eff === RAMPAGE || mm.eff === ROLLOUT || mm.eff === UPROAR || mm.eff === BIDE;
   const HEAL_HALF = 32, HEAL_WEATHER = 132;
   // moves whose effect comes later (the engine's gWishFutureKnock and Perish Song timers): Wish heals that spot at the end
@@ -133,6 +136,7 @@
     const st = spec.status || (spec.st ? E.STATUS_CODE[spec.st] : '');
     return {
       side, idx, key: spec.key || (side + idx), spec: base, name: spec.label || (s ? s.n : '?'), types: s ? s.t.slice() : ['Normal'],
+      habit: spec.habit || null,   // (v96) what this trainer's Pokémon kept doing in earlier runs (plans count it too now)
       hp: maxHp, maxHp, status: st, sleep: st === 'slp' ? 2 : 0, toxic: 0, boosts: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 },
       item: spec.it || null, ability: E.canonAbility(spec.ab) || '', fainted: false, lock: null, charging: null, invuln: false, recharge: false, destinyBond: false,
       protect: false, protectStreak: 0, yawn: 0, seeded: false, flinch: false, unburden: false, firstTurn: true, rampage: 0, sub: 0,
@@ -169,6 +173,107 @@
     };
   }
   /** A deep copy of a battle for look-ahead (functions and the log are not copied). */
+  /** (v86) The field the battle text shows, for the live battle: entry hazards on each side and who is being salt cured
+   *  now. The game's own read gives neither, so the Coach thought Stealth Rock was never up (Giovanni's Hippowdon was
+   *  expected to lay it again and again in a run, and switches were never charged for the rocks). lines: the battle's
+   *  text in order. Your side is "your team" / a name with no "opposing"; theirs says "opposing" (or "foe"). */
+  function fieldFromText(lines) {
+    const hz = { p: { sr: 0, spikes: 0, tspikes: 0, web: 0 }, a: { sr: 0, spikes: 0, tspikes: 0, web: 0 } };
+    const cured = { p: new Set(), a: new Set() };
+    const sideOf = l => (/opposing|\bfoe|opponent/i.test(l) ? 'a' : 'p');
+    const clear = sd => { hz[sd] = { sr: 0, spikes: 0, tspikes: 0, web: 0 }; };
+    const nameIn = (l, re) => { const x = re.exec(l); return x ? x[1].replace(/^(the )?(opposing|foe's|foe) /i, '').trim().toLowerCase() : null; };
+    for (const raw of lines || []) {
+      const l = String(raw || '').replace(/\s+/g, ' ');
+      let n;
+      if (/pointed stones float/i.test(l)) hz[sideOf(l)].sr = 1;
+      else if (/pointed stones dug into/i.test(l)) hz[sideOf(l)].sr = 1;
+      else if (/poison spikes were scattered/i.test(l)) { const h = hz[sideOf(l)]; h.tspikes = Math.min(2, h.tspikes + 1); }
+      else if (/spikes were scattered/i.test(l)) { const h = hz[sideOf(l)]; h.spikes = Math.min(3, h.spikes + 1); }
+      else if (/hurt by (the )?spikes/i.test(l)) { const h = hz[sideOf(l)]; h.spikes = Math.max(1, h.spikes); }
+      else if (/sticky web (has been|was) laid/i.test(l)) hz[sideOf(l)].web = 1;
+      else if (/pointed stones disappeared/i.test(l)) hz[sideOf(l)].sr = 0;
+      else if (/poison spikes disappeared/i.test(l)) hz[sideOf(l)].tspikes = 0;
+      else if (/spikes disappeared/i.test(l)) hz[sideOf(l)].spikes = 0;
+      else if (/sticky web.*disappeared/i.test(l)) hz[sideOf(l)].web = 0;
+      else if (/blew away/i.test(l)) {   // Rapid Spin or Mortal Spin clears the user's own side; Defog lists each side
+        const sd = /blew away .*(around|from) (your|the opposing)/i.test(l) ? (/the opposing/i.test(l.split(/blew away/i)[1]) ? 'a' : 'p') : sideOf(l.split(/blew away/i)[0]);
+        clear(sd);
+      } else if (/tidying up complete/i.test(l)) { clear('p'); clear('a'); }
+      else if (/swapped the battle effects/i.test(l)) { const t = hz.p; hz.p = hz.a; hz.a = t; }
+      if ((n = nameIn(l, /^(.+?) is (?:being salt cured|hurt by salt cure)/i))) cured[sideOf(l)].add(n);
+      else if ((n = nameIn(l, /^(.+?) fainted!?$/i)) || (n = nameIn(l, /^(.+?), .*come back!?$/i)) || (n = nameIn(l, /withdrew (.+?)!?$/i))) {
+        cured[sideOf(l)].delete(n);
+        if (/withdrew/i.test(l)) cured.a.delete(n);
+      }
+    }
+    return { hazards: hz, saltCured: cured };
+  }
+  /** (v86) What a foe has been doing in this battle when the model guessed wrong: of its last four guesses, each miss adds
+   *  3 to the move it really used (8 at most). checks: the battle's {mon, predicted, actual, ok}; moves: its move ids.
+   *  The AI adds this to the move's score, so a habit the model can't see wins the close calls. null when none. */
+  function habitFrom(checks, name, moves) {
+    const key = String(name || '').toLowerCase(), byName = new Map();
+    for (const id of moves || []) { const mm = meta(id); if (mm) { byName.set(mm.name, id); if (mm.full) byName.set(mm.full, id); } }
+    const mine = (checks || []).filter(c => c && String(c.mon || '').toLowerCase() === key).slice(-4), out = {};
+    for (const c of mine) {
+      if (c.ok) continue;
+      const id = byName.get(c.actual);
+      if (id != null) out[id] = Math.min(8, (out[id] || 0) + 3);
+    }
+    return Object.keys(out).length ? out : null;
+  }
+  /** (v87) Trick Room, Tailwind and screens, with the turns they have left, from the battle's text turn by turn (the
+   *  game's read gives screens as on or off and has no Trick Room or Tailwind). turns: [[line, ...], ...], oldest first,
+   *  the turn being played last. A move counts from "X used Trick Room!" unless the next line says it failed.
+   *  Returns { trickRoom, tailwind: {p, a}, reflect: {p, a}, light: {p, a}, veil: {p, a} }: turns left at the next turn. */
+  function fieldTimers(turns) {
+    const out = { trickRoom: 0, tailwind: { p: 0, a: 0 }, reflect: { p: 0, a: 0 }, light: { p: 0, a: 0 }, veil: { p: 0, a: 0 } };
+    const LEN = { 'Trick Room': 5, 'Tailwind': 4, 'Reflect': 5, 'Light Screen': 5, 'Aurora Veil': 5 };
+    const KEY = { 'Tailwind': 'tailwind', 'Reflect': 'reflect', 'Light Screen': 'light', 'Aurora Veil': 'veil' };
+    for (const lines of turns || []) {
+      const L = lines || [];
+      L.forEach((l, k) => {
+        const u = /^(The (?:opposing|wild) )?(.+?) used (.+?)!$/.exec(l); if (!u) return;
+        const mv = u[3]; if (!LEN[mv]) return;
+        if (/^But it failed/.test(L[k + 1] || '')) return;
+        const side = u[1] ? 'a' : 'p';
+        if (mv === 'Trick Room') out.trickRoom = out.trickRoom ? 0 : LEN[mv];
+        else out[KEY[mv]][side] = LEN[mv];
+      });
+      // the turn ends: every timer runs down by one
+      if (/wore off|returned to normal|petered out|twisted dimensions returned/i.test(L.join('\n'))) {
+        for (const l of L) {
+          if (/twisted dimensions returned to normal/i.test(l)) out.trickRoom = 0;
+          const w = /^(Your|The opposing) team's (Reflect|Light Screen|Aurora Veil|tailwind) (?:wore off|petered out)/i.exec(l);
+          if (w) out[KEY[w[2].replace('tailwind', 'Tailwind')]][/^Your/.test(w[1]) ? 'p' : 'a'] = 1;
+        }
+      }
+      if (out.trickRoom) out.trickRoom--;
+      for (const k of ['tailwind', 'reflect', 'light', 'veil']) for (const sd of ['p', 'a']) if (out[k][sd]) out[k][sd]--;
+    }
+    return out;
+  }
+  /** (v87) What a foe kept doing in earlier runs where the model guessed wrong: tally is {move name: misses} for this
+   *  trainer's Pokémon (kept across runs). Two misses or more count: 2 adds 2, 3 adds 3, 4 or more add 4 (half of what this battle's own misses can add), so it counts
+   *  from turn 1 of the next try. A single miss may have been a one-off. null when none. */
+  function priorHabit(tally, moves) {
+    if (!tally || typeof tally !== 'object') return null;
+    const byName = new Map(), out = {};
+    for (const id of moves || []) { const mm = meta(id); if (mm) { byName.set(mm.name, id); if (mm.full) byName.set(mm.full, id); } }
+    for (const [name, n] of Object.entries(tally)) {
+      const id = byName.get(name), c = n | 0;
+      if (id != null && c >= 2) out[id] = Math.min(4, c);
+    }
+    return Object.keys(out).length ? out : null;
+  }
+  /** (v87) This battle's habit and the earlier runs' habit together: the larger of the two for each move. */
+  function mergeHabits(a, b) {
+    if (!a) return b || null; if (!b) return a;
+    const out = Object.assign({}, a);
+    for (const [id, v] of Object.entries(b)) out[id] = Math.max(out[id] || 0, v);
+    return out;
+  }
   function cloneState(st) {
     const copySide = sd => {
       const team = sd.team.map(m => Object.assign({}, m, { boosts: Object.assign({}, m.boosts), spec: m.spec, moves: m.moves,
@@ -189,6 +294,18 @@
   const isActive = (st, m) => st[m.side].slots.includes(m.idx) && !m.fainted;
   const alive = (st, side) => st[side].team.filter(m => !m.fainted);
   const bench = (st, side) => st[side].team.filter((m, i) => !m.fainted && !st[side].slots.includes(i));
+  /** (Dec 13, v63) Two trainers on one side (Lass Ann and Gentleman Brooks on the S.S. Anne): each Pokemon's spec.tr says
+   *  whose it is, and a slot is refilled only from its own trainer's Pokemon. When that trainer has none left, the slot
+   *  stays empty. pick() is the policy's own choice, made with the other trainer's Pokemon out of reach. */
+  function ownPick(st, side, slot, pick) {
+    const sd = st[side], here = sd.team[sd.slots[slot || 0]], own = here && here.spec ? here.spec.tr : undefined;
+    if (own == null) return pick();
+    const benched = sd.team.filter((x, i) => !x.fainted && !sd.slots.includes(i));
+    if (!benched.some(x => x.spec.tr === own)) return null;
+    const hide = benched.filter(x => x.spec.tr !== own);
+    hide.forEach(x => { x.fainted = true; });
+    try { return pick(); } finally { hide.forEach(x => { x.fainted = false; }); }
+  }
   function itemName(m) { return m.item ? E.itemName(m.item) : null; }
   /** CanTransferItem: an item the holder can lose (Knock Off, Thief): not a Z-Crystal, not a Mega Stone of a Pokemon that
    *  Mega Evolves with it or is a Mega already, nor the orb, plate, drive, memory or rusted weapon of its own Pokemon. */
@@ -479,6 +596,9 @@
     // a chosen switch: whatever reason the policy gave ('plan', the AI's own words), not a pivot, a forced switch or a
     // replacement
     const chosen = !['pivot', 'forced out', 'replace'].includes(why || 'switch');
+    // (v84) switches in a row: a chosen switch the turn after another one adds to the chain, anything else starts over
+    if (chosen) { const prevSw = st.switchedTurn && st.switchedTurn[side];
+      st.swChain = Object.assign({}, st.swChain, { [side]: prevSw != null && prevSw === st.turn - 1 ? ((st.swChain && st.swChain[side]) || 1) + 1 : 1 }); }
     if (chosen) { st.switchedTurn = Object.assign({}, st.switchedTurn, { [side]: st.turn }); m.swCooldown = (st.switchedTurn[other(side)] === st.turn) ? 0 : 2; }
     else m.swCooldown = why === 'replace' ? 1 : 0;
     if (side === 'p') for (const x of actives(st, 'a')) x.swCooldown = 0;
@@ -533,7 +653,9 @@
     if (has(v.held)) {
       const mm = meta(v.held);
       if (v.invuln) { m.charging = v.held; m.invuln = true; m.invulnKind = v.invuln; m.chargeTarget = null; }
-      else if (mm.eff === RAMPAGE && v.rampage > 0) { m.lockKind = 'rampage'; m.lock = v.held; m.rampage = v.rampage; }
+      // (v83) held by Thrash or Outrage is locked in even when the turn counter reads 0 (its last locked turn): no switch
+      else if (mm.eff === RAMPAGE) { m.lockKind = 'rampage'; m.lock = v.held; m.rampage = Math.max(1, v.rampage || 0); }
+      else if (mm.eff === ROLLOUT) { m.lockKind = 'rollout'; m.lock = v.held; m.rampage = Math.max(1, m.rampage || 0); m.rollHits = Math.max(1, m.rollHits || 0); }   // (v83) Rollout, Ice Ball
       else if (mm.eff === CHARGE || mm.eff === SOLAR || mm.eff === SKY_ATTACK || mm.eff === RAZOR_WIND || mm.name === 'Geomancy' || mm.name === 'Sky Attack') {
         m.charging = v.held; m.invuln = false; m.invulnKind = null; m.chargeTarget = null;
       }
@@ -630,6 +752,12 @@
     if (st[target.side].safeguard && attacker && attacker.side !== target.side) return false;
     if (target.sub && attacker && attacker.side !== target.side) return false;
     if (st.terrain === 'Misty' && grounded(target)) return false;
+    // (v92) Comatose and Purifying Salt block every status, not only sleep (e.g. Will-O-Wisp into Komala 7 times);
+    // Shields Down too while its shell is up (over half its HP)
+    if (target.ability === 'Comatose' || target.ability === 'Purifying Salt' || (target.ability === 'Shields Down' && target.hp > target.maxHp / 2)) return false;
+    // a status move aimed at a Good as Gold foe does nothing, and Magic Bounce sends it back
+    if (moveName && attacker && attacker.side !== target.side && ['Good as Gold', 'Magic Bounce'].includes(target.ability)
+      && (attacker.moves || []).some(id => { const x = meta(id); return x && x.name === moveName && x.cat === 'X'; })) return false;
     if (status === 'brn' && (hasType(target, 'Fire') || ['Water Veil', 'Water Bubble', 'Thermal Exchange'].includes(target.ability))) return false;
     if ((status === 'psn' || status === 'tox') && (hasType(target, 'Poison') || hasType(target, 'Steel')) && !(attacker && attacker.ability === 'Corrosion')) return false;
     if ((status === 'psn' || status === 'tox') && ['Immunity', 'Pastel Veil'].includes(target.ability)) return false;
@@ -884,7 +1012,8 @@
       const pool = [];
       for (const m2 of st[side].team) if (m2 !== user) for (const id of m2.moves) if (!ASSIST_BANNED.has(meta(id).name) && !pool.includes(id)) pool.push(id);
       if (!pool.length) { log(st, 'But it failed'); return; }
-      const id = pool[rng.expected ? 0 : Math.floor(rng() * pool.length)];
+      // (Dec 14) a "most likely" battle plays the worst one for its target (the hardest-hitting move on its team)
+      const id = rng.expected ? assistStandIn(st, user, targetsOf(st, user, moveId, ctx)[0] || act(st, other(side))) : pool[Math.floor(rng() * pool.length)];
       log(st, `Assist calls ${meta(id).name}`);
       return useMove(st, side, id, rng, Object.assign({}, ctx, { user, called: true }));
     }
@@ -907,6 +1036,8 @@
     if (mm.eff === SUCKER) {
       const t = targets[0], ta = t && t.plannedAction;
       if (!t || !ta || ta.type !== 'move' || meta(ta.id).cat === 'X' || t.movedThisTurn) { log(st, 'But it failed'); return; }
+      // Upper Hand (Dec 13): only against a move with priority (Quick Attack, Aqua Jet...), else it fails
+      if (mm.name === 'Upper Hand' && priorityOf(st, t, ta.id) <= 0) { log(st, 'But it failed (Upper Hand only works against a priority move)'); return; }
     }
 
     // ---- status moves ----
@@ -1211,7 +1342,7 @@
       if (mm.name === 'Mortal Spin' && canStatus(st, target, 'psn', mm.name, user)) inflict(st, target, 'psn', rng, mm.name);
       if (FANG[mm.name] && roll(rng, chanceOf(10)) && canStatus(st, target, FANG[mm.name], mm.name, user)) inflict(st, target, FANG[mm.name], rng, mm.name);
       // Fake Out always flinches; First Impression shares its effect (first turn only) but skips the flinch (BS_158_FakeOut)
-      const flinchP = mm.eff === 31 ? ec : (mm.eff === FAKE_OUT && mm.name === 'Fake Out' ? 100 : 0) + (['King\'s Rock', 'Razor Fang'].includes(itemName(user)) && mm.eff !== 31 ? 10 : 0);
+      const flinchP = mm.eff === 31 ? ec : (mm.eff === FAKE_OUT && mm.name === 'Fake Out' ? 100 : mm.name === 'Upper Hand' ? 100 : 0) + (['King\'s Rock', 'Razor Fang'].includes(itemName(user)) && mm.eff !== 31 ? 10 : 0);
       if (flinchP && !target.movedThisTurn && target.ability !== 'Inner Focus' && roll(rng, chanceOf(flinchP))) { target.flinch = true; }
       if (mm.eff === 76 && roll(rng, chanceOf(ec || 100))) confuse(st, target, rng, mm.name);
       if (HIT_DROP[mm.eff] && roll(rng, chanceOf(ec || 100))) applyBoosts(st, target, { [HIT_DROP[mm.eff]]: mm.name === 'Acid Spray' || mm.name === 'Lumina Crash' ? -2 : -1 }, 'foe');
@@ -1259,6 +1390,7 @@
       if (n === 'Growth' && /Sun/.test(st.weather || '')) b = { atk: 2, spa: 2 };
       if (n === 'Fillet Away' || n === 'Clangorous Soul') { const c = n === 'Fillet Away' ? 2 : 3; if (user.hp <= user.maxHp / c) { log(st, 'But it failed'); return; } hurt(st, user, Math.floor(user.maxHp / c), n); }
       applyBoosts(st, user, b);
+      if (n === 'Tidy Up') for (const s2 of ['p', 'a']) st[s2].hazards = { sr: 0, spikes: 0, tspikes: 0, web: 0 };   // (v85) and it tidies away the hazards on both sides
       if (n === 'Shell Smash' && itemName(user) === 'White Herb') { user.boosts.def = Math.max(0, user.boosts.def); user.boosts.spd = Math.max(0, user.boosts.spd); consume(user); }
       return;
     }
@@ -1403,7 +1535,10 @@
         st.trickRoom = st.trickRoom ? 0 : 5; log(st, st.trickRoom ? 'The dimensions are twisted (Trick Room)' : 'Trick Room ends'); return;
       case 239: if (n !== 'Tailwind') return;
         if (st[user.side].tailwind) { log(st, 'But it failed'); return; }
-        st[user.side].tailwind = 4; log(st, 'A tailwind blows'); return;
+        st[user.side].tailwind = 4; log(st, 'A tailwind blows');
+        // (v84) Wind Rider: a Pokémon on that side whose ability it is gets +1 Attack when the tailwind starts
+        for (const x of actives(st, user.side)) if (x.ability === 'Wind Rider' && !x.fainted) applyBoosts(st, x, { atk: 1 }, 'Wind Rider');
+        return;
       case 98: user.destinyBond = true; log(st, `${user.name} is trying to take its foe down with it`); return;
       case 124: st[user.side].safeguard = 5; return;
       case 79: if (user.hp > user.maxHp / 4 && !user.sub) { hurt(st, user, Math.floor(user.maxHp / 4), 'Substitute'); user.sub = Math.floor(user.maxHp / 4); } return;
@@ -1545,7 +1680,7 @@
   function pivot(st, side, rng, slot, how) {
     const pol = st.policies[side];
     const out = act(st, side, slot || 0);
-    const idx = pol.replace(st, side, rng, 'pivot', slot || 0);
+    const idx = ownPick(st, side, slot, () => pol.replace(st, side, rng, 'pivot', slot || 0));
     if (idx == null || st[side].slots.includes(idx)) return;
     if (out && how === 'Baton Pass') st.passOn = { side, baton: { boosts: Object.assign({}, out.boosts), sub: out.sub || 0, confused: out.confused || 0, focus: !!out.focus, seeded: !!out.seeded, seededBy: out.seededBy || null, perish: out.perish != null ? out.perish : null,
       ingrain: !!out.ingrain, aquaRing: !!out.aquaRing, magnetRise: out.magnetRise || 0, healBlock: out.healBlock || 0, lockOn: out.lockOn || null } };
@@ -1769,7 +1904,44 @@
     if (m.throatChop) mv = mv.filter(id => !meta(id).sound);
     if (m.healBlock) mv = mv.filter(id => { const x = meta(id); return !(x.cat === 'X' && (x.eff === HEAL_HALF || x.eff === HEAL_WEATHER || x.eff === 37 || x.eff === WISH)); });
     if (st && st.gravity) mv = mv.filter(id => !ROM_GRAVITY_BANNED.has(id));
+    // (Dec 14) a move with no PP left can't be picked (the game's PP, read live: m.ppLeft)
+    if (m.ppLeft) { const left = mv.filter(id => m.ppLeft[id] !== 0); if (left.length) mv = left; }
     return mv.length ? mv : m.moves.slice(0, 1);
+  }
+  /** (Dec 14) Assist calls a random move from the rest of its team. The moves it can call, and the stand-in a plan uses:
+   *  the one that hits `target` hardest (the worst case), or the first if none of them hurts. */
+  function assistPool(st, user) {
+    const pool = [];
+    for (const m2 of st[user.side].team) if (m2 !== user) for (const id of m2.moves) if (!ASSIST_BANNED.has(meta(id).name) && !pool.includes(id)) pool.push(id);
+    return pool;
+  }
+  function assistStandIn(st, user, target) {
+    const pool = assistPool(st, user);
+    if (!pool.length) return 0;
+    let best = pool[0], top = -1;
+    if (target) {
+      const su = specNow(user), stg = specNow(target);
+      for (const id of pool) {
+        if (meta(id).cat === 'X') continue;
+        const rr = E.rawRolls(su, stg, id, { weather: wx(st) });
+        if (!rr || !rr.rolls.length) continue;
+        const mean = rr.rolls.reduce((a, b) => a + b, 0) / rr.rolls.length;
+        if (mean > top) { top = mean; best = id; }
+      }
+    }
+    return best;
+  }
+  /** The moves a plan should fear from `m` against `target`: its usable moves, Assist swapped for the worst move it can
+   *  call (a race that saw only "Assist" saw no attack at all). */
+  function threatMoves(st, m, target) {
+    const mv = usable(m, st);
+    if (!mv.some(id => meta(id).name === 'Assist')) return mv;
+    const out = [];
+    for (const id of mv) {
+      const x = meta(id).name === 'Assist' ? assistStandIn(st, m, target) : id;
+      if (x && !out.includes(x)) out.push(x);
+    }
+    return out.length ? out : mv;
   }
   const resolveTarget = (st, t) => (t && t.side ? act(st, t.side, t.slot || 0) : null);
   /** The risk of a one-on-one race (E.matchup) once the foe is paralyzed, asleep, confused or poisoned: it gets the
@@ -1894,7 +2066,7 @@
         for (let k = 0; k < 6; k++) {
           const m = st[side].team[st[side].slots[slot]];
           if (!(m && m.fainted && bench(st, side).length)) break;
-          const to = P[side].replace(st, side, rng, 'faint', slot);
+          const to = ownPick(st, side, slot, () => P[side].replace(st, side, rng, 'faint', slot));
           if (to == null || st[side].slots.includes(to) || st[side].team[to].fainted) break;
           switchIn(st, side, to, rng, 'replace', slot);
         }
@@ -1920,7 +2092,7 @@
     const out = [];
     const fo = fieldOpts(st, to.side);
     const sf = specNow(from), stg = specNow(to);
-    for (const id of usable(from, st)) {
+    for (const id of threatMoves(st, from, to)) {
       const mm = meta(id);
       if (mm.cat === 'X' && !E.isMetronome(id)) continue;   // (Metronome: the average of every move it can call)
       const hits = mm.multihit ? (from.ability === 'Skill Link' ? mm.multihit[1] : 3) : 0;
@@ -1928,6 +2100,12 @@
       const acc = hitChance(st, from, to, mm);
       const mean = rr.rolls.reduce((a, b) => a + b, 0) / rr.rolls.length;
       let ko = rr.rolls.filter(x => x >= to.hp).length / rr.rolls.length;
+      // (Dec 14) a critical hit counts too: one at 9% HP or 35% dies to it more often than to the plain rolls
+      const pc = E.isMetronome(id) ? 0 : E.critChanceOf(sf, stg, E.mv(id));
+      if (pc > 0 && ko < 1) {
+        const rc = E.rawRolls(sf, stg, id, Object.assign({ hits, crit: true }, fo));
+        if (rc && rc.rolls.length) ko = (1 - pc) * ko + pc * rc.rolls.filter(x => x >= to.hp).length / rc.rolls.length;
+      }
       if (to.hp === to.maxHp && (to.ability === 'Sturdy' || itemName(to) === 'Focus Sash') && !mm.multihit) ko = 0;
       if (to.sub && !mm.sound) ko = 0;
       out.push({ id, mean, frac: mean / to.maxHp, ko: ko * acc, acc, pri: priorityOf(st, from, id), eff: rr.eff });
@@ -2017,7 +2195,7 @@
   function duelRisk(st, me, foe, moveId, mePct, foePct, nextTurn) {
     const ms = Object.assign(specNow(me), { mv: moveId ? [moveId] : me.moves, entry: false });
     if (mePct != null) ms.hpPct = mePct;
-    const fs = Object.assign(specNow(foe), { mv: usable(foe, st), entry: false });
+    const fs = Object.assign(specNow(foe), { mv: threatMoves(st, foe, me), entry: false });
     if (foePct != null) fs.hpPct = foePct;
     if (nextTurn) { sleepOn(ms); sleepOn(fs); }
     const mu = E.matchup(ms, fs, { weather: st.weather, entry: false });
@@ -2032,8 +2210,35 @@
     else if (spec.yawn > 1) spec.yawn--;
     return spec;
   }
+  /** (v85) Whether a set-up move's boosts (self) fit the attacks this Pokemon has: Attack only with a physical attack,
+   *  Sp. Atk only with a special one, Speed with any, Defense only with Body Press. */
+  function sweepFits(m, self) {
+    const cats = (m.moves || []).map(id => meta(id)).filter(x => x && x.cat !== 'X');
+    const phys = cats.some(x => x.cat === 'P' && x.name !== 'Body Press' && x.name !== 'Foul Play'), spec = cats.some(x => x.cat === 'S');
+    const up = k => (self[k] || 0) > 0;
+    if (up('atk') && up('spa')) return phys || spec;
+    if (up('atk')) return phys;
+    if (up('spa')) return spec;
+    if (up('def') && cats.some(x => x.name === 'Body Press')) return true;
+    if (up('spe')) return cats.length > 0;
+    return false;
+  }
+  /** The stage it had (before) in the main stat a set-up move raises: the attacking stat its attacks use (the higher of
+   *  the two for a mixed set), else Speed or Defense. A stat that's already down (Leaf Storm, Draco Meteor) gets no sweep
+   *  credit: switching out resets it. */
+  function mainBoost(m, self, before) {
+    const cats = (m.moves || []).map(id => meta(id)).filter(x => x && x.cat !== 'X');
+    const keys = [];
+    if ((self.atk || 0) > 0 && cats.some(x => x.cat === 'P')) keys.push('atk');
+    if ((self.spa || 0) > 0 && cats.some(x => x.cat === 'S')) keys.push('spa');
+    if (!keys.length) keys.push(['spe', 'def'].find(x => (self[x] || 0) > 0) || 'atk');
+    return Math.max(...keys.map(k => (before || {})[k] || 0));
+  }
+  /** One of their Pokemon that undoes a set-up: Unaware, or Roar, Whirlwind, Dragon Tail, Circle Throw, Haze, Clear Smog or Encore. */
+  const UNDO_EFF = new Set([28, 25, 222, 90]);
+  const undoesSetup = b => b.ability === 'Unaware' || (b.moves || []).some(id => UNDO_EFF.has((meta(id) || {}).eff));
   function plannerPolicy(opts) {
-    const o = Object.assign({ hpWeight: 0.15, hpLost: true, again: 0.1, tspikes: [0, 0.05, 0.08] }, opts || {});
+    const o = Object.assign({ hpWeight: 0.15, hpLost: true, again: 0.1, chain: 0.08, feedSetup: 0.05, sweep: 0.5, sweepMax: 0.6, tspikes: [0, 0.05, 0.08] }, opts || {});
     const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : 1);
     // what a line costs in HP: what this Pokemon loses from where it is now. (Counting the HP it ends with instead
     // makes a switch to a healthy bench Pokemon look better than finishing a weakened foe, and the team bleeds HP
@@ -2067,7 +2272,7 @@
       if (out.status === 'tox') out.toxic = 0;
       return { spec: out, hz };
     };
-    const memoDecisions = new Map();
+    const memoDecisions = new WeakMap();
     function sig(st, side) {
       const parts = [st.weather || '', st.terrain || '', st.trickRoom ? 1 : 0];
       for (const s of ['p', 'a']) {
@@ -2085,7 +2290,7 @@
       let best = Infinity;
       for (const b of bench(st, side)) {
         if (b === exclude) continue;
-        const fs = Object.assign(specNow(foe), { hpPct: foePct, mv: usable(foe, st), entry: false });
+        const fs = Object.assign(specNow(foe), { hpPct: foePct, mv: threatMoves(st, foe, b), entry: false });
         const bs = enteringSpec(st, side, b).spec;
         const mu = E.matchup(bs, fs, { weather: st.weather, entry: true });
         best = Math.min(best, mu.risk * value(b) + hpCost(b, mu.hpLeftPct) + debrisOfDuel(st, side, foe, mu));
@@ -2096,6 +2301,18 @@
      *  dice, adding up the chance that each of its attacks meanwhile knocks me out (all rolls, crits and misses), then the
      *  duel from where that leaves me. Returns { risk, hpLeftPct, foePct, mu, turns } or null. */
     function lockLine(st, side, id) {
+      // (Dec 13) a rampage lasts 2 or 3 turns (a coin flip): both are played and the worse one counts; then the
+      // confusion it leaves, and the boss's Pokemon that could come in while I'm stuck (see lockDanger)
+      const a = lockRun(st, side, id, false);
+      if (!a) return null;
+      const b = meta(id).eff === RAMPAGE ? lockRun(st, side, id, true) : null;
+      const L = b && b.risk > a.risk ? b : a;
+      const danger = lockDanger(st, side, id);
+      L.risk = Math.min(1, 1 - (1 - L.risk) * (1 - danger.p));
+      if (danger.who) L.danger = danger.who;
+      return L;
+    }
+    function lockRun(st, side, id, long) {
       const s2 = cloneState(st);
       const foeSide = other(side), dice = expectedDice();
       const me0 = act(s2, side);
@@ -2106,6 +2323,7 @@
       for (; turns < 6 && !s2.over; turns++) {
         const hpBefore = me0.hp, ev0 = s2.events.length;
         playTurn(s2, dice);
+        if (turns === 0 && long && me0.lockKind === 'rampage' && me0.rampage === 1) me0.rampage = 2;   // the 3-turn rampage
         // their attacks on me this turn: the chance one of them knocks me out from the HP I had
         for (const e of s2.events.slice(ev0)) {
           if (e.type !== 'move' || e.side !== foeSide || meta(e.move).cat === 'X') continue;
@@ -2122,9 +2340,86 @@
       else if (foeNow && !foeNow.fainted && isActive(s2, me0)) {
         const mu = duelRisk(s2, me0, foeNow, null);
         after = { risk: mu.risk, hpLeftPct: mu.hpLeftPct, mu };
+        // confused after the rampage: about a third of its turns it hits itself instead, and each of those is a free
+        // hit for them (counted as one more of their best hits, with the chance it lands)
+        if (me0.confused && mu.best && isFinite(mu.toKOthem)) {
+          const pLose = 1 - Math.pow(2 / 3, Math.min(2, mu.toKOthem));
+          const fd = bestDamage(s2, foeNow, me0).reduce((x, y) => (y.mean > x.mean ? y : x), { mean: 0 });
+          if (fd.id) {
+            const hpEnd = Math.max(1, Math.round(me0.maxHp * mu.hpLeftPct / 100));
+            const dist = E.damageDist(specNow(foeNow), Object.assign(specNow(me0), { hpPct: mu.hpLeftPct || 1 }), fd.id, s2.weather, hpEnd);
+            after.risk = after.risk + (1 - after.risk) * pLose * (dist[hpEnd] || 0);
+          }
+        }
       }
       const risk = Math.min(1, 1 - alive * (1 - after.risk));
-      return { risk, hpLeftPct: after.hpLeftPct, foePct: foeNow && !foeNow.fainted ? Math.max(1, 100 * foeNow.hp / foeNow.maxHp) : 1, mu: after.mu, turns };
+      return { risk, hpLeftPct: after.hpLeftPct, foePct: foeNow && !foeNow.fainted ? Math.max(1, 100 * foeNow.hp / foeNow.maxHp) : 1, mu: after.mu, turns, confused: !!me0.confused };
+    }
+    /** (Dec 13) While I'm locked in, the boss can bring in a Pokemon my move can't touch (a Ghost against Thrash) or
+     *  barely hurts, and it hits me freely for the locked turns: for each one on its bench, the chance the AI does it
+     *  (about half when my move can't touch it, a fifth when it resists) times the chance it knocks me out in two hits.
+     *  The worst of them: { p, who }. */
+    function lockDanger(st, side, id) {
+      const me = act(st, side), out = { p: 0, who: null };
+      const mm = meta(id);
+      for (const b of bench(st, other(side))) {
+        const rr = E.rawRolls(specNow(me), specNow(b), id, fieldOpts(st, b.side));
+        const eff = rr ? rr.eff : E.typeEff(mm.type, b.types);
+        const pSw = eff === 0 ? 0.5 : eff < 1 ? 0.2 : 0;
+        if (!pSw) continue;
+        const hits = bestDamage(st, b, me);
+        const best = hits.reduce((x, y) => (y.mean > x.mean ? y : x), { mean: 0 });
+        if (!best.id) continue;
+        const dist = E.damageDist(specNow(b), specNow(me), best.id, st.weather, Math.max(1, me.hp));
+        const one = dist[Math.max(1, me.hp)] || 0;
+        const two = Math.min(1, one + (1 - one) * (best.mean * 2 >= me.hp ? 0.9 : best.mean * 2 >= me.hp * 0.8 ? 0.4 : 0));
+        if (pSw * two > out.p) { out.p = pSw * two; out.who = b.name; }
+      }
+      return out;
+    }
+    /** (Dec 13) An attack that works only under a condition this turn: Upper Hand (only against a priority move; it
+     *  flinches), Sucker Punch and Thunderclap (only when they attack and haven't moved), Fake Out and First Impression
+     *  (first turn out only; Fake Out flinches), Focus Punch (fails when it's hit first). Played against the move the
+     *  boss AI picks this turn: when it fails, the turn is wasted (they get a free hit), then the duel goes on with the
+     *  moves that do work; when it works, the hit lands, then the duel. Returns the option, or null to use the usual way. */
+    function conditionalOption(st, side, me, foe, id, aiMove) {
+      const mm = meta(id), n = mm.name;
+      const theirMove = aiMove && aiMove.type === 'move' ? aiMove.id : null;
+      const theyAttack = !!theirMove && (meta(theirMove).cat !== 'X' || E.isMetronome(theirMove));
+      const theirPri = theirMove ? priorityOf(st, foe, theirMove) : 0, myPri = priorityOf(st, me, id);
+      const theyFirst = theirMove && (theirPri > myPri || (theirPri === myPri && firstMover(st, foe, me, theirPri, myPri)));
+      let fails = false, why = '';
+      if (n === 'Upper Hand') { fails = !theyAttack || theirPri <= 0 || theyFirst; why = 'Upper Hand only works when they use a priority move'; }
+      else if (mm.eff === SUCKER) { fails = !theyAttack || theyFirst; why = `${n} only works when they attack`; }
+      else if (mm.eff === FAKE_OUT) { fails = !me.firstTurn; why = `${n} only works on the first turn out`; }
+      else if (n === 'Focus Punch') { fails = theyAttack && !me.sub; why = 'Focus Punch fails when it gets hit first'; }
+      else return null;
+      // their hit this turn on me (none when my move flinches them first)
+      const foeDmg = bestDamage(st, foe, me);
+      const theirHit = theyAttack ? (foeDmg.find(x => x.id === theirMove) || { mean: 0, ko: 0 }) : { mean: 0, ko: 0 };
+      if (fails) {
+        const pFaint = theirHit.ko;
+        const afterPct = Math.max(1, 100 * (me.hp - theirHit.mean) / me.maxHp);
+        const mu = duelRisk(st, me, foe, null, afterPct, null, true);
+        const risk = pFaint + (1 - pFaint) * mu.risk;
+        const cost = risk * (value(me) + cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me)) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)) + 0.05;
+        return { type: 'move', id, cost, risk, mu, label: `Use ${n}`, fails: why };
+      }
+      const rr = E.rawRolls(specNow(me), specNow(foe), id, fieldOpts(st, foe.side));
+      if (!rr || !rr.rolls.length) return null;
+      const acc = hitChance(st, me, foe, mm);
+      const mean = rr.rolls.reduce((a, b) => a + b, 0) / rr.rolls.length;
+      let koP = rr.rolls.filter(x => x >= foe.hp).length / rr.rolls.length;
+      if (foe.hp === foe.maxHp && (foe.ability === 'Sturdy' || itemName(foe) === 'Focus Sash')) koP = 0;
+      koP *= acc;
+      const flinches = (n === 'Upper Hand' || n === 'Fake Out') && foe.ability !== 'Inner Focus' && !foe.sub;
+      const hitBack = flinches ? 0 : theirHit.ko;   // a hit that doesn't flinch: they still attack this turn
+      const meAfter = Math.max(1, 100 * (me.hp - (flinches ? 0 : theirHit.mean)) / me.maxHp);
+      const foeAfter = Math.max(1, 100 * (foe.hp - mean * acc) / foe.maxHp);
+      const rest = koP >= 0.999 ? null : duelRisk(st, me, foe, null, meAfter, foeAfter, true);
+      const risk = (1 - koP) * (hitBack + (1 - hitBack) * (rest ? rest.risk : 0));
+      const cost = risk * (value(me) + cleanup(st, side, foe, foeAfter, me)) + hpCost(me, rest ? Math.min(meAfter, rest.hpLeftPct) : meAfter) - 0.0005 + debrisCost(st, side, foe, id);
+      return { type: 'move', id, cost, risk, mu: rest, label: `Use ${n}` };
     }
     function evaluate(st, side) {
       const me = act(st, side), foe = act(st, other(side));
@@ -2132,14 +2427,22 @@
       // stay and attack
       const moves = usable(me, st);
       const myDmg = bestDamage(st, me, foe);
+      // what the boss AI does this turn (it chose without knowing mine): conditional moves and switch-ins depend on it
+      const aiMove = st.policies[other(side)].choose(st, other(side), expectedDice(), false, true);
       for (const id of moves) {
         const mm = meta(id);
         if (mm.cat === 'X') continue;
+        if (COND_NOW.has(mm.name) || mm.eff === SUCKER || mm.eff === FAKE_OUT) {   // (Dec 13) works only under a condition
+          const c = conditionalOption(st, side, me, foe, id, aiMove);
+          if (c) { options.push(c); continue; }
+        }
         if (!(me.rampage && me.lock) && LOCKS_IN(mm)) {   // it locks me in: see what the boss does meanwhile
           const L = lockLine(st, side, id);
           if (L) {
             const cost = L.risk * (value(me) + cleanup(st, side, foe, L.foePct, me)) + hpCost(me, L.hpLeftPct) + debrisCost(st, side, foe, id);
-            options.push({ type: 'move', id, cost, risk: L.risk, mu: L.mu, label: `Use ${mm.name}`, lock: L });
+            const note = mm.eff === RAMPAGE ? `locks you in for 2–3 turns, then confuses ${me.name}` : mm.eff === ROLLOUT ? 'locks you in until it misses or hits 5 times'
+              : mm.eff === UPROAR ? 'locks you in for 2–5 turns' : 'locks you in';
+            options.push({ type: 'move', id, cost, risk: L.risk, mu: L.mu, label: `Use ${mm.name}`, lock: L, note: note + (L.danger ? `; ${L.danger} could come in while you're stuck` : '') });
             continue;
           }
         }
@@ -2147,7 +2450,23 @@
         const d = myDmg.find(x => x.id === id);
         const foeAfterPct = Math.max(1, 100 * (foe.hp - (d ? d.mean * Math.max(0, mu.hitsTaken) : 0)) / foe.maxHp);
         const cost = mu.risk * (value(me) + cleanup(st, side, foe, foeAfterPct, me)) + hpCost(me, mu.hpLeftPct) + (d && d.mean > 0 ? debrisCost(st, side, foe, id) : 0);
-        options.push({ type: 'move', id, cost, risk: mu.risk, mu, label: `Use ${mm.name}` });
+        const opt = { type: 'move', id, cost, risk: mu.risk, mu, label: `Use ${mm.name}` };
+        // (Dec 13) Leaf Storm, Overheat, Draco Meteor, Psycho Boost, Fleur Cannon: each use drops Sp. Atk 2 stages. The
+        // duel above already plays the weaker hits that follow; this breaks a tie in favour of a move that doesn't drop
+        // it (unless this hit knocks them out), and the card says so
+        if (BIG_DROP.has(mm.name)) {
+          const ko = d && d.ko >= 0.9;
+          if (!ko) opt.cost += 0.03;
+          const k = mm.cat === 'P' ? 'atk' : 'spa', now = me.boosts[k] || 0, statName = k === 'spa' ? 'Sp. Atk' : 'Attack';
+          opt.note = now <= -2 ? `${me.name}'s ${statName} is already down ${-now} stages: another attack or a switch (which resets it) may be better`
+            : ko ? null : `drops ${me.name}'s ${statName} 2 stages: use a different attack after this one`;
+        }
+        // (Dec 13) U-turn, Volt Switch, Flip Turn: the card names who to send in after it
+        if (mm.eff === PIVOT && bench(st, side).length) {
+          const to = bestIn(st, side), b = to != null ? st[side].team[to] : null;
+          if (b) { opt.thenTo = to; opt.then = b.name; opt.note = `then send in ${b.name}`; }
+        }
+        options.push(opt);
       }
       // asleep for this turn at least: no move happens now (the attacks above count the turns it sleeps through), so a
       // status move, a stat move, healing or the Z-Move would only be put off
@@ -2193,7 +2512,10 @@
         if (fx && !stt && (fx.self || fx.foe || fx.conf)) {
           // one free hit for them this turn, then the duel with the stats changed (or them confused)
           const up = fx.self && Object.entries(fx.self).some(([k, v]) => v > 0 && me.boosts[k] < 6);
-          const foeHit = fx.foe && !foe.sub && !['Clear Body', 'White Smoke', 'Full Metal Body'].includes(foe.ability) && itemName(foe) !== 'Clear Amulet';
+          // (v97) Caitlin: Leer on a Contrary Spinda raised its Defense. A stat drop on Contrary, Defiant or Competitive
+          // helps the foe, and Mirror Armor bounces it back: never a reason to use the move
+          const backfire = fx.foe && ['Contrary', 'Defiant', 'Competitive', 'Mirror Armor'].includes(foe.ability);
+          const foeHit = fx.foe && !backfire && !foe.sub && !['Clear Body', 'White Smoke', 'Full Metal Body'].includes(foe.ability) && itemName(foe) !== 'Clear Amulet';
           const conf = fx.conf && !foe.confused && foe.ability !== 'Own Tempo' && !foe.sub;
           if (up || foeHit || conf) {
             const foeDmg = bestDamage(st, foe, me);
@@ -2206,12 +2528,34 @@
             if (up) bump(me, fx.self);
             if (foeHit) bump(foe, fx.foe);
             const mu = duelRisk(st, me, foe, null, afterPct, null, true);
+            // (v85) the boost stays for the rest of their team: what it saves against each of their other Pokemon still
+            // (v86: only when this foe's best hit takes a third of its HP or less, as advice.js sweepOf has it: Rock Polish
+            // into a Golbat's super effective Mega Drain got the credit in v85)
+            // standing (not one with Roar, Whirlwind, Haze, Clear Smog, Encore or Unaware), at half weight
+            const sweepRisks = up && o.sweep && hit.mean <= 0.33 * me.maxHp && sweepFits(me, fx.self) && mainBoost(me, fx.self, sb) < 2 && mainBoost(me, fx.self, sb) >= 0
+              ? st[other(side)].team.filter(b => b !== foe && !b.fainted && !undoesSetup(b)).map(b => duelRisk(st, me, b, null, afterPct, null, false).risk) : [];
             me.boosts = sb; foe.boosts = fb;
             if (!mu.best || !isFinite(mu.toKOthem)) continue;   // still can't knock it out: no point
             let r = pFaint + (1 - pFaint) * statusRisk(mu, conf ? 'conf' : '');
             r = r * fx.acc + (1 - fx.acc) * Math.min(1, pFaint * 2);
+            let sweep = 0;
+            if (sweepRisks.length) {
+              let saved = 0, k = 0;
+              for (const b of st[other(side)].team.filter(b => b !== foe && !b.fainted && !undoesSetup(b))) {
+                const r0 = duelRisk(st, me, b, null, afterPct, null, false).risk;
+                saved += Math.max(0, r0 - sweepRisks[k++]);
+              }
+              sweep = Math.min(o.sweepMax, o.sweep * saved * value(me)) * (1 - r);
+              if (st[other(side)].team.some(b => b !== foe && !b.fainted && undoesSetup(b))) sweep *= 0.5;   // one that can undo it may still come in
+            }
+            // (v85) Tidy Up also clears the hazards on my side: the bench pays nothing coming in
+            const hz = mm.name === 'Tidy Up' ? st[side].hazards : null;
+            if (hz) st[side].hazards = { sr: 0, spikes: 0, tspikes: 0, web: 0 };
+            const clean = cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me);
+            if (hz) st[side].hazards = hz;
             // a turn spent: it has to be worth it (attacking wins a tie)
-            options.push({ type: 'move', id, cost: r * (value(me) + cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me)) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)) + 0.01 + debrisOfDuel(st, side, foe, mu), risk: r, label: `Use ${mm.name}` });
+            options.push({ type: 'move', id, cost: r * (value(me) + clean) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)) + 0.01 + debrisOfDuel(st, side, foe, mu) - sweep, risk: r, label: `Use ${mm.name}`, sweep,
+              note: sweep >= 0.05 ? `${foe.name} can't hurt ${me.name} much: the boost carries into their next Pokémon` : undefined });
           }
         }
         if ((mm.eff === HEAL_HALF || mm.eff === HEAL_WEATHER) && me.hp < me.maxHp * 0.6) {
@@ -2225,31 +2569,217 @@
           }
         }
       }
-      // switch: the boss already chose its move against `me`; the newcomer takes it
-      const aiMove = st.policies[other(side)].choose(st, other(side), expectedDice(), false, true);
+      // switch: the boss already chose its move against `me` (aiMove, above); the newcomer takes it
       for (const b of canSwitch(st, me) ? bench(st, side) : []) {
         const hzIn = entryHazards(st, side, b);
         let entryDmg = hzIn.dmg, pEntry = 0;
-        if (aiMove.type === 'move' && (meta(aiMove.id).cat !== 'X' || E.isMetronome(aiMove.id))) {
+        // (Dec 14) Assist: the newcomer takes the worst move it can call
+        const inId = aiMove.type === 'move' && meta(aiMove.id).name === 'Assist' ? assistStandIn(st, foe, b) : aiMove.type === 'move' ? aiMove.id : 0;
+        if (inId && (meta(inId).cat !== 'X' || E.isMetronome(inId))) {
           const fo = fieldOpts(st, side);
-          const rr = E.rawRolls(specNow(foe), Object.assign(specNow(b), { hpPct: 100 }), aiMove.id, Object.assign({ hits: meta(aiMove.id).multihit ? 3 : 0 }, fo));
+          const rr = E.rawRolls(specNow(foe), Object.assign(specNow(b), { hpPct: 100 }), inId, Object.assign({ hits: meta(inId).multihit ? 3 : 0 }, fo));
           const left = b.hp - entryDmg;
-          pEntry = rr.rolls.filter(x => x >= left).length / rr.rolls.length * hitChance(st, foe, b, meta(aiMove.id));
+          pEntry = rr.rolls.filter(x => x >= left).length / rr.rolls.length * hitChance(st, foe, b, meta(inId));
           entryDmg += rr.rolls.reduce((a, c) => a + c, 0) / rr.rolls.length;
+        }
+        // (Dec 14) the predicted move is a status move (Thunder Wave, Will-O-Wisp, Toxic, a sleep move): the newcomer gets
+        // it, unless it's immune (an Electric type to Thunder Wave, a Fire type to a burn) or already has a status
+        let inStatus = null, pStatus = 0;
+        if (inId && meta(inId).cat === 'X' && !b.status) {
+          for (const s0 of mayCause(foe, inId)) {
+            if (!['par', 'brn', 'psn', 'tox', 'slp'].includes(s0)) continue;
+            if (!canStatus(st, b, s0, meta(inId).name, foe)) continue;
+            inStatus = s0; pStatus = hitChance(st, foe, b, meta(inId)); break;
+          }
         }
         const afterPct = Math.max(1, 100 * (b.hp - entryDmg) / b.maxHp);
         const bs = Object.assign(specNow(b), { hpPct: afterPct, entry: true });
         if (hzIn.status) bs.status = hzIn.status;
         if (bs.status === 'tox') bs.toxic = 0;
-        const fs = Object.assign(specNow(foe), { mv: usable(foe, st), entry: false });
-        const mu = E.matchup(bs, fs, { weather: st.weather, entry: true });
+        const fs = Object.assign(specNow(foe), { mv: threatMoves(st, foe, b), entry: false });
+        // (v84) the predicted move sets the foe up (Swords Dance, Dragon Dance, Calm Mind, Fillet Away...): the newcomer
+        // faces it boosted. Switching into a set-up move hands it a free boost, so that has to count against the switch
+        const setupFx = inId && meta(inId).cat === 'X' && statusEffect(inId);
+        const setupBoost = setupFx && setupFx.self && Object.values(setupFx.self).some(v => v > 0) ? setupFx.self : null;
+        if (setupBoost) {
+          fs.boosts = Object.assign({}, fs.boosts);
+          for (const [k, v] of Object.entries(setupBoost)) if (k in fs.boosts) fs.boosts[k] = Math.max(-6, Math.min(6, (fs.boosts[k] || 0) + v));
+        }
+        let mu = E.matchup(bs, fs, { weather: st.weather, entry: true });
+        if (inStatus && pStatus > 0) {
+          const bx = Object.assign({}, bs, { status: inStatus, toxic: 0 });
+          if (inStatus === 'slp') bx.sleepLeft = 2;
+          const mx = E.matchup(bx, fs, { weather: st.weather, entry: true });
+          // the race with the status (Speed halved, the burn's chip, turns asleep), weighed by its chance to land; the
+          // status lasts after this foe too, so a race it barely changes still costs a little
+          const blend = Object.assign({}, mx, { risk: pStatus * mx.risk + (1 - pStatus) * mu.risk, hpLeftPct: pStatus * mx.hpLeftPct + (1 - pStatus) * mu.hpLeftPct });
+          mu = blend;
+        }
+        const statusCost = inStatus ? pStatus * 0.04 * value(b) : 0;
         const risk = pEntry + (1 - pEntry) * mu.risk;
         const dealt = mu.best ? (mu.best.min + mu.best.max) / 2 * Math.max(0, mu.hitsTaken) : 0;
         const foeAfter = Math.max(1, 100 * (foe.hp - dealt) / foe.maxHp);
-        const cost = risk * (value(b) + cleanup(st, side, foe, foeAfter, b)) + hpCost(b, Math.min(afterPct, mu.hpLeftPct)) + 0.03
+        let cleanCost;
+        if (setupBoost) {   // what's left after this one faints faces the boosted foe too
+          const fb = foe.boosts; foe.boosts = Object.assign({}, fb);
+          for (const [k, v] of Object.entries(setupBoost)) if (k in foe.boosts) foe.boosts[k] = Math.max(-6, Math.min(6, (foe.boosts[k] || 0) + v));
+          try { cleanCost = cleanup(st, side, foe, foeAfter, b); } finally { foe.boosts = fb; }
+        } else cleanCost = cleanup(st, side, foe, foeAfter, b);
+        const cost = risk * (value(b) + cleanCost) + hpCost(b, Math.min(afterPct, mu.hpLeftPct)) + 0.03
           - (hzIn.absorbs ? tspikesCost(st, side, st[side].hazards.tspikes, b) : 0) + (hzIn.absorbs ? 0 : debrisOfDuel(st, side, foe, mu));
-        const bounce = (st[side].lastOut === b.key && st.turn - (st[side].lastOutTurn || 0) <= 2 ? 0.25 : 0) + (justSwitched(st, side, me) ? o.again || 0 : 0);
-        options.push({ type: 'switch', to: st[side].team.indexOf(b), cost: cost + bounce, risk, mu, label: `Switch to ${b.name}`, entryPct: 100 - afterPct });
+        // (v84) a chain of switches: each one in a row gives the foe another free turn (a free set-up, free chip), so the
+        // second and later ones in a row cost more and more
+        const chain = justSwitched(st, side, me) ? ((st.swChain && st.swChain[side]) || 1) : 0;
+        const bounce = (st[side].lastOut === b.key && st.turn - (st[side].lastOutTurn || 0) <= 2 ? 0.25 : 0) + (chain ? (o.again || 0) + (o.chain || 0) * chain : 0)
+          + (setupBoost ? (o.feedSetup || 0) : 0);
+        // (Dec 13) a sacrifice: it likely faints coming in, to the predicted hit or to any of their attacks (the boss may
+        // not use the one we expect). Sometimes that's what saves a run (a free switch-in after), so it stays an option,
+        // but a costly one: it wins only when every other choice loses more
+        let pWorst = pEntry;
+        for (const fid of threatMoves(st, foe, b)) {
+          const fm = meta(fid);
+          if (fm.cat === 'X' || (aiMove.type === 'move' && fid === aiMove.id)) continue;
+          const rr2 = E.rawRolls(specNow(foe), Object.assign(specNow(b), { hpPct: 100 }), fid, Object.assign({ hits: fm.multihit ? 3 : 0 }, fieldOpts(st, side)));
+          if (!rr2 || !rr2.rolls.length) continue;
+          pWorst = Math.max(pWorst, rr2.rolls.filter(x => x >= b.hp - hzIn.dmg).length / rr2.rolls.length * hitChance(st, foe, b, fm));
+        }
+        // (v97) Bugsy: Magmar (35%) came in on Aerial Ace with 4% left and Scizor's Bullet Punch finished it before it
+        // moved. The duel above saw it live through the entry and called it safe. Now the hit coming in plus the foe's
+        // fastest answer next turn (priority, or just faster than the newcomer's best move) count as a faint, roll by roll.
+        // The predicted move coming in counts in full; any other attack coming in counts at half, like pWorst.
+        const seq = (inMove, w) => {
+          const rIn = inMove ? E.rawRolls(specNow(foe), Object.assign(specNow(b), { hpPct: 100 }), inMove, fieldOpts(st, side)) : null;
+          const ins = rIn && rIn.rolls && rIn.rolls.length ? rIn.rolls : [0];
+          const acc = inMove ? hitChance(st, foe, b, meta(inMove)) : 1;
+          // the newcomer's own best hit on the foe decides when it moves (not a weak priority move it wouldn't use)
+          let myId = 0, myD = -1;
+          for (const id of usable(b, st)) {
+            if (meta(id).cat === 'X') continue;
+            const r4 = E.rawRolls(specNow(b), specNow(foe), id, fieldOpts(st, foe.side));
+            const d4 = r4 && r4.rolls && r4.rolls.length ? r4.rolls[7] : 0;
+            if (d4 > myD) { myD = d4; myId = id; }
+          }
+          const myPri = myId ? priorityOf(st, b, myId) : 0;
+          let pBest = 0;
+          for (const fid of usable(foe, st)) {
+            const fm = meta(fid); if (fm.cat === 'X') continue;
+            const pa = priorityOf(st, foe, fid), sa = speed(st, foe), sb = speed(st, b);
+            const first = pa !== myPri ? pa > myPri : (st.trickRoom ? sa < sb : sa > sb);
+            if (!first) continue;
+            const rr3 = E.rawRolls(specNow(foe), Object.assign(specNow(b), { hpPct: 100 }), fid, fieldOpts(st, side));
+            if (!rr3 || !rr3.rolls.length) continue;
+            let n = 0;
+            for (const a of ins) for (const c of rr3.rolls) if (a < b.hp - hzIn.dmg && a + c >= b.hp - hzIn.dmg) n++;
+            pBest = Math.max(pBest, n / (ins.length * rr3.rolls.length) * acc * hitChance(st, foe, b, fm));
+          }
+          return w * pBest;
+        };
+        let pSeq = 0;
+        if (inId && meta(inId).cat !== 'X' && !E.isMetronome(inId)) pSeq = seq(inId, 1);
+        else if (!inId || meta(inId).cat === 'X') pSeq = seq(0, 1);
+        for (const fid of threatMoves(st, foe, b)) if (meta(fid).cat !== 'X' && fid !== inId) pSeq = Math.max(pSeq, seq(fid, 0.5));
+        pWorst = Math.max(pWorst, pSeq);
+        const sac = Math.max(pEntry, pWorst) >= 0.5;
+        const sacCost = sac ? 0.35 * value(b) * Math.max(pEntry, 0.6 * pWorst) : 0;
+        options.push({ type: 'switch', to: st[side].team.indexOf(b), pSeq, cost: cost + bounce + sacCost + statusCost + pSeq * value(b) * 0.8, risk: Math.max(risk, Math.min(1, pEntry + (1 - pEntry) * 0.5 * pWorst), pSeq), mu, label: `Switch to ${b.name}`, entryPct: 100 - afterPct,
+          sac: sac || undefined, note: sac ? `a sacrifice: ${b.name} likely faints coming in, picked only because every other choice loses more` : undefined });
+      }
+      // (v95) Giga Impact, Hyper Beam, Blast Burn...: the turn after, this Pokémon can't move. A run lost to Rival Terry this
+      // way: Snorlax's Giga Impact took Mega Charizard, the recharge handed the incoming Kingambit a free Swords Dance, and
+      // it swept three. The duel above counted it as a plain hit. Now the free turn costs: their next Pokémon's free hit
+      // (and a free set-up when it has one), or this foe's free hit when it lives; another move that knocks it out
+      // about as surely comes first; and a resisted recharge move is a last resort.
+      for (const x of options) {
+        if (x.type !== 'move' || x.z || meta(x.id).eff !== RECHARGE) continue;
+        const d = myDmg.find(y => y.id === x.id), ko = d ? d.ko : 0;
+        const others = options.filter(y => y.type === 'move' && y !== x && !y.z && meta(y.id).cat !== 'X' && meta(y.id).eff !== RECHARGE);
+        const otherKO = others.reduce((a, y) => Math.max(a, (myDmg.find(z => z.id === y.id) || { ko: 0 }).ko), 0);
+        const hitOf = b => bestDamage(st, b, me).reduce((a, c) => (c.mean > a.mean ? c : a), { mean: 0, ko: 0 });
+        const setsUp = b => (b.moves || []).some(id => { const fx = meta(id).cat === 'X' && statusEffect(id); return !!(fx && fx.self && Object.values(fx.self).some(v => v > 0)); });
+        const next = st[other(side)].team.filter(b => b !== foe && !b.fainted);
+        let afterKO = 0, boosts = '';
+        for (const b of next) {
+          const h = hitOf(b), c = h.ko * value(me) * 0.6 + (setsUp(b) ? 0.08 : 0);
+          if (c > afterKO) { afterKO = c; boosts = setsUp(b) ? b.name : ''; }
+        }
+        const here = hitOf(foe);
+        const freeTurn = (1 - ko) * (here.ko * value(me) * 0.6 + 0.03) + ko * afterKO;
+        x.cost += 0.04 + freeTurn;
+        if (otherKO >= 0.5 && otherKO >= ko - 0.05) x.cost += 0.1;
+        if (d && d.eff > 0 && d.eff < 1 && others.length) x.cost += 0.5;
+        x.recharge = true;
+        const msg = `${me.name} must recharge next turn${ko >= 0.5 && next.length ? `: their next Pokémon gets a free turn${boosts ? ` (${boosts} can set up)` : ''}` : ''}`;
+        x.note = x.note ? `${x.note}; ${msg}` : msg;
+      }
+      // (v92) Self-Destruct, Explosion, Misty Explosion, Final Gambit: the user faints for sure. The duel above counted it as
+      // a free hit, so it was ranked over an attack that was winning (e.g. Graveler against Komala). It loses this
+      // Pokemon, unless it's going down anyway (the safest other attack's risk, or their best hit this turn)
+      const selfKOs = options.filter(x => x.type === 'move' && !x.z && SELF_KO.has(meta(x.id).name));
+      if (selfKOs.length) {
+        const others = options.filter(x => x.type === 'move' && !selfKOs.includes(x) && meta(x.id).cat !== 'X');
+        const foeHit = bestDamage(st, foe, me).reduce((a, b) => (b.ko > a.ko ? b : a), { ko: 0 });
+        const doomed = others.length ? Math.min(...others.map(x => x.risk)) : foeHit.ko;
+        for (const x of selfKOs) {
+          const d = myDmg.find(y => y.id === x.id), koP = d ? d.ko : 0;
+          const foeAfterPct = Math.max(1, 100 * (foe.hp - (d ? d.mean : 0)) / foe.maxHp);
+          x.risk = 1;
+          x.cost = (1 - doomed) * value(me) + doomed * 0.5 * value(me) + (1 - koP) * cleanup(st, side, foe, foeAfterPct, me);
+          x.selfKO = true;
+          x.note = `${me.name} faints using it: only worth it when it's going down anyway`;
+        }
+      }
+      // (v92) confused: each turn it stays in and acts, one try in three it hits itself instead (Swagger's +2 makes that
+      // hit hard) and the foe gets a free turn. One run's Audino (Swagger, Protect, Wish) took three Pokemon this way while
+      // every pick said attack. Switching out clears it.
+      const confTries = me.confused && me.ability !== 'Own Tempo' && !sleepingNow ? Math.max(0, Math.min(3, me.confused - 1)) : 0;
+      if (confTries > 0) {
+        const rs = E.rawStats(me.spec);
+        const a = rs.atk * STAGE(me.boosts.atk), dd = rs.def * STAGE(me.boosts.def), lv = me.spec.lv || 50;
+        const base = Math.floor(Math.floor(Math.floor(2 * lv / 5 + 2) * 40 * a / dd) / 50) + 2;
+        const selfRolls = []; for (let r = 85; r <= 100; r++) selfRolls.push(Math.max(1, Math.floor(base * r / 100)));
+        const selfMean = selfRolls.reduce((x, y) => x + y, 0) / selfRolls.length;
+        const foeMean = bestDamage(st, foe, me).reduce((x, y) => Math.max(x, y.mean * y.acc), 0);
+        const pct = Math.round(100 * selfMean / me.maxHp);
+        for (const x of options) {
+          if (x.type !== 'move' || x.selfKO) continue;
+          const turns = x.mu && isFinite(x.mu.toKOthem) ? Math.max(1, Math.min(confTries, Math.ceil(x.mu.toKOthem))) : confTries;
+          let h = me.hp, alive = 1, pDie = 0;
+          for (let t = 0; t < turns && h > 0; t++) {
+            const left = h - foeMean;
+            const pk = left <= 0 ? 1 : selfRolls.filter(v => v >= left).length / selfRolls.length;
+            pDie += alive * pk / 3; alive *= 1 - pk / 3;
+            h -= foeMean + selfMean / 3;
+          }
+          if (pDie <= 0.001) continue;
+          x.risk = Math.min(1, 1 - (1 - x.risk) * (1 - pDie));
+          x.cost += pDie * (value(me) + cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me)) + 0.01 * turns;
+          x.conf = pDie;
+          const msg = `${me.name} is confused: 1 time in 3 it hits itself (about ${pct}% of its HP) instead; switching out clears it`;
+          x.note = x.note ? `${x.note}; ${msg}` : msg;
+        }
+      }
+      // (v92) a sure knockout now, before they move (or one they can't answer): take it. Switching away from one handed
+      // them free turns in a run (Gyarados's Bite on a 9% Scizor, Granbull's Brick Break on Pawniard)
+      if (!sleepingNow) {
+        const foeBest = bestDamage(st, foe, me).reduce((a, b) => (b.ko > a.ko ? b : a), { ko: 0, pri: 0 });
+        const pAct = (me.status === 'par' ? 0.75 : 1) * (confTries > 0 ? 2 / 3 : 1);
+        for (const x of options) {
+          if (x.type !== 'move' || x.selfKO || x.fails || x.lock || x.sac || x.recharge) continue;
+          const d = myDmg.find(y => y.id === x.id);
+          if (!d || d.ko * pAct < 0.9) continue;
+          const first = firstMover(st, me, foe, priorityOf(st, me, x.id), foeBest.pri);
+          if (!first && foeBest.ko >= 0.1) continue;
+          x.sureKO = true; x.cost -= 0.03;
+        }
+        // (v95) a likely knockout that goes first (e.g. Blastoise's Aqua Tail on a low Centiskorch became a switch to
+        // Flareon): not sure enough to always win, but a switch has to be clearly safer to beat it
+        for (const x of options) {
+          if (x.type !== 'move' || x.sureKO || x.selfKO || x.fails || x.lock || x.sac || x.recharge) continue;
+          const d = myDmg.find(y => y.id === x.id);
+          if (!d || d.ko * pAct < 0.6) continue;
+          if (!firstMover(st, me, foe, priorityOf(st, me, x.id), foeBest.pri)) continue;
+          x.likelyKO = d.ko * pAct;
+        }
       }
       // drowsy from Yawn: staying in means sleeping through their next Pokemon's first turns even when this hit wins the
       // duel (a longer duel counts the lost turns itself); switching out clears it
@@ -2258,6 +2788,18 @@
       // equal costs: prefer the faster knockout, then more damage
       for (const x of options) if (x.mu && x.mu.best) x.cost += 0.001 * Math.min(10, x.mu.toKOthem) - 0.00001 * x.mu.best.minPct;
       options.sort((x, y) => x.cost - y.cost);
+      // (v92) a sure knockout before they move always beats a switch (a set-up move with its sweep credit can still come first)
+      const ko = options.find(x => x.sureKO);
+      if (ko && options[0] !== ko && options[0].type === 'switch') { options.splice(options.indexOf(ko), 1); options.unshift(ko); }
+      // (v95) a likely knockout that goes first beats a switch unless the switch is clearly safer
+      else if (options[0] && options[0].type === 'switch') {
+        const lk = options.filter(x => x.likelyKO).sort((a, b) => b.likelyKO - a.likelyKO)[0];
+        if (lk && lk.risk <= options[0].risk + 0.1) {
+          options.splice(options.indexOf(lk), 1); options.unshift(lk);
+          const msg = `knocks it out first ${Math.round(100 * lk.likelyKO)}% of the time; a switch isn't clearly safer`;
+          lk.note = lk.note ? `${lk.note}; ${msg}` : msg;
+        }
+      }
       return options;
     }
     return {
@@ -2266,28 +2808,35 @@
         const me = act(st, side);
         const forced = usable(me, st);
         if (me.charging || (me.rampage && me.lock) || me.recharge) return { type: 'move', id: forced[0] };
+        // (v96) remembered per battle, so a battle plays the same whatever was played before it (helper threads share
+        // battles out in different orders)
+        let memo = memoDecisions.get(st);
+        if (!memo) { memo = new Map(); memoDecisions.set(st, memo); }
         const key = sig(st, side);
-        let opts = memoDecisions.get(key);
-        if (!opts) { opts = evaluate(st, side); memoDecisions.set(key, opts); }
+        let opts = memo.get(key);
+        if (!opts) { opts = evaluate(st, side); memo.set(key, opts); }
         const pick = opts[0] || { type: 'move', id: forced[0] };
         const alts = st.opts.record ? opts.slice(0, 3).map(x => ({ label: x.label, risk: x.risk })) : null;
         return pick.type === 'switch' ? { type: 'switch', to: pick.to, why: 'plan', risk: pick.risk, alts } : { type: 'move', id: pick.id, z: !!pick.z, risk: pick.risk, alts };
       },
-      replace(st, side, rng, why) {
+      replace(st, side, rng, why) { return bestIn(st, side); },
+    };
+    /** Who comes in next (after a faint, or after U-turn / Volt Switch / Flip Turn): the one that does best against the
+     *  foe out now, counting what it takes coming in. */
+    function bestIn(st, side) {
         const foe = act(st, other(side));
         let bestI = null, bestC = Infinity;
         st[side].team.forEach((b, i) => {
           if (b.fainted || st[side].slots.includes(i)) return;
           if (!foe || foe.fainted) { if (bestI == null) bestI = i; return; }
           const bs = Object.assign(specNow(b), { entry: true });
-          const fs = Object.assign(specNow(foe), { mv: usable(foe, st), entry: false });
+          const fs = Object.assign(specNow(foe), { mv: threatMoves(st, foe, b), entry: false });
           const mu = E.matchup(bs, fs, { weather: st.weather, entry: true });
           const c = mu.risk * value(b) + hpCost(b, mu.hpLeftPct);
           if (c < bestC) { bestC = c; bestI = i; }
         });
         return bestI;
-      },
-    };
+    }
   }
 
   // ---------------- the player's planner in doubles ----------------
@@ -2297,7 +2846,7 @@
   function doublesPlanner(opts) {
     const o = Object.assign({ hpWeight: 0.6, keep: 4 }, opts || {});
     const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : 1);
-    const memo = new Map();
+    const memos = new WeakMap();
     function quickReplace(st, side) {
       const foes = actives(st, other(side));
       let best = null, bs = -1e9;
@@ -2328,7 +2877,8 @@
         }
       }
       // quick score to keep the most promising
-      const threatened = aiActs.some(a => a.type === 'move' && meta(a.id).cat !== 'X' && (!a.target || (a.target.side === side && a.target.slot === slot)));
+      const threatened = aiActs.some(a => a.type === 'move' && meta(a.id).cat !== 'X' && (!a.target || (a.target.side === side && a.target.slot === slot)))
+        || foes.some(f => bestFirst(st, f, me, null).d >= me.hp);   // (v97) or any foe can knock it out first
       for (const x of raw) {
         const mm = meta(x.id), tg = (E.mv(x.id) || {}).tg || 0;
         if (mm.cat === 'X') {
@@ -2355,10 +2905,13 @@
       const prot = raw.find(x => meta(x.id).eff === PROTECT_EFF);
       if (prot && !keep.includes(prot)) keep.push(prot);
       // the best switch-ins
-      const sw = canSwitch(st, me) ? bench(st, side).map(b => ({ type: 'switch', to: st[side].team.indexOf(b) })) : [];
+      // (v83) with a partner trainer on the same side, only your own Pokémon (spec.tr) can come in, and the partner's never switches by your hand
+      const own = me.spec ? me.spec.tr : undefined;
+      const sw = canSwitch(st, me) && !(me.spec && me.spec.partner) ? bench(st, side).filter(b => own == null || b.spec.tr === own).map(b => ({ type: 'switch', to: st[side].team.indexOf(b) })) : [];
       if (sw.length) {
-        const pick = quickReplace(st, side);
-        keep.push(sw.find(x => x.to === pick));
+        const pick = ownPick(st, side, slot, () => quickReplace(st, side));
+        const s = sw.find(x => x.to === pick);
+        if (s) keep.push(s);
       }
       return keep.length ? keep : [{ type: 'move', id: usable(me, st)[0] }];
     }
@@ -2377,7 +2930,68 @@
       }
       return side + parts.join('|');
     }
+    // (v97) Seen in a run: Crobat at 29% (Timmy) and Croconaw at 30% (Edmond) stayed in and were knocked out before they moved,
+    // by a foe move the AI guess didn't pick. One turn against one guess can't see that, so a Pokémon left in (no switch,
+    // no Protect) that a foe can knock out before it moves (one foe's hit, or two foes' at half HP or less) costs part of
+    // a faint, and so does a switch-in that can faint coming in. Median rolls, the foe's move that lands first.
+    const PROT_NAMES = new Set(['Protect', 'Detect', 'Spiky Shield', "King's Shield", 'Baneful Bunker', 'Obstruct', 'Silk Trap', 'Burning Bulwark']);
+    function medHit(st, att, def, id) {
+      const mm = meta(id); if (!mm || mm.cat === 'X') return 0;
+      const tg = (E.mv(id) || {}).tg || 0;
+      const spread = (tg === 8 || tg === 32) && actives(st, def.side).length + (tg === 32 ? actives(st, att.side).length - 1 : 0) > 1 ? 0.75 : 1;
+      try { const rr = E.rawRolls(specNow(att), specNow(def), id, fieldOpts(st, def.side)); return rr && rr.rolls && rr.rolls.length ? Math.floor(spread * rr.rolls[7]) : 0; } catch (e) { return 0; }
+    }
+    function bestFirst(st, foe, me, myId) {
+      let best = 0, by = null;
+      const pd = myId != null ? priorityOf(st, me, myId) : 0;
+      for (const id of usable(foe, st)) {
+        const pa = priorityOf(st, foe, id), sa = speed(st, foe), sd = speed(st, me);
+        const first = pa !== pd ? pa > pd : (st.trickRoom ? sa < sd : sa > sd);
+        if (!first) continue;
+        const d = medHit(st, foe, me, id); if (d > best) { best = d; by = id; }
+      }
+      return { d: best, by };
+    }
+    function bestAny(st, foe, me) {
+      let best = 0, by = null;
+      for (const id of usable(foe, st)) { const d = medHit(st, foe, me, id); if (d > best) { best = d; by = id; } }
+      return { d: best, by };
+    }
+    /** The foes' answer that knocks out one of yours before it moves: for each of your Pokémon left in (no switch, no
+     *  Protect) or coming in, the foe moves that land first and would knock it out (one foe's, or two foes' together at
+     *  half HP or less; a switch-in takes the strongest hit coming in). Returns {acts, w} for the most valuable one, or null. */
+    function punish(st, side, combo, aiActs) {
+      const foes = actives(st, other(side));
+      let best = null;
+      actives(st, side).forEach((me, k) => {
+        const a = combo[k]; if (!a) return;
+        let who = me, hits;
+        if (a.type === 'switch') {
+          who = st[side].team[a.to]; if (!who || who.fainted) return;
+          hits = foes.map(f => Object.assign({ f }, bestAny(st, f, who)));
+        } else {
+          if (a.type === 'move' && (PROT_NAMES.has((meta(a.id) || {}).name) || meta(a.id).eff === PROTECT_EFF)) return;
+          hits = foes.map(f => Object.assign({ f }, bestFirst(st, f, me, a.type === 'move' ? a.id : null)));
+        }
+        hits = hits.filter(h => h.by != null && h.d > 0).sort((x, y) => y.d - x.d);
+        if (!hits.length) return;
+        let use = null, w = 0;
+        if (hits[0].d >= who.hp) { use = [hits[0]]; w = 0.6; }
+        else if (hits.length > 1 && hits[0].d + hits[1].d >= who.hp && (a.type === 'switch' || who.hp <= who.maxHp / 2)) { use = hits.slice(0, 2); w = 0.4; }
+        if (!use) return;
+        const acts = aiActs.slice();
+        for (const h of use) {
+          const i = foes.indexOf(h.f); if (i < 0) continue;
+          acts[i] = { type: 'move', id: h.by, target: { side, slot: me.slot } };
+        }
+        (best = best || []).push({ acts, w });
+      });
+      return best;
+    }
     function decide(st, side) {
+      // (v96) remembered per battle, like the singles planner
+      let memo = memos.get(st);
+      if (!memo) { memo = new Map(); memos.set(st, memo); }
       const key = sig(st, side);
       if (memo.has(key)) return memo.get(key);
       const aiActs = st.policies[other(side)].chooseAll ? st.policies[other(side)].chooseAll(st, other(side), expectedDice(), true) : [];
@@ -2401,12 +3015,27 @@
         const c = cloneState(st);
         c.policies = { [side]: fixed(combo), [other(side)]: fixed(aiActs) };
         playTurn(c, rng);
-        const v = valueOf(c, side) - combo.filter(a => a.type === 'switch').length * 0.03 + 0.001 * combo.reduce((s, a) => s + (a.q || 0), 0);
+        let vt = valueOf(c, side);
+        // (v97) and against the foes' answer that knocks one of yours out before it moves, weighted in
+        const pn = o.noDanger ? null : punish(st, side, combo, aiActs);
+        if (pn) {
+          // each of yours that the foes could knock out first is its own answer: the worst one counts
+          let worst = Infinity, w = 0;
+          for (const x of pn) {
+            const c2 = cloneState(st);
+            c2.policies = { [side]: fixed(combo), [other(side)]: fixed(x.acts) };
+            playTurn(c2, rng);
+            const vx = valueOf(c2, side);
+            if (vx < worst) { worst = vx; w = x.w; }
+          }
+          if (worst < vt) vt = (1 - w) * vt + w * worst;
+        }
+        const v = vt - combo.filter(a => a.type === 'switch').length * 0.03 + 0.001 * combo.reduce((s, a) => s + (a.q || 0), 0);
         scored.push({ combo, v });
         if (v > bestV) { bestV = v; best = combo; }
       }
       scored.sort((x, y) => y.v - x.v);
-      const out = { acts: best || [], alts: scored.slice(0, 3), ai: aiActs, base: valueOf(st, side) };
+      const out = { acts: best || [], alts: scored.slice(0, 3), top: scored.slice(0, o.top || 4), ai: aiActs, base: valueOf(st, side) };
       memo.set(key, out);
       return out;
     }
@@ -2537,6 +3166,7 @@
   /** Same as simulate(), but yields to the page every few battles and reports progress. */
   async function simulateAsync(playerSpecs, bossSpecs, opts, onBattle) {
     const o = Object.assign({ runs: 200, seed: 7, chunk: 6, from: 0 }, opts || {});
+    if (canPool(o) && o.runs > o.chunk) return simPooled(playerSpecs, bossSpecs, o, onBattle, o.chunk);
     const total = emptyRes();
     const player = o.player || (o.doubles ? doublesPlanner(o.plannerOpts) : plannerPolicy(o.plannerOpts));
     for (let i = 0; i < o.runs; i += o.chunk) {
@@ -2559,16 +3189,22 @@
     const me = act(st, side);
     if (st.size > 1 || !me || me.fainted || me.charging || (me.rampage && me.lock) || me.recharge) return [];
     const list = o.options || (o.player || plannerPolicy(o.plannerOpts)).evaluate(st, side);
+    // (v92) a sure knockout before they move: nothing to play out (the played-out check overruled such picks in a run)
+    if (list[0] && list[0].sureKO) return [];
     const out = [];
     const add = x => {
       if (!x) return;
       const a = x.type === 'switch' ? { type: 'switch', to: x.to } : { type: 'move', id: x.id, z: !!x.z };
       const key = actionKey(a);
-      if (!out.some(c => c.key === key)) out.push(Object.assign(a, { key, label: x.label, risk: x.risk, cost: x.cost }));
+      if (!out.some(c => c.key === key)) out.push(Object.assign(a, { key, label: x.label, risk: x.risk, cost: x.cost }, x.sac ? { sac: true } : {}));
     };
     list.slice(0, o.top).forEach(add);
     add(list.find(x => x.type !== 'switch'));
     add(list.find(x => x.type === 'switch'));
+    // (Dec 14) staying in likely loses this Pokemon: play out every switch that isn't a sacrifice too (up to three), so
+    // a switch the quick estimate got wrong (a paralyzed Gardevoir that drains back what it takes) still gets its battles
+    const stay = list.find(x => x.type !== 'switch');
+    if (!stay || stay.risk >= 0.5) list.filter(x => x.type === 'switch' && !x.sac).slice(0, 3).forEach(add);
     return out;
   }
   /** Each action played out from this battle to its end, many times: the boss AI with its real coin flips and real
@@ -2579,26 +3215,51 @@
    *  { key, label, n, pWin, pNoLoss, expLosses, u, vs: { mean, se } (against the best) }; losses count only Pokemon
    *  that faint from here on. pick is the planner's own pick unless the best beats it by more than zPick standard errors
    *  (and 0.02). */
-  function* checkGen(st0, cands, opts) {
-    const o = Object.assign({ rounds: [16, 16, 32], seed: 101, z: 2, zPick: 1.5, maxTurns: 60 }, opts || {});
-    const before = st0.p.team.filter(m => m.fainted).length;
-    const pl = o.player || plannerPolicy(o.plannerOpts);
-    const ai = o.ai || bossPolicy();
-    const rows = cands.map((c, i) => ({ c, i, u: [], w: [], l: [], clean: [] }));
-    if (rows.length < 2) return { n: 0, pick: cands[0] || null, best: cands[0] || null, list: [] };
-    const total = o.rounds.reduce((sum, n, r) => sum + n * (r === o.rounds.length - 1 ? 2 : rows.length), 0);
-    let done = 0;
-    const play = (c, k) => {
-      const s = cloneState(st0);
-      const first = s.turn + 1;
+  // (v96) one played-out battle of an action: battle k of the check (its dice are seed k)
+  function playOut(st0, c, k, o, pl, ai, before) {
+    const s = cloneState(st0);
+    const first = s.turn + 1;
+    if (c.type === 'combo') {
+      // (v96) a double battle: both of yours' actions for the first turn, then the doubles planner
+      const acts = c.acts.map(x => Object.assign({}, x));
+      s.policies = { p: {
+        chooseAll: (s2, sd, rng) => (s2.turn === first ? acts : pl.chooseAll(s2, sd, rng)),
+        choose: (s2, sd, rng, e, pk, slot) => (s2.turn === first && acts[slot] ? acts[slot] : pl.choose(s2, sd, rng, e, pk, slot)),
+        replace: (...x) => pl.replace(...x), decide: pl.decide }, a: ai };
+    } else {
       const a = c.type === 'switch' ? { type: 'switch', to: c.to } : { type: 'move', id: c.id, z: !!c.z };
       s.policies = { p: { choose: (s2, sd, rng, e, pk, slot) => (s2.turn === first ? a : pl.choose(s2, sd, rng, e, pk, slot)), replace: (...x) => pl.replace(...x), evaluate: pl.evaluate }, a: ai };
-      const rng = mulberry32(seedAt(o.seed, k));
-      while (!s.over && s.turn < first - 1 + o.maxTurns) playTurn(s, rng);
-      return { won: s.winner === 'p', lost: s.p.team.filter(m => m.fainted).length - before };
-    };
+    }
+    const rng = mulberry32(seedAt(o.seed, k));
+    while (!s.over && s.turn < first - 1 + o.maxTurns) playTurn(s, rng);
+    return { won: s.winner === 'p', lost: s.p.team.filter(m => m.fainted).length - before };
+  }
+  /** Battles from..from+n-1 of one action: { u, w, l, clean } lists. */
+  function playRange(st0, c, from, n, o, pl, ai, before) {
+    const out = { u: [], w: [], l: [], clean: [] };
+    for (let k = from; k < from + n; k++) {
+      const x = playOut(st0, c, k, o, pl, ai, before);
+      out.u.push(utilityOf(x.won, x.lost)); out.w.push(x.won ? 1 : 0); out.l.push(x.lost); out.clean.push(x.won && !x.lost ? 1 : 0);
+    }
+    return out;
+  }
+  const checkDefaults = o => Object.assign({ rounds: [16, 16, 32], seed: 101, z: 2, zPick: 1.5, maxTurns: 60, closeRound: 0 }, o || {});
+  /** The check's rounds. Yields the battles it wants next ([{ row, from, n }]) and is sent their lists back
+   *  ([{ u, w, l, clean }] in the same order); returns the result (see checkGen). In rounds: an action clearly behind
+   *  the best so far (by more than z standard errors of the paired difference) gets no more battles; the last round only
+   *  goes to the best and the planner's own pick. (v96) closeRound: battles more for those two when the pick is still a
+   *  close call after the last round. */
+  function* checkCore(st0, cands, o) {
+    const rows = cands.map((c, i) => ({ c, i, u: [], w: [], l: [], clean: [] }));
+    if (rows.length < 2) return { n: 0, pick: cands[0] || null, best: cands[0] || null, list: [] };
+    let done = 0;
     const mean = row => meanOf(row.u, row.u.length);
     const bestOf = list => list.reduce((x, y) => (mean(y) > mean(x) + 1e-9 || (Math.abs(mean(y) - mean(x)) <= 1e-9 && y.i < x.i) ? y : x));
+    const take = function* (alive, n) {
+      const req = alive.map(row => ({ row, from: row.u.length, n }));
+      const outs = yield req;
+      req.forEach((q, j) => { const x = outs[j]; for (const key of ['u', 'w', 'l', 'clean']) for (const v of x[key]) q.row[key].push(v); done += x.u.length; });
+    };
     let alive = rows.slice();
     for (let r = 0; r < o.rounds.length && alive.length > 1; r++) {
       if (r === o.rounds.length - 1) {   // the last round: the best so far and the planner's own pick (or the runner-up)
@@ -2606,34 +3267,126 @@
         const next = mine && mine !== best ? mine : bestOf(alive.filter(x => x !== best));
         alive = [best, next];
       }
-      for (const row of alive) {
-        const from = row.u.length;
-        for (let k = from; k < from + o.rounds[r]; k++) {
-          const x = play(row.c, k);
-          row.u.push(utilityOf(x.won, x.lost)); row.w.push(x.won ? 1 : 0); row.l.push(x.lost); row.clean.push(x.won && !x.lost ? 1 : 0);
-          done++;
-          yield Math.min(0.99, done / total);
-        }
-      }
+      yield* take(alive, o.rounds[r]);
       const best = bestOf(alive);
       alive = alive.filter(row => { if (row === best) return true; const d = paired(best.u, row.u); return !(d.mean > o.z * d.se && d.mean > 0.02); });
+    }
+    // (v96) still a close call between the best and the planner's own pick: more battles for both
+    if (o.closeRound > 0) {
+      const n0 = Math.max(...rows.map(x => x.u.length)), top = rows.filter(x => x.u.length === n0);
+      const best = bestOf(top), mine = rows[0];
+      if (mine !== best && mine.u.length === n0) {
+        const d = paired(best.u, mine.u);
+        if (d.mean > 0 && d.mean <= Math.max(0.02, (o.zPick + 1) * d.se)) yield* take([best, mine], o.closeRound);
+      }
     }
     const n = Math.max(...rows.map(x => x.u.length));
     const best = bestOf(rows.filter(x => x.u.length === n));
     const list = rows.map(row => ({ key: row.c.key || actionKey(row.c), label: row.c.label, n: row.u.length, pWin: meanOf(row.w, row.w.length), pNoLoss: meanOf(row.clean, row.clean.length),
       expLosses: meanOf(row.l, row.l.length), u: mean(row), vs: row === best ? { mean: 0, se: 0, n: row.u.length } : paired(row.u, best.u) })).sort((x, y) => (y.n - x.n) || (y.u - x.u));
     const mine = rows[0], gain = paired(best.u, mine.u);
-    const pick = best !== mine && gain.mean > o.zPick * gain.se && gain.mean > 0.02 ? best.c : mine.c;
+    // (Dec 13) a sacrifice (a switch-in that likely faints coming in) has to win clearly in the played-out battles too
+    // (Dec 14) ...and a choice that lost nobody in any of its battles, against a pick that loses one now and then (a
+    // crit on a 35% Arbok), needs only to be clearly ahead, not ahead by 0.02: in a nuzlocke a death is for good
+    const noLoss = !best.c.sac && meanOf(best.l, best.l.length) === 0 && meanOf(mine.l, mine.l.length) >= 0.03;
+    const bar = best.c.sac && !mine.c.sac ? Math.max(0.1, (o.zPick + 1) * gain.se) : noLoss ? Math.max(0.005, o.zPick * gain.se) : Math.max(0.02, o.zPick * gain.se);
+    const pick = best !== mine && gain.mean > bar ? best.c : mine.c;
     return { n, pick, best: best.c, list, battles: done };
   }
+  /** Each action played out from this battle to its end, many times: the boss AI with its real coin flips and real
+   *  dice, the planner for you after the first turn. Battle k of every action gets the same dice (seed k), so they're
+   *  compared on the same luck. Yields the share done between battles; returns { n, pick, best, list } where list has, for
+   *  each action, { key, label, n, pWin, pNoLoss, expLosses, u, vs: { mean, se } (against the best) }; losses count only
+   *  Pokemon that faint from here on. pick is the planner's own pick unless the best beats it by more than zPick
+   *  standard errors (and 0.02). */
+  function* checkGen(st0, cands, opts) {
+    const o = checkDefaults(opts);
+    const before = st0.p.team.filter(m => m.fainted).length;
+    const pl = o.player || (st0.size > 1 ? doublesPlanner() : plannerPolicy(o.plannerOpts));
+    const ai = o.ai || bossPolicy();
+    const total = checkTotal(o, cands.length);
+    const core = checkCore(st0, cands, o);
+    let step = core.next(), done = 0;
+    while (!step.done) {
+      const outs = [];
+      for (const q of step.value) {
+        const out = { u: [], w: [], l: [], clean: [] };
+        for (let k = q.from; k < q.from + q.n; k++) {
+          const x = playRange(st0, q.row.c, k, 1, o, pl, ai, before);
+          for (const key of ['u', 'w', 'l', 'clean']) out[key].push(x[key][0]);
+          done++;
+          yield Math.min(0.99, done / Math.max(total, done + 1));
+        }
+        outs.push(out);
+      }
+      step = core.next(outs);
+    }
+    return step.value;
+  }
+  const checkTotal = (o, nc) => nc < 2 ? 0 : o.rounds.reduce((sum, n, r) => sum + n * (r === o.rounds.length - 1 ? 2 : nc), 0);
   function checkActionsSync(st0, cands, opts) { const g = checkGen(st0, cands, opts); let r; while (!(r = g.next()).done); return r.value; }
   async function checkActions(st0, cands, opts) {
     const o = opts || {}, progress = o.onProgress || (() => {}), stop = o.stop || (() => false);
+    // (v96) with helper threads: each round's battles are shared out between them (the same battles, the same answer)
+    if (runner && !o.player && !o.ai && runner.lanes() > 1) return checkPooled(st0, cands, checkDefaults(o), progress, stop);
     const g = checkGen(st0, cands, o);
     let r, k = 0;
     while (!(r = g.next()).done) if (++k % (o.chunk || 4) === 0) { progress(r.value); await tick(); if (stop()) throw new Error('stopped'); }
     return r.value;
   }
+  async function checkPooled(st0, cands, o, progress, stop) {
+    const total = checkTotal(o, cands.length), plain = Object.assign({}, st0, { policies: null, log: [], events: [] });
+    const core = checkCore(st0, cands, o);
+    let step = core.next(), done = 0;
+    while (!step.done) {
+      const parts = [];
+      for (const q of step.value) {
+        const size = Math.max(2, Math.ceil(q.n / Math.max(1, Math.ceil(runner.lanes() * 1.5 / step.value.length))));
+        for (let f = q.from; f < q.from + q.n; f += size) {
+          const n = Math.min(size, q.from + q.n - f);
+          parts.push({ q, f, p: runner.run({ kind: 'play', st: plain, c: { type: q.row.c.type, id: q.row.c.id, z: !!q.row.c.z, to: q.row.c.to, acts: q.row.c.acts }, from: f, n,
+            o: { seed: o.seed, maxTurns: o.maxTurns, plannerOpts: o.plannerOpts || null } }, stop).then(x => { done += n; progress(Math.min(0.99, done / Math.max(total, done + 1))); return x; }) });
+        }
+      }
+      const got = await Promise.all(parts.map(x => x.p));
+      if (stop()) throw new Error('stopped');
+      const outs = step.value.map(q => {
+        const out = { u: [], w: [], l: [], clean: [] };
+        parts.forEach((x, j) => { if (x.q === q) for (const key of ['u', 'w', 'l', 'clean']) for (const v of got[j][key]) out[key].push(v); });
+        return out;
+      });
+      step = core.next(outs);
+    }
+    return step.value;
+  }
+  // ---- (v96) helper threads: the worker hands sim.js a runner that shares battles out between them ----
+  let runner = null;
+  /** r: { lanes() how many can play at once, run(job, stop) → Promise of runJob(job) on some thread }; null: none. */
+  function setRunner(r) { runner = r || null; }
+  /** One batch of battles, as a helper thread plays it. kind 'sim': battles from..from+runs-1 of a lineup (simulate's
+   *  result); kind 'play': battles from..from+n-1 of one action from a live battle (playRange's lists). */
+  function runJob(job) {
+    if (job.kind === 'sim') return simulate(job.specs, job.team, job.opts);
+    if (job.kind === 'play') {
+      const st0 = job.st, o = Object.assign({ seed: 101, maxTurns: 60 }, job.o);
+      const pl = st0.size > 1 ? doublesPlanner() : plannerPolicy(o.plannerOpts);
+      return playRange(st0, job.c, job.from, job.n, o, pl, bossPolicy(), st0.p.team.filter(m => m.fainted).length);
+    }
+    throw new Error('unknown job ' + job.kind);
+  }
+  /** Battles from..from+runs-1 of a lineup on the helper threads, in pieces of `size`; their results merged in order. */
+  async function simPooled(playerSpecs, bossSpecs, o, onBattle, size) {
+    const parts = [];
+    for (let f = 0; f < o.runs; f += size) {
+      const n = Math.min(size, o.runs - f);
+      const opts = { runs: n, from: o.from + f, seed: o.seed, lead: o.lead, plannerOpts: o.plannerOpts || null, doubles: !!o.doubles };
+      parts.push(runner.run({ kind: 'sim', specs: playerSpecs, team: bossSpecs, opts }).then(r => { if (onBattle) onBattle(n); return r; }));
+    }
+    const total = emptyRes();
+    for (const r of await Promise.all(parts)) mergeRes(total, r);
+    return finishRes(total);
+  }
+  const canPool = o => runner && runner.lanes() > 1 && !o.player && !o.ai && !o.record && !o.expected;
   /** A singles player that checks its choice each turn by playing the battle out (checkActions); for testing how much
    *  the check helps. */
   function checkedPolicy(opts) {
@@ -2647,6 +3400,31 @@
         const res = checkActionsSync(st, cands, Object.assign({}, o.check, { player: plannerPolicy(o.plannerOpts), seed: (o.seed || 101) + 7 * st.turn }));
         return { type: res.pick.type, id: res.pick.id, z: !!res.pick.z, to: res.pick.to };
       },
+    };
+  }
+
+  /** (v96) A double battle's best few pairs of actions (the doubles planner's one-turn look), as candidates for
+   *  checkActions: { type: 'combo', acts, key }. The planner's own pick first. */
+  function doublesCands(st, side, opts) {
+    const pl = (opts && opts.player) || doublesPlanner({ top: (opts && opts.top) || 4 });
+    const c = cloneState(st); c.policies = { [side]: pl, [other(side)]: st.policies && st.policies[other(side)] ? st.policies[other(side)] : bossPolicy() };
+    const d = pl.decide(c, side);
+    const plain = a => ({ type: a.type, id: a.id, z: !!a.z, to: a.to, target: a.target ? { side: a.target.side, slot: a.target.slot } : undefined });
+    return (d.top || []).map(x => x.combo.map(plain)).map((acts, i) => ({ type: 'combo', acts, key: 'c:' + acts.map(a => actionKey(a) + (a.target ? '@' + a.target.slot : '')).join('+'), rank: i }));
+  }
+  /** (v96) A doubles player that checks each turn's pair of actions by playing the battle out; for testing the check. */
+  function checkedDoublesPolicy(opts) {
+    const o = opts || {};
+    const pl = doublesPlanner();
+    return {
+      kind: 'doubles-checked', decide: pl.decide, replace: (...x) => pl.replace(...x),
+      chooseAll(st, side, rng) {
+        const cands = doublesCands(st, side);
+        if (cands.length < 2) return pl.chooseAll(st, side, rng);
+        const res = checkActionsSync(st, cands, Object.assign({ rounds: [8, 8, 16], maxTurns: 40 }, o.check, { seed: (o.seed || 101) + 7 * st.turn }));
+        return res.pick.acts.map(a => Object.assign({}, a));
+      },
+      choose(st, side, rng, e, pk, slot) { return this.chooseAll(st, side, rng)[slot || 0] || pl.choose(st, side, rng, e, pk, slot); },
     };
   }
 
@@ -2849,13 +3627,18 @@
         k => { done += k; spanDone += k; tell(); });
       mergeRes(x.res, r);
     }
+    // (v96) with helper threads, every option's battles go out at once (each battle's dice don't change, so neither do the odds)
+    async function extendAll(list, n) {
+      if (canPool(o)) await Promise.all(list.map(x => extend(x, n)));
+      else for (const x of list) await extend(x, n);
+    }
     /** Play the options on the same battles. One drops out when the best so far is ahead of it by more than z standard
      *  errors of their paired difference; keep (when set) also trims to the best few each round. Battles are added
      *  while more than one is left, up to max each. */
     async function race(list, first, step, max, keep) {
       let alive = list.slice(), n = Math.min(first, max);
       for (;;) {
-        for (const x of alive) await extend(x, n);
+        await extendAll(alive, n);
         alive.sort((a, b) => meanOf(b.res.u, n) - meanOf(a.res.u, n));
         const top = alive[0];
         alive = alive.filter(x => { if (x === top) return true; const d = paired(top.res.u, x.res.u, n); return !(d.mean > 0 && d.mean > o.z * d.se); });
@@ -2927,11 +3710,11 @@
       if (c) { const n = Math.min(c.res.runs, pick.res.runs); if (!flat(pick.res.u, n) || c.res.u.slice(0, n).join() !== pick.res.u.slice(0, n).join()) finals.push(c); }
     }
     stage('Final odds', at[4], 1, finals.length * o.finalRuns);
-    for (const x of finals) await extend(x, o.finalRuns);
+    await extendAll(finals, o.finalRuns);
     const tight = n => finals.some((x, i) => finals.some((y, j) => j > i && (d => d.mean !== 0 && Math.abs(d.mean) <= o.z * d.se)(paired(x.res.u, y.res.u, n))));
     if (finals.length > 1 && o.closeRuns > o.finalRuns && tight(o.finalRuns)) {
       phase = 'Close call: more battles'; spanMax += finals.length * (o.closeRuns - o.finalRuns);
-      for (const x of finals) await extend(x, o.closeRuns);
+      await extendAll(finals, o.closeRuns);
     }
     // the best; a tie goes to the plan with fewer changes
     const nAll = Math.min(...finals.map(x => x.res.runs));
@@ -3028,5 +3811,5 @@
     return { winner: st.winner, turns, faints, totalTurns: st.turn, order, faces };
   }
 
-  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, routeOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, fromGame, LOCK_WORDS };
+  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, routeOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, fromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers };
 });

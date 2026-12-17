@@ -94,6 +94,13 @@
         <div class="pm-msg"><span class="pm-say">${p.length ? 'Choose a Pokémon.' : 'No Pokémon in your party. Move some from your box.'}</span>
           <span class="pm-btns"><button class="pm-btn" data-act="add">Add</button><button class="pm-btn" data-act="import">Import save</button></span></div>
       </div></section>`;
+    // (v84) filler moves (Leer, Growl, Supersonic, Scary Face...) in the party: each one is a slot a real attack could use
+    if (!S.example && ADV.filler) {
+      const rows = p.map(m => ({ m, f: (m.mv || []).filter(id => E.mv(id) && ADV.filler(id) === 2) })).filter(r => r.f.length);
+      if (rows.length) html += `<section class="section"><div class="head"><h2>Moves to swap out</h2><span class="note">${rows.length} Pokémon</span></div>
+        <div class="card">${rows.map(r => `<div class="row" data-key="${esc(r.m.key)}"><span class="grow small"><b>${esc(monName(r.m))}</b> knows ${r.f.map(id => esc(E.mv(id).f)).join(', ')}, which rarely help in a boss fight.</span><button class="btn small" data-act="advice">What to learn</button></div>`).join('')}
+        <p class="note" style="margin:0">Its nature &amp; moves page plans all four moves for the next big fights, then the nature that fits them.</p></div></section>`;
+    }
     if (box.length) html += `<section class="section"><div class="head"><h2>PC box</h2><span class="note">${box.length} Pokémon · tap one to see it</span></div>
       <div class="pc">${box.map(m => `<button class="pc-mon" data-mon="${esc(m.key)}" aria-label="${esc(monName(m))}, level ${m.lv}">${icon(m.s)}<span>Lv${m.lv}</span>${m.it ? '<i class="pm-held"></i>' : ''}</button>`).join('')}</div></section>`;
     if (dead.length) html += `<section class="section"><div class="head"><h2>Graveyard</h2></div><div class="graveyard">${dead.map(m => `<div class="grave-slot">${graveHTML(m)}<span class="small muted">${esc(deathLine(m))}</span></div>`).join('')}</div>
@@ -149,24 +156,49 @@
     if (!M.have) { const out = tmsAuto(); for (const t of S.run.tms || []) out.add(t); M.have = [...out].sort((a, b) => a - b); }
     return M.have.slice();
   }
-  /** The TMs you can have by a fight (boss index): yours, and every one on your way there, shops included. */
+  /** (v86) The game's TM Case while it runs is the truth, as a save's is when you load one (coach/extras.js): every TM in
+   *  it counts as yours, and a TM the Coach thought you'd picked up on the way but the case doesn't have is one you
+   *  missed. inCase: a Set of TM indexes (not empty). Saves the run only when something changed. */
+  let TMCASE_SIG = null;
+  function syncTMCase(inCase) {
+    const sig = [...inCase].sort((a, b) => a - b).join('.');
+    if (sig === TMCASE_SIG) return false;
+    TMCASE_SIG = sig;
+    const tms = [...new Set((S.run.tms || []).concat([...inCase]))].sort((x, y) => x - y);
+    const no = [...tmsAuto()].filter(t => !inCase.has(t)).concat((S.run.tmNo || []).filter(t => !inCase.has(t))).filter((t, k, a) => a.indexOf(t) === k).sort((x, y) => x - y);
+    if (tms.join('.') === (S.run.tms || []).join('.') && no.join('.') === (S.run.tmNo || []).join('.')) return false;
+    S.run.tms = tms; S.run.tmNo = no; S.run.tmCaseAt = Date.now();
+    try { store.saveRun(); } catch (e) { /* saved with the next change */ }
+    return true;
+  }
+  /** The TMs advice may use for a fight (boss index): yours, and the ones you can get right now, shops included.
+   *  (Dec 14, v66) It suggested TMs from a city you couldn't reach yet. A TM that only opens further along waits
+   *  (tmOpens says when), whichever fight it is for. */
   function tmsByFight(bi) {
     const M = tmMemo();
-    if (!M.by.has(bi)) {
+    if (!M.by.has('now')) {
       const out = new Set(tmsHave());
-      const g = FLOW && FLOW.groupOf(bi), st = g && FLOW.steps.find(s => s.kind === 'fight' && s.g === g);
-      if (st) for (const [t, x] of tmSources(st.k)) if (x.via == null) out.add(t);
-      M.by.set(bi, [...out].sort((a, b) => a - b));
+      if (FLOW) for (const [t, x] of tmSources(runProgress().current)) if (x.via == null) out.add(t);
+      M.by.set('now', [...out].sort((a, b) => a - b));
     }
-    return M.by.get(bi).slice();
+    return M.by.get('now').slice();
   }
-  /** Where a TM you don't have yet is on your way: "on Route 9", "a gift in Pewter City", "sold in Celadon City". */
-  function tmOnWay(t, bi) {
-    const g = FLOW && FLOW.groupOf(bi), st = g && FLOW.steps.find(s => s.kind === 'fight' && s.g === g);
-    const x = st ? tmSources(st.k).get(t) : null;
-    if (!x) return '';
+  /** Where a TM you can get now but don't have is: "buy it in Pewter City", "a gift in ...", "pick it up on ...". */
+  function tmOnWay(t) {
+    const x = FLOW ? tmSources(runProgress().current).get(t) : null;
+    if (!x || x.via != null) return '';
     const area = x.area || '';
     return x.how === 'shop' ? `buy it${area ? ' in ' + area : ''}` : x.how === 'gift' ? `a gift${area ? ' in ' + area : ''}` : `pick it up${area ? ' in ' + area : ''}`;
+  }
+  /** (v66) When a TM you can't get yet opens: "opens after Misty", or after the optional fight it waits on.
+   *  '' when you can get it now or the world data doesn't say. */
+  function tmOpens(t) {
+    const need = FLOW && FLOW.tmNeeds ? FLOW.tmNeeds(t, runProgress().current, S.run) : null;
+    if (!need || !need.length) return '';
+    const id = need[need.length - 1], bi = D.bosses.findIndex(x => x.id === id);
+    if (bi < 0) return '';
+    const b = D.bosses[bi], g = FLOW.groupOf(bi);
+    return `opens after ${g && g.ms ? b.n : `${b.cls} ${b.n}${b.loc ? ' (' + b.loc[0] + ')' : ''}`}`;
   }
   /** Tick or untick a TM: an automatic one you untick is remembered as missed. */
   function setTM(t, on) {
@@ -179,7 +211,7 @@
     const auto = tmsAuto();
     const owned = new Set(tmsHave());
     return `<details class="more" id="tmcase" ${S.tmOpen ? 'open' : ''}><summary>TMs you have (${owned.size})</summary>
-      <p class="note">TMs lying around or handed over where you've been are ticked for you (from the game's own scripts); untick any you missed, tick the ones you buy. Radical Red's TMs are reusable: one TM teaches every Pokémon that can learn it.</p>
+      <p class="note">${S.run.tmCaseAt ? 'Read from your TM Case while the game runs, so these are the TMs you really have.' : 'TMs lying around or handed over where you\'ve been are ticked for you (from the game\'s own scripts); untick any you missed, tick the ones you buy. While the game runs, your TM Case is read and replaces these guesses.'} Radical Red's TMs are reusable: one TM teaches every Pokémon that can learn it.</p>
       <label class="row small" style="flex-wrap:nowrap;gap:6px"><input type="checkbox" id="tutors" ${S.run.tutors ? 'checked' : ''}> <span>Also suggest move tutor moves (${'126'} tutors, read from the ROM; you still have to reach the tutor)</span></label>
       <input class="search" id="tm-filter" placeholder="Filter by move or number" style="margin:6px 0;width:100%">
       <div class="tmgrid">${D.tms.map((id, i) => {
@@ -248,7 +280,9 @@
       const from = nextBoss();
       const tms = tmsHave();
       const na = ADV.natureAdvice(spec, from, tms, 3);
-      const mp = ADV.movePlan(spec, from, bi => tmsByFight(bi), 3);
+      // (v87) planned with the rest of your party, as Set up team does
+      const mates = party().filter(x => x.key !== m.key).map(x => specOf(x));
+      const mp = ADV.movePlan(spec, from, bi => tmsByFight(bi), 3, mates);
       const best = na.best, cur = na.current;
       const nat = i => natureText(i);
       const bossList = na.bosses.map(i => `${D.bosses[i].n} (cap ${D.bosses[i].cap})`).join(', ');
@@ -281,9 +315,10 @@
         return `<div class="card"><div class="mon-head"><span class="mon-name">Before ${esc(b.n)}${evolved}</span><span class="pill cap">cap ${st.cap}</span></div>
           <div class="moves">${st.set.map(x => moveChip(x.id, esc(x.how))).join('') || '<span class="muted small">No damaging moves available.</span>'}</div>
           ${st.add.length ? `<div class="small">${st.add.map(x => `Learn <b>${esc(E.mv(x.id).f)}</b> ${howTxt(x, st.boss)}`).join('<br>')}</div>` : '<div class="small muted">No change needed.</div>'}
-          ${st.drop.length ? `<div class="small muted">Replace: ${st.drop.map(id => esc(E.mv(id).f) + (st.dead.includes(id) ? ' (does nothing in battle)' : '')).join(', ')}</div>` : ''}</div>`;
+          ${st.team ? `<div class="small">For your team: ${st.team.map(w => `<b>${esc(E.mv(w.add).f)}</b>${w.drop != null ? ` over ${esc(E.mv(w.drop).f)}` : ''}${w.foe ? `, so someone in your party handles ${esc(w.foe)}` : ''}`).join('; ')}.</div>` : ''}
+          ${st.drop.length ? `<div class="small muted">Replace: ${st.drop.map(id => esc(E.mv(id).f) + (st.dead.includes(id) ? ' (does nothing in battle)' : ADV.filler && ADV.filler(id) === 2 ? ' (rarely helps in a boss fight)' : '')).join(', ')}</div>` : ''}</div>`;
       }).join('')}
-        <p class="note" style="margin:0">The best four for each fight from what it knows, every level-up move it has by then (${rl ? 'the Move Relearner is free and teaches any of them again' : 'the Move Relearner, won in the Cerulean trial, teaches old ones again for free'}) and your TMs, which you keep after teaching (Radical Red's TMs can be used again and again). A move that does nothing, like Splash, always goes.</p></section>`;
+        <p class="note" style="margin:0">${mates.length ? `Planned with the rest of your party (${mates.length}) as they are now: a move that covers a foe nobody else handles wins over one that only adds to what they already do. ` : ''}The best four for each fight from what it knows, every level-up move it has by then (${rl ? 'the Move Relearner is free and teaches any of them again' : 'the Move Relearner, won in the Cerulean trial, teaches old ones again for free'}) and your TMs, which you keep after teaching (Radical Red's TMs can be used again and again). A move that does nothing, like Splash, always goes.</p></section>`;
       const RM = ADV.runMoves(spec, from, () => tms, 3);
       if (RM.snaps.length) {
         html += `<section class="section"><h2>For the whole run</h2><div class="card">${RM.snaps.map(sn => `<div class="lbl">${esc(D.bosses[sn.boss].n)} (cap ${sn.cap})${sn.as !== m.s ? ` as ${esc(E.sp(sn.as).n)}` : ''}</div><div class="moves">${sn.set.map(x => moveChip(x.id, esc(x.how))).join('')}</div>`).join('')}
@@ -296,7 +331,7 @@
       const allRun = ADV.runMoves(spec, from, () => D.tms.map((_, i) => i), 3);
       const wanted = new Map();
       for (const stp of allTM.steps.concat(allRun.snaps)) for (const x of stp.set) if (x.tm != null && !tms.includes(x.tm) && !wanted.has(x.tm)) wanted.set(x.tm, { id: x.id, boss: D.bosses[stp.boss].n });
-      if (wanted.size) html += `<section class="section"><h2>TMs worth getting</h2><div class="card">${[...wanted.entries()].map(([t, x]) => `<div class="small"><b>${tmName(t)} ${esc(E.mv(x.id).f)}</b> would make its best set for ${esc(x.boss)}${tmWhere(t) ? ` · <span class="muted">${esc(tmWhere(t))}</span>` : ' · <span class="muted">location not found in the map scripts</span>'}</div>`).join('')}
+      if (wanted.size) html += `<section class="section"><h2>TMs worth getting</h2><div class="card">${[...wanted.entries()].map(([t, x]) => `<div class="small"><b>${tmName(t)} ${esc(E.mv(x.id).f)}</b> would make its best set for ${esc(x.boss)}${tmWhere(t) ? ` · <span class="muted">${esc(tmWhere(t))}${tmOpens(t) ? ', ' + esc(tmOpens(t)) : tmOnWay(t) ? ', you can get it now' : ''}</span>` : ' · <span class="muted">location not found in the map scripts</span>'}</div>`).join('')}
         <p class="note" style="margin:0">Where each TM is, read from the maps' scripts: items on the ground, hidden items, gifts and shops.</p></div></section>`;
       html += `<p class="note">Move advice uses ${tms.length} TM${tms.length === 1 ? '' : 's'} from your TM case. Tick TMs under Pokémon as you get them.</p></div>`;
       sheet.innerHTML = html;

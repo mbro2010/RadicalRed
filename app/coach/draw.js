@@ -90,12 +90,17 @@
     if (S.planning && S.planning.key === pkey) bits.push(`planning ${Math.round(100 * (S.planning.frac || 0))}%`);
     else if (pres && pres.odds) {
       const lead = S.roster.find(r => r.key === planOrder(pres)[0]);
-      const todo = prepItems(pres).filter(x => !x.ok && !x.info).length;
-      bits.push(`win ${Math.round(100 * pres.odds.pWin)}%${lead ? ` · lead ${esc(monShort(lead))}` : ''}${todo ? ` · ${todo} thing${todo === 1 ? '' : 's'} to set up` : ' · nothing to set up'}`);
+      const left = prepItems(pres).filter(x => !x.ok && !x.info), todo = left.length;
+      // (Dec 13) the first thing to set up, named (not just a count)
+      const first = left[0] ? left[0].short || left[0].txt : '';
+      const all = prepItems(pres).filter(x => !x.info).length, st = planStanding(pres);
+      bits.push(`win ${Math.round(100 * ((st.redo && pres.check) ? pres.check.odds.pWin : pres.odds.pWin))}%${lead ? ` · lead ${esc(monShort(lead))}` : ''}${todo ? ` · ${all - todo} of ${all} done, next: ${first}` : ' · all set up'}`);
+      if (st.redo) bits.push('<b class="lc-warn">odds dropped: plan again</b>');
     }
     bits.push(top > cap ? `<b class="lc-warn">over the level cap (${cap})</b>` : `cap ${cap}`);
     const hurt = party.filter(g => g.maxHp > 0 && g.hp > 0 && g.hp / g.maxHp < 0.5);
     if (hurt.length) bits.push(`heal ${esc(gameName(hurt[0]))} (${hurt[0].hp}/${hurt[0].maxHp} HP)`);
+    { const v = vialOf(); if (v && v.has && !v.left) bits.push('PokéVial empty: a Pokémon Center refills it'); }   // (v89)
     const last = GL.last && Date.now() - GL.last.at < 9000 ? lastLine(GL.last) : '';
     return { l1: last || l1, l2: bits.join(' · '), icon: party[0] ? icon(party[0].s) : '', sheet: () => overworldSheet(a), next: overworldNext(a, party, pb || here[0] || D.bosses[nextBoss()], pkey, pres) };
   }
@@ -105,14 +110,20 @@
     const fname = fight ? `${fight.route ? esc(fight.cls) + ' ' : ''}${esc(fight.n)}` : '';
     const at = fight ? ((fight.route ? fight.areas : fight.loc) || [])[0] : null;
     const hurt = party.filter(g => g.maxHp > 0 && g.hp > 0 && (g.hp / g.maxHp < 0.5 || g.status));
-    if (hurt.length) return { kicker: 'Next step', big: 'Heal your team', small: `${hurt.slice(0, 3).map(g => `${esc(gameName(g))} ${g.status ? esc(g.status.toUpperCase()) : `${g.hp}/${g.maxHp} HP`}`).join(' · ')} · Pokémon Centers heal for free`, icon: icon(hurt[0].s) };
+    if (hurt.length) {   // (v89) with the PokéVial, heal where you stand; empty, a Center refills it
+      const v = vialOf(), how = v && v.has ? (v.left ? `use the PokéVial (skills menu): ${v.left} of ${VIAL_MAX} heals left` : 'your PokéVial is empty: a Pokémon Center heals you and refills it') : 'Pokémon Centers heal for free';
+      return { kicker: 'Next step', big: v && v.has && v.left ? 'Heal with the PokéVial' : 'Heal your team', small: `${hurt.slice(0, 3).map(g => `${esc(gameName(g))} ${g.status ? esc(g.status.toUpperCase()) : `${g.hp}/${g.maxHp} HP`}`).join(' · ')} · ${how}`, icon: icon(hurt[0].s) };
+    }
+    { const cs = codesNext(); if (cs) return cs; }   // (v89) the cheat codes at the start of a run
     if (a && GL.inArea && !a.fo && areaSpecies(a).length && !(S.run.enc || {})[a.n] && encountersOn())
       return { kicker: `${esc(a.n)} · your encounter`, big: 'Find your encounter here', small: 'The first wild Pokémon you meet here is the one that counts: the Coach says whether to catch it.', tone: 'go' };
     if (!fight) return null;
     if (S.planning && S.planning.key === pkey) return { kicker: `Next: ${fname}`, big: `Planning the fight… ${Math.round(100 * (S.planning.frac || 0))}%`, small: 'Your team as it is now, at the level cap.' };
     if (pres && pres.odds) {
-      const items = prepItems(pres).filter(x => !x.info), todo = items.filter(x => !x.ok), p = pres.odds.pWin, win = `you win ${Math.round(100 * p)}%`;
-      if (todo.length) return { kicker: `Get ready for ${fname} · ${items.length - todo.length + 1} of ${items.length}`, big: todo[0].txt, small: `Set up as the plan says, ${win}.${p < 0.6 ? ' Even then it’s risky: open the plan.' : ''} Each step ticks itself off when your game shows it.` };
+      const st = planStanding(pres);
+      const items = prepItems(pres).filter(x => !x.info), todo = items.filter(x => !x.ok), p = st.redo && pres.check ? pres.check.odds.pWin : pres.odds.pWin, win = `you win ${Math.round(100 * p)}%`;
+      if (st.redo) return { kicker: `${fname}: plan again`, big: 'Your odds dropped since this plan', tone: 'warn', small: esc(st.warn) };
+      if (todo.length) return { kicker: `Get ready for ${fname} · ${items.length - todo.length} of ${items.length} done`, big: `Next: ${todo[0].txt}`, small: `${st.warn ? esc(st.warn) + ' ' : ''}Set up as the plan says, ${win}.${p < 0.6 ? ' Even then it’s risky: open the plan.' : ''} Each step ticks itself off when your game shows it.` };
       if (p < 0.6) {
         const top = topLoss(pres);
         return { kicker: `${fname}: you win only ${Math.round(100 * p)}%`, big: 'Get stronger before this fight', tone: 'warn',
@@ -121,7 +132,7 @@
       const lead = S.roster.find(r => r.key === planOrder(pres)[0]);
       return { kicker: `Ready for ${fname}`, big: `Go fight ${fname}${at ? ` <small>(${esc(at)})</small>` : ''}`, small: `${win}${lead ? ` · lead with ${esc(monShort(lead))}` : ''}`, tone: 'go' };
     }
-    return { kicker: 'Next fight', big: `${fname}${at ? ` <small>(${esc(at)})</small>` : ''}`, small: following() ? 'Its plan comes a few seconds after your team stops changing.' : 'Open Fights to plan it.' };
+    return { kicker: 'Next fight', big: `${fname}${at ? ` <small>(${esc(at)})</small>` : ''}`, small: 'Open Fights to plan it.' };
   }
   function lastLine(L) {
     const t = L.t ? L.t.b : null;
@@ -141,7 +152,8 @@
     return 'skipped here';
   }
   /** Bosses you haven't beaten whose fight is in this area (not the trainers along the way). */
-  function bossesHere(area) { return D.bosses.filter(b => !b.route && (b.loc || []).includes(area) && !S.run.beaten.includes(b.i) && !(S.run.skipped || []).includes(b.i)); }
+  // (Dec 13) only fights open now: one whose level cap is above yours (a leader's rematch later in the game) waits
+  function bossesHere(area) { const cap = capNow(); return D.bosses.filter(b => !b.route && (b.loc || []).includes(area) && !S.run.beaten.includes(b.i) && !(S.run.skipped || []).includes(b.i) && !(b.cap > cap)); }
   function overworldSheet(a) {
     let h = '';
     if (a && areaSpecies(a).length && !a.fo) {
@@ -155,7 +167,7 @@
         if (C) {
           h += `<p class="small">${catchLine(C)}</p>`;
           const o = C.wait || C.pick;
-          if (o && o.ranked) h += `<div class="lc-list">${o.ranked.slice(0, 8).map(r => `<span class="lc-mon${r.dupe ? ' dupe' : ''}">${icon(r.sid)}<span>${esc(spName(r.sid))} <small>${Math.round(r.pct)}%${r.dupe ? ' · dupe' : ''}</small></span></span>`).join('')}</div>`;
+          if (o && o.ranked) h += `<div class="lc-list">${o.ranked.slice(0, 8).map(r => `<span class="lc-mon${r.dupe ? ' dupe' : ''}">${icon(r.sid)}<span>${esc(spName(r.sid))} <small>${r.fossil ? (r === o.ranked.find(x => !x.dupe) ? 'take this' : 'fossil') : Math.round(r.pct) + '%'}${r.dupe ? ' · dupe' : ''}</small></span></span>`).join('')}</div>`;
         }
         h += `<div class="lc-btns">${fix('miss', 'I missed it here')}${fix('skip', 'No encounter here')}</div>`;
       }
@@ -174,8 +186,15 @@
     const lvTop = gameTop();
     const rt = a ? trainersNow(a, capNow()).filter(b => !(S.run.tr || {})[b.id]) : [];
     if (rt.length) h += `<section class="lc-sec"><h4>Trainers here</h4>${rt.slice(0, 12).map(b => `<div class="lc-row"><b>${esc(b.cls)} ${esc(b.n)}${b.way ? ' <small class="lc-warn">can’t be avoided</small>' : ''}</b><span class="lc-team">${E.bossTeam(b.i, lvTop).map(t => `${icon(t.s)}<small>${t.lv}</small>`).join('')}</span><button class="btn small ghost" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan</button></div>`).join('')}</section>`;
+    h += vialHTML();
     h += teamHTML();
     return h;
+  }
+  /** (v89) The PokéVial's count, with − and + for a heal the Coach couldn't tell apart. */
+  function vialHTML() {
+    const v = vialOf(), btn = (k, label, dis) => `<button class="btn small ghost" data-pc="vial" data-v="${k}"${dis ? ' disabled' : ''}>${label}</button>`;
+    if (!v || !v.has) return `<section class="lc-sec"><h4>PokéVial</h4><p class="small">Once you have it (the Viridian City trial), the Coach counts its 6 heals: each heal of your whole party out in the world uses one, and Nurse Joy fills it back up.</p><div class="lc-btns">${btn('have', 'I have the PokéVial')}</div></section>`;
+    return `<section class="lc-sec"><h4>PokéVial: ${v.left} of ${VIAL_MAX} heals left</h4><p class="small">${v.left ? 'Use it from the skills menu.' : 'Empty: a Pokémon Center heals you and refills it.'} If the count is off (it can’t tell a one-Pokémon heal from a potion), set it here.</p><div class="lc-btns">${btn('-1', 'One less', !v.left)}${btn('+1', 'One more', v.left >= VIAL_MAX)}${btn('none', 'I don’t have it')}</div></section>`;
   }
   /** A boss: their team at your level, and the plan's odds once you've made it (it runs here, in the background). */
   function bossBlock(b, here) {
@@ -186,16 +205,17 @@
     else if (res && res.odds) {
       const order = planOrder(res).map(k => S.roster.find(r => r.key === k)).filter(Boolean);
       const items = prepItems(res), todo = items.filter(x => !x.ok && !x.info).length;
-      plan = `<p class="small"><b>The plan:</b> you win ${Math.round(100 * res.odds.pWin)}% (${Math.round(100 * res.odds.pNoLoss)}% with nobody fainting). Lead with <b>${esc(order[0] ? monShort(order[0]) : '?')}</b>${order.length > 1 ? `, then ${esc(order.slice(1).map(monShort).join(', '))}` : ''}.</p>
+      const st = planStanding(res);
+      plan = `${st.warn ? `<p class="small lc-warn">⚠️ ${esc(st.warn)}</p>` : st.note ? `<p class="small muted">${esc(st.note)}</p>` : ''}<p class="small"><b>The plan:</b> you win ${Math.round(100 * res.odds.pWin)}% (${Math.round(100 * res.odds.pNoLoss)}% with nobody fainting). Lead with <b>${esc(order[0] ? monShort(order[0]) : '?')}</b>${order.length > 1 ? `, then ${esc(order.slice(1).map(monShort).join(', '))}` : ''}.</p>
 ${lowOdds(res)}
-        <div class="lbl">${todo ? 'Get ready (each one ticks itself off when your game shows it done)' : 'You’re set up for this plan'}</div>
+        <div class="lbl">${todo ? `Get ready: ${items.filter(x => !x.info).length - todo} of ${items.filter(x => !x.info).length} done (each one ticks itself off when your game shows it done)` : 'You’re set up for this plan'}</div>
         <ul class="lc-prep">${items.map(x => `<li class="${x.info ? 'info' : x.ok ? 'ok' : ''}"><span aria-hidden="true">${x.info ? 'ℹ️' : x.ok ? '✅' : '⬜'}</span><span>${x.txt}</span></li>`).join('')}</ul>
         <div class="lc-btns"><button class="btn small" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button><button class="btn small ghost" data-pc="fullplan" data-bi="${b.i}">The whole plan</button></div>`;
     } else if (!alive().length) plan = '';
-    else if (following()) plan = `<p class="small muted">The plan for your team comes a few seconds after your team stops changing.</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan now</button>`;
+    else if (following()) plan = `<p class="small">Ready to plan for ${esc(b.n)}?</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan it</button>`;
     else plan = `<p class="small">No plan yet for your team as it is now.</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Make the plan</button>`;
     const why = b.route ? `<p class="small muted">${b.way ? 'Their line of sight covers every way through, so you’ll have to fight them.' : 'A trainer here.'}${b.ai & 4 ? ' They battle with the smart AI.' : ''}</p>` : '';
-    return `<section class="lc-sec"><h4>${here ? '⚔️ ' : 'Next: '}${esc(b.cls)} ${esc(b.n)}${b.dbl ? ' (double battle)' : ''}${b.route && !here ? ` <small>${esc((b.areas || [])[0] || '')}</small>` : ''}</h4>
+    return `<section class="lc-sec"><h4>${here ? '⚔️ ' : 'Next: '}${esc(b.cls)} ${esc(b.n)}${b.with ? ' and ' + esc(b.with) : ''}${b.dbl ? ' (double battle)' : ''}${b.route && !here ? ` <small>${esc((b.areas || [])[0] || '')}</small>` : ''}</h4>
       <div class="lc-team">${team.map(t => `<span>${icon(t.s)}<small>${esc(spName(t.s))} ${t.lv}</small></span>`).join('')}</div>${why}${plan}</section>`;
   }
   /** When the plan loses more often than not: what beats you most, and what to do before walking in. */
@@ -278,37 +298,56 @@ ${lowOdds(res)}
   }
   function trainerContext(B) {
     const t = B.t ? B.t.b : null;
-    const who = t ? `<b>${esc(t.n)}</b>` : 'a trainer';
+    const who = t ? `<b>${esc(t.n)}</b>` : B.scripted ? `<b>${esc(B.scripted)}</b>` : 'a trainer';
     const adv = B.adv;
     const vs = `vs ${who}${B.turn ? ` · turn ${B.turn}` : ''}`;
     let l1 = vs, l2 = '';
     if (adv && adv.err) l2 = 'The Coach couldn’t read this turn.';
-    else if (adv && adv.recs) l1 = `→ ${adv.recs.map(x => `${esc(x.who)}: <b>${esc(x.label)}</b>`).join(' · ')} · ${vs}`;
+    else if (adv && adv.recs && !dblRecs(B)) l2 = 'Thinking through this turn…';
+    else if (adv && adv.recs) { l1 = `→ ${dblRecs(B).map(x => `${esc(x.who)}: <b>${esc(x.label)}</b>`).join(' · ')} · ${vs}`; if (adv.preds && adv.preds.length) l2 = predsLine(adv); }
+    else if (adv && adv.opts && adv.opts[0] && !turnPick(B)) l2 = 'Thinking through this turn…';
     else if (adv && adv.opts && adv.opts[0]) {
-      const pick = checkedPick(B) || adv.opts[0];
+      const pick = turnPick(B);
       l1 = `→ <b>${esc(pick.label.replace(/^Use /, ''))}</b> · ${vs}`;
       if (pick.type === 'switch') l2 = switchWhy(adv, pick);
-      const pred = adv.predName ? `They’ll likely use <b>${esc(adv.predName)}</b>${adv.predAlts.length ? ` (or ${adv.predAlts.map(x => `${esc(x.name)} ${Math.round(100 * x.p)}%`).join(', ')})` : adv.predMaybe ? ` (maybe ${esc(adv.predMaybe)})` : ''}`
+      const pred = adv.predName ? `They’ll likely use <b>${esc(adv.predName)}</b>${adv.predAlts.length ? ` (or ${adv.predAlts.map(x => `${esc(x.name)} ${Math.round(100 * x.p)}%`).join(', ')})` : adv.predMaybe ? ` (maybe ${esc(adv.predMaybe)}${adv.predSeen ? ': it used it earlier' : ''})` : ''}`
         : adv.predSwitch ? `They’ll likely switch to <b>${esc(adv.predSwitch)}</b>` : '';
       if (pred) l2 += `${l2 ? ' · ' : ''}${pred}`;
       const d = pick.dmg;
       if (d && !d.status) l2 += `${l2 ? ' · ' : ''}${d.none ? `${esc(d.name)} has no effect` : `${esc(d.name)} does ${d.lo}–${d.hi}%${d.pKO >= 0.995 ? ', a KO' : d.pKO > 0.005 ? `, KO ${fmtPct(d.pKO)}` : ''}`}`;
+      // (Dec 13) what to know about the pick: it locks you in, drops Sp. Atk, who to send in after U-turn, a sacrifice
+      if (pick.note) l2 = `⚠ ${esc(pick.note)}${l2 ? ' · ' + l2 : ''}`;
+      if (adv.locked) l2 = `🔒 ${lockedLine(adv)}${l2 ? ' · ' + l2 : ''}`;
+      const hard = hardTurnLine(B, pick);   // (v95) asleep and staying in, or a lost position
+      if (hard) l2 = `⚠ ${esc(hard)}${l2 ? ' · ' + l2 : ''}`;
     } else if (!B.prompt) l2 = B.mode && B.mode !== modeNow() ? `This team is the ${B.mode === 'normal' ? 'Normal' : 'Hardcore'} mode one; your Coach is set to ${modeNow() === 'normal' ? 'Normal' : 'Hardcore'}.` : 'Advice comes when you pick your move.';
-    const fi = ((GL.st && GL.st.idx) || [])[1] || 0, foe = GL.enemy[fi] || GL.enemy[0];
+    const fi = LIVE.enemyAt(GL.enemy, ((GL.st && GL.st.idx) || [])[1] || 0), foe = GL.enemy[fi] || GL.enemy[0];
     let next;
     const kick = `vs ${who}${B.turn ? ` · turn ${B.turn}` : ''}`, down = sendInPick(B);
-    if (down) next = { kicker: kick, big: `Send in <b>${esc(down.name)}</b>`, small: foe ? `The Coach’s pick against ${esc(spName(foe.s))}.` : '', tone: 'fight', icon: icon(down.s), sendIn: down };
-    else if (adv && adv.recs) next = { kicker: kick, big: adv.recs.map(x => `${esc(x.who)}: <b>${esc(x.label)}</b>`).join('<br>'), small: 'In double battles the Coach looks one turn ahead.', tone: 'fight',
+    if (down) next = { kicker: kick, big: `Send in <b>${esc(down.name)}</b>`, small: foe ? (down.doomed ? `⚠ None of yours can take a hit from ${esc(spName(foe.s))} and hit first: this is the one you lose least with.` : `${down.why && down.why !== 'faint' ? `After ${esc(down.why)}: t` : 'T'}he Coach’s pick against ${esc(spName(foe.s))}.`) : '', tone: 'fight', icon: icon(down.s), sendIn: down };
+    else if (adv && adv.recs && !dblRecs(B)) next = { kicker: kick, big: 'Thinking through this turn…', small: 'The Coach plays the battle out from here before it picks.', tone: 'fight', icon: foe ? icon(foe.s) : '' };
+    else if (adv && adv.recs) next = { kicker: kick, big: dblRecs(B).map(x => `${esc(x.who)}: <b>${esc(x.label)}</b>`).join('<br>'), small: [adv.partnerOut ? `${esc(adv.partnerOut.join(' and '))} is your partner’s: its trainer picks its moves.` : '', adv.preds && adv.preds.length ? predsLine(adv) : '', esc(dblCheckLine(B))].filter(Boolean).join(' · '), tone: 'fight',
       act: { kind: 'you', why: 'Double battles are yours to play for now: the Coach shows its picks for both of yours.' } };
+    else if (adv && adv.opts && adv.opts[0] && !turnPick(B)) next = { kicker: kick, big: 'Thinking through this turn…', small: 'The Coach plays the battle out from here before it picks.', tone: 'fight', icon: foe ? icon(foe.s) : '' };
     else if (adv && adv.opts && adv.opts[0]) {
-      const pick = checkedPick(B) || adv.opts[0], sw = pick.type === 'switch' && pick.to != null ? GL.party.filter(Boolean)[pick.to] : null;
-      next = { kicker: kick, big: esc(pick.label), small: l2, tone: 'fight', icon: sw ? icon(sw.s) : foe ? icon(foe.s) : '',
+      const pick = turnPick(B), sw = pick.type === 'switch' && pick.to != null ? GL.party.filter(Boolean)[pick.to] : null;
+      next = { kicker: kick, big: esc(pick.label) + (pick.then ? `, then send in <b>${esc(pick.then)}</b>` : ''), small: l2, tone: 'fight', icon: sw ? icon(sw.s) : foe ? icon(foe.s) : '',
         act: pick.type === 'switch' ? (sw ? { kind: 'switch', pid: sw.pid, label: pick.label } : null)
           : pick.z ? { kind: 'you', why: 'The Coach’s pick here is a Z-Move: use it yourself (the Coach doesn’t press for Z-Moves yet).' }
           : { kind: 'move', id: pick.id, label: pick.label } };
     }
     else next = { kicker: kick, big: adv && adv.err ? 'The Coach couldn’t read this turn' : 'Your move comes when you pick it', small: l2, tone: 'fight', icon: foe ? icon(foe.s) : '' };
     return { l1, l2, icon: foe ? icon(foe.s) : '', tone: 'fight', sheet: () => battleSheet(B), next };
+  }
+  /** (v96) Their likely moves in a double battle, one for each of theirs. */
+  function predsLine(adv) {
+    return 'They’ll likely use ' + adv.preds.map(p => p.name ? `<b>${esc(p.name)}</b> (${esc(p.mon)})` : `a switch to <b>${esc(p.sw)}</b> (${esc(p.mon)})`).join(' and ');
+  }
+  /** (Dec 13) Yours is locked into a move: Thrash, Outrage, Petal Dance (then confused), Rollout, Uproar, Bide. */
+  function lockedLine(adv) {
+    const L = adv.locked, nm = esc((adv.me && adv.me.name) || 'Yours');
+    if (L.kind === 'charging') return `${nm} is charging ${esc(L.move)}: it goes off this turn`;
+    return `${nm} is locked into ${esc(L.move)}${L.rampage ? ' and gets confused when it ends' : ''}: no switching or other moves until then`;
   }
   /** Why the Coach says switch: the one you have out is asleep or about to be, or staying in could cost it. */
   function switchWhy(adv, pick) {
@@ -324,21 +363,24 @@ ${lowOdds(res)}
     const adv = B.adv;
     let h = pilotHTML('lc-sec');
     if (adv && adv.opts) {
-      const pick = checkedPick(B);
+      const pick = turnPick(B);
       h += `<section class="lc-sec"><h4>Turn ${B.turn}: your options</h4>${adv.opts.map((o, k) => {
-        const d = o.dmg, best = pick ? o.key === pick.key : k === 0;
-        return `<div class="lc-opt${best ? ' best' : ''}"><b>${esc(o.label)}</b> ${riskBadge(o.risk)}${d && !d.status ? `<small> ${d.none ? 'no effect' : `${d.lo}–${d.hi}% of its HP${d.pKO > 0.005 ? ` · KO ${fmtPct(d.pKO)}` : d.hits ? ` · about ${d.hits} hits` : ''}`}</small>` : d && d.status ? '<small> no damage</small>' : ''}</div>`;
+        const d = o.dmg, best = pick ? o.key === pick.key : false;
+        return `<div class="lc-opt${best ? ' best' : ''}"><b>${esc(o.label)}</b> ${riskBadge(o.risk)}${d && !d.status ? `<small> ${d.none ? 'no effect' : `${d.lo}–${d.hi}% of its HP${d.pKO > 0.005 ? ` · KO ${fmtPct(d.pKO)}` : d.hits ? ` · about ${d.hits} hits` : ''}`}</small>` : d && d.status ? '<small> no damage</small>' : ''}${o.note ? `<small> · ⚠ ${esc(o.note)}</small>` : ''}</div>`;
       }).join('')}`;
       const j = B.check;
       if (j && j.sig === adv.sig) {
         if (j.state === 'running') h += `<p class="small muted">🎲 Playing the battle out from here… ${Math.round(100 * j.frac)}%</p>`;
-        else if (j.state === 'done' && j.res && j.res.list && j.res.list.length) h += `<p class="small">🎲 Played out ${j.res.list[0].n} times from here: ${j.res.list.slice(0, 3).map(x => `${esc(x.label.replace(/^Use /, ''))} wins ${fmtPct(x.pWin)}`).join(' · ')}.${pick ? ' The pick changed to the one that wins more.' : ''}</p>`;
+        else if (j.state === 'done' && j.res && j.res.list && j.res.list.length) h += `<p class="small">🎲 Played out ${j.res.list[0].n} times from here: ${j.res.list.slice(0, 3).map(x => `${esc(x.label.replace(/^Use /, ''))} wins ${fmtPct(x.pWin)}`).join(' · ')}.${pick && pick.key !== adv.opts[0].key ? ' The pick is the one that wins more.' : ''}</p>`;
       }
       if (adv.threat) h += `<p class="small">Their likely move: ${adv.threat}</p>`;
       h += '</section>';
-    } else if (adv && adv.recs) h += `<section class="lc-sec"><h4>Turn ${B.turn}</h4>${adv.recs.map(x => `<div class="lc-opt best"><b>${esc(x.who)}: ${esc(x.label)}</b></div>`).join('')}<p class="small muted">In double battles the Coach looks one turn ahead.</p></section>`;
+    } else if (adv && adv.recs) {
+      const recs = dblRecs(B);
+      h += `<section class="lc-sec"><h4>Turn ${B.turn}</h4>${recs ? recs.map(x => `<div class="lc-opt best"><b>${esc(x.who)}: ${esc(x.label)}</b></div>`).join('') : '<p class="small muted">Thinking through this turn…</p>'}<p class="small muted">${esc(dblCheckLine(B))}</p>${adv.preds && adv.preds.length ? `<p class="small">${predsLine(adv)}</p>` : ''}</section>`;
+    }
     if (B.kind === 'wild' && adv && adv.catchMoves) h += `<section class="lc-sec"><h4>Your moves against it</h4>${adv.catchMoves.map(x => x.status ? `<div class="lc-opt"><b>${esc(x.name)}</b> <small>no damage</small></div>` : x.none ? `<div class="lc-opt"><b>${esc(x.name)}</b> <small>no effect</small></div>` : `<div class="lc-opt"><b>${esc(x.name)}</b> <small>${x.lo}–${x.hi}% of its HP · ${x.safe ? 'can’t knock it out' : `knocks it out ${fmtPct(x.pKO)}`}</small></div>`).join('')}</section>`;
-    if (GL.enemy.length) h += `<section class="lc-sec"><h4>${B.kind === 'wild' ? 'The wild Pokémon' : 'Their team'}</h4>${GL.enemy.map(g => `<div class="lc-row">${icon(g.s)}<span class="lc-nm">${esc(spName(g.s))} <small>Lv ${g.lv}${g.it ? ' · ' + esc(E.itemName(g.it) || '') : ''}${g.ab ? ' · ' + esc(g.ab) : ''}</small><small class="lc-mv">${g.mv.map(id => esc(mvName(id))).join(' · ')}</small></span>${hpBar(hpPctOf(g.hp, g.maxHp))}</div>`).join('')}</section>`;
+    if (GL.enemy.length) h += `<section class="lc-sec"><h4>${B.kind === 'wild' ? 'The wild Pokémon' : B.scripted ? 'It can’t be run from or caught' : 'Their team'}</h4>${GL.enemy.map(g => `<div class="lc-row">${icon(g.s)}<span class="lc-nm">${esc(spName(g.s))} <small>Lv ${g.lv}${g.it ? ' · ' + esc(E.itemName(g.it) || '') : ''}${g.ab ? ' · ' + esc(g.ab) : ''}</small><small class="lc-mv">${g.mv.map(id => esc(mvName(id))).join(' · ')}</small></span>${hpBar(hpPctOf(g.hp, g.maxHp))}</div>`).join('')}</section>`;
     if (B.lines.length) h += `<section class="lc-sec"><h4>Battle log</h4><ol class="lc-lines">${B.lines.slice(-12).map(l => `<li>${esc(l)}</li>`).join('')}</ol></section>`;
     if (B.checks.length) { const ok = B.checks.filter(c => c.ok).length; h += `<p class="small muted">Their AI did what the Coach expected ${ok} of ${B.checks.length} time${B.checks.length === 1 ? '' : 's'}.</p>`; }
     return h;
@@ -365,14 +407,23 @@ ${lowOdds(res)}
       return;
     }
     if (what === 'undo') { await undoNote(b.dataset.id); renderStatus(); return; }
+    if (what === 'codes') { codesClick(b.dataset.v); return; }   // (v89)
+    if (what === 'vial') {   // (v89)
+      const k = b.dataset.v, v = vialOf();
+      if (k === 'have') vialSet({ has: true, left: VIAL_MAX });
+      else if (k === 'none') vialSet({ has: false, left: VIAL_MAX });
+      else if (v) vialSet({ left: v.left + (k === '+1' ? 1 : -1) });
+      GL.nextHtml = null; paintSoon(true); return;
+    }
     if (what === 'plan' || what === 'replan') {
       if (S.planning) return;
       const keep = S.planBoss, tb = D.bosses[+b.dataset.bi];
       if (tb && tb.route) tb.cap = capNow();
       GL.planPick = +b.dataset.bi;
       S.planBoss = +b.dataset.bi;
+      lockPlan(+b.dataset.bi);   // (v93) this is the fight the cards and the Nature Change stay on until it's done
       const key = planKey();
-      if (what === 'replan') delete S.plans[key];
+      if (what === 'replan') { runLog('planAgain', { f: tb ? tb.n : null, where: 'card' }); delete S.plans[key]; }
       runPlan(key, true).then(() => paintSoon(true));
       S.planBoss = keep;   // runPlan read it before its first wait
       paintSoon(true);
@@ -399,6 +450,7 @@ ${lowOdds(res)}
         if (v === 'remove') dropGone(rs);
         else { S.run.goneKeep = [...new Set((S.run.goneKeep || []).concat(rs.map(r => r.pid)))]; store.saveRun(); }
       }
+      else if (ask && ask.kind === 'lvlall') lvlAnswer(ask, v);   // (v79) "Level up Pokémon?" (coach/candy.js)
       else if (ask && ask.kind === 'mode' && v === 'mode') { S.run.mode = ask.to; store.saveRun(); render(); addNote(`The Coach is on ${ask.to === 'normal' ? 'Normal + Minimal Grinding' : 'Hardcore'} now, like your game.`, null); }
       paintSoon(true);
     }

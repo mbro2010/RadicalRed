@@ -21,16 +21,69 @@
     if (NXE.busy) return `<section class="card nx-end">${head}<p><b>Closing run #${no}…</b> Saving it to your history, then the game goes back to the title screen.</p></section>`;
     if (!NXE.ask) return `<section class="card nx-end">${head}
       <div class="row"><button class="btn" data-nx="end-ask" data-k="end">End run</button><button class="btn primary" data-nx="end-ask" data-k="new">New run</button></div>
-      <p class="small muted" style="margin:0">Each asks first.</p></section>`;
+      <p class="small muted" style="margin:0">Each asks first.</p></section>${typeof lessonsCardHTML === 'function' ? lessonsCardHTML() : ''}${nxOddsHTML()}${typeof progressChartHTML === 'function' ? progressChartHTML() : ''}`;
     return `<section class="card nx-end">${head}
       <p style="margin:0"><b>${NXE.ask === 'new' ? `End run #${no} and start run #${no + 1}?` : `End run #${no}?`}</b></p>
       <div class="row"><button class="btn primary" data-nx="end-go">Yes, end run #${no}</button><button class="btn" data-nx="end-no">Cancel</button></div>
       <span class="seg" role="group" aria-label="How it ended">${Object.entries(RESULT).map(([k, [l]]) => `<button data-nx="end-res" data-k="${k}" aria-pressed="${NXE.res === k}">${l}</button>`).join('')}</span>
       <p class="small" style="margin:0">Run #${no} goes into your history as it is now${nb ? ` (ended at ${esc(nb.n)})` : ''}. The game goes back to the title screen with no save loaded, so you can start a new save file, and run #${no + 1} starts empty. Your saves and backups all stay.</p></section>`;
   }
+  /** (v84) Run success projection (odds.js): the chance this run beats every milestone and the Champion, learned from
+   *  your past runs, with the range it could be in, the next milestone's chance, and how it compares with starting over. */
+  const NXO = { odds: null, flow: null, key: '', html: '' };
+  function nxOddsState() {
+    const al = alive(), done = milestonesDone();
+    // the next milestone fight (what ends this stage), the version this run meets
+    let nbI = null, n = 0;
+    for (const stp of FLOW.steps) if (stp.kind === 'fight' && stp.g && stp.g.ms) { if (n === done) { nbI = FLOW.chosenFight ? (() => { try { return FLOW.chosenFight(stp.g, S.run); } catch (e) { return stp.g.first; } })() : stp.g.first; break; } n++; }
+    if (typeof nbI !== 'number' || !D.bosses[nbI]) nbI = null;
+    const nb = nbI != null ? D.bosses[nbI] : null;
+    // how many of the next boss's Pokémon one of yours (party or PC) wins against, one on one at the cap
+    let coverage = null;
+    if (nb && al.length) {
+      try {
+        const team = E.bossTeam(nbI, nb.cap);
+        const specs = al.map(m => specOf(Object.assign({}, m, { lv: Math.max(m.lv, nb.cap) })));   // you level to the cap first
+        const won = team.filter(t => specs.some(sp => E.matchup(sp, t).verdict !== 'lose')).length;
+        coverage = team.length ? won / team.length : null;
+      } catch (e) { coverage = null; }
+    }
+    return { milestones: done, alive: al.length, dead: S.roster.filter(m => m.box === 'dead').length, coverage, boss: nb ? nb.n : '' };
+  }
+  function nxOddsHTML() {
+    if (S.example || typeof createOdds !== 'function' || !FLOW) return '';
+    try {
+      if (NXO.flow !== FLOW) { NXO.odds = createOdds(D, FLOW); NXO.flow = FLOW; NXO.key = ''; }
+      const st = nxOddsState();
+      const key = JSON.stringify([st.milestones, st.alive, st.dead, st.coverage, S.history.length, S.run.no]);
+      if (key === NXO.key) return NXO.html;
+      const P = NXO.odds.project(st, S.history, { seed: (S.run.no || 1) * 7919 + st.milestones });
+      NXO.key = key;
+      NXO.html = nxOddsCard(P, st);
+      return NXO.html;
+    } catch (e) { return `<section class="card"><div class="lbl">Run success projection</div><p class="small muted" style="margin:0">It couldn't be worked out (${esc(e && e.message || e)}).</p></section>`; }
+  }
+  const nxOddsPct = p => (p >= 0.995 ? 'over 99%' : p < 0.01 ? (p < 0.001 ? 'under 0.1%' : 'under 1%') : p < 0.1 ? `${(100 * p).toFixed(1)}%` : `${Math.round(100 * p)}%`);
+  function nxOddsCard(P, st) {
+    if (P.none) return `<section class="card"><div class="lbl">Run success projection</div><p class="small" style="margin:0">${esc(P.none)} It learns from how your runs went, so it shows up once there are a few.</p></section>`;
+    const msNext = P.k0 + 1, last = P.stages - 1;
+    const nextName = P.k0 >= last ? 'the Champion' : `milestone ${msNext}${st.boss ? ` (${esc(st.boss)})` : ''}`;
+    const tone = P.fresh == null ? '' : P.p >= P.fresh * 1.25 ? 'safe' : P.p >= P.fresh * 0.8 ? 'ok' : 'lose';
+    const vsFresh = P.fresh == null ? ''
+      : tone === 'safe' ? `That's better than a fresh run, which would start at ${nxOddsPct(P.fresh)}: keep going.`
+      : tone === 'ok' ? `That's about where a fresh run would start (${nxOddsPct(P.fresh)}).`
+      : `That's below where a fresh run would start (${nxOddsPct(P.fresh)}). If you'd rather spend your time on a run with better odds, this is where starting over pays off.`;
+    const furthest = P.kMax;
+    const cov = P.coverage == null ? '' : ` Against ${esc(st.boss || 'the next boss')}, one of yours wins against ${Math.round(P.coverage * 100)}% of their team one on one, which moves that chance ${P.mult < 0.95 ? 'up' : P.mult > 1.05 ? 'down' : 'very little'} (my judgment, not learned from your runs).`;
+    return `<section class="card nx-odds"><div class="lbl">Run success projection</div>
+      <h3 style="margin:0">${nxOddsPct(P.p)} <span class="small muted">chance to beat the Champion</span>${tone ? ` <span class="verdict v-${tone}">${tone === 'safe' ? 'ahead' : tone === 'ok' ? 'even' : 'behind'}</span>` : ''}</h3>
+      <p class="small" style="margin:0">Likely between ${nxOddsPct(P.lo)} and ${nxOddsPct(P.hi)}. ${vsFresh}</p>
+      <p class="small" style="margin:0">Chance to beat ${nextName}: <b>${nxOddsPct(P.next)}</b>.${cov}</p>
+      <p class="note" style="margin:0">From your ${P.runs} past run${P.runs === 1 ? '' : 's'} (${P.won ? `${P.won} won` : 'none won yet'}; quitting counts as not finishing; newer runs count more): where each one ended, how many Pokémon you had going into each stage and how fast they died. Right now: ${st.alive} alive, ${st.dead} fainted, ${P.k0} of 16 milestones. ${P.beyondData ? `No run has got past milestone ${furthest} yet, so the stages after that are guessed from how your runs went up to there. ` : ''}With this few runs it's a rough guide, and it gets sharper with every run you finish.</p></section>`;
+  }
   async function nxEndGo() {
     if (NXE.busy) return;
-    const fresh = NXE.ask === 'new', res = NXE.res, nb = D.bosses[nextBoss()], at = res === 'win' || !nb ? '' : `${nb.n} (cap ${nb.cap})`;
+    const fresh = NXE.ask === 'new', res = NXE.res, nb = endedAtBoss(), at = res === 'win' || !nb ? '' : `${nb.n} (cap ${nb.cap})`;
     NXE.busy = true; nxTab('end');
     try {
       const close = () => closeRun(res, at, fresh);
@@ -175,6 +228,12 @@
     let sig, v;
     try { sig = nxSignal(); v = nxView(sig); }
     catch (e) { sig = { mode: 'err', key: 'err', rank: 0 }; v = { ico: nxIco(null), head: 'The Coach', big: 'The Coach hit a snag', sub: esc(e && e.message || e) }; }
+    // (v94) the run log: what the card tells you outside battle, each time that changes (the plan-again asks included)
+    if (!GL.battle && sig.mode !== 'err') {
+      const said = String((v.head || '') + ' | ' + (v.big || '') + (v.sub ? ' | ' + v.sub : '')).replace(/<br\s*\/?>/g, ' · ').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&[a-z#0-9]+;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
+      const same = said.replace(/\d+/g, '#');   // a number ticking (planning progress, HP) isn't a new call
+      if (said && same !== GL.logCard) { GL.logCard = same; if (typeof runLog === 'function') runLog('card', { mode: sig.mode, says: said }); }
+    }
     if (S.planning && !GL.planTick) GL.planTick = setTimeout(() => { GL.planTick = 0; paintSoon(true); }, 700);
     const box = NXP.box;
     if (sig.mode === 'ask' && NXP.hidden) nxFold(false, true);   // a question always opens the panel
@@ -201,6 +260,7 @@
     nxPaintBar();
     { const cb = document.querySelector('.play-screen .nx-candy'), t = candyBanner() || setupBanner(); if (cb) { cb.hidden = !t; if (cb.innerHTML !== t) cb.innerHTML = t; } }
     candyAuto();
+    lvlAsk();   // (v79) "Level up Pokémon?" when the level cap goes up (coach/candy.js)
     PLAY.overlay('');
     nxMarkMove(v);
     // the Coach battling for you reads the same context the old panel gave it (its next step and what to press)

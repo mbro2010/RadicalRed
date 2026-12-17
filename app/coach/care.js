@@ -8,8 +8,12 @@
   /** Where a package is on the run path (for ordering): its area's step, or the fight that wins its badge. */
   /** The run step of the fight a package comes after (pk.tr, a trainer id read from the game's scripts and maps:
    *  the Rocket at the end of Nugget Bridge, Archer before Mt. Moon's exit...), or -1. */
-  const careFightStep = (pk, P) => pk.tr == null ? -1
-    : P.steps.findIndex(st => st.step.kind === 'fight' && st.step.g.members.some(i => D.bosses[i].id === pk.tr));
+  /** (v70) Fights a package sits behind that the data leaves out (trainer ids): Route 3's (Sitrus Berry, Berry Juice,
+   *  Lucky Egg...) only opens after Lass Sally. */
+  const CARE_TR = { 'Route 3': 117 };
+  const careTr = pk => pk.tr != null ? pk.tr : pk.after ? null : (CARE_TR[pk.area] != null ? CARE_TR[pk.area] : null);
+  const careFightStep = (pk, P) => careTr(pk) == null ? -1
+    : P.steps.findIndex(st => st.step.kind === 'fight' && st.step.g.members.some(i => D.bosses[i].id === careTr(pk)));
   function careOrder(pk, P) {
     const f = pk.after ? -1 : careFightStep(pk, P);
     const k = f >= 0 ? f + 0.5 : P.steps.findIndex(st => pk.after === 'Champion' ? st.step.kind === 'champion'
@@ -29,7 +33,7 @@
   }
   function careWhere(pk) {
     if (pk.after) return pk.after === 'Champion' ? 'from Mom after you become Champion' : `after the ${pk.after}`;
-    const b = pk.tr != null && D.bosses.find(x => x.id === pk.tr);
+    const b = careTr(pk) != null && D.bosses.find(x => x.id === careTr(pk));
     return b ? `in ${pk.area}, after ${b.cls ? b.cls + ' ' : ''}${b.n}` : `in ${pk.area}`;
   }
   let CARE = null;
@@ -57,16 +61,27 @@
       <p class="note" style="margin:0">${modeNow() === 'normal' ? 'Normal Mode with Minimal Grinding adds weather rocks, terrain seeds, Weakness Policy, Throat Spray, Air Balloon and Terrain Extender to Hardcore’s lists (no EV items: Minimal Grinding).' : 'Hardcore Mode leaves some items out (weather rocks, terrain seeds, Weakness Policy, Throat Spray, Air Balloon, Terrain Extender, EV items).'} Each checkpoint is a spot you walk over in that area. Some sit past a fight or a gym there (they count once that fight is behind you), and Mom's comes after the Champion.</p></details>`;
   }
   /** Items the advice may hand out: the care package so far, what you've ticked, and what your team holds. */
+  /** (v70) The game's own bag (Items and Berries pockets) while the game runs: Map item id -> count, or null. */
+  function liveBag() { const st = typeof GL !== 'undefined' && GL ? GL.st : null; return st && st.bag instanceof Map ? st.bag : null; }
   function itemPool() {
-    const pool = new Map(), held = heldSet();
-    for (const id of careState().now.keys()) if (held.has(id)) pool.set(id, 10);
-    for (const id of S.run.bag || []) pool.set(id, (pool.get(id) || 0) + 1);
+    const pool = new Map(), held = heldSet(), bag = liveBag();
+    if (bag) { for (const [id, n] of bag) if (held.has(id)) pool.set(id, n); }   // (v70) what you really carry
+    else {
+      for (const id of careState().now.keys()) if (held.has(id)) pool.set(id, 10);
+      for (const id of S.run.bag || []) pool.set(id, (pool.get(id) || 0) + 1);
+    }
     for (const m of S.roster) if (m.it && m.box !== 'dead') pool.set(m.it, (pool.get(m.it) || 0) + 1);
     return pool;
   }
   /** Care package items that haven't come yet, for "better later" tips (id -> where it comes). */
-  function laterPool() { const held = heldSet(), out = new Map(); for (const [id, w] of careState().later) if (held.has(id)) out.set(id, w); return out; }
-  function itemFrom(id) { const w = careState().now.get(id); return w ? `care package, ${w}` : (S.run.bag || []).includes(id) ? 'in your bag' : 'one of your Pokémon holds it'; }
+  function laterPool() {
+    const held = heldSet(), out = new Map(), bag = liveBag(), C = careState();
+    // (v70) with the game's bag known, a package item you haven't picked up yet still counts as to come
+    if (bag) for (const [id, w] of C.now) if (held.has(id) && !bag.has(id)) out.set(id, w);
+    for (const [id, w] of C.later) if (held.has(id) && !out.has(id)) out.set(id, w);
+    return out;
+  }
+  function itemFrom(id) { const bag = liveBag(); if (bag && bag.has(id)) return 'in your bag'; const w = bag ? null : careState().now.get(id); return w ? `care package, ${w}` : (S.run.bag || []).includes(id) ? 'in your bag' : 'one of your Pokémon holds it'; }
   /** The Pokemon as it will fight: at the level cap (or above) and evolved by then, unless you stopped its evolution. */
   function fightForm(m, cap) {
     const lv = Math.max(m.lv, cap);
@@ -213,7 +228,7 @@
           ${m.met ? `<dt>Caught</dt><dd>${esc(m.met)}</dd>` : ''}
           ${evo.length ? `<dt>Evolves</dt><dd>${evo.map(esc).join('<br>')}${m.noEvo ? '<br><span class="muted">stopped: it won’t evolve</span>' : ''}</dd>` : ''}
         </dl>
-        ${E.evoWays(m.s).length && m.box !== 'dead' ? `<div class="card" id="mo-evo"><div class="lbl">Evolve</div>${evoHTML || '<span class="note">Comparing what it can become for your team…</span>'}</div>` : ''}
+        ${E.evoWays(m.s).length && m.box !== 'dead' ? `<div class="card" id="mo-evo"><div class="lbl">Evolve</div>${evoHTML || '<span class="note">Comparing what it can become for your team and box, across the rest of the run…</span>'}</div>` : ''}
         ${itemsOpen ? `<div class="card sum-items"><div class="lbl">Held item for ${esc(nb.cls)} ${esc(nb.n)}</div>
           <div id="mo-item">${itemHTML || '<span class="note">Trying held items against their team…</span>'}</div>
           <div class="lbl">Everything you can give it (${pool.length})</div>
@@ -333,9 +348,16 @@
         itemHTML = tried.length
           ? `<div class="answers">${tried.map((x, k) => `<div class="answer"><div class="top"><b>${esc(E.itemName(x.id))}</b>${k === 0 ? '<span class="tag">Coach pick</span>' : ''}<span class="grow"></span><button class="btn small${k === 0 ? ' primary' : ''}" data-giveit="${x.id}">Give it</button></div>
               <span class="small muted">+${x.g.toFixed(1)} matchup points against their ${team.length}${m.it ? ` (instead of ${esc(E.itemName(m.it))})` : ''} · ${esc(itemFrom(x.id))}</span></div>`).join('')}</div>`
-          : `<p class="small" style="margin:0">${m.it ? `${esc(E.itemName(m.it))} is as good as anything you have.` : 'None of your items changes these matchups.'}</p>`;
+          : m.it ? `<p class="small" style="margin:0">${esc(E.itemName(m.it))} is as good as anything you have.</p>`
+          : (() => {   // (v69) still: never into a fight with nothing; the best healing item you have
+            const h = ADV.bestHeal(itemPool(), m.s);
+            return h != null ? `<div class="answers"><div class="answer"><div class="top"><b>${esc(E.itemName(h))}</b><span class="tag">Coach pick</span><span class="grow"></span><button class="btn small primary" data-giveit="${h}">Give it</button></div>
+              <span class="small muted">No item of yours changes these matchups, so it holds a healing one: it shouldn't go in with nothing · ${esc(itemFrom(h))}</span></div></div>`
+              : liveBag() ? `<p class="small" style="margin:0">None of your items changes these matchups, and you have no healing item in your bag.${(() => { const n = nextHeal(m.s); return n ? ` The next one is ${esc(n[0])}, at ${esc(n[1])}.` : ''; })()}</p>`
+              : '<p class="small" style="margin:0">None of your items changes these matchups. It should still hold a healing item: tick any Oran or Sitrus Berry you have under Menu → Pokémon → Bag.</p>';
+          })();
         itemHTML += `${later ? `<p class="small" style="margin:0">Later: <b>${esc(E.itemName(later.id))}</b> (+${later.g.toFixed(1)}) comes ${esc(later.w)}.</p>` : ''}
-          <p class="note" style="margin:0">${fn ? 'Judged ' + esc(fn) + ', the way it will fight. ' : ''}From what you have: ${S.run.care ? 'the care package so far, ' : ''}items you've ticked under Pokémon and what your team holds.</p>`;
+          <p class="note" style="margin:0">${fn ? 'Judged ' + esc(fn) + ', the way it will fight. ' : ''}From what you have: ${liveBag() ? 'what’s in your bag in the game right now' : `${S.run.care ? 'the care package so far, ' : ''}items you've ticked under Pokémon`} and what your team holds.</p>`;
         draw();
         // then what it can become (a stone, another item, friendship...), best for your team first
         if (E.evoWays(m.s).length && m.box !== 'dead') setTimeout(() => {

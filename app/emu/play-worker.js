@@ -9,7 +9,7 @@ self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v57';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v97';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -74,6 +74,7 @@ function flushAudio(rate) {
 
 function runOne() {
   const t = performance.now();
+  if (rec && !pilot) recFrame(keys);   // (v89) your presses, for the cheat codes typed again later
   core.frame((pilot ? keys | pilotKeys() : keys) | (bootFrames ? bootKeys() : 0));
   const s = core.audio();
   if (s.length && audible()) { audioChunks.push(s.slice()); audioLen += s.length; }
@@ -234,6 +235,27 @@ function ballIds() {
   for (let k = 0; k < cap; k++) { const id = b[4 * k] | b[4 * k + 1] << 8; if (id) ids.push(id); }
   return ids;
 }
+/** (v70) What's in the bag's Items and Berries pockets (the first and fifth of gBagPockets): [[item id, count], ...], so the
+ *  coach plans held items from what you really carry. null when the table doesn't point at RAM yet (the title screen). */
+function bagItems() {
+  const out = [];
+  for (const k of [0, 4]) {
+    const t = rd(LA.POCKETS + 8 * k, 8), p = (t[0] | t[1] << 8 | t[2] << 16 | t[3] << 24) >>> 0, cap = t[4] | t[5] << 8;
+    if (!(p >= 0x02000000 && cap > 0 && cap <= 1000 && p + 4 * cap <= 0x02040000)) return null;
+    const b = rd(p, 4 * cap);
+    for (let j = 0; j < cap; j++) { const id = b[4 * j] | b[4 * j + 1] << 8; if (id) out.push([id, b[4 * j + 2] | b[4 * j + 3] << 8]); }
+  }
+  return out;
+}
+/** (v86) What's in the TM Case (the fourth of gBagPockets): the item IDs, so the Coach knows which TMs you really have
+ *  (Radical Red's TMs are reusable: the case only grows). null when the table doesn't point at RAM yet. */
+function tmCaseIds() {
+  const t = rd(LA.POCKETS + 8 * 3, 8), p = (t[0] | t[1] << 8 | t[2] << 16 | t[3] << 24) >>> 0, cap = t[4] | t[5] << 8;
+  if (!(p >= 0x02000000 && cap > 0 && cap <= 1000 && p + 4 * cap <= 0x02040000)) return null;
+  const b = rd(p, 4 * cap), ids = [];
+  for (let j = 0; j < cap; j++) { const id = b[4 * j] | b[4 * j + 1] << 8; if (id) ids.push(id); }
+  return ids;
+}
 /** What the battle keeps on each battler besides gBattleMons, in one buffer for live.js battleExtras: gLastMoves through
  *  gLockedMoves (0x28 bytes: the move each one used last, ..., the move a rampage or a two-turn move holds it to), then
  *  gDisableStructs (4 x 0x1C: Disable, Encore, Taunt, Charge's timer, a Substitute's HP), then the moves a Choice item
@@ -279,7 +301,7 @@ function liveSample(force) {
       partyN: rd(LA.PARTY_N, 1)[0], outcome: rd(LA.OUTCOME, 1)[0], opp: rd16(LA.OPP), nb: rd(LA.BATTLERS_N, 1)[0],
       idx: [0, 2, 4, 6].map(o => idx[o] | idx[o + 1] << 8), wx: rd16(LA.WEATHER), terrain: rd(LA.TERRAIN, 1)[0],
       sides: [rd16(LA.SIDES), rd16(LA.SIDES + 2)], badges: sb1Ok ? rd(sb1 + 0xEE0 + 0x104, 1)[0] : 0,
-      st3: battle ? [0, 1, 2, 3].map(k => rd32(LA.STATUS3 + 4 * k)) : [0, 0, 0, 0], balls: ballIds(), xf: rd16(LA.TRIAL_FLAGS),
+      st3: battle ? [0, 1, 2, 3].map(k => rd32(LA.STATUS3 + 4 * k)) : [0, 0, 0, 0], balls: ballIds(), bag: bagItems(), tmc: tmCaseIds(), xf: rd16(LA.TRIAL_FLAGS),
       ctl: battle ? rd32(PA.CTRL) : 0,   // what your side's battle controller is doing: the action menu, the move menu, a message
     };
     const key = JSON.stringify(st);
@@ -290,6 +312,15 @@ function liveSample(force) {
   if (force || L.n % 240 === 0) {
     const sp = rd32(LA.STORAGE_PTR);
     if (sp >= 0x02000000 && sp + BOX_BYTES <= 0x02040000) changed('box', rd(sp, BOX_BYTES));
+    // (v74) the PC as Radical Red really keeps it: 25 boxes of 30, each Pokémon in CFRU's packed 58 bytes, boxes 20-25
+    // away from the rest (emu/pc.js LAYOUT). 'box' above reads it as FireRed's 80-byte, checksummed form, which never
+    // matches, so the page never saw who is in your PC; the party set-up's PC moves need it
+    const R = self.RRPC;
+    if (R && sp === R.LAYOUT.sp) {
+      const per = R.PER_BOX * R.MON, all = new Uint8Array(R.BOXES * per);
+      R.LAYOUT.box.forEach((a, i) => all.set(rd(a, per), i * per));
+      changed('pcb', all);
+    }
   }
   if (Object.keys(out).length) post(Object.assign({ type: 'live', frame: core.frameCount(), battle }, out), keep);
 }
@@ -310,6 +341,31 @@ const PA = {
   K: { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 },
 };
 let pilot = null;   // { id, goal, hold, gap, key, frames, presses, moves, ... } while a goal is being carried out
+// (v89) Your button presses while you type the cheat codes at Pallet Town's sign, frame by frame ([[keys, frames], ...]),
+// so the Coach can press the same buttons on the same frames in a later run (the goal { kind: 'replay', runs }).
+let rec = null;
+function recFrame(k) {
+  const r = rec.runs, last = r[r.length - 1];
+  if (last && last[0] === k) last[1]++; else r.push([k, 1]);
+  if (r.length > 8000) recStop();
+}
+function recStop() {
+  const r = rec ? rec.runs : [];
+  rec = null;
+  while (r.length && !r[0][0]) r.shift();   // the wait before your first press and after your last don't count
+  while (r.length && !r[r.length - 1][0]) r.pop();
+  post({ type: 'rec', runs: r });
+}
+/** The recorded presses, one frame at a time; a battle starting ends it. */
+function replayKeys(p, g) {
+  if (rd32(LA.CB2) === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
+  const r = g.runs || [];
+  let i = p.ri || 0, left = p.rl == null ? (r[0] ? r[0][1] : 0) : p.rl;
+  while (i < r.length && left <= 0) { i++; left = r[i] ? r[i][1] : 0; }
+  if (i >= r.length) { pilotEnd(true, 'done'); return 0; }
+  p.ri = i; p.rl = left - 1;
+  return r[i][0] & 0x3FF;
+}
 function pilotEnd(ok, why, more) {
   const p = pilot; if (!p) return;
   pilot = null;
@@ -330,11 +386,13 @@ function partySlotOf(pid) {
 function pilotKeys() {
   const p = pilot, K = PA.K, g = p.goal;
   p.frames++;
+  if (g.kind === 'replay') return replayKeys(p, g);
   if (p.hold > 0) { p.hold--; return p.key; }
   if (p.gap > 0) { p.gap--; return 0; }
-  if (p.frames > 60 * (g.kind === 'candy' || g.kind === 'party' ? 240 : 30)) { pilotEnd(false, 'slow', { done: p.stepsDone }); return 0; }
+  if (p.frames > 60 * (g.kind === 'candy' || g.kind === 'party' || g.kind === 'forget' ? 240 : 30)) { pilotEnd(false, 'slow', { done: p.stepsDone }); return 0; }
   const press = (k, gap) => { p.key = k; p.hold = 2; p.gap = gap || 8; p.presses++; return k; };
   if (g.kind === 'candy') return candyKeys(p, g, press);
+  if (g.kind === 'forget') return forgetKeys(p, g, press);
   if (g.kind === 'party') return setupKeys(p, g, press);
   if (g.kind === 'press') { if (p.presses) { pilotEnd(true); return 0; } return press(K[g.key] || K.B, 6); }
   const cb2 = rd32(LA.CB2), ctl = rd32(PA.CTRL), menu = ctl === PA.ACT_MENU || ctl === PA.MOVE_MENU;
@@ -425,11 +483,19 @@ function candyKeys(p, g, press) {
   const finish = why => { if (!p.done) { p.done = true; p.why = why; } };
   const move = k => { if (++p.moves > 80) { pilotEnd(false, 'stuck'); return 0; } return press(k, 10); };
   if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
-  if (cb2 === CA.CB2_EVO) {   // an evolution: it plays by itself; A moves its messages on
+  if (cb2 === CA.CB2_EVO) {   // an evolution: it plays by itself; A moves its messages on (B is never pressed here)
     if (!g.evo) { pilotEnd(false, 'evolving'); return 0; }
     return press(K.A, 30);
   }
-  if (CA.CB2_SUMMARY.includes(cb2) || (cb2 === PA.CB2_PARTY && CA.T_PROMPT.some(has))) { pilotEnd(true, 'prompt'); return 0; }   // the player's choice
+  // (v79) g.auto: the Coach picks the new moves. A answers "Delete a move to make room?" Yes and moves on to the screen
+  // that picks the move to forget; there it stops, and the page sends the pick (the 'forget' goal below)
+  if (CA.CB2_SUMMARY.includes(cb2)) { pilotEnd(true, 'prompt'); return 0; }
+  if (cb2 === PA.CB2_PARTY && CA.T_PROMPT.some(has)) {
+    if (!g.auto) { pilotEnd(true, 'prompt'); return 0; }   // the player's choice
+    if (has(PM.T_YESNO) && rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP);   // Yes is first
+    if ((p.asks = (p.asks || 0) + 1) > 40) { pilotEnd(false, 'stuck'); return 0; }
+    return press(K.A, 24);
+  }
   if (cb2 === PA.CB2_PARTY) {
     if (rd(CA.PARTY_ACTION, 1)[0] !== 3 || rd16(CA.ITEM) !== CA.RARE_CANDY) { if (p.done) return press(K.B, 20); pilotEnd(false, 'party'); return 0; }
     if (has(CA.T_PICK)) {
@@ -441,7 +507,7 @@ function candyKeys(p, g, press) {
       return press(K.A, 24);
     }
     if (has(CA.T_NO_EFFECT)) { p.capped = true; return press(K.A, 20); }
-    if (lv >= g.to && g.stopAt) { pilotEnd(true, 'prompt'); return 0; }   // a move prompt comes next: that's the player's
+    if (lv >= g.to && g.stopAt && !g.auto) { pilotEnd(true, 'prompt'); return 0; }   // a move prompt comes next: that's the player's
     return press(K.A, 20);   // the level-up message, a move learned by itself: on
   }
   if (cb2 === CA.CB2_BAG) {
@@ -464,6 +530,73 @@ function candyKeys(p, g, press) {
   }
   if (cb2 === CA.CB2_FIELD) return fieldKeys(p, 2, has, press, move, (ok, why) => pilotEnd(ok, why));
   return 0;   // a screen fading in or out: wait
+}
+// ---------------- (v79) the move to forget, picked for you ----------------
+// The goal { kind: 'forget', slot }: the summary screen that picks the move to forget is up (a Rare Candy or an
+// evolution offered a move with four known, and A said Yes). slot 0-3 forgets that move; 4 is the new move itself, which
+// keeps the four ("Stop trying to teach ...?" Yes). Where that screen keeps its cursor isn't known, so the goal finds it
+// first, in the game's memory: Down, Down, Up, Up (or the other way round, from the bottom row), and the one byte that
+// went 0-1-2-1-0 with them is the cursor. Only when exactly that is found (copies of it agreeing) does it move the
+// cursor to `slot` and press A; anything else ends it with 'pickodd' and nothing chosen (the screen stays up for you).
+// After the pick it presses only A (Yes is first on every question here; A never cancels an evolution) until the party
+// menu picks a Pokémon again or the map is back: 'done', with the moves the game now has (moves: in party order).
+const FG = { WAIT: 70, STEP: 26, MAX_COPIES: 3 };
+/** The Pokémon's four moves in its party slot (Radical Red keeps party data in order, unencrypted: the moves at +44),
+ *  or null when the data is the vanilla, encrypted kind. */
+function partyMoves(slot) {
+  const o = LA.PARTY + 100 * slot, b = rd(o, 80);
+  if ((b[28] | b[29] << 8) !== 0) return null;
+  return [0, 1, 2, 3].map(i => b[44 + 2 * i] | b[45 + 2 * i] << 8);
+}
+const ramNow = () => { const a = rd(0x02000000, 0x40000), b = rd(0x03000000, 0x8000), out = new Uint8Array(a.length + b.length); out.set(a); out.set(b, a.length); return out; };
+const ramAddr = i => (i < 0x40000 ? 0x02000000 + i : 0x03000000 + i - 0x40000);
+function forgetKeys(p, g, press) {
+  const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f);
+  if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
+  const back = () => { const slot = partySlotOf(g.pid); pilotEnd(true, 'done', { moves: slot >= 0 ? partyMoves(slot) : null }); return 0; };
+  if (!p.chosen) {
+    if (!CA.CB2_SUMMARY.includes(cb2)) { if (++p.out > 120) pilotEnd(false, 'pickodd'); return 0; }
+    if (p.cb2 !== cb2) { p.cb2 = cb2; p.still = 0; }
+    if (++p.still < FG.WAIT && !p.snaps) return 0;   // the screen sliding in
+    if (!p.snaps) { p.snaps = [ramNow()]; p.dir = [K.DOWN, K.DOWN, K.UP, K.UP]; p.d = [1, 1, -1, -1]; return press(p.dir[0], FG.STEP); }
+    if (p.found == null) {
+      const n = p.snaps.length;
+      if (n <= 4) {
+        p.snaps.push(ramNow());
+        if (n < 4) return press(p.dir[n], FG.STEP);
+      }
+      // the bytes that moved with every press, by one, and are a row number (0-4) to start with
+      const S = p.snaps, hits = [];
+      for (let i = 0; i < S[0].length; i++) {
+        if (S[0][i] > 4) continue;
+        let ok = true;
+        for (let k = 1; k < 5 && ok; k++) ok = S[k][i] === ((S[k - 1][i] + p.d[k - 1]) & 0xFF);
+        if (ok) { hits.push(i); if (hits.length > FG.MAX_COPIES) break; }
+      }
+      if (!hits.length && !p.flipped) {   // from the bottom row Down moves nowhere: the other way round
+        p.flipped = true; p.snaps = [ramNow()]; p.dir = [K.UP, K.UP, K.DOWN, K.DOWN]; p.d = [-1, -1, 1, 1];
+        return press(p.dir[0], FG.STEP);
+      }
+      if (!hits.length || hits.length > FG.MAX_COPIES || hits.some(i => S[4][i] !== S[4][hits[0]])) { pilotEnd(false, 'pickodd', { hits: hits.length }); return 0; }
+      p.found = ramAddr(hits[0]); p.snaps = null;
+    }
+    const at = rd(p.found, 1)[0];
+    if (at > 4) { pilotEnd(false, 'pickodd'); return 0; }
+    if (at !== g.slot) { if (++p.moves > 12) { pilotEnd(false, 'stuck'); return 0; } return press(at < g.slot ? K.DOWN : K.UP, FG.STEP); }
+    p.chosen = true;
+    return press(K.A, 40);
+  }
+  // picked: the screen should close; back on it means the game said no (an HM, say): stop there for you
+  if (CA.CB2_SUMMARY.includes(cb2)) { pilotEnd(false, 'pickodd', { again: true }); return 0; }
+  if (cb2 === CA.CB2_EVO) return press(K.A, 30);
+  if (cb2 === PA.CB2_PARTY) {
+    if (has(CA.T_PICK)) return back();
+    if (has(PM.T_YESNO) && rd(CA.MENU_CUR, 1)[0] !== 0) { if (++p.moves > 12) { pilotEnd(false, 'stuck'); return 0; } return press(K.UP, 10); }
+    if ((p.presses2 = (p.presses2 || 0) + 1) > 60) { pilotEnd(false, 'stuck'); return 0; }
+    return press(K.A, 24);
+  }
+  if (cb2 === CA.CB2_FIELD || cb2 === CA.CB2_BAG) return back();
+  return 0;   // fading: wait
 }
 /** The map and its Start menu, for the goals that start there: Start, the entry `entry` (the menu's own ids: 1 Pokémon,
  *  2 Bag), A; once p.done, the cursor back where the player left it, B, and a wait for the map (back from the bag or the
@@ -567,6 +700,15 @@ function boxRoom(b) {
 /** The keys in the PC for a deposit or withdrawal (or out, once there's none to do). */
 function pcKeys(p, s, has, press, move) {
   const K = PA.K, area = rd(PC.AREA, 1)[0], pos = rd(PC.POS, 1)[0], cur = rd(PC.CUR_BOX, 1)[0];
+  // (v73) after A on Store / Withdraw, nothing more is pressed until the game shows that it did that: the box picker
+  // (a deposit) or the Pokémon in the party (a withdrawal). Anything else (a Release question, a menu that wasn't the one
+  // expected) and it stops where it is, pressing nothing, so no question is ever answered by mistake.
+  if (p.pcArmed) {
+    const A = p.pcArmed;
+    const ok = A.op === 'deposit' ? has(PC.T_PICK) || (pcPartySlot(A.pid) < 0 && !!boxOf(A.pid)) : pcPartySlot(A.pid) >= 0;
+    if (ok) p.pcArmed = null;
+    else { if (++A.t > 240 || has(PC.T_YESNO)) pilotEnd(false, 'pcodd', { done: p.stepsDone }); return 0; }
+  }
   const out = p.done || (s.op !== 'deposit' && s.op !== 'withdraw');
   if (has(PC.T_YESNO)) {   // after B: "Continue Box operations?" No; anything else, B (no)
     if (!out) return press(K.B, 20);
@@ -586,11 +728,15 @@ function pcKeys(p, s, has, press, move) {
     const mine = s.op === 'deposit' ? area === 1 && pos === pcPartySlot(s.pid) : !!w && area === 0 && w.b === cur && pos === w.s;
     if (out || !mine) return press(K.B, 20);
     const c = rd(CA.MENU_CUR, 1)[0];
-    if (c !== PC.ITEM) return move(c < PC.ITEM ? K.DOWN : K.UP);
+    // (v73) the cursor only ever goes from the top down to Store / Withdraw (the third item), never past it toward
+    // Mark and Release; if it's ever below it, or it takes more than a few moves, stop instead of hunting for it
+    if (c > PC.ITEM || ++p.pcMenuMoves > 6) { pilotEnd(false, 'pcodd', { done: p.stepsDone }); return 0; }
+    if (c !== PC.ITEM) return move(K.DOWN);
+    p.pcMenuMoves = 0; p.pcArmed = { op: s.op, pid: s.pid, t: 0 };
     return press(K.A, 40);   // Store / Withdraw
   }
   if (!has(PC.T_MAIN)) { if (++p.idle > 240) { p.idle = 0; return press(K.B, 20); } return 0; }   // a message or a move: wait (B past a message)
-  p.idle = 0;
+  p.idle = 0; p.pcMenuMoves = 0;
   if (out) return press(K.B, 30);   // the party panel closes, then it asks
   if (s.op === 'deposit') {
     const slot = pcPartySlot(s.pid);
@@ -744,9 +890,10 @@ self.onmessage = async ev => {
       case 'keys': keys = m.keys | 0; if (keys && pilot) pilotEnd(false, 'you'); break;
       case 'pilot':
         if (pilot) pilotEnd(false, 'replaced');
-        if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0, si: 0, stepsDone: 0, idle: 0, gone: 0, pages: 0, boxes: 0 };
+        if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0, si: 0, stepsDone: 0, idle: 0, gone: 0, pages: 0, boxes: 0, pcMenuMoves: 0, pcArmed: null };
         break;
       case 'run': setRunning(!!m.on); break;
+      case 'rec': if (m.on) rec = { runs: [] }; else if (rec) recStop(); else post({ type: 'rec', runs: [] }); break;   // (v89)
       case 'patches': textPatch = !!m.text; break;
       case 'speed':
         maxSpeed = m.speed === 'max';

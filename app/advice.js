@@ -15,10 +15,12 @@
   // the fights in the order the run takes them (flow.js: the story's order, or the run's own), one entry per fight:
   // { m: its versions (the rival's three teams...), pick: the version your run meets, post: after the Champion }.
   // null: the table's order.
-  let ORDER = null, ORDER_AT = null, PICK = null;
-  /** list: the fights in order ({ m, post, ... }, or plain boss indexes); pick(entry): the version your run meets. */
-  function setOrder(list, pick) {
+  let ORDER = null, ORDER_AT = null, PICK = null, DONE = null;
+  /** list: the fights in order ({ m, post, ... }, or plain boss indexes); pick(entry): the version your run meets;
+   *  done(entry): (Dec 13) the run has already won that fight, so it isn't one ahead. */
+  function setOrder(list, pick, done) {
     PICK = typeof pick === 'function' ? pick : null;
+    DONE = typeof done === 'function' ? done : null;
     if (!Array.isArray(list) || !list.length) { ORDER = null; ORDER_AT = null; return; }
     ORDER = list.map(x => (typeof x === 'number' ? { m: [x], pick: x, post: false }
       : Array.isArray(x) ? { m: x.slice(), pick: x[0], post: false }
@@ -37,6 +39,7 @@
       for (let j = k; j < ORDER.length && out.length < count; j++) {
         const g = ORDER[j];
         if (g.post && !post) break;
+        if (j !== k && DONE && DONE(g)) continue;   // (Dec 13) beaten out of order: not a fight ahead
         let i = j === k ? fromIndex : g.pick;
         if (j !== k && PICK) { const p = PICK(g); if (p != null && g.m.includes(p)) i = p; }
         if (isMajor(D.bosses[i])) out.push(i);
@@ -82,7 +85,21 @@
    *  along the way (Recover, Roost, Synthesis, Wish...) when their hits are small. The plan with the least risk:
    *  { score, verdict, risk, via (the move used first, or null), hit (the attack it wins with), cost (hitCost of it) }.
    *  baseMu: E.matchup(spec with mv, foe, opts) when the caller has it already. */
+  /** (v86) A move that knocks out its own user (Explosion, Self-Destruct, Misty Explosion, Final Gambit): in a nuzlocke
+   *  that Pokémon is gone for good, so it never wins a matchup; it's only a trade when nothing else does. */
+  const selfKO = id => { const m = E.mv(id); return !!m && (m.e === 7 || m.f === 'Final Gambit'); };
+  const TRADE_SCORE = -0.7;   // a sure trade: better than a sure loss (-1), worse than a loss with 30% to spare
   function duelPlan(spec, foe, mv, opts, baseMu) {
+    const boom = mv.filter(selfKO);
+    if (boom.length) {
+      const rest = mv.filter(id => !selfKO(id));
+      const P = rest.length ? duelPlan(spec, foe, rest, opts) : { score: -1, verdict: 'lose', risk: 1, via: null, hit: null, cost: 0 };
+      if (P.verdict === 'lose' && P.score < TRADE_SCORE) {
+        const mu = E.matchup(Object.assign({}, spec, { mv: boom }), foe, opts);
+        if (mu.best && mu.toKOthem === 1 && mu.risk < 0.5) return { score: TRADE_SCORE, verdict: 'lose', risk: 1, via: null, hit: mu.best.move.i, cost: 0, trade: true };
+      }
+      return P;
+    }
     const me = Object.assign({}, spec, { mv });
     const base = baseMu || E.matchup(me, foe, opts);
     const best = { score: VS[base.verdict] - base.risk, verdict: base.verdict, risk: base.risk, via: null, hit: base.best ? base.best.move.i : null, cost: hitCost(base.best) };
@@ -107,12 +124,15 @@
       const fx = SIM.statusEffect(id), m = E.mv(id);
       if (!fx || fx.heal) continue;
       if (fx.status && (foe.status || (STATUS_IMMUNE[fx.status] || []).some(x => foeTypes.includes(x)) || E.typeEff(m.t, foeTypes) === 0)) continue;
-      if (fx.status === 'slp' && ['Insomnia', 'Vital Spirit', 'Sweet Veil', 'Comatose'].includes(foe.ab)) continue;
+      if (fx.status === 'slp' && ['Insomnia', 'Vital Spirit', 'Sweet Veil'].includes(foe.ab)) continue;
+      if (fx.status && ['Comatose', 'Purifying Salt', 'Good as Gold', 'Magic Bounce'].includes(foe.ab)) continue;   // (v92) no status at all
       const me2 = Object.assign({}, me, { hpPct: Math.max(1, 100 - hitPct), boosts: Object.assign({}, me.boosts), entry: false });
       const foe2 = Object.assign({}, foe, { boosts: Object.assign({}, foe.boosts), entry: false });
       if (fx.self) for (const [k, v] of Object.entries(fx.self)) me2.boosts[k] = clampB((me2.boosts[k] || 0) + v);
       if (fx.foe && !['Clear Body', 'White Smoke', 'Full Metal Body'].includes(foe.ab)) for (const [k, v] of Object.entries(fx.foe)) foe2.boosts[k] = clampB((foe2.boosts[k] || 0) + v);
-      if (fx.status) foe2.status = fx.status;
+      // (v86) asleep, it's matched as if awake (sleepLeft 0): statusRisk takes off the one to three turns it sleeps. The
+      // matchup alone counts two turns of sleep, so sleep was counted twice and a 55% Sing looked nearly safe (a run's Lapras)
+      if (fx.status) { foe2.status = fx.status; if (fx.status === 'slp') foe2.sleepLeft = 0; }
       const mu = E.matchup(me2, foe2, Object.assign({}, opts, { entry: false }));
       if (!mu.best || !isFinite(mu.toKOthem)) continue;   // still no way to knock it out: nothing gained
       let r = pFaint + (1 - pFaint) * SIM.statusRisk(mu, fx.status || (fx.conf ? 'conf' : ''));
@@ -184,7 +204,10 @@
     const flaky = picked.some(x => unreliable(x.id, spec));
     const extra = !flaky ? [] : scored.filter(c => !picked.includes(c) && !roleOf(c.id) && !unreliable(c.id, spec) && c.per.some(v => v > 0))
       .sort((a, b) => b.per.reduce((s, v) => s + v, 0) - a.per.reduce((s, v) => s + v, 0)).slice(0, 4);
-    const cands = pool.filter(x => !has(x.id) && !deadMove(x.id) && (roleOf(x.id) ? counts.has(roleOf(x.id)) : SIM.statusEffect(x.id) && !SIM.statusEffect(x.id).heal))
+    // (v84) filler (Leer, Growl, Supersonic, Scary Face...) is never swapped in; a -2 drop (Screech, Charm) needs a big gain
+    // (v85) and a set-up move only where it fits the attacks (no Swords Dance on a special attacker)
+    const pickedIds = picked.map(x => x.id);
+    const cands = pool.filter(x => !has(x.id) && !deadMove(x.id) && filler(x.id) !== 2 && !(setupFx(x.id, spec) && !setupFits(x.id, pickedIds, spec)) && (roleOf(x.id) ? counts.has(roleOf(x.id)) : SIM.statusEffect(x.id) && !SIM.statusEffect(x.id).heal))
       .map(x => Object.assign({ status: E.mv(x.id).k === 'X' }, x)).concat(extra);
     const plainPair = set => set.some((x, i) => { const m = E.mv(x.id); return m.k !== 'X' && !roleOf(x.id) && set.some((y, j) => j > i && !roleOf(y.id) && E.mv(y.id).k === m.k && E.mv(y.id).t === m.t); });
     let cur = picked.slice(), curV = fightValue(spec, team, cur.map(x => x.id)).x;
@@ -198,7 +221,7 @@
           if (!set.some(x => E.mv(x.id).k !== 'X')) continue;   // it still needs a way to do damage
           if (!pairBefore && plainPair(set)) continue;
           const v = fightValue(spec, team, set.map(x => x.id)).x;
-          if (v >= curV + 2 && (!bestSwap || v > bestSwap.v)) bestSwap = { set, v };
+          if (v >= curV + (filler(c.id) ? 4 : 2) && (!bestSwap || v > bestSwap.v)) bestSwap = { set, v };
         }
       }
       if (!bestSwap) break;
@@ -215,13 +238,16 @@
     const team = E.bossTeam(bossIndex, b.cap);
     const set = bestSet(s, team, available(s, s.lv, ownedTMs));
     const withMoves = Object.assign({}, s, { mv: set.map(x => x.id) });
-    let score = 0;
+    let score = 0, nscore = 0;
     const per = team.map(t => {
       const m = E.matchup(withMoves, t);
       score += VS[m.verdict] - m.risk;
+      // (v84) for natures: a matchup it loses counts the same however bulky the loss, so a defensive nature can't win
+      // by making lost matchups a little less lost
+      nscore += m.verdict === 'lose' ? -1 : VS[m.verdict] - m.risk;
       return { foe: E.sp(t.s).n, verdict: m.verdict, risk: m.risk, faster: m.mySpeed > m.theirSpeed };
     });
-    return { score, per, set };
+    return { score, nscore, per, set };
   }
 
   /** What a species is by a level through level-up evolutions. */
@@ -275,19 +301,37 @@
     const results = tried.map(nat => {
       const s = Object.assign({}, spec, { nat });
       let total = 0;
-      const fights = bosses.map(bi => { const f = fightScore(s, bi, ownedTMs); total += f.score; return { boss: bi, ...f }; });
+      const fights = bosses.map(bi => { const f = fightScore(s, bi, ownedTMs); total += f.nscore; return { boss: bi, ...f }; });
       return { nat, total, fights };
     }).sort((a, b) => b.total - a.total);
     const current = results.find(r => r.nat === spec.nat);
     let best = results[0];
+    // (v84) moves first, then the nature: a nature that lowers the attacking stat its planned moves use (Bold or Impish on a
+    // physical attacker) only wins by a clear margin (1 point: a whole matchup); otherwise the best nature that doesn't
+    const usedSide = r => { const ids = r.fights.flatMap(f => f.set).map(x => x.id);
+      return setupSide(ids, spec) || attackSide(ids); };
+    const side = usedSide(best);
+    let swapped = false;
+    const hurts = r => side && D.natures[r.nat].d === side;
+    if (hurts(best)) {
+      const alt = results.find(r => !hurts(r));
+      if (alt && best.total - alt.total < 1) { best = alt; swapped = true; }
+    }
+    // and a nature that raises neither that stat nor Speed (Impish, Careful...) has to win by more than one matchup (and its risk)
+    const offensive = r => side && (D.natures[r.nat].u === side || D.natures[r.nat].u === 'spe') && !hurts(r);
+    if (side && !offensive(best)) {
+      const alt = results.find(offensive);
+      if (alt && best.total - alt.total <= 1.25) { best = alt; swapped = true; }
+    }
     // When no nature changes the fights much, fall back to the usual rule: raise the stat its best moves use
     // (or Speed, if a little more Speed would let it move first against these bosses), lower the attacking stat it doesn't use.
-    let reason = 'Wins or saves the most matchups against these fights.';
+    let reason = swapped ? `About as good as the bulkiest nature here, and it keeps ${side === 'atk' ? 'Attack' : 'Sp. Atk'} (what its planned moves use) high.`
+      : 'Wins or saves the most matchups against these fights.';
     const second = results[1];
     if (!second || best.total - Math.min(...results.map(r => r.total)) < 0.25) {
       const sets = best.fights.flatMap(f => f.set).map(x => E.mv(x.id)).filter(m => m && m.k !== 'X');
       const phys = sets.filter(m => m.k === 'P').length, spec2 = sets.filter(m => m.k === 'S').length;
-      const physical = phys >= spec2;
+      const physical = side ? side === 'atk' : phys >= spec2;   // (v85) the set-up move's side first
       // would +10% Speed let it move first against something it currently doesn't outspeed?
       const plain = Object.assign({}, spec, { nat: D.natures.findIndex(x => x.n === 'Hardy') });
       let flips = 0;
@@ -330,6 +374,30 @@
   /** Whether the Coach can weigh what a move does: attacks, the status and stat moves the simulator plays (sleep,
    *  paralysis, burns, poison, confusion, stat changes), and the jobs roleOf knows (healing, phazing, pivoting...).
    *  Others (Protect, Substitute...) it can't judge. */
+  /** (v84) Filler: a status move that rarely earns its slot in a nuzlocke fight. A one-stage drop on the foe (Leer, Growl,
+   *  Tail Whip), a drop to speed, accuracy or evasion (Scary Face, String Shot, Sweet Scent), confusion that often misses
+   *  (Supersonic), a one-stage raise to its own Defense (Harden, Withdraw), and moves with no effect the Coach can count
+   *  (Disable, Foresight, Focus Energy, Lock-On). 2 = hard filler (never kept over an attack), 1 = weak (a -2 drop to an
+   *  attacking or defending stat: Screech, Charm, Fake Tears; kept only for a big gain), 0 = not filler. */
+  function filler(id) {
+    const m = E.mv(id);
+    if (!m || m.k !== 'X' || roleOf(id)) return 0;
+    const se = SIM && SIM.statusEffect ? SIM.statusEffect(id) : null;
+    if (!se) return HARD_FILLER.has(m.f || m.n) ? 2 : 0;
+    if (se.status || se.heal) return 0;
+    const foe = se.foe || {}, self = se.self || {};
+    const selfKeys = Object.keys(self).filter(k => self[k] > 0);
+    if (selfKeys.length) return (selfKeys.length === 1 && (selfKeys[0] === 'def' || selfKeys[0] === 'spd') && self[selfKeys[0]] === 1 && !se.conf) ? 2 : 0;
+    if (se.conf) return (se.acc != null && se.acc < 0.8) ? 2 : 0;
+    const keys = Object.keys(foe).filter(k => foe[k] < 0);
+    if (!keys.length) return 0;
+    if (keys.every(k => k === 'spe' || k === 'acc' || k === 'eva')) return 2;
+    if (keys.every(k => foe[k] >= -1)) return 2;
+    return 1;
+  }
+  const HARD_FILLER = new Set(['Disable', 'Foresight', 'Odor Sleuth', 'Focus Energy', 'Lock-On', 'Mind Reader', 'Miracle Eye',
+    'Sweet Scent', 'Splash', 'Celebrate', 'Hold Hands', 'Teleport', 'Flash', 'Tickle', 'Kinesis', 'Sand Attack', 'Smokescreen', 'Mimic',
+    'Conversion', 'Conversion 2', 'Odor Sleuth', 'Laser Focus', 'Lucky Chant', 'Mud Sport', 'Water Sport', 'Camouflage']);
   function weighable(id) { const m = E.mv(id); return !!m && (m.k !== 'X' || !!(SIM && SIM.statusEffect && SIM.statusEffect(id)) || !!roleOf(id)); }
 
   /** This Pokemon as it will be at a fight: at the level cap, evolved by level on the way (unless you keep it from
@@ -408,6 +476,87 @@
     for (const [k, v] of Object.entries(best.fx)) boosts[k] = clampB((boosts[k] || 0) + v * times);
     return { id: best.id, boosts };
   }
+  /** (v85) Our own set-up moves. setupFx: the stages a move raises on its user (Swords Dance, Dragon Dance, Calm Mind,
+   *  Tidy Up, Curse when it isn't a Ghost type, Belly Drum), or null. */
+  function setupFx(id, spec) {
+    const m = E.mv(id);
+    if (!m || m.k !== 'X') return null;
+    if (SETUP_EXTRA[m.f]) return m.f === 'Curse' && spec && ((E.sp(spec.s) || {}).t || []).includes('Ghost') ? null : SETUP_EXTRA[m.f];
+    const fx = SIM && SIM.statusEffect ? SIM.statusEffect(id) : null;
+    if (!fx || fx.status || fx.heal || fx.conf || !fx.self) return null;
+    return Object.values(fx.self).some(v => v > 0) ? fx.self : null;
+  }
+  const isAttack = id => { const m = E.mv(id); return !!m && m.k !== 'X'; };
+  /** Whether a set-up move fits the attacks it goes with (mv): Swords Dance and Dragon Dance only with a physical attack,
+   *  Calm Mind and Nasty Plot only with a special one, Agility with any, Iron Defense only with Body Press. A move that
+   *  raises only its defences (Amnesia, Cosmic Power) is no set-up for a sweep. */
+  function setupFits(id, mv, spec) {
+    const fx = setupFx(id, spec);
+    if (!fx) return false;
+    const atks = mv.filter(isAttack).map(x => E.mv(x));
+    const phys = atks.some(m => m.k === 'P' && m.f !== 'Body Press' && m.f !== 'Foul Play'), spec2 = atks.some(m => m.k === 'S');
+    if ((fx.atk || 0) > 0 && (fx.spa || 0) > 0) return phys || spec2;
+    if ((fx.atk || 0) > 0) return phys;
+    if ((fx.spa || 0) > 0) return spec2;
+    if ((fx.def || 0) > 0 && atks.some(m => m.f === 'Body Press')) return true;
+    if ((fx.spe || 0) > 0) return atks.length > 0;
+    return false;
+  }
+  /** The side a set of attacks leans on ('atk', 'spa', or null when even), counting each attack once. */
+  function attackSide(mv) {
+    const ms = mv.filter(isAttack).map(x => E.mv(x));
+    const ph = ms.filter(m => m.k === 'P').length, sp = ms.filter(m => m.k === 'S').length;
+    return ph === sp ? null : ph > sp ? 'atk' : 'spa';
+  }
+  /** The stat a fitting set-up move in mv raises ('atk' or 'spa'), or null (none, or both). */
+  function setupSide(mv, spec) {
+    const sides = new Set();
+    for (const id of mv) {
+      if (!setupFits(id, mv, spec)) continue;
+      const fx = setupFx(id, spec);
+      if ((fx.atk || 0) > 0 && !((fx.spa || 0) > 0)) sides.add('atk');
+      if ((fx.spa || 0) > 0 && !((fx.atk || 0) > 0)) sides.add('spa');
+    }
+    return sides.size === 1 ? [...sides][0] : null;
+  }
+  /** One of their Pokemon that stops a set-up from paying off: Unaware, or a move that undoes it (Roar, Whirlwind,
+   *  Dragon Tail, Haze, Clear Smog, Encore). */
+  const antiSetup = foe => foe.ab === 'Unaware' || (foe.mv || []).some(id => roleOf(id) === 'answer');
+  /** (v85) What setting up once is worth over the whole fight (s: our Pokemon with its moves mv; per: duelPlan's answer
+   *  against each of their Pokemon): it sets up on the one that can hurt it least (each hit 33% or less, a matchup it
+   *  doesn't lose, no phazing, Haze or Unaware), takes that hit, and keeps the boost against the rest. Each of the others
+   *  it then handles better adds its gain in verdict steps, at 60% (a crit, a switch or a status can still undo it),
+   *  20 points at most; half that when one of theirs can undo a boost. { id, on, pts } or null. */
+  const SWEEP_W = 0.6, SWEEP_MAX = 20;
+  function sweepOf(s, team, mv, per) {
+    const ups = mv.filter(id => setupFits(id, mv, s));
+    if (!ups.length || team.length < 2) return null;
+    let spot = null;
+    team.forEach((foe, j) => {
+      if (antiSetup(foe) || !per[j] || per[j].verdict === 'lose') return;
+      const mu = E.matchup(s, foe), t = mu.threat, pct = t ? t.maxPct : 0;
+      if (pct > 33) return;
+      if (!spot || pct < spot.pct) spot = { j, pct, avg: t ? (t.minPct + t.maxPct) / 2 : 0 };
+    });
+    if (!spot) return null;
+    let best = null;
+    for (const id of ups) {
+      const fx = setupFx(id, s);
+      const boosts = Object.assign({}, s.boosts);
+      for (const [k, v] of Object.entries(fx)) boosts[k] = clampB((boosts[k] || 0) + v);
+      const s2 = Object.assign({}, s, { boosts, hpPct: Math.max(1, (s.hpPct || 100) - spot.avg), entry: false });
+      let gain = 0;
+      team.forEach((foe, j) => {
+        if (j === spot.j || antiSetup(foe) || !per[j]) return;
+        const P = duelPlan(s2, Object.assign({}, foe, { entry: true }), mv, { entry: false });
+        gain += Math.max(0, P.score - per[j].score);
+      });
+      // one of them that can undo it (Roar, Haze, Unaware) may still come in: half credit
+      const pts = Math.min(SWEEP_MAX, SWEEP_W * STEP * gain) * (team.some(antiSetup) ? 0.5 : 1);
+      if (pts > 0.05 && (!best || pts > best.pts)) best = { id, on: E.sp(team[spot.j].s).n, pts };
+    }
+    return best;
+  }
   /** Whether an answer move works on this Pokemon: phazing not through Suction Cups or Guard Dog (Roar not through
    *  Soundproof either); Dragon Tail, Circle Throw and Clear Smog only where their type hits. */
   function answerWorks(id, foe) {
@@ -424,10 +573,19 @@
     if (duelPlan(s, fb, mv, { entry: false }).verdict !== 'lose') return 'beats';
     const answers = mv.filter(id => roleOf(id) === 'answer' && answerWorks(id, foe));
     if (!answers.length) return null;
+    // (v86) it beats you without setting up: undoing a boost doesn't save the matchup (a run's Roar got credit for every
+    // foe that could set up, even ones that win anyway)
+    if (duelPlan(s, Object.assign({}, foe, { entry: false }), mv, { entry: false }).verdict === 'lose') return null;
     const mu = E.matchup(s, fb, { entry: false }), t = mu.threat, hp = E.maxHP(s);
     const pFaint = !t ? 0 : t.min >= hp ? 1 : t.max >= hp ? (t.max - hp + 1) / Math.max(1, t.max - t.min + 1) : 0;
     if (pFaint > 0.35) return null;
     if (answers.every(id => E.mv(id).e === 90) && !(mu.mySpeed > mu.theirSpeed)) return null;
+    // (v87) Roar and Whirlwind go last: you take a boosted hit first, and the foe comes back later to set up again, so
+    // they only count when you'd live two boosted hits (a plan kept Roar into a foe's Shell Smash)
+    if (t && answers.every(id => (E.mv(id).r | 0) < 0)) {
+      const p2 = t.min * 2 >= hp ? 1 : t.max * 2 >= hp ? (2 * t.max - hp + 1) / Math.max(1, 2 * (t.max - t.min) + 1) : 0;
+      if (p2 > 0.35) return null;
+    }
     return 'answers';
   }
   /** The jobs that can count in a fight at all (a move doing one is worth trying there): moving first always; healing
@@ -475,9 +633,9 @@
     const per = [];
     for (const foe of team) {
       const mu = E.matchup(s, foe), t = mu.threat, tPct = t ? t.maxPct : 0;
-      const P = duelPlan(s, foe, mv, undefined, mu);
+      const P = duelPlan(s, foe, mv, undefined, mv.some(selfKO) ? undefined : mu);
       let dmg = 0;
-      for (const d of mu.myHits) dmg = Math.max(dmg, Math.min(100, d.minPct) * (d.acc ? d.acc / 100 : 1));
+      for (const d of mu.myHits) if (!selfKO(d.move.i)) dmg = Math.max(dmg, Math.min(100, d.minPct) * (d.acc ? d.acc / 100 : 1));
       // a miss only matters as far as the matchup can be won
       const x = STEP * P.score + dmg / 25 - P.cost * (1 - P.risk);
       base += x;
@@ -491,7 +649,11 @@
     }
     const roles = {};
     for (const [k, c] of Object.entries(n)) if (c) roles[k] = Math.min(ROLE_PTS[k][1], ROLE_PTS[k][0] * c);
-    if (has.has('spin') && team.some(setsHazards)) roles.spin = SPIN_PTS;
+    // (v85) Tidy Up clears hazards too
+    if ((has.has('spin') || mv.some(id => (E.mv(id) || {}).f === 'Tidy Up')) && team.some(setsHazards)) roles.spin = SPIN_PTS;
+    // (v85) setting up once and keeping the boost against the rest of their team
+    const sw = sweepOf(s, team, mv, per);
+    if (sw) roles.sweep = sw.pts;
     if (has.has('fakeout')) roles.fakeout = FAKE_PTS;
     if (SIM && SIM.meta && mv.some(id => { const m = E.mv(id); return m && m.k !== 'X' && (SIM.meta(id) || {}).drain; })) roles.drain = DRAIN_PTS;
     return { x: base + Object.values(roles).reduce((a, b) => a + b, 0), base, roles, per };
@@ -753,7 +915,11 @@
     const set = bestSet(at, team, pool, true, new Set(known)).slice(0, 4);
     const has = id => set.some(x => x.id === id);
     const dmg = id => team.reduce((s, t) => { const d = E.damage(Object.assign({}, at, { mv: [id] }), t, id); return s + (d ? Math.min(100, d.minPct) * (d.acc ? d.acc / 100 : 1) : 0); }, 0);
-    const rank = x => (E.mv(x.id).k !== 'X' ? 2000 + dmg(x.id) : weighable(x.id) ? 1000 : 500) + (known.includes(x.id) ? 5000 : 0);
+    // (v84) an attack that does damage here beats a move it knows; known filler (Leer, Supersonic) only fills a slot nothing else can
+    const rank = x => { const k = known.includes(x.id), f = filler(x.id);
+      if (E.mv(x.id).k !== 'X') { const d = dmg(x.id); return d > 0 ? 3000 + d + (k ? 60 : 0) : (k ? 1200 : 600); }
+      if (f) return f === 2 ? (k ? 100 : 50) : (k ? 900 : 400);
+      return (weighable(x.id) ? 1000 : 500) + (k ? 5000 : 0); };
     const rest = pool.filter(x => !has(x.id) && !deadMove(x.id, dbl)).map(x => ({ x, r: rank(x) })).sort((a, b) => b.r - a.r);
     for (const { x } of rest) { if (set.length >= 4) break; set.push(x); }
     // nothing else at all: keep what it knows (even Splash) rather than an empty slot
@@ -764,7 +930,7 @@
    *  the Move Relearner, your TMs: ownedTMs, or a function bossIndex → the TMs you'll have by that fight), what to replace
    *  (moves that do nothing first), and the level-up moves still to come. Then "for the run": the four that do the most
    *  over the rest of the run's big fights. */
-  function movePlan(spec, fromBoss, ownedTMs, count) {
+  function movePlan(spec, fromBoss, ownedTMs, count, mates) {
     const bosses = upcomingMajor(fromBoss, count || 3);
     const s = E.sp(spec.s);
     const tmsAt = typeof ownedTMs === 'function' ? ownedTMs : () => ownedTMs;
@@ -775,18 +941,71 @@
       const at = atFight(spec, bi);
       const team = E.bossTeam(bi, b.cap);
       const pool = available(Object.assign({}, at, { mv: prev }), at.lv, tmsAt(bi));
-      const set = fourFor(at, team, pool, prev, !!b.dbl);
+      let set = fourFor(at, team, pool, prev, !!b.dbl), fit = null;
+      // (v87) with the rest of your party: a swap that covers a foe nobody else beats (as Set up team does)
+      if (mates && mates.length) { fit = teamFit(at, mates.map(x => atFight(x, bi)), team, set, pool); if (fit) set = fit.set; }
       const ids = set.map(x => x.id);
       const add = set.filter(x => !prev.includes(x.id));
       const drop = prev.filter(id => !ids.includes(id));
       steps.push({ boss: bi, cap: b.cap, as: at.s, set, add: add.map(x => ({ ...x, alreadyPassed: x.lv != null && x.lv <= spec.lv && !(spec.mv || []).includes(x.id) })), drop,
-        dead: drop.filter(id => deadMove(id, !!b.dbl)) });
+        dead: drop.filter(id => deadMove(id, !!b.dbl)), team: fit ? fit.why : null });
       prev = ids;
     }
     // level-up moves still to come (exact levels), with Hardcore bans marked
     const L = D.learn[spec.s];
     const upcoming = L ? L.l.filter(([lv, id]) => lv > spec.lv && E.mv(id)).map(([lv, id]) => ({ lv, id, banned: E.isBanned(id, s.g) })) : [];
     return { steps, upcoming };
+  }
+  /** (v87) One Pokémon's four for a fight, weighed with its party mates (their moves as they are): the team's cover is,
+   *  for each foe, your best answer in full and the second best a quarter, plus a tenth of each one's own fight value
+   *  (planSetup's step 1b). Up to two swaps from its pool, each kept for a gain of a fifth of a verdict step or more.
+   *  at: this one at the fight; mates: the others at the fight; set: fourFor's pick; pool: what it can have.
+   *  Returns { set, why: [{ add, drop, foe }] } when a swap was kept, else null. */
+  function teamFit(at, mates, team, set, pool) {
+    const memo = new Map();
+    const rowOf = (sp, mv, k) => {
+      const key = k + '|' + mv.join('.');
+      if (memo.has(key)) return memo.get(key);
+      let a = Object.assign({}, sp, { mv, entry: true });
+      const mega = a.it && SIM && SIM.heldForm ? SIM.heldForm({ spec: a, item: a.it }) : null;
+      if (mega) a = Object.assign(a, { s: mega, ab: (E.sp(mega).a || [])[0] || a.ab });
+      const f = fightValue(a, team, mv), r = { g: f.per.map(p => p.score), own: f.x / STEP };
+      memo.set(key, r);
+      return r;
+    };
+    const val = rows => {
+      let v = 0;
+      team.forEach((_, j) => { const g = rows.map(r => r.g[j]).sort((x, y) => y - x); v += g[0] + 0.25 * (g[1] != null ? g[1] : -1); });
+      return v + 0.1 * rows.reduce((a, r) => a + r.own, 0);
+    };
+    const others = mates.map((m, k) => rowOf(m, (m.mv || []).filter(id => E.mv(id)), 'm' + k));
+    if (!others.length) return null;
+    let cur = set.map(x => x.id), row = rowOf(at, cur, 'me');
+    const byId = new Map(pool.map(x => [x.id, x])), why = [];
+    const cands = pool.filter(x => E.mv(x.id) && !deadMove(x.id) && (E.mv(x.id).p > 0 || roleOf(x.id))).map(x => x.id);
+    for (let pass = 0; pass < 2; pass++) {
+      const base = val(others.concat([row]));
+      let best = null;
+      for (const c of cands) {
+        if (cur.includes(c)) continue;
+        const tries = cur.length < 4 ? [cur.concat(c)] : cur.map((id, j) => cur.slice(0, j).concat(c, cur.slice(j + 1)));
+        for (const mv of tries) {
+          const r = rowOf(at, mv, 'me'), v = val(others.concat([r]));
+          if (v - base >= 0.2 && (!best || v > best.v)) best = { mv, v, r, add: c, drop: cur.find(id => !mv.includes(id)) };
+        }
+      }
+      if (!best) break;
+      // the foe it helps most: where the team's best answer rose the most
+      let foe = null, up = 0;
+      team.forEach((t, j) => {
+        const before = Math.max(...others.map(o => o.g[j]), row.g[j]), after = Math.max(...others.map(o => o.g[j]), best.r.g[j]);
+        if (after - before > up) { up = after - before; foe = E.sp(t.s).n; }
+      });
+      why.push({ add: best.add, drop: best.drop != null ? best.drop : null, foe });
+      cur = best.mv; row = best.r;
+    }
+    if (!why.length) return null;
+    return { set: cur.map(id => byId.get(id) || set.find(x => x.id === id) || { id, how: 'it knows it' }), why };
   }
   /** The run ahead in a few snapshots: the best four at a few of the later big fights (evenly spread to the Champion),
    *  from what it learns by then and the TMs (tmsAt(bossIndex): the TMs you can have by that fight). Moves that keep
@@ -824,6 +1043,21 @@
    *  does better and nobody needs it more. Then natures, with those moves and items, only where one makes a real
    *  difference to this fight (the Nature Change service is free, but it's still a trip).
    *  Returns { specs, changed, info: [{ key, nat, it, mv, natFrom, itFrom, mvFrom, teach, gNat, gIt, gMv }] }. */
+  /** (v69) Healing items, best first: every Pokemon that goes into a fight holds at least one of these when the
+   *  run has one to spare. Black Sludge only on a Poison type (it hurts anything else). */
+  const HEAL_ITEMS = ['Leftovers', 'Black Sludge', 'Sitrus Berry', 'Berry Juice', 'Shell Bell', 'Oran Berry', 'Lum Berry'];
+  function healRank(id, sid) {
+    const n = E.itemName(id) || '', k = HEAL_ITEMS.indexOf(n);
+    if (k < 0) return -1;
+    if (n === 'Black Sludge' && !((E.sp(sid) || {}).t || []).includes('Poison')) return -1;
+    return k;
+  }
+  /** The best healing item left in `left` (a Map id -> count) for this species, or null. */
+  function bestHeal(left, sid) {
+    let best = null, rk = 1e9;
+    for (const [id, c] of left) { if (!(c > 0)) continue; const r = healRank(id, sid); if (r >= 0 && r < rk) { rk = r; best = id; } }
+    return best;
+  }
   function planSetup(specs, team, pool, opts) {
     const o = Object.assign({ natGain: 0.3, itemGain: 0.15, moveGain: 0.2 }, opts || {});
     const foes = team.map(t => Object.assign({}, t, { entry: true }));
@@ -837,13 +1071,14 @@
       let s = Object.assign({}, spec, { nat, it: it || null, mv, entry: true });
       const mega = it && SIM && SIM.heldForm ? SIM.heldForm({ spec: s, item: it }) : null;
       if (mega) s = Object.assign(s, { s: mega, ab: (E.sp(mega).a || [])[0] || s.ab });
-      let v = 0, c = 0;
+      let v = 0, c = 0, vn = 0;
       for (const t of foes) {
         const mu = E.matchup(s, t);
         v += VS[mu.verdict] - mu.risk;
+        vn += mu.verdict === 'lose' ? -1 : VS[mu.verdict] - mu.risk;   // (v84) natures: a loss is a loss, however bulky
         c += ((mu.best ? (mu.best.minPct + mu.best.maxPct) / 2 : 0) - (mu.threat ? mu.threat.maxPct : 0)) / 100;
       }
-      const r = { v, c };
+      const r = { v, c, vn };
       memo.set(k, r);
       return r;
     };
@@ -866,6 +1101,17 @@
     // 1) moves, with the item and nature it has: start from what it knows; swap in its strongest options a move at a time
     // (at most three changes), keeping a swap only for a real gain. A move that does nothing makes way for anything.
     const work = specs.map(sp => Object.assign({}, sp));
+    const candsOf = [], listOf = [];
+    const record = (k, cur, curR) => {
+      const sp = specs[k], from = (sp.mv || []).filter(id => E.mv(id));
+      if (cur.join('.') === from.join('.')) return;
+      const how = new Map((listOf[k] || []).map(x => [x.id, x]));
+      const added = cur.filter(id => !from.includes(id)), gone = from.filter(id => !cur.includes(id));
+      info[k].mv = cur;
+      info[k].teach = added.map((id, j) => Object.assign({ id, forget: gone[j] != null ? gone[j] : null }, how.get(id) || {}));
+      info[k].gMv = curR.v - rateMv(sp, from).v;
+      work[k] = Object.assign({}, sp, { mv: cur });
+    };
     if (o.moves) specs.forEach((sp, k) => {
       const list = (o.moves[sp.key] || []).filter(x => E.mv(x.id) && !deadMove(x.id, dbl));
       if (!list.length) return;
@@ -874,8 +1120,12 @@
       // simulator plays, and the moves with a job (healing, phazing, pivoting, clearing hazards)
       const dmg = x => foes.reduce((s, t) => { const d = E.damage(Object.assign({}, at, { mv: [x.id] }), t, x.id); return s + (d ? Math.min(100, d.minPct) * (d.acc ? d.acc / 100 : 1) : 0); }, 0);
       const attacks = list.filter(x => E.mv(x.id).k !== 'X').map(x => ({ x, d: dmg(x) })).filter(y => y.d > 0).sort((p, q) => q.d - p.d).slice(0, 8).map(y => y.x);
-      const status = list.filter(x => E.mv(x.id).k === 'X' && ((SIM && SIM.statusEffect && SIM.statusEffect(x.id)) || roleOf(x.id))).slice(0, 6);
+      // (v85) no filler (Leer, Growl, Scary Face), and a set-up move only where it fits its best attacks
+      const topIds = attacks.slice(0, 4).map(x => x.id).concat((sp.mv || []).filter(isAttack));
+      const status = list.filter(x => E.mv(x.id).k === 'X' && filler(x.id) !== 2 && !(setupFx(x.id, sp) && !setupFits(x.id, topIds, sp))
+        && ((SIM && SIM.statusEffect && SIM.statusEffect(x.id)) || roleOf(x.id))).slice(0, 6);
       const cands = attacks.concat(status);
+      candsOf[k] = cands; listOf[k] = list;
       let cur = (sp.mv || []).filter(id => E.mv(id));
       let curR = rateMv(sp, cur);
       const deadNow = () => cur.filter(id => deadMove(id, dbl));
@@ -904,16 +1154,64 @@
         if (!best) break;
         cur = best.mv; curR = best.r;
       }
-      const from = (sp.mv || []).filter(id => E.mv(id));
-      if (cur.join('.') !== from.join('.')) {
-        const how = new Map(list.map(x => [x.id, x]));
-        const added = cur.filter(id => !from.includes(id)), gone = from.filter(id => !cur.includes(id));
-        info[k].mv = cur;
-        info[k].teach = added.map((id, j) => Object.assign({ id, forget: gone[j] != null ? gone[j] : null }, how.get(id) || {}));
-        info[k].gMv = curR.v - rateMv(sp, from).v;
-        work[k] = Object.assign({}, sp, { mv: cur });
+      // (v85) also the four its move plan picks for this fight (fourFor, the same choice as the plan screen): taken when
+      // it wins more here, or does as well in the matchups and hits harder (a TM that beats an old attack)
+      const fresh = fourFor(at, foes, list, cur, dbl).map(x => x.id);
+      if (fresh.length && fresh.join('.') !== cur.join('.')) {
+        const keep = cur.filter(id => fresh.includes(id)), add = fresh.filter(id => !cur.includes(id));
+        const mv = cur.map(id => (fresh.includes(id) ? id : add.shift())).filter(id => id != null).concat(add).slice(0, 4);   // kept moves stay in their slots
+        const r = rateMv(sp, mv);
+        void keep;
+        if (r.v - curR.v >= o.moveGain || (r.v >= curR.v - 0.05 && r.c > curR.c + 0.05)) { cur = mv; curR = r; }
       }
+      record(k, cur, curR);
     });
+    // (v86) 1b) the six as a team: each Pokémon was picked alone, so two could cover the same foe while nobody had an
+    // answer to another (seen in a run). A swap is kept when it raises the team's cover: for each of their Pokémon, your best
+    // answer counts in full and your second best a quarter (a backup), plus a tenth of each one's own fight value (the
+    // jobs moves do). Two passes, one swap per Pokémon per pass, each worth at least a fifth of a verdict step.
+    if (o.moves && o.team !== false && specs.length > 1) {
+      const rowMemo = new Map();
+      const rowOf = (k, mv) => {
+        const key = k + '|' + mv.join('.');
+        if (rowMemo.has(key)) return rowMemo.get(key);
+        let at = Object.assign({}, specs[k], { mv, entry: true });
+        const mega = at.it && SIM && SIM.heldForm ? SIM.heldForm({ spec: at, item: at.it }) : null;
+        if (mega) at = Object.assign(at, { s: mega, ab: (E.sp(mega).a || [])[0] || at.ab });
+        const f = fightValue(at, foes, mv), r = { g: f.per.map(p => p.score), own: f.x / STEP };
+        rowMemo.set(key, r);
+        return r;
+      };
+      const mvs = work.map(sp => (sp.mv || []).filter(id => E.mv(id)));
+      const teamVal = rows => {
+        let v = 0;
+        foes.forEach((_, j) => { const g = rows.map(r => r.g[j]).sort((a, b) => b - a); v += g[0] + 0.25 * (g[1] != null ? g[1] : -1); });
+        return v + 0.1 * rows.reduce((a, r) => a + r.own, 0);
+      };
+      let rows = mvs.map((mv, k) => rowOf(k, mv));
+      for (let pass = 0; pass < 2; pass++) {
+        let moved = false;
+        for (let k = 0; k < specs.length; k++) {
+          const cands = candsOf[k]; if (!cands || !cands.length) continue;
+          const cur = mvs[k], base = teamVal(rows);
+          let best = null;
+          for (const c of cands) {
+            if (cur.includes(c.id)) continue;
+            const tries = cur.length < 4 ? [cur.concat(c.id)] : cur.map((id, j) => cur.slice(0, j).concat(c.id, cur.slice(j + 1)));
+            for (const mv of tries) {
+              const r2 = rows.slice(); r2[k] = rowOf(k, mv);
+              const v = teamVal(r2);
+              if (v - base >= 0.2 && (!best || v > best.v)) best = { mv, v, row: r2[k] };
+            }
+          }
+          if (!best) continue;
+          mvs[k] = best.mv; rows[k] = best.row; moved = true;
+          info[k].team = true;
+          record(k, best.mv, rateMv(specs[k], best.mv));
+        }
+        if (!moved) break;
+      }
+    }
     // 2) held items across the six (handing one over is easier than a trip to change a nature), with their moves
     const left = new Map((pool || []).filter(([, c]) => c > 0));
     const ids = [...left.keys()];
@@ -930,21 +1228,42 @@
     }
     work.forEach((sp, k) => {
       if (sp.keepItem) info[k].it = sp.it || null;
-      else if (got.has(k)) info[k].it = got.get(k);
+      else if (got.has(k)) { info[k].it = got.get(k); if (healRank(info[k].it, sp.s) >= 0) info[k].kept = true; else info[k].byGain = true; }   // a healing item it won still goes by rank below
       else if (sp.it && !left.has(sp.it)) info[k].it = sp.it;   // something the advice doesn't weigh: leave it be
-      else if (sp.it && left.get(sp.it) > 0) { info[k].it = sp.it; left.set(sp.it, left.get(sp.it) - 1); }
+      else if (sp.it && left.get(sp.it) > 0) { info[k].it = sp.it; info[k].kept = true; left.set(sp.it, left.get(sp.it) - 1); }
       else info[k].it = null;
-      info[k].gIt = score(sp, sp.nat, info[k].it) - score(sp, sp.nat, sp.it || null);
     });
+    // (v72) an item kept only because nothing beat it by much (an Oran Berry, a Silk Scarf that wins nothing here) goes
+    // back to the pool: a healing item does more, and the best healing item goes to the first of the six
+    work.forEach((sp, k) => {
+      if (!info[k].kept) return;
+      if (healRank(info[k].it, sp.s) < 0 && bestHeal(left, sp.s) == null) { delete info[k].kept; return; }   // no healing item to swap in
+      left.set(info[k].it, (left.get(info[k].it) || 0) + 1); info[k].it = null; delete info[k].kept;
+    });
+    // (v69) nobody goes in empty-handed: an empty slot gets the best healing item left (Sitrus, Oran, Leftovers...)
+    work.forEach((sp, k) => {
+      if (sp.keepItem || info[k].it) return;
+      const h = bestHeal(left, sp.s);
+      if (h != null) { info[k].it = h; info[k].heal = true; left.set(h, left.get(h) - 1); }
+    });
+    // (v72) one whose own item went back but found no healing item left keeps its own after all
+    work.forEach((sp, k) => { if (!sp.keepItem && !info[k].it && sp.it && left.get(sp.it) > 0) { info[k].it = sp.it; left.set(sp.it, left.get(sp.it) - 1); } });
+    work.forEach((sp, k) => { info[k].gIt = score(sp, sp.nat, info[k].it) - score(sp, sp.nat, sp.it || null); });
     // 3) natures, with the moves and items they'll have, where one still makes a real difference: the natures people use
     // (and the one it has); on a tie, one that doesn't lower Speed, then the finer measure, then the usual order
     const usual = CANDIDATE_NATURES;
     work.forEach((sp, k) => {
       const tries = usual.includes(sp.nat) || sp.nat == null ? usual : [sp.nat].concat(usual);
-      const it = info[k].it, base = score(sp, sp.nat, it);
+      const it = info[k].it;
+      // (v84) the moves come first: a nature that lowers the attacking stat its moves use counts a whole matchup less
+      // (v85) a set-up move that fits decides the side: Swords Dance means Attack, Calm Mind means Sp. Atk
+      const side = setupSide(info[k].mv || [], sp) || attackSide(info[k].mv || []);
+      const pen = n => (side && (D.natures[n] || {}).d === side ? 1 : 0);
+      const rN = n => { const r = rate(sp, n, it); return { v: r.vn - pen(n), c: r.c }; };
+      const base = rN(sp.nat).v;
       let best = null;
       tries.forEach((n, order) => {
-        const r = rate(sp, n, it), slow = (D.natures[n] || {}).d === 'spe' ? 1 : 0;
+        const r = rN(n), slow = (D.natures[n] || {}).d === 'spe' ? 1 : 0;
         const b2 = !best || (Math.abs(r.v - best.v) > 0.005 ? r.v > best.v : slow !== best.slow ? slow < best.slow : Math.abs(r.c - best.c) > 0.002 ? r.c > best.c : order < best.order);
         if (b2) best = { n, v: r.v, c: r.c, slow, order };
       });
@@ -954,5 +1273,66 @@
     return { changed, info, specs: specs.map((sp, k) => Object.assign({}, sp, { nat: info[k].nat, it: info[k].it, mv: info[k].mv })) };
   }
 
-  return { natureAdvice, movePlan, runMoves, learnAdvice, available, bestSet, fourFor, upcomingMajor, setOrder, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue, deadMove, weighable, atFight, horizon, movesValue, fightValue, roleOf, setupOf, hitCost };
+  // ---------------- (v87) the boss threat check ----------------
+  const ABSORB = { Electric: ['Volt Absorb', 'Lightning Rod', 'Motor Drive'], Ground: ['Levitate', 'Earth Eater'], Water: ['Water Absorb', 'Storm Drain', 'Dry Skin'],
+    Fire: ['Flash Fire', 'Well-Baked Body'], Grass: ['Sap Sipper'] };
+  const VAR_TYPE = new Set(['Hidden Power', 'Weather Ball', 'Judgment', 'Multi-Attack', 'Techno Blast', 'Natural Gift', 'Terrain Pulse', 'Revelation Dance', 'Tera Blast', 'Raging Bull']);
+  const FIELD_MOVES = { 'Reflect': 'reflect', 'Light Screen': 'light', 'Aurora Veil': 'veil', 'Trick Room': 'trickroom', 'Tailwind': 'tailwind' };
+  /** How a type of attack lands on one of yours: 0 immune (type or ability), 0.5 resisted or less, else its multiplier. */
+  function takes(type, row) {
+    if ((ABSORB[type] || []).includes(row.ab)) return 0;
+    return E.typeEff(type, row.types || []);
+  }
+  /** Before a boss: what is most likely to wipe you, and who stops it.
+   *  P: E.planBoss's answer (team, grid[row][foe], answers[foe]); rows[i]: { name, party, types, ab } for P.grid's rows
+   *  (your living Pokémon, party or PC); opts.habits(name): that foe's earlier-run tally ({move: misses}) or null.
+   *  Returns { foes: the one or two worst of their Pokémon, types: attack types most of their team carries, field: their
+   *  screens, Trick Room and Tailwind }. */
+  function threatCheck(P, rows, opts) {
+    opts = opts || {};
+    const team = P.team || [], grid = P.grid || [], partyIdx = rows.map((r, i) => (r.party ? i : -1)).filter(i => i >= 0);
+    const best = (j, idx) => idx.reduce((b, i) => {
+      const m = grid[i] && grid[i][j]; if (!m) return b;
+      const sc = VS[m.verdict] - (m.risk || 0);
+      return !b || sc > b.sc ? { i, sc, verdict: m.verdict, name: rows[i].name, party: !!rows[i].party } : b;
+    }, null);
+    const allIdx = rows.map((_, i) => i);
+    const foes = team.map((t, j) => {
+      const name = E.sp(t.s).n, loses = partyIdx.filter(i => grid[i] && grid[i][j] && grid[i][j].verdict === 'lose');
+      const moves = new Map();
+      for (const i of loses) { const th = grid[i][j].threat; if (th && th.moveName) moves.set(th.moveName, (moves.get(th.moveName) || 0) + 1); }
+      const key = [...moves].sort((a, b) => b[1] - a[1])[0];
+      const bp = best(j, partyIdx), ba = best(j, allIdx);
+      const level = !ba || ba.verdict === 'lose' ? 'none' : (!bp || bp.verdict === 'lose' || bp.verdict === 'risky') && !ba.party && VS[ba.verdict] > VS[bp ? bp.verdict : 'lose'] ? 'box'
+        : !bp || bp.verdict === 'lose' ? 'none' : bp.verdict === 'risky' ? 'thin' : 'ok';
+      const hab = opts.habits ? opts.habits(name) : null;
+      const habit = hab ? Object.entries(hab).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([m, n]) => ({ move: m, n })) : [];
+      return { j, name, lv: t.lv, loses: loses.length, of: partyIdx.length, key: key ? key[0] : null, bestParty: bp, bestAll: ba, level, habit };
+    });
+    const RANK = { none: 3, box: 2, thin: 1, ok: 0 };
+    const worst = foes.filter(f => f.level !== 'ok' || f.loses * 2 > f.of)
+      .sort((a, b) => (RANK[b.level] - RANK[a.level]) || (b.loses - a.loses) || (b.lv - a.lv)).slice(0, 2);
+    // attack types that most of their team carries (Lt. Surge's Electric on all five): who in your party takes them well
+    const byType = new Map();
+    team.forEach(t => {
+      const seen = new Set();
+      for (const id of t.mv || []) { const m = E.mv(id); if (!m || !(m.p > 0) || VAR_TYPE.has(m.n) || seen.has(m.t)) continue; seen.add(m.t); (byType.get(m.t) || byType.set(m.t, []).get(m.t)).push({ who: E.sp(t.s).n, move: m.n }); }
+    });
+    const types = [];
+    for (const [type, users] of byType) {
+      if (users.length < Math.max(2, Math.ceil(team.length / 2))) continue;
+      const stop = i => takes(type, rows[i]);
+      const partyStop = partyIdx.filter(i => stop(i) <= 0.5).map(i => ({ name: rows[i].name, immune: stop(i) === 0 }));
+      const boxStop = allIdx.filter(i => !rows[i].party && stop(i) <= 0.5).map(i => ({ name: rows[i].name, immune: stop(i) === 0 }))
+        .sort((a, b) => (b.immune - a.immune));
+      const weak = partyIdx.filter(i => stop(i) >= 2).length;
+      const moveCount = new Map(); users.forEach(u => moveCount.set(u.move, (moveCount.get(u.move) || 0) + 1));
+      types.push({ type, users: users.map(u => u.who), of: team.length, weak, moves: [...moveCount].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 2), partyStop, boxStop });
+    }
+    types.sort((a, b) => b.users.length - a.users.length);
+    const field = [];
+    team.forEach(t => (t.mv || []).forEach(id => { const m = E.mv(id); const k = m && FIELD_MOVES[m.n]; if (k) field.push({ kind: k, move: m.n, who: E.sp(t.s).n }); }));
+    return { foes, worst, types: types.slice(0, 2), field };
+  }
+  return { natureAdvice, movePlan, runMoves, learnAdvice, available, bestSet, fourFor, filler, upcomingMajor, setOrder, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue, deadMove, weighable, healRank, bestHeal, HEAL_ITEMS, atFight, horizon, movesValue, fightValue, roleOf, setupOf, hitCost, setupFx, setupFits, setupSide, sweepOf, antiSetup, threatCheck, teamFit };
 });

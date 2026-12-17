@@ -288,6 +288,9 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
   .play.ingame .pad-half.right .pad-sm { padding: 7px 9px; font-size: 11px; }
   .play.ingame .pad-half.right .pad-abs { grid-area: ab; width: 116px; height: 102px; margin: 0; }
   .play.ingame .pad-half.right .pad-ab { width: 54px; height: 54px; font-size: 18px; }
+  /* (Dec 13, v60, player's ask) A and B swapped with R, Select and Start: A and B on the inner side, where the right thumb
+     reaches without bending back; R above Select and Start at the outer edge */
+  .play.ingame:not(.nopad) .pad-half.right { grid-template-areas: "ab r" "ab ss"; padding-right: 8px; }
   .play.ingame .pad-half.right .pad-sh { height: 28px; }
   /* the d-pad and L (just above it, v54) over the game's left side: always shown, see-through (v51: never hidden between presses);
      while the game is paused, taps go through them to "Tap to carry on" */

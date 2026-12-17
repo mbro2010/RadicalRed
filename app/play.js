@@ -15,7 +15,7 @@
   'use strict';
   const K = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
   const GBA_FPS = 59.7275;
-  const APP_VERSION = 'v57';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
+  const APP_VERSION = 'v97';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
   const LOCAL_ONLY = 'Saved in this browser only, not your Claude account. Browsers can clear that (Safari on iPhone may when it closes).';
 
   // ---------------- this browser's storage (IndexedDB), with an in-memory stand-in where it's blocked ----------------
@@ -474,6 +474,7 @@
         case 'note': note(m.message); break;
         case 'live': if (env.onLive) { try { env.onLive(m); } catch (e) { /* the Coach's trouble never stops the game */ } } break;
         case 'pilot': if (env.onPilot) { try { env.onPilot(m); } catch (e) { /* see above */ } } break;
+        case 'rec': if (env.onRec) { try { env.onRec(m); } catch (e) { /* see above */ } } break;   // (v89) the cheat codes
         case 'error':
           if (m.where === 'init') failed(new Error(m.message));
           else if (m.where === 'load') { loading = false; if (pending.has('load')) { pending.get('load')({ error: m.message }); pending.delete('load'); } }
@@ -884,6 +885,15 @@
       const full = host.querySelector('[data-p="full"]');
       if (full && document.fullscreenEnabled && host.requestFullscreen) full.hidden = false;
       document.addEventListener('fullscreenchange', () => { host.classList.toggle('fs', document.fullscreenElement === host); zones = null; });
+      // (Dec 13) full screen on the first tap on a touch screen (a browser allows it only on a tap); once per visit, so
+      // leaving full screen sticks
+      if (document.fullscreenEnabled && host.requestFullscreen && window.matchMedia && matchMedia('(pointer: coarse)').matches) {
+        const first = () => {
+          document.removeEventListener('pointerup', first, true);
+          if (!document.fullscreenElement) host.requestFullscreen().catch(() => {});
+        };
+        document.addEventListener('pointerup', first, true);
+      }
       root.addEventListener('orientationchange', () => { zones = null; });
     }
     function setMessage() {
@@ -1281,6 +1291,12 @@
         const id = ++snapId;
         worker.postMessage({ type: 'pilot', id, goal: goal || null });
         return id;
+      },
+      /** (v89) Record your button presses (on), or stop and send them to env.onRec (off). */
+      record(on) {
+        if (!worker || view !== 'game') return false;
+        worker.postMessage({ type: 'rec', on: !!on });
+        return true;
       },
     };
   }

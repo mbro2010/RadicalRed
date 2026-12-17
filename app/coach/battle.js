@@ -13,6 +13,8 @@
     const top = Math.max(...mine.map(m => m.lv));
     const bossSpecs = E.bossTeam(bi, top).map((t, i) => Object.assign({ key: 'b' + i, label: E.sp(t.s).n }, t));
     const st = SIM.newBattle(specs, bossSpecs, { doubles, lead, record: true });
+    // (v87) what this trainer's Pokémon did in your earlier runs
+    st.a.team.forEach(m => { m.habit = SIM.priorHabit(habitTally(modeNow(), b.id, m.name), m.moves); });
     st.policies = { p: doubles ? SIM.doublesPlanner() : SIM.plannerPolicy(), a: SIM.bossPolicy() };
     SIM.begin(st, SIM.expectedDice());
     // the opening plays on the battle screen: an empty field, then both sides send out their leads
@@ -96,12 +98,46 @@
     for (const t of d.turns || []) {
       const exp = (t.pred || []).join(' / '), did = (t.foe || []).join(' / ');
       out.push(`Turn ${t.t}${t.first ? (t.first === 'p' ? ' (you moved first)' : ' (they moved first)') : ''}: ${(t.you || []).join(' / ')}  |  ${did}${exp && exp !== did ? `  (Coach expected ${exp})` : ''}`);
+      // (v94) what the Coach saw at the start of the turn, each pick it showed (seconds into the turn), who couldn't move
+      const side = l => (l || []).map(x => `${x.n} ${x.hp}%${x.st ? ' ' + x.st : ''}${x.conf ? ' confused' : ''}${x.b ? ' (' + x.b + ')' : ''}`).join(', ');
+      if (t.start) out.push(`  start: you ${side(t.start.p)}; them ${side(t.start.a)}`);
+      if ((t.calls || []).length) out.push(`  coach: ${t.calls.map(c => `${c.k === 'think' ? 'thinking…' : (c.k === 'top' ? 'top ' : '') + (c.rec || '?') + (c.ko ? ' [sure KO]' : '') + (c.by === 'check' ? ' [played-out check]' : c.by === 'again' ? ' [picked again]' : '')} @${c.s}s`).join(' → ')}${t.shown ? `; card showed ${t.shown}` : ''}${t.secs != null ? `; turn took ${t.secs}s` : ''}`);
+      else if (t.coach) out.push(`  coach: ${t.coach}`);
+      if (t.cant) out.push(`  couldn't move: ${[].concat(t.cant.p || [], (t.cant.a || []).map(x => 'their ' + x)).join(', ')}`);
+      if (t.sent) out.push(`  came in: ${[].concat(t.sent.p || [], (t.sent.a || []).map(x => 'their ' + x)).join(', ')}`);
       out.push(`  after: you ${hpLine(t, prev, 'p', d.you || [])}; them ${hpLine(t, prev, 'a', d.foe || [])}${t.wx ? ' · ' + t.wx : ''}`);
       if (t.words) out.push(`  you said: ${t.words}`);
       prev = t.hp;
     }
-    out.push(`Result: ${d.result}${(d.faints || []).length ? ' · fainted: ' + d.faints.map(f => f.name + (f.cause ? ' (' + f.cause + ')' : '')).join(', ') : ''}`);
+    out.push(`Result: ${d.result}${(d.faints || []).length ? ' · fainted: ' + d.faints.map(f => f.name + (f.cause ? ' (' + f.cause + ')' : '')).join(', ') : ''}${d.trial ? ' · trial fight with lent Pokémon (not part of your run)' : ''}`);
     return out.join('\n');
+  }
+  /** (v97) A trial's own trainer, by name (the run log keeps names only): the Teacher's PokéVial puzzle and the like. */
+  const trialFoe = n => !!n && ((D.side && D.side.trials) || []).some(t => t.tr != null && D.bosses.some(b => b.id === t.tr && b.n === n && b.cls === 'Friendly'));
+  /** (v94) The run log as text: one line per event, oldest first, for a review (Past runs → Run log). */
+  function runLogText(ev, no) {
+    const tm = at => { const d = new Date(at); return `${d.getMonth() + 1}/${d.getDate()} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`; };
+    const line = e => {
+      switch (e.k) {
+        case 'open': return `Coach opened (${e.v || '?'})`;
+        case 'fight': return `Fight: ${e.f}${e.area ? ' on ' + e.area : ''}${e.plan ? ' · plan ' + e.plan : ''}\n    team: ${(e.team || []).join(' | ')}`;
+        case 'fightEnd': return e.trial || trialFoe(e.f) ? `Fight over: ${e.f} · ${e.res} in ${e.turns} turn${e.turns === 1 ? '' : 's'} · trial fight with lent Pokémon (not part of your run)` : `Fight over: ${e.f} · ${e.res} in ${e.turns} turn${e.turns === 1 ? '' : 's'}${(e.faints || []).length ? ' · fainted: ' + e.faints.join(', ') : ''}`;
+        case 'team': return `Team${e.inBattle ? ' (in battle)' : ''}: ${(e.d || []).join(' · ')}`;
+        case 'order': return `Party order: ${e.party}`;
+        case 'died': return `Died: ${e.mon}${e.before ? ' at ' + e.before : ''}${e.cause ? ' (' + e.cause + ')' : ''}`;
+        case 'plan': return `Planned ${e.f}${e.quiet ? ' (from the card)' : ''}: ${e.win}% win, ${e.clean}% no losses · bring ${(e.six || []).join(', ')}${(e.lead || []).length ? ' · lead ' + e.lead.join(', ') : ''} · changes: ${e.changes}`;
+        case 'planFail': return `Planning ${e.f} failed: ${e.err}`;
+        case 'planAgain': return `You pressed Plan again for ${e.f} (${e.where})`;
+        case 'planState': return `Plan for ${e.f}: ${e.says}${e.why ? ' (' + e.why + ')' : ''}`;
+        case 'planCheck': return `Plan for ${e.f} checked again: win ${e.win}% (plan had ${e.was}%), clean ${e.clean}%${e.drop ? ', dropped: asks to plan again' : ', still holds'}${e.why ? ' after ' + e.why : ''}`;
+        case 'planStep': return `Plan step done for ${e.f}: ${(e.did || []).join('; ')} (${e.done})`;
+        case 'lock': return `Plan locked on ${e.f}${e.from ? ' (was ' + e.from + ')' : ''}`;
+        case 'unlock': return `Plan lock on ${e.f} let go: ${e.why}`;
+        case 'card': return `Card: ${e.says}`;
+        default: return `${e.k}: ${JSON.stringify(e)}`;
+      }
+    };
+    return [`Run #${no} log · ${ev.length} events`].concat(ev.map(e => `${tm(e.at)}  ${line(e)}`)).join('\n');
   }
   function actionLabel(st, side, a) {
     if (!a) return '—';
@@ -256,7 +292,7 @@
     const job = L.playout = { sig, turn: st.turn, state: 'running', frac: 0, res: null, pick: null, ctl: {}, cands };
     const plain = SIM.cloneState(st); plain.policies = null; plain.log = []; plain.events = [];
     const input = { st: plain, cands: cands.map(c => ({ type: c.type, id: c.id, z: !!c.z, to: c.to, key: c.key, label: c.label })) };
-    const o = { rounds: [16, 16, 32], seed: 101 + st.turn };
+    const o = { rounds: [16, 16, 32], seed: 101 + st.turn, deeper: { rounds: [24, 24, 48], closeRound: 48 } };   // (v96) deeper: on phones with cores to spare
     const onProgress = frac => { if (L.playout !== job) return; job.frac = frac || 0; paintCheck(false); };
     setTimeout(() => {
       if (L.playout !== job || S.live !== L) return;
@@ -306,6 +342,29 @@
   /** The boss's likely move, why the AI likes it, and how close the next choice is (a tie is a coin flip in the engine). */
   /** What their move does to your Pokemon from the HP it has now: every damage roll, critical hits and their accuracy.
    *  "73–95% of Grookey's HP; a critical hit knocks it out (4%)". */
+  /** (v83) What a foe's held item does in a few words, for the items that change a fight (e.g. Drampa's Normal Gem
+   *  and Garchomp's Yache Berry came as surprises); '' for the rest. */
+  const RESIST_OF = { 'Occa Berry': 'Fire', 'Passho Berry': 'Water', 'Wacan Berry': 'Electric', 'Rindo Berry': 'Grass', 'Yache Berry': 'Ice',
+    'Chople Berry': 'Fighting', 'Kebia Berry': 'Poison', 'Shuca Berry': 'Ground', 'Coba Berry': 'Flying', 'Payapa Berry': 'Psychic',
+    'Tanga Berry': 'Bug', 'Charti Berry': 'Rock', 'Kasib Berry': 'Ghost', 'Haban Berry': 'Dragon', 'Colbur Berry': 'Dark', 'Babiri Berry': 'Steel',
+    'Roseli Berry': 'Fairy' };
+  function itemNote(name) {
+    if (!name) return '';
+    let m;
+    if ((m = /^(\w+) Gem$/.exec(name))) return `its first ${m[1]} move hits 1.5× as hard`;
+    if (RESIST_OF[name]) return `halves your first super-effective ${RESIST_OF[name]} hit`;
+    if (name === 'Chilan Berry') return 'halves your first Normal hit';
+    if (name === 'Air Balloon') return 'Ground moves miss it until it’s hit';
+    if (name === 'Focus Sash') return 'lives through one knockout hit from full HP';
+    if (['Figy Berry', 'Wiki Berry', 'Mago Berry', 'Aguav Berry', 'Iapapa Berry'].includes(name)) return 'heals a third once it’s at a quarter HP';
+    if (name === 'Sitrus Berry') return 'heals a quarter once it’s at half HP';
+    if (name === 'Weakness Policy') return 'a super-effective hit raises its Attack and Sp. Atk sharply';
+    if (name === 'White Herb') return 'undoes its stat drops once';
+    if (name === 'Rocky Helmet') return 'contact moves hurt yours';
+    if (name === 'Life Orb') return 'its hits are 1.3× as hard';
+    if (/^Choice /.test(name)) return 'locked into its first move';
+    return '';
+  }
   function threatText(st, foe, a) {
     if (!a || a.type !== 'move' || st.size > 1) return '';
     const mv = E.mv(a.id), me = SIM.actives(st, 'p')[0];
@@ -322,7 +381,12 @@
     else if (d.max < hp) ko = `only a critical hit knocks it out (${fmtPct(pKO)})`;
     else if (d.min >= hp) ko = `knocks it out unless it misses (${fmtPct(pKO)})`;
     else ko = `knocks it out ${fmtPct(pKO)} of the time (high rolls and critical hits)`;
-    return `${esc(mv.f)}: ${rng}; ${ko}.`;
+    // (v83) a hit that raises its Speed (Scale Shot, Flame Charge...): it gets faster every time it lands one
+    const sb = (SIM.meta(a.id) || {}).name === 'Scale Shot' || [96].includes(mv.e) ? (foe.boosts && foe.boosts.spe) || 0 : null;
+    const speedUp = sb != null ? ` Each one raises its Speed${sb > 0 ? ` (already +${sb})` : ''}, so it outspeeds more of your team every time.` : '';
+    // (v83) the item that makes this hit harder (a Gem, Life Orb, a type booster), named
+    const it = foe.item ? E.itemName(foe.item) : null, boosted = it && (d.notes || []).some(n => n.startsWith('Gem') || n.includes(it));
+    return `${esc(mv.f)}${boosted ? ` (with its ${esc(it)})` : ''}: ${rng}; ${ko}.${speedUp}`;
   }
   const fmtPct = p => (p >= 0.995 ? '100%' : p < 0.01 ? (p < 0.001 ? '<0.1%' : (100 * p).toFixed(1) + '%') : Math.round(100 * p) + '%');
   /** How often the boss AI picks each action right now, from 24 tries with real dice (action key -> share). The engine

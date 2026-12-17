@@ -305,7 +305,20 @@
     if (!STR) return '';
     let r;
     try { r = STR.bossNotes(bi, topLevel()); } catch (e) { return ''; }
-    const li = n => `<li class="k-${n.k}">${esc(n.t)}</li>`;
+    // (v84) a combo's starter: which of your Pokémon leads best against it (wins the matchup, best if it moves first)
+    const lead = n => {
+      if (n.k !== 'combo' || n.starter == null || S.example) return '';
+      try {
+        const foe = E.bossTeam(bi, D.bosses[bi].cap)[n.starter];
+        if (!foe) return '';
+        const VSR = { safe: 3, ok: 2, risky: 1, lose: 0 };
+        const best = alive().map(m => { const mu = E.matchup(specOf(m), foe); return { m, mu, v: VSR[mu.verdict] - mu.risk + (mu.mySpeed > mu.theirSpeed ? 0.5 : 0) }; })
+          .filter(x => x.mu.verdict !== 'lose').sort((a, b) => b.v - a.v)[0];
+        if (!best) return ' None of yours wins that matchup one on one yet.';
+        return ` Your best answer to ${E.sp(foe.s).n}: ${monName(best.m)}${best.m.box === 'box' ? ' (in your PC)' : ''} (${best.mu.verdict}${best.mu.mySpeed > best.mu.theirSpeed ? ', moves first' : ''}).`;
+      } catch (e) { return ''; }
+    };
+    const li = n => `<li class="k-${n.k}">${esc(n.t + lead(n))}</li>`;
     return `<details class="more card" id="how-they-fight"${open ? ' open' : ''}><summary>How they fight, and what to exploit</summary><div class="hows">
       <ul>${r.team.map(li).join('')}</ul>
       ${r.mons.map(m => `<div><div class="mon-h">${icon(m.s)}<b>${esc(m.name)}</b><span class="lv">Lv ${m.lv}</span></div><ul>${m.notes.map(li).join('')}</ul></div>`).join('')}
@@ -320,12 +333,12 @@
     const evo = p.map(m => ({ m, to: evolvedBy(m.s, m.lv) })).filter(x => x.to !== x.m.s && E.sp(x.to));
     // evolutions you make happen with an item you have, or can get where your run has been
     const P = runProgress();
-    const byItem = p.filter(m => !m.noEvo).map(m => ({ m, ways: E.evoWays(m.s).filter(w => w.item && (haveItem(w.item) || itemSources(w.item, P).some(x => x.now))) })).filter(x => x.ways.length);
+    const byItem = p.filter(m => !m.noEvo).map(m => ({ m, ways: E.evoWays(m.s).filter(w => w.item && (haveItem(w.item) || itemSources(w.item, P).some(x => x.now || x.soon))) })).filter(x => x.ways.length);   // (v70) also an item just ahead (Route 4's Water Stone from Route 3)
     if (!under.length && !evo.length && !byItem.length) return '';
     return `<div class="card" id="ready"><div class="lbl">Before you plan</div>
       ${under.length ? `<div class="row"><button class="btn small" id="to-cap">Level ${under.length === p.length ? 'everyone' : esc(under.map(monShort).join(', '))} up to ${cap}</button><span class="note">the cap. The plan works with the levels the Coach has; new moves and evolutions come up as you go.</span></div>` : ''}
       ${evo.map(x => `<div class="evo-row">${icon(x.to)}<span>${esc(monName(x.m))} evolves into <b>${esc(E.sp(x.to).n)}</b> by Lv ${x.m.lv}.</span><button class="btn small" data-evolve="${esc(x.m.key)}" data-to="${x.to}">Evolve</button></div>`).join('')}
-      ${byItem.map(x => `<div class="evo-row">${icon(x.m.s)}<span>${esc(monName(x.m))} can evolve: ${x.ways.map(w => `${esc(E.itemName(w.item))} → <b>${esc(E.sp(w.to).n)}</b>`).join(', ')}.</span><button class="btn small" data-evopick="${esc(x.m.key)}">${x.ways.length > 1 || E.evoWays(x.m.s).length > 1 ? 'Which one?' : 'Should I?'}</button></div>`).join('')}</div>`;
+      ${byItem.map(x => `<div class="evo-row">${icon(x.m.s)}<span>${esc(monName(x.m))} can evolve: ${x.ways.map(w => { const t = stoneWhenShort(x.m, w.to), get = haveItem(w.item) ? '' : `get it at ${itemWhereText(w.item, P)}`; return `${esc(E.itemName(w.item))} → <b>${esc(E.sp(w.to).n)}</b>${t || get ? ` (${esc([get, haveItem(w.item) ? t : t.replace(/^use it now$/, 'use it as soon as you have it')].filter(Boolean).join('; '))})` : ''}`; }).join(', ')}.</span><button class="btn small" data-evopick="${esc(x.m.key)}">${x.ways.length > 1 || E.evoWays(x.m.s).length > 1 ? 'Which one?' : 'Should I?'}</button></div>`).join('')}</div>`;
   }
   function resultHTML(g, bi) {
     const b = D.bosses[bi];

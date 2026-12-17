@@ -139,6 +139,13 @@
   // or area replaces an earlier one. Milestones stay where the story has them, and nothing crosses the Champion.
   // [{ f: boss index, at: boss index } | { a: area name, at: boss index }] ----
   const firstOf = i => { const g = groupOf.get(+i); return g ? g.first : null; };
+  // (v83) the order the game is really played in, by trainer id [fight, the fight it comes before]: Jeff on Route 6 before
+  // Misty; Route 9, Rock Tunnel, Route 10 and Route 8 before Lt. Surge; the Hideout's second Grunt before its first. The
+  // run's own moves come after these, so a move of yours still wins.
+  const PLAYED = [[146, 415], [154, 416], [155, 416], [474, 416], [163, 416], [171, 416], [367, 366]];
+  const byId = id => { const b = D.bosses.find(x => !x.route && x.id === id); return b ? b.i : null; };
+  routeIn = PLAYED.map(([f, at]) => ({ f: byId(f), at: byId(at) })).filter(m => m.f != null && m.at != null)
+    .concat(Array.isArray(routeIn) ? routeIn : []);
   const beyond = i => !!(champ && i > champ.first);        // the post-game
   const movedF = new Map(), movedA = new Map();             // fight (first boss) or area -> the fight it goes before
   for (const m of Array.isArray(routeIn) ? routeIn : []) {
@@ -569,6 +576,21 @@
     }
     return out;
   }
+  /** (Dec 14, v66) What you still have to win before you can get a TM (its quickest way, shops included): trainer ids in
+   *  the order the walk won them; [] = you can get it now; null = the world data doesn't say where it is. */
+  function tmNeeds(t, uptoStep, run) {
+    const list = WORLD && WORLD.tms ? WORLD.tms[t] : null;
+    if (!list) return null;
+    const won = wonBy(uptoStep, run || {});
+    let best = null;
+    for (const [after, map] of list) {
+      const m = after === 'start' ? [] : missing(reqsOf(after, (WORLD.mapNeed || {})[map]), won);
+      // the way that opens first: the one whose last fight comes earliest in the walk
+      const at = x => (x.length ? rankOf(x[x.length - 1]) : -1);
+      if (m && (!best || at(m) < at(best) || (at(m) === at(best) && m.length < best.length))) best = m;
+    }
+    return best;
+  }
   /** Every Pokémon you can get before a step of the run, and where: wild ones in the areas on the path before it and in
    *  those that open earlier (grass, caves and Rock Smash; fishing once that rod is in reach; surfing only after the Soul
    *  Badge), and the gifts and eggs the world data reaches by then (tools/world_logic.py). An area's chance for a species
@@ -630,7 +652,7 @@
     return { species, areas, items };
   }
 
-  return { steps, chapters, groups, champ, PLACES, postAreas, variantsOf, groupOf: i => groupOf.get(i) || null, isWild, waterOnly, needOf, placeOf: n => place.get(n) || null,
+  return { tmNeeds, steps, chapters, groups, champ, PLACES, postAreas, variantsOf, groupOf: i => groupOf.get(i) || null, isWild, waterOnly, needOf, placeOf: n => place.get(n) || null,
     chapterTitle, chosenFight, progress, stillOpen, RIVAL_POS, WORLD, openEarly, areaOpensAfter, mapOpens, sideList, stepAfter, sourcesBefore, tmsBefore, gateOpen,
     route, options, suggest, withSuggestion, postpone, wonEarly, storyOrder, neededFor, moveBefore, anchorAt, topLevelAt, missingFight, missingArea, missingMap, wonBy, groupOfTrainer: t => groupOfTrainer.get(t) || null };
 });

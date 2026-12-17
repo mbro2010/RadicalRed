@@ -80,12 +80,30 @@
     }
     return Math.round(pct * 10);
   }
+  // (v96) arrays (IVs, EVs, types) keep their joined text, so a key is a few short pieces glued together, not a 25-part join
+  const arrText = new WeakMap();
+  function joinArr(a, sep) { let t = arrText.get(a); if (t === undefined) { t = a.join(sep); arrText.set(a, t); } return t; }
   function specKeyRaw(spec, hpRelevant) {
     const b = spec.boosts || {};
-    return [spec.s, spec.lv, spec.nat, spec.ab, spec.it || 0, spec.iv ? spec.iv.join('.') : '', spec.ev ? spec.ev.join('.') : '', b.atk || 0, b.def || 0, b.spa || 0, b.spd || 0, b.spe || 0,
-      spec.status || (spec.st ? STATUS_CODE[spec.st] : ''), spec.firstTurn ? 1 : 0, spec.entry === false ? 0 : 1, spec.movesFirst ? 1 : 0, spec.movesLast ? 1 : 0,
-      hpRelevant ? hpPart(spec, hpRelevant) : '', spec.fr == null ? '' : spec.fr, spec.types ? spec.types.join('/') : '', spec.grounded ? 'g' : '', spec.floating ? 'f' : '',
-      spec.charged ? 'c' : '', spec.faintedAllies || '', spec.status === 'tox' && spec.toxic ? 't' + spec.toxic : ''].join(',');
+    return spec.s + ',' + spec.lv + ',' + spec.nat + ',' + spec.ab + ',' + (spec.it || 0) + ',' + (spec.iv ? joinArr(spec.iv, '.') : '') + ',' + (spec.ev ? joinArr(spec.ev, '.') : '')
+      + ',' + (b.atk || 0) + ',' + (b.def || 0) + ',' + (b.spa || 0) + ',' + (b.spd || 0) + ',' + (b.spe || 0)
+      + ',' + (spec.status || (spec.st ? STATUS_CODE[spec.st] : '')) + ',' + (spec.firstTurn ? 1 : 0) + ',' + (spec.entry === false ? 0 : 1) + ',' + (spec.movesFirst ? 1 : 0) + ',' + (spec.movesLast ? 1 : 0)
+      + ',' + (hpRelevant ? hpPart(spec, hpRelevant) : '') + ',' + (spec.fr == null ? '' : spec.fr) + ',' + (spec.types ? joinArr(spec.types, '/') : '') + ',' + (spec.grounded ? 'g' : '') + ',' + (spec.floating ? 'f' : '')
+      + ',' + (spec.charged ? 'c' : '') + ',' + (spec.faintedAllies || '') + ',' + (spec.status === 'tox' && spec.toxic ? 't' + spec.toxic : '');
+  }
+  // (v96) what a mon's own stats hang on (species, level, nature, ability, item, IVs, EVs, form): max HP and raw stats are keyed by
+  // just this, since boosts, status, HP and the rest never change them
+  // (the key is kept on the spec object, checked field by field, since a stored mon can be edited in place)
+  const statKeys = new WeakMap();
+  function statKey(spec) {
+    const c = statKeys.get(spec);
+    if (c && c.s === spec.s && c.lv === spec.lv && c.nat === spec.nat && c.ab === spec.ab && c.it === spec.it && c.iv === spec.iv && c.ev === spec.ev && c.fr === spec.fr) return c.k;
+    const k = statKeyRaw(spec);
+    statKeys.set(spec, { s: spec.s, lv: spec.lv, nat: spec.nat, ab: spec.ab, it: spec.it, iv: spec.iv, ev: spec.ev, fr: spec.fr, k });
+    return k;
+  }
+  function statKeyRaw(spec) {
+    return spec.s + ',' + spec.lv + ',' + spec.nat + ',' + spec.ab + ',' + (spec.it || 0) + ',' + (spec.iv ? joinArr(spec.iv, '.') : '') + ',' + (spec.ev ? joinArr(spec.ev, '.') : '') + ',' + (spec.fr == null ? '' : spec.fr);
   }
   // what sleep holds up (it changes no damage, only a matchup): the turns left asleep, or Yawn's countdown
   const sleepTag = spec => (spec.status === 'slp' && spec.sleepLeft != null ? 's' + spec.sleepLeft : spec.yawn ? 'y' + spec.yawn : '');
@@ -721,8 +739,8 @@
     return wa || wb || a.fieldWx || b.fieldWx || null;
   }
 
-  function maxHP(spec) { return memo('H|' + specKey(spec, false), () => buildMon(Object.assign({}, spec, { hpPct: 100 })).maxHP()); }
-  function rawStats(spec) { return memo('S|' + specKey(spec, false), () => Object.assign({}, buildMon(Object.assign({}, spec, { hpPct: 100, boosts: {} })).rawStats)); }
+  function maxHP(spec) { return memo('H|' + statKey(spec), () => buildMon(Object.assign({}, spec, { hpPct: 100 })).maxHP()); }
+  function rawStats(spec) { return memo('S|' + statKey(spec), () => Object.assign({}, buildMon(Object.assign({}, spec, { hpPct: 100, boosts: {} })).rawStats)); }
 
   /** One-on-one outlook between my Pokemon and theirs (both at the HP given in the specs). */
   /** entry: true (default) = both Pokemon have just come in (Intimidate, first-turn effects apply);
@@ -763,6 +781,22 @@
     return Math.min(1, dead);
   }
   const SLEEPLESS = new Set(['Insomnia', 'Vital Spirit', 'Sweet Veil', 'Comatose', 'Purifying Salt']);
+  // (Dec 13) moves that work only under a condition (see matchupRaw's race)
+  const CONDITIONAL = new Set(['Upper Hand', 'Sucker Punch', 'Thunderclap', 'Focus Punch', 'Fake Out', 'First Impression', 'Dream Eater',
+    'Poltergeist', 'Steel Roller', 'Belch']);
+  const ONCE_ONLY = new Set(['Burn Up', 'Double Shock']);
+  /** Can this hit be used every turn of a one-on-one race? foePri: the other side attacks with priority every turn;
+   *  foeHits: it attacks at all; theirs: the hit is the boss's (its target is me). */
+  function raceable(h, target, foePri, foeHits, theirs) {
+    const n = h.move.f;
+    if (!CONDITIONAL.has(n)) return true;
+    if (n === 'Upper Hand') return foePri;
+    if (n === 'Sucker Punch' || n === 'Thunderclap') return foeHits;
+    if (n === 'Focus Punch') return !foeHits;
+    if (n === 'Dream Eater') return target.status === 'slp' || target.st === 'slp' || target.ab === 'Comatose';
+    if (n === 'Poltergeist') return !!target.it;
+    return false;   // Fake Out, First Impression (first turn only), Steel Roller (no terrain here), Belch (no berry eaten)
+  }
   function matchupRaw(mine, theirs, { weather: forced, entry = true } = {}) {
     // Intimidate: theirs arrives after a KO (set mode) and lowers my Attack; mine lowers theirs when I switch in
     const me = Object.assign({}, mine, { boosts: Object.assign({}, mine.boosts) });
@@ -777,7 +811,14 @@
     const mySpeed = speedOf(me, weather), theirSpeed = speedOf(them, weather);
     const myHits = (me.mv || []).map(id => damage(me, them, id, { weather })).filter(Boolean);
     const theirHits = (them.mv || []).map(id => damage(them, me, id, { weather, worst: true })).filter(Boolean);
-    const threat = theirHits.slice().sort((a, b) => (b.max - a.max))[0] || null;
+    // (Dec 13) the race uses one move every turn, so moves that only work under a condition don't race unless the
+    // condition holds every turn: Upper Hand only when the other side's attack has priority, Sucker Punch only when it
+    // attacks, Focus Punch only when nothing hits it first, Fake Out and First Impression never (first turn only),
+    // Dream Eater only on a sleeping target, Poltergeist only on one holding an item, Steel Roller and Belch never here;
+    // Burn Up and Double Shock count only when one use is enough (once).
+    const theirRace = theirHits.filter(h => raceable(h, me, myHits.some(x => x.max > 0 && x.priority > 0 && !CONDITIONAL.has(x.move.f)), myHits.some(x => x.max > 0), true));
+    const threat = theirRace.slice().sort((a, b) => (b.max - a.max))[0] || null;
+    const myRace = myHits.filter(h => raceable(h, them, !!(threat && threat.priority > 0), !!threat, false));
     const myHP = maxHP(me) * (me.hpPct != null ? me.hpPct / 100 : 1);
     const theirMax = threat ? threat.max : 0;
     // what a status takes at the end of each turn of the race: rest[k] is the total after k turns (poison 1/8, bad
@@ -796,6 +837,9 @@
       return out;
     };
     const myRest = restOf(me), theirRest = restOf(them);
+    // (Dec 14) the share of the damage a draining move gives back (Big Root: 1.3 times as much)
+    const drainOf = m => { const b = m && m.c ? gen.moves.get(toID(m.c)) : null; return b && Array.isArray(b.drain) && m.k !== 'X' ? (b.drain[0] / b.drain[1]) * (itemName(me.it) === 'Big Root' ? 1.3 : 1) : 0; };
+    const drainAny = myHits.some(h => drainOf(h.move) > 0);
     // what its held item gives back, as the simulator plays it: Leftovers (Black Sludge on a Poison type) a sixteenth at
     // the end of each turn, Poison Heal an eighth while poisoned; a berry once it falls to half HP (Sitrus a quarter, Oran
     // 10 HP, Berry Juice 20) or to a quarter, half with Gluttony (Figy, Wiki, Mago, Aguav, Iapapa: a third), twice as
@@ -873,6 +917,7 @@
     // accuracy, the turns I sleep through, and what a status takes from either of us at the end of each turn)
     const outcome = h => {
       let toKO = h.min > 0 ? hitsFor(h.min, h.cur, theirRest, theirHeal) : Infinity;
+      if (ONCE_ONLY.has(h.move.f) && toKO > 1) toKO = Infinity;   // Burn Up, Double Shock: the second use fails
       if (h.seq && h.min > 0) {   // Rollout and friends: add up the growing hits (after five, Rollout starts over)
         let sum = 0, k = 0;
         // a move that changes a stat each use (Fire Lash, Overheat): its fifth use stands for the ones after
@@ -886,10 +931,17 @@
       const theirTurns = n => Math.max(0, n - sleptTurns(them, n));
       const taken = !isFinite(turns) ? Infinity : theirTurns(first ? turns - 1 : turns);
       // my HP less what my status takes by the end of a turn (the turn I knock them out ends too, so it counts)
-      const hpBy = t => Math.max(0, hpInt - restAt(myRest, t));
+      // (Dec 14) a draining move (Drain Kiss, Giga Drain, Drain Punch...) gives back part of each hit before their next
+      // attack: the HP it'd have for their hits goes up by that much (the first heal only as far as full HP when it
+      // moves first; later ones come after a hit, so there's room)
+      const dr = drainOf(h.move);
+      const healPer = dr > 0 && h.min > 0 ? Math.floor(Math.min(h.min, h.cur) * dr) : 0;
+      const nHeals = isFinite(turns) ? Math.max(0, Math.min(toKO - 1, first ? taken : taken - 1)) : 0;
+      const drained = healPer && nHeals ? (first ? Math.min(healPer, Math.max(0, maxHP(me) - hpInt)) + healPer * (nHeals - 1) : healPer * nHeals) : 0;
+      const hpBy = t => Math.max(0, hpInt - restAt(myRest, t)) + (hpInt - restAt(myRest, t) > 0 ? drained : 0);
       let r = 1;
       if (isFinite(turns) && threat) {
-        if (!dist) dist = damageDist(them, me, threat.move.i, weather, myHealing ? Math.max(hpInt, myHeal.max) : hpInt);
+        if (!dist) dist = damageDist(them, me, threat.move.i, weather, (myHealing ? Math.max(hpInt, myHeal.max) : hpInt) + (drainAny ? maxHP(me) : 0));
         const faint = (hp, n) => (myHealing ? faintChanceHeal(dist, hp, n, myHeal) : faintChance(dist, hp, n));
         r = hpBy(turns) <= 0 ? 1 : faint(hpBy(turns), taken);
         const myAcc = h.acc === 0 ? 1 : Math.min(1, h.acc / 100);
@@ -898,11 +950,11 @@
           r = r + pMiss * ((hpBy(turns + 1) <= 0 ? 1 : faint(hpBy(turns + 1), theirTurns(first ? turns : turns + 1))) - r);
         }
       } else if (isFinite(turns) && !threat) r = hpBy(turns) <= 0 ? 1 : 0;
-      return { h, toKO, turns, first, taken, r };
+      return { h, toKO, turns, first, taken, r, drained };
     };
     // the attack a player would pick here: least risk, then fewest hits, then most damage (a weaker priority move can win
     // a matchup the strongest move loses)
-    const pick = myHits.map(outcome).sort((a, b) => (a.r - b.r) || (a.toKO - b.toKO) || (b.h.min - a.h.min) || (b.h.acc - a.h.acc))[0] || null;
+    const pick = myRace.map(outcome).sort((a, b) => (a.r - b.r) || (a.toKO - b.toKO) || (b.h.min - a.h.min) || (b.h.acc - a.h.acc))[0] || null;
     const best = pick ? pick.h : null;
     const toKOthem = pick ? pick.toKO : Infinity;
     const meFirst = pick ? pick.first : mySpeed > theirSpeed;
@@ -921,9 +973,10 @@
       }
       return myHP - left + restTaken;
     };
-    const dmgTaken = hitsTaken === Infinity ? Infinity : myHealing ? healedTaken(theirMax) : hitsTaken * theirMax + restTaken;
-    const critTaken = hitsTaken === Infinity ? Infinity : myHealing ? healedTaken(hitsTaken > 0 && threat ? threat.critMax : 0)
-      : (hitsTaken > 0 && threat ? threat.critMax + (hitsTaken - 1) * theirMax : 0) + restTaken;
+    const drainBack = pick ? pick.drained || 0 : 0;
+    const dmgTaken = hitsTaken === Infinity ? Infinity : (myHealing ? healedTaken(theirMax) : hitsTaken * theirMax + restTaken) - drainBack;
+    const critTaken = hitsTaken === Infinity ? Infinity : (myHealing ? healedTaken(hitsTaken > 0 && threat ? threat.critMax : 0)
+      : (hitsTaken > 0 && threat ? threat.critMax + (hitsTaken - 1) * theirMax : 0) + restTaken) - drainBack;
     const risk = pick ? pick.r : 1;
     let verdict;
     if (!best || !isFinite(toKOthem)) verdict = 'lose';
@@ -935,8 +988,8 @@
     return {
       best, threat, myHits, theirHits, mySpeed, theirSpeed, meFirst, weather,
       toKOthem, toKOme, hitsTaken, verdict, accRisk, risk,
-      hpLeftPct: isFinite(dmgTaken) ? Math.max(0, 100 * (myHP - dmgTaken) / maxHP(me)) : 0,
-      critHpLeftPct: isFinite(critTaken) ? Math.max(0, 100 * (myHP - critTaken) / maxHP(me)) : 0,
+      hpLeftPct: isFinite(dmgTaken) ? Math.min(100, Math.max(0, 100 * (myHP - dmgTaken) / maxHP(me))) : 0,
+      critHpLeftPct: isFinite(critTaken) ? Math.min(100, Math.max(0, 100 * (myHP - critTaken) / maxHP(me))) : 0,
     };
   }
 

@@ -10,6 +10,16 @@
     for (const part of a.parts) for (const t of Object.values(part.k)) for (const rows of Object.values(t)) for (const r of rows) out.add(r[0]);
     return [...out];
   }
+  /** (Dec 13, v61) Fossil Pokémon an area hands out as a choice (Vermilion City's shard trade: Omanyte, Kabuto, Lileep and
+   *  the rest at Lv 25, from rrdata.json's gifts there). The player takes one as that area's encounter. [] where there's no choice. */
+  const FOSSIL_NAMES = new Set(['Omanyte', 'Kabuto', 'Aerodactyl', 'Lileep', 'Anorith', 'Cranidos', 'Shieldon', 'Tirtouga', 'Archen', 'Tyrunt', 'Amaura', 'Dracozolt', 'Arctozolt', 'Dracovish', 'Arctovish']);
+  function fossilGifts(a) {
+    const fd = a && (D.finds || {})[a.n || a];
+    if (!fd) return [];
+    const out = [];
+    for (const [k, sid, lv] of fd.g || []) if (k === 'g' && E.sp(sid) && FOSSIL_NAMES.has(E.sp(sid).n) && !out.some(x => x.sid === sid)) out.push({ sid, lv: lv || 5 });
+    return out.length > 1 ? out : [];
+  }
   function areaHasTime(a) { return a.parts.some(p => Object.values(p.k).some(t => t.day || t.night)); }
   function routeTrainers(a) { return D.bosses.filter(b => b.route && (b.areas || []).includes(a.n)); }
   /** The highest fixed level in a trainer's team (null when every level follows yours). */
@@ -46,8 +56,9 @@
         const seen = new Set();
         const gifts = fd.g.filter(([k, sid, lv]) => { const key = k + (E.sp(sid) || {}).n + lv; if (seen.has(key) || !E.sp(sid)) return false; seen.add(key); return true; });
         const KIND = { g: 'gift', s: 'one-time encounter', e: 'egg' };
+        const fosIds = new Set(fossilGifts(a).map(x => x.sid));   // (v61) taking one of these is your encounter here
         if (gifts.length) body += `<div class="lbl">Gifts and one-time encounters</div><div class="enc">${gifts.slice(0, 20).map(([k, sid, lv]) => `<div class="enc-row">${icon(sid)}<div><div class="nm">${esc(E.sp(sid).n)} ${typesHTML(E.sp(sid).t)}</div><div class="meta">${KIND[k] || k}${lv ? ' · Lv ' + lv : ''}</div></div>
-            <button class="btn small" data-gift="${sid}" data-lv="${lv || 5}" data-area="${esc(a.n)}">Add</button></div>`).join('')}</div>`;
+            ${fosIds.has(sid) && !e ? `<button class="btn small" data-gift="${sid}" data-lv="${lv || 5}" data-area="${esc(a.n)}" data-fossil="1">Took it</button>` : `<button class="btn small" data-gift="${sid}" data-lv="${lv || 5}" data-area="${esc(a.n)}">Add</button>`}</div>`).join('')}</div>`;
         const owned = new Set(tmsHave());
         const tmsHere = [...new Set(fd.i.map(([id]) => tmOfItem(id)).concat((fd.sh || []).flat().map(id => tmOfItem(id))).filter(t => t != null))];
         const notable = [...new Set(fd.i.filter(([id]) => tmOfItem(id) == null && NOTABLE_ITEM.test(E.itemName(id) || '')).map(([id]) => E.itemName(id)))];
@@ -111,14 +122,16 @@
     main.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { setEnc(b.dataset.undo, null); render(); });
     main.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => { S.planBoss = +b.dataset.plan; go('fight'); });
     main.querySelectorAll('[data-best]').forEach(b => b.onclick = () => bestCatch(D.areas.find(a => a.n === b.dataset.best)));
-    main.querySelectorAll('[data-gift]').forEach(b => b.onclick = () => openEditor(null, { s: +b.dataset.gift, lv: +b.dataset.lv, met: `${b.dataset.area} (gift)`, onSave: m => celebrateCatch(m.s, 'gift') }));
+    main.querySelectorAll('[data-gift]').forEach(b => b.onclick = () => b.dataset.fossil
+      ? openEditor(null, { s: +b.dataset.gift, lv: +b.dataset.lv, met: b.dataset.area, onSave: m => { setEnc(b.dataset.area, { s: +b.dataset.gift, r: 'caught', key: m.key }); celebrateCatch(m.s, m.box); } })
+      : openEditor(null, { s: +b.dataset.gift, lv: +b.dataset.lv, met: `${b.dataset.area} (gift)`, onSave: m => celebrateCatch(m.s, 'gift') }));
     main.querySelectorAll('[data-tmown]').forEach(b => b.onclick = () => {
       const t = +b.dataset.tmown, on = !tmsHave().includes(t);
       setTM(t, on); b.setAttribute('aria-pressed', on);
       store.saveRun();
     });
   }
-  /** Encounter planner: which species here would help most in the next two big fights, as what it evolves into by then. */
+  /** Encounter planner: which species here would help most in the big fights ahead (v77: more of them; was the next two). */
   // ---------------- what to catch: team-aware, by encounter method, and whether to wait for a rod or Surf ----------------
   const VSV = { safe: 3, ok: 2, risky: 1, lose: 0 };
   /** How well your living Pokemon answer each Pokemon in a boss fight (the best of your party and box, at the fight's cap). */
@@ -134,7 +147,7 @@
       for (const x of mine) { const mu = E.matchup(Object.assign({}, x.spec, { entry: true }), Object.assign({}, foe, { entry: true })); const v = VSV[mu.verdict] - mu.risk; if (v > best) { best = v; who = x.m; } }
       return { foe, best, who };
     });
-    if (ANSWERS.size > 60) ANSWERS.clear();
+    if (ANSWERS.size > 240) ANSWERS.clear();
     ANSWERS.set(key, out);
     return out;
   }
@@ -159,7 +172,7 @@
       const as = evolvedBy(sid, b.cap), sp = E.sp(as);
       const spec = { key: 'cand', s: as, lv: b.cap, nat: 0, ab: E.hardcoreAbility(sp.a[0], as), it: null, mv: [] };
       f = Object.assign({ as }, ADV.fightScore(spec, bi, tmsByFight(bi)));
-      if (CANDS.size > 600) CANDS.clear();
+      if (CANDS.size > 8000) CANDS.clear();
       CANDS.set(key, f);
     }
     const ans = teamAnswers(bi);
@@ -182,11 +195,13 @@
     const k = P.steps.findIndex(st => st.step.kind === 'fight' && st.step.g.members.includes(soul));
     return { now: S.run.beaten.some(i => D.bosses[i].ms === 'Soul Badge'), label: 'Surfing', at: k < 0 ? P.current : k + 1, why: 'Surf (after the Soul Badge)', when: 'after the Soul Badge' };
   }
-  /** The two big fights after a point on the run path. */
-  function majorsFrom(stepIndex) {
+  /** The big fights after a point on the run path: (v77) every one left, up to RUN_FIGHTS (was: the next two). Player's ask
+   *  (Dec 14): picks should fit "my team and box pokemon for the entire run not just Bugsy and Misty". */
+  const RUN_FIGHTS = 40;
+  function majorsFrom(stepIndex, n) {
     const beaten = new Set(S.run.beaten), skipped = new Set(S.run.skipped || []);
     const st = FLOW.steps.slice(Math.max(stepIndex, runProgress().current)).find(s => s.kind === 'fight' && !s.g.members.some(i => beaten.has(i)) && !skipped.has(s.g.first));
-    return ADV.upcomingMajor(st ? st.g.first : nextBoss(), 2);
+    return ADV.upcomingMajor(st ? st.g.first : nextBoss(), n || RUN_FIGHTS);
   }
   /** Both time tables of a method merged: one row per species, with its chance by day and by night. */
   function mergedRows(t) {
@@ -211,10 +226,34 @@
     }).join('');
   }
   /** What to do on a route: the best time of day, catch now or come back with a rod or Surf, and who to hope for. Every
-   *  way of meeting Pokemon here is judged by what its species would add to your team in the next two big fights
+   *  way of meeting Pokemon here is judged by what its species would add to your team and box in every big fight left (v78; was two)
    *  (for one you'll only have later, the two big fights after that). */
   function catchAdvice(a) {
     const P = runProgress(), owned = ownedFamilies();
+    /** (v77) A species you could get, across those fights: what it adds that your team and box don't (gain, and where:
+     *  helps, most first), its plain total, the foes only it answers, and what it is by the last of them. */
+    function runValue(sid, majors) {
+      let gain = 0, sum = 0, as = sid; const fills = [], helps = [];
+      for (const bi of majors) {
+        const v = candidateValue(sid, bi); gain += v.gain; sum += v.total; as = v.as;
+        fills.push(...v.fills.map(n => `${n} (${D.bosses[bi].n})`));
+        if (v.gain > 0.05) helps.push({ bi, gain: v.gain });
+      }
+      helps.sort((x, y) => y.gain - x.gain);
+      return { gain, sum, as, fills, helps };
+    }
+    // (Dec 13, v61) a fossil you pick is the encounter here: rank them the same way, best for every big fight left
+    const fos = fossilGifts(a);
+    if (fos.length) {
+      const majors = majorsFrom(P.current);
+      const ranked = fos.map(({ sid, lv }) => {
+        const { gain, sum, as, fills, helps } = runValue(sid, majors);
+        const dupe = S.run.dupes !== false && owned.has(familyOf(sid));
+        return { sid, as, lv, pct: 100, fossil: true, gain: dupe ? 0 : gain, sum, fills, helps, dupe };
+      }).sort((x, y) => (x.dupe - y.dupe) || (y.gain - x.gain) || (y.sum - x.sum));
+      const o = { time: 'any', label: 'Fossil trade', fossil: true, open: { now: true, label: 'Fossil trade', at: P.current }, majors, ranked, expect: ranked.length ? ranked[0].gain : 0 };
+      return { opts: [o], pick: o, wait: null, time: 'any', timed: false, body: 0, far: 0, fossil: true };
+    }
     const times = areaHasTime(a) ? ['day', 'night'] : ['any'];
     const opts = [];
     for (const time of times) {
@@ -229,13 +268,14 @@
         }
       }
       for (const [label, g] of groups) {
+        // (v78) wild catches look at every big fight left too (v77: the next eight; before, two). The player chose this, knowing a
+        // new route takes a few seconds longer to score the first time.
         const majors = majorsFrom(g.open.now ? P.current : g.open.at);
         const total = [...g.rows.values()].reduce((x, y) => x + y, 0) || 1;
         const ranked = [...g.rows.entries()].map(([sid, pct]) => {
-          let gain = 0, sum = 0, as = sid; const fills = [];
-          for (const bi of majors) { const v = candidateValue(sid, bi); gain += v.gain; sum += v.total; as = v.as; fills.push(...v.fills.map(n => `${n} (${D.bosses[bi].n})`)); }
+          const { gain, sum, as, fills, helps } = runValue(sid, majors);
           const dupe = S.run.dupes !== false && owned.has(familyOf(sid));
-          return { sid, as, pct: pct / total * 100, gain: dupe ? 0 : gain, sum, fills, dupe };
+          return { sid, as, pct: pct / total * 100, gain: dupe ? 0 : gain, sum, fills, helps, dupe };
         }).sort((x, y) => (x.dupe - y.dupe) || (y.gain - x.gain) || (y.sum - x.sum));
         opts.push({ time, label, open: g.open, majors, ranked, expect: ranked.reduce((s, r) => s + r.pct / 100 * r.gain, 0) });
       }
@@ -243,25 +283,58 @@
     const byExpect = (x, y) => y.expect - x.expect;
     const now = opts.filter(o => o.open.now).sort(byExpect), later = opts.filter(o => !o.open.now).sort(byExpect);
     const bestNow = now[0] || null, bestLater = later[0] || null;
-    let time = 'any';
+    let time = 'any', timeClear = false, timeWhy = '';
     if (times.length > 1 && bestNow) {
       const at = t => Math.max(0, ...now.filter(o => o.time === t).map(o => o.expect));
       const d = at('day'), n = at('night');
-      if (Math.abs(d - n) > Math.max(0.3, 0.1 * Math.max(d, n))) time = d > n ? 'day' : 'night';
+      if (Math.abs(d - n) > Math.max(0.3, 0.1 * Math.max(d, n))) { time = d > n ? 'day' : 'night'; timeClear = true; }
+      else {
+        // (v71) no big difference: still name the better time. Tie-breaks: what the catch adds to your team, then how
+        // strong the pool is against the next bosses, then fewer dupes.
+        const best = t => now.filter(o => o.time === t).sort(byExpect)[0];
+        // and last, the best Pokémon that only this time has (or has more of)
+        const pctOf = (x, sid) => { const r = x && x.ranked.find(r => r.sid === sid); return r ? r.pct : 0; };
+        const score = (o, other) => !o ? [0, 0, 0, 0] : [o.expect, o.ranked.reduce((s, r) => s + (r.dupe ? 0 : r.pct / 100 * r.sum), 0),
+          o.ranked.reduce((s, r) => s + (r.dupe ? 0 : r.pct), 0), Math.max(0, ...o.ranked.filter(r => !r.dupe && r.pct > pctOf(other, r.sid) + 0.5).map(r => r.sum))];
+        const sd = score(best('day'), best('night')), sn = score(best('night'), best('day'));
+        const k = [0, 1, 2, 3].find(i => Math.abs(sd[i] - sn[i]) > (i === 2 ? 2 : Math.max(0.01, 0.02 * Math.max(Math.abs(sd[i]), Math.abs(sn[i])))));
+        if (k != null) time = sd[k] > sn[k] ? 'day' : 'night';
+      }
+      if (time !== 'any') timeWhy = timeReason(now.filter(o => o.time === time).sort(byExpect)[0], now.filter(o => o.time !== time).sort(byExpect)[0], time);
     }
     const pick = bestNow ? (time === 'any' ? bestNow : now.find(o => o.time === time) || bestNow) : null;
     // Waiting means fighting the next bosses without this Pokémon. With a small team a body now is worth a lot, and the
     // further away the rod or Surf is, the better the later catch has to be. Only a much better one, with a team of 4+.
     const n = alive().length;
-    const body = n <= 2 ? 3 : n <= 3 ? 2 : n <= 5 ? 1 : 0.4;
+    // (v77) gains now add up over every fight left, not two: the worth of a body now and of the wait scale with them
+    const per = Math.max(1, ((pick || bestLater || {}).majors || []).length / 2);
+    const body = (n <= 2 ? 3 : n <= 3 ? 2 : n <= 5 ? 1 : 0.4) * per;
     const chOf = k => ((FLOW.steps[Math.min(k, FLOW.steps.length - 1)] || {}).ch || 0);
     const far = bestLater ? Math.max(0, chOf(bestLater.open.at) - chOf(P.current)) : 0;
-    const wait = bestLater && (!pick || (n >= 4 && bestLater.expect > (pick.expect + body) * 1.5 + 0.5 * far)) ? bestLater : null;
-    return { opts, pick, wait, time, timed: times.length > 1, body, far };
+    const wait = bestLater && (!pick || (n >= 4 && bestLater.expect > (pick.expect + body) * 1.5 + 0.5 * far * per)) ? bestLater : null;
+    return { opts, pick, wait, time, timed: times.length > 1, timeClear, timeWhy, body, far };
+  }
+  /** (v71) Why one time of day beats the other, in a few words: the best catch it makes likelier ("Oddish: 30% at night,
+   *  0% by day"), or fewer dupes, or a stronger pool. */
+  function timeReason(o, other, time) {
+    if (!o) return '';
+    const pctIn = (x, sid) => { const r = x && x.ranked.find(r => r.sid === sid); return r ? r.pct : 0; };
+    const other_ = time === 'day' ? 'at night' : 'by day', here = time === 'day' ? 'by day' : 'at night';
+    const good = o.ranked.filter(r => !r.dupe && r.pct - pctIn(other, r.sid) >= 5).sort((x, y) => (y.gain - x.gain) || (y.sum - x.sum))[0];
+    if (good) return `${E.sp(good.sid).n} is likelier (${Math.round(good.pct)}% ${here}, ${Math.round(pctIn(other, good.sid))}% ${other_})`;
+    const dup = x => x ? x.ranked.reduce((s, r) => s + (r.dupe ? r.pct : 0), 0) : 0;
+    if (dup(other) - dup(o) >= 5) return `fewer dupes (${Math.round(dup(o))}% ${here}, ${Math.round(dup(other))}% ${other_})`;
+    const t = o.ranked.filter(r => !r.dupe && r.pct > pctIn(other, r.sid) + 0.5).sort((p, q) => q.sum - p.sum)[0];
+    if (t) return `its best Pokémon for the next bosses, ${E.sp(t.sid).n}, is ${Math.round(t.pct)}% ${here}${pctIn(other, t.sid) ? ` and ${Math.round(pctIn(other, t.sid))}% ${other_}` : ` and not there ${other_}`}`;
+    return `the Pokémon ${here} do a little better against ${o.majors.map(i => D.bosses[i].n).join(' and ') || 'the next bosses'}`;
   }
   const TIME_TEXT = { day: 'Go by day (4 AM–5 PM on your phone’s clock)', night: 'Go at night (5 PM–4 AM on your phone’s clock)', any: 'Any time of day' };
+  /** (v71) Why that time of day, as a sentence after the verdict. Every route with day and night Pokémon names one. */
+  const timeWhyText = C => C.time === 'any' ? (C.timed ? ' Day and night are as good as each other here.' : ' The same Pokémon show up day and night here.')
+    : C.timeWhy ? ` ${C.time === 'day' ? 'Day' : 'Night'} is better here: ${esc(C.timeWhy)}${C.timeClear ? '' : ', though only a little'}.` : '';
   /** The verdict for a route, in one or two sentences. */
   function catchLine(C) {
+    if (C.fossil) return fossilLine(C);
     const hope = o => o.ranked.filter(r => r.gain > 0.05).slice(0, 2).map(r => `${E.sp(r.sid).n} (${Math.round(r.pct)}%)`);
     if (C.wait) {
       const h = hope(C.wait);
@@ -270,11 +343,40 @@
     if (!C.pick) return 'Nothing to meet here yet.';
     const h = hope(C.pick);
     const better = C.opts.filter(o => !o.open.now).sort((x, y) => y.expect - x.expect)[0];
-    const small = better && better.expect > C.pick.expect * 1.3 + 0.4 && alive().length < 4 ? ` Better ones come ${better.label === 'Surfing' ? 'with Surf' : `with the ${esc(better.label)}`}, but your team is small: take one now.` : '';
+    const small = better && better.expect > C.pick.expect * 1.3 + 0.4 * Math.max(1, C.pick.majors.length / 2) && alive().length < 4 ? ` Better ones come ${better.label === 'Surfing' ? 'with Surf' : `with the ${esc(better.label)}`}, but your team is small: take one now.` : '';
     const how = C.pick.label === 'Grass / cave' ? '' : C.pick.label === 'Surfing' ? ' by surfing' : ` with the ${esc(C.pick.label)}`;
-    if (!h.length) return `<b>${TIME_TEXT[C.time]}: catch now${how}.</b> Nothing here covers a gap in your team, but a backup is better than nothing.${small}`;
-    return `<b>${TIME_TEXT[C.time]}: catch now${how}.</b> Hoping for ${esc(h.join(' or '))}.${small}`;
+    if (!h.length) return `<b>${TIME_TEXT[C.time]}: catch now${how}.</b>${timeWhyText(C)} Nothing here covers a gap in your team, but a backup is better than nothing.${small}`;
+    return `<b>${TIME_TEXT[C.time]}: catch now${how}.</b>${timeWhyText(C)} Hoping for ${esc(h.join(' or '))}.${small}`;
   }
+  /** (Dec 13, v61) The fossil to take, and why, in a sentence or two (v77: across the whole run). */
+  function fossilWhy(r) {
+    const u = [...new Set(r.fills.map(x => x.replace(/ \(.*\)$/, '')))];
+    const most = [...new Set((r.helps || []).map(h => D.bosses[h.bi].n))].slice(0, 3);
+    if (r.gain > 0.05) return `it adds the most that your team and box don’t have${most.length ? `, above all against ${esc(listAnd3(most))}` : u.length ? `: it answers ${esc(u.length > 3 ? u.slice(0, 3).join(', ') + ` and ${u.length - 3} more` : listAnd3(u))}, which they can’t handle safely` : ''}`;
+    return 'your team and box already cover what any of them would add, and it is the strongest of them on its own';
+  }
+  /** (v77) Whether a species' types are new for your team and box. */
+  function newTypesText(sid) {
+    if (typeof teamTypes !== 'function') return '';
+    const tt = teamTypes({ key: '\u0000cand' }, 0), ts = (E.sp(sid) || {}).t || [];
+    const fresh = ts.filter(t => !tt.has(t)), had = ts.filter(t => tt.has(t));
+    const bits = [];
+    if (fresh.length) bits.push(`${fresh.join('/')} is new for your team and box`);
+    if (had.length) bits.push(had.map(t => `${t} like ${listAnd3([...new Set(tt.get(t))].slice(0, 2))}`).join('; '));
+    return bits.length ? ` Type: ${esc(bits.join('. '))}.` : '';
+  }
+  function fossilLine(C) {
+    const o = C.pick, rows = o.ranked.filter(r => !r.dupe);
+    if (!rows.length) return '<b>Fossil trade: every fossil here is a dupe.</b> The dupes clause lets you skip them.';
+    const best = rows[0], next = rows[1];
+    const fights = o.majors.length > 2 ? `the ${o.majors.length} big fights left` : esc(runFightsText(o.majors));
+    const evo = best.as !== best.sid ? ` It becomes ${esc(E.sp(best.as).n)} along the way.` : '';
+    return `<b>Take ${esc(E.sp(best.sid).n)} from the fossil trade: it’s your encounter here.</b> Across ${fights}, ${fossilWhy(best)}.${newTypesText(best.as)}${evo}${next ? ` Next best: ${esc(E.sp(next.sid).n)}${next.gain > 0.05 ? ` (+${next.gain.toFixed(1)}, against +${best.gain.toFixed(1)})` : ''}.` : ''}`;
+  }
+  /** (v77) "the 35 big fights left (Bugsy through Clair)" */
+  const runFightsText = (majors, next) => !majors.length ? 'the fights ahead' : majors.length <= 2 ? majors.map(i => D.bosses[i].n).join(' and ')
+    : `the ${next ? 'next ' : ''}${majors.length} big fights${next ? '' : ' left'} (${D.bosses[majors[0]].n} through ${D.bosses[majors[majors.length - 1]].n})`;
+  const listAnd3 = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
   const CATCH = new Map();
   function catchKey(a) { return a.n + '|' + JSON.stringify([modeNow(), alive().map(m => [m.s, m.lv, m.mv]), S.run.beaten, Object.keys(S.run.enc || {}), tmsHave().length, S.run.dupes !== false]); }
   function catchFor(a) { const k = catchKey(a); if (!CATCH.has(k)) { if (CATCH.size > 200) CATCH.clear(); CATCH.set(k, catchAdvice(a)); } return CATCH.get(k); }
@@ -306,6 +408,40 @@
     const have = new Set(tmsHave());
     const rows = list.filter(t => WANTS.map.has(t)).map(t => `<b>${tmName(t)} ${esc((E.mv(D.tms[t]) || {}).f || '')}</b>${have.has(t) ? ' (you have it)' : ''}: ${WANTS.map.get(t).slice(0, 3).map(w => `${esc(w.name)} for ${esc(w.boss)}`).join(', ')}`);
     return rows.length ? `Worth picking up: ${rows.join('; ')}.` : '<span class="muted">None of these TMs would make your party\'s best moves for the fights ahead.</span>';
+  }
+  /** (Dec 14, v67) Player's ask: say what to grab when you walk into a new area (a TM on the S.S. Anne got missed). What's here to
+   *  pick up or be given (TMs first, the ones your party would use at the front, then held items and stones), and the
+   *  shop's TMs your party would use. TMs your save showed in your case and items in your bag are left out.
+   *  { line: plain text, n } or null when there's nothing worth saying. */
+  let TIPWANT = '';
+  function areaTips(name) {
+    const fd = (D.finds || {})[name];
+    if (!fd) return null;
+    const HOW = { f: 'on the ground', h: 'hidden', g: 'given' };
+    const inCase = new Set(S.run.tms || []), bag = new Set(S.run.bag || []);
+    const fresh = WANTS.key === wantsKey() && WANTS.map;
+    if (!fresh && party().length && TIPWANT !== wantsKey() && !WANTS.busy) {
+      // work out once which TMs your party would use, then show the card again
+      TIPWANT = wantsKey(); WANTS.busy = true;
+      setTimeout(() => { try { tmWants(); } catch (e) { WANTS = { key: wantsKey(), map: new Map(), busy: false }; } if (typeof paintSoon === 'function') paintSoon(true); }, 50);
+    }
+    const wants = fresh ? WANTS.map : new Map();
+    const tms = new Map(), items = new Map();
+    for (const [id, , how] of fd.i || []) {
+      const t = tmOfItem(id);
+      if (t != null) { if (!inCase.has(t) && !tms.has(t)) tms.set(t, HOW[how] || ''); continue; }
+      const n = E.itemName(id) || '';
+      if (NOTABLE_ITEM.test(n) && !bag.has(id) && !items.has(n)) items.set(n, HOW[how] || '');
+    }
+    const shop = [...new Set((fd.sh || []).flat().map(id => tmOfItem(id)).filter(t => t != null && wants.has(t) && !inCase.has(t) && !tms.has(t)))];
+    const tmTxt = t => `${tmName(t)} ${(E.mv(D.tms[t]) || {}).f || ''}`.trim();
+    const order = [...tms.keys()].sort((a, b) => (wants.has(b) ? 1 : 0) - (wants.has(a) ? 1 : 0));
+    const parts = order.map(t => `${tmTxt(t)}${tms.get(t) ? ' (' + tms.get(t) + ')' : ''}${wants.has(t) ? ` for ${wants.get(t)[0].name}` : ''}`)
+      .concat([...items].map(([n, how]) => `${n}${how ? ' (' + how + ')' : ''}`))
+      .concat(shop.map(t => `${tmTxt(t)} (sold here) for ${wants.get(t)[0].name}`));
+    if (!parts.length) return null;
+    const shown = parts.slice(0, 4);
+    return { line: `Grab here: ${shown.join(', ')}${parts.length > shown.length ? ` and ${parts.length - shown.length} more (Routes)` : ''}`, n: parts.length };
   }
   function fillWants() {
     if (WANTS.busy || !main.querySelector('[data-tmwants]')) return;
@@ -340,12 +476,12 @@
       if (!C.opts.length) { box.innerHTML = '<p class="small" style="margin:0">No wild Pokémon here.</p>'; return; }
       const covers = r => { const u = [...new Set(r.fills.map(x => x.replace(/ \(.*\)$/, '')))]; return u.length > 2 ? `${u.slice(0, 2).join(', ')} and ${u.length - 2} more` : u.join(' and '); };
       const fmt = r => `<div class="slot catch-row">${icon(r.sid)}<div class="who"><span class="cr-n"><b>${esc(E.sp(r.sid).n)}</b>${r.as !== r.sid ? `<span class="small muted"> → ${esc(E.sp(r.as).n)}</span>` : ''}${r.dupe ? ' <span class="tag">dupe</span>' : ''}</span>
-        <span class="small muted">${Math.round(r.pct)}% · ${r.fills.length ? 'answers ' + esc(covers(r)) : r.gain > 0.05 ? 'adds to what you have' : 'nothing your team lacks'}</span></div><span class="num">${r.gain > 0.05 ? '+' + r.gain.toFixed(1) : '—'}</span></div>`;
+        <span class="small muted">${Math.round(r.pct)}% · ${r.fills.length ? 'answers ' + esc(covers(r)) : r.gain > 0.05 ? 'adds to what you have' : 'nothing your team and box lack'}</span></div><span class="num">${r.gain > 0.05 ? '+' + r.gain.toFixed(1) : '—'}</span></div>`;
       const when = o => (o.time === 'any' ? '' : o.time === 'day' ? ' · day' : ' · night');
       box.innerHTML = `<div class="card catch-card" style="box-shadow:none;border-width:2px">
         ${C.opts.slice().sort((x, y) => (y.open.now - x.open.now) || (y.expect - x.expect)).map(o => `<details class="more" ${o === C.pick || o === C.wait ? 'open' : ''}><summary>${esc(o.label)}${when(o)}${o.open.now ? '' : ` · later${o.open.when ? ', ' + esc(o.open.when) : ''}`} · expected +${o.expect.toFixed(1)}</summary>
-          <div class="section" style="margin-top:6px">${o.ranked.slice(0, 4).map(fmt).join('')}<div class="small muted">Judged for ${o.majors.map(i => esc(D.bosses[i].n)).join(' and ')}.</div></div></details>`).join('')}
-        <p class="note" style="margin:0">The number is what a species adds to your team: matchups against those bosses' exact teams that it wins or saves and your Pokémon don't, at the level cap, evolved by level-up where it would be by then. “Expected” weighs each species by how often it appears.</p></div>`;
+          <div class="section" style="margin-top:6px">${o.ranked.slice(0, 4).map(fmt).join('')}<div class="small muted">Judged across ${esc(runFightsText(o.majors))}, with your team and box.</div></div></details>`).join('')}
+        <p class="note" style="margin:0">The number is what a species adds to your team and box across the rest of the run: matchups against those bosses' exact teams that it wins or saves and your Pokémon don't, at the level cap, evolved by level-up where it would be by then. “Expected” weighs each species by how often it appears.</p></div>`;
     }, 30);
   }
   /** Your team's gaps for the catch step: what the next big fights have that you can't answer yet. */
@@ -449,7 +585,7 @@
     const team = E.bossTeam(bi, b.cap);
     const vers = g && g.members.length > 1 ? `<div class="chips" role="group" aria-label="Which team">${g.members.map(i => `<button class="chipbtn" data-prepver="${i}" data-g="${g.first}" aria-pressed="${i === bi}">${esc(variantLabel(g, i))} (${E.bossTeam(i, D.bosses[i].cap).length})</button>`).join('')}</div>` : '';
     const wx = b.wx ? { Rain: ', in the rain', Sun: ', in harsh sun', Sand: ', in the sandstorm' }[b.wx] || '' : '';
-    const intro = `<p class="small" style="margin:0">Everything you can still get before ${esc(b.n)} (wild Pokémon on the routes before ${esc(b.n)} and those you can reach early, gifts and eggs), ranked by what each would add to ${alive().length ? 'your team' : 'a team'} here: one on one against each of ${esc(b.n)}’s Pokémon at the level cap (Lv ${b.cap})${wx}, evolved as far as it gets by then, with its own level-up moves${tmsByFight(bi).length ? ' and the TMs you can have by then' : ''}.</p>`;
+    const intro = `<p class="small" style="margin:0">Everything you can still get before ${esc(b.n)} (wild Pokémon on the routes before ${esc(b.n)} and those you can reach early, gifts and eggs), ranked by what each would add to ${alive().length ? 'your team' : 'a team'} here: one on one against each of ${esc(b.n)}’s Pokémon at the level cap (Lv ${b.cap})${wx}, evolved as far as it gets by then, with its own level-up moves${tmsByFight(bi).length ? ' and the TMs you can get now' : ''}.</p>`;
     if (!R) return vers + intro + `<p class="note" data-prep-progress="${bi}" style="margin:0">Scoring every Pokémon you can get…</p>`;
     const shown = S.prepAll ? R.rows : R.rows.slice(0, 12);
     const tagOn = S.run.prep === (g ? g.first : bi);

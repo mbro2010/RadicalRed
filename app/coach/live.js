@@ -7,7 +7,7 @@
   // the Move Relearner), the strip says whether to learn it and what to forget, and which answer that is in the game's
   // own questions. Natures: the one each Pokémon battles with comes from its stats (app/live.js); the team section says
   // which would do better, and while you talk to the Nature Change the strip says which to pick for whom. The next
-  // fight's plan makes itself once your team settles; the sheet lists what to set up for it and ticks each thing off as
+  // fight's plan is made when you say so (v66: it asks "Ready to plan for X?"); the sheet lists what to set up for it and ticks each thing off as
   // the game shows it done.
   let MOVE_BY_NAME = null;
   /** A move by the name the game writes ("ThunderShock": 12 letters at most) or its full name. */
@@ -109,6 +109,7 @@
       txt = `${nm} didn’t learn ${mn}.`;
       if (a && a.learn) txt += hasRelearner() === false ? ' The Move Relearner (the trial in Cerulean) can teach it later.' : ' The Move Relearner can still teach it.';
     }
+    if (L.auto) txt = 'The Coach’s pick: ' + txt;   // (v79) picked by the Coach while it levelled
     addNote(txt, null);
   }
   /** A new move learned or given up without the line that says so (a party look comes first, or the line went by). */
@@ -123,6 +124,64 @@
     return [GL.textNow, GL.ftextNow].some(s => { const k = s ? LIVE.learnLine(s) : null; return !!k && ['ask', 'delete?', 'stop?', 'which'].includes(k.kind) && (!k.move || moveByName(k.move) === L.id); });
   }
   /** Each party Pokémon's level and form, to notice a level-up the game didn't announce (a level set by a script). */
+  // ---------------- (v89) the PokéVial: 6 heals from the skills menu, refilled when Nurse Joy heals you ----------------
+  // The game's own count isn't read (where Radical Red keeps it is unknown here), so the Coach counts: a heal of the
+  // whole party out in the world, with no Nurse Joy talk around it, is one use; Nurse Joy's heal fills it back to 6.
+  // A heal it can't tell apart (one Pokémon healed) isn't counted: the sheet has − and + to set it right.
+  const VIAL_MAX = 6;
+  const CENTER_RE = /take your pok[eé]mon for a few seconds|restored your pok[eé]mon to full health|hope to see you again/i;
+  function vialOf() { const v = S.run.vial; return v && typeof v === 'object' ? v : null; }
+  function vialSet(o) {
+    const v = S.run.vial = Object.assign({ has: false, left: VIAL_MAX, at: null }, vialOf() || {}, o);
+    v.left = Math.max(0, Math.min(VIAL_MAX, v.left | 0));
+    if (typeof store !== 'undefined' && store.saveRun) store.saveRun();
+    return v;
+  }
+  /** How many Pokémon a party read healed to full at once, when it leaves the whole party at full HP with no status
+   *  (0 otherwise). Only Pokémon in both reads count, so taking one out of the PC isn't a heal. */
+  function partyHealed(before, after) {
+    if (!before || !after) return 0;
+    const was = new Map(before.filter(g => g && g.pid != null).map(g => [g.pid, g]));
+    let n = 0, both = 0;
+    for (const g of after) {
+      if (!g || !g.maxHp) continue;
+      if (g.hp !== g.maxHp || g.status) return 0;
+      const p = was.get(g.pid);
+      if (!p || !p.maxHp) continue;
+      both++;
+      if (p.hp < p.maxHp || p.status) n++;
+    }
+    return both ? n : 0;
+  }
+  /** A party read out in the world: two or more Pokémon healed at once is Nurse Joy or the PokéVial (liveTick decides). */
+  function noteHeal(before, after) {
+    if (partyHealed(before, after) >= 2) GL.healAt = Date.now();
+  }
+  /** Nurse Joy talking: her heal fills the PokéVial. */
+  function noteCenter(s) {
+    if (!CENTER_RE.test(s || '')) return false;
+    GL.centerAt = Date.now();
+    const v = vialOf();
+    if (v && v.has && v.left < VIAL_MAX) { vialSet({ left: VIAL_MAX, at: Date.now() }); flash('Nurse Joy refilled your PokéVial: 6 heals.'); return true; }
+    return false;
+  }
+  /** A whole-party heal 12 seconds old with no Nurse Joy talk within 40 seconds of it: the PokéVial. */
+  function settleHeal(now) {
+    const at = GL.healAt;
+    if (!at || now - at < 12000) return false;
+    GL.healAt = 0;
+    if (GL.centerAt && Math.abs(GL.centerAt - at) < 40000) return false;
+    const v = vialOf(), left = Math.max(0, (v && v.has ? v.left : VIAL_MAX) - 1);
+    vialSet({ has: true, left, at });
+    flash(left ? `PokéVial used: ${left} of ${VIAL_MAX} heals left.` : 'That was the PokéVial’s last heal: a Pokémon Center refills it.');
+    return true;
+  }
+  /** "PokéVial: 4 of 6 heals left", or null when you don't have it yet. */
+  function vialLine() {
+    const v = vialOf();
+    if (!v || !v.has) return null;
+    return v.left ? `PokéVial: ${v.left} of ${VIAL_MAX} heals left (skills menu)` : 'PokéVial empty: a Pokémon Center heals you and refills it';
+  }
   function watchLevels() {
     for (const g of GL.party) {
       if (!g || isLoaner(g)) continue;
@@ -214,6 +273,8 @@
     const r = S.roster.find(x => x.pid === g.pid), res = nextPlan();
     const x = res && r && (res.setupBy || {})[r.key];
     if (x && x.nat !== x.natFrom) return x.nat === g.nat ? null : { nat: x.nat, why: `the plan for ${res.boss}` };
+    // (v93) one of the plan's six that the plan keeps as it is: keep it (a tip for later fights would fight the plan)
+    if (res && r && res.lineup && res.roster && res.lineup.some(i => res.roster[i] && res.roster[i].key === r.key)) return null;
     const t = natureTip(g);
     return t && { nat: t.nat, why: t.why };
   }
@@ -234,8 +295,10 @@
     const l1 = want.length ? `🔁 Nature Change: ${want.slice(0, 3).map(x => `${esc(gameName(x.g))} → <b>${esc(D.natures[x.t.nat].n)}</b>`).join(' · ')}`
       : busy ? '🔁 Nature Change: the Coach is weighing your team’s natures…' : '🔁 Nature Change: keep your natures, they’re already the best ones';
     const l2 = want.length ? `${want.slice(0, 2).map(x => `${esc(D.natures[x.t.nat].n)}: ${esc(natureText(x.t.nat).replace(/^\S+ \((.*)\)$/, '$1'))}`).join(' · ')}${want.length < party.length ? ' · keep the rest' : ''}` : '';
-    const next = want.length ? { kicker: 'Nature Change', big: `${esc(gameName(want[0].g))}: pick <b>${esc(D.natures[want[0].t.nat].n)}</b>`, small: `${esc(natureText(want[0].t.nat))}${want.length > 1 ? ` · then ${want.slice(1, 3).map(x => `${esc(gameName(x.g))} → ${esc(D.natures[x.t.nat].n)}`).join(', ')}` : ''}`, icon: icon(want[0].g.s), tone: 'go' }
-      : { kicker: 'Nature Change', big: busy ? 'Weighing your team’s natures…' : 'Keep your natures', small: busy ? '' : 'They’re already the best ones for your next fights: say no.' };
+    let NP = null; try { NP = nextPlan(); } catch (e) { NP = null; }
+    const kick = NP && NP.boss ? `Nature Change for ${esc(NP.boss)}` : 'Nature Change';   // (v93) the planned fight's
+    const next = want.length ? { kicker: kick, big: `${esc(gameName(want[0].g))}: pick <b>${esc(D.natures[want[0].t.nat].n)}</b>`, small: `${esc(natureText(want[0].t.nat))}${want.length > 1 ? ` · then ${want.slice(1, 3).map(x => `${esc(gameName(x.g))} → ${esc(D.natures[x.t.nat].n)}`).join(', ')}` : ''}`, icon: icon(want[0].g.s), tone: 'go' }
+      : { kicker: kick, big: busy ? 'Weighing your team’s natures…' : 'Keep your natures', small: busy ? '' : 'They’re already the best ones for your next fights: say no.' };
     return { l1, l2, icon: want[0] ? icon(want[0].g.s) : party[0] ? icon(party[0].s) : '', tone: want.length ? 'go' : '', sheet: () => natureSheet() + overworldSheet(GL.area ? D.areas.find(x => x.n === GL.area) : null), next };
   }
   function natureSheet() {
@@ -247,9 +310,51 @@
     }).join('')}<p class="small muted">The nature a Pokémon battles with is read from the stats your game shows.</p></section>`;
   }
 
-  // ---- the next fight: a plan that makes itself, and what to set up for it ----
+  // ---- the next fight: a plan made on your yes, and what to set up for it ----
   /** The boss the strip and the plan are about: one in this area you haven't beaten, else the next on your path. */
-  function planBoss() { return planTargets()[0] || null; }
+  function planBoss() { return lockedFight() || planTargets()[0] || null; }
+  /** (v93) Player's ask: "make it where it only plans one fight at a time". The fight you last planned stays the one the cards,
+   *  the plan's checklist and the Nature Change are about, wherever you walk (into a town, a Center), until that fight
+   *  is done: beaten, skipped, or behind you once you've beaten a level-cap boss since. Planning another fight moves
+   *  it. null when there is none (the cards then go by where you are, as before). */
+  function lockedFight() {
+    const L = S.run && S.run.planLock; if (!L || !D || !D.bosses) return null;
+    const b = D.bosses[L.bi];
+    if (!b || lockDone(b, L)) {
+      // (v94) the run log: why the plan let go of this fight
+      if (typeof runLog === 'function') runLog('unlock', { f: b ? b.n : null, why: !b ? 'fight not found' : lockWhy(b, L) });
+      S.run.planLock = null; return null;
+    }
+    if (b.route) b.cap = capNow();   // a route trainer is fought at the cap you're on (as wayIn has it)
+    return b;
+  }
+  function lockDone(b, L) {
+    const g = FLOW && !b.route ? FLOW.groupOf(b.i) : null, members = g ? g.members : [b.i];
+    if (members.some(i => S.run.beaten.includes(i))) return true;
+    if (b.route && (S.run.tr || {})[b.id]) return true;
+    if ((S.run.skipped || []).includes(g ? g.first : b.i)) return true;
+    return milestonesDone() > (L.k || 0);
+  }
+  function lockWhy(b, L) {
+    const g = FLOW && !b.route ? FLOW.groupOf(b.i) : null, members = g ? g.members : [b.i];
+    if (members.some(i => S.run.beaten.includes(i)) || (b.route && (S.run.tr || {})[b.id])) return 'beaten';
+    if ((S.run.skipped || []).includes(g ? g.first : b.i)) return 'skipped';
+    return 'a level-cap fight after it was beaten';
+  }
+  /** Lock the plan on fight bi (the Plan buttons; coach/plan.js runPlan). */
+  function lockPlan(bi) {
+    if (bi == null || !D.bosses[bi]) return;
+    const was = S.run.planLock;
+    if ((!was || was.bi !== bi) && typeof runLog === 'function') runLog('lock', { f: D.bosses[bi].n, from: was && D.bosses[was.bi] ? D.bosses[was.bi].n : undefined });
+    S.run.planLock = { bi, k: milestonesDone(), at: Date.now() };
+    if (typeof store !== 'undefined' && store.saveRun) store.saveRun();
+  }
+  /** Two fights are the same one: the same boss, or versions of it (the rival's teams). */
+  function sameFight(i, j) {
+    if (i === j) return true;
+    const g = FLOW && FLOW.groupOf(i);
+    return !!(g && g.members.includes(j));
+  }
   /** The fights to get ready for, nearest first: a trainer here you can't walk past, the boss here, trainers you can't
    *  walk past on the way to your next boss, then that boss. */
   function planTargets() {
@@ -287,6 +392,9 @@
   /** Plan the next fight in the background once your team has settled: on the Play screen, following your game, out of
    *  battle, about eight seconds after the last change to your team, and not more than once every 30 seconds. */
   function autoPlan() {
+    // (Dec 14, v66) Player's ask: ask "Ready to plan for X?" and plan on their yes, not on its own. The cards ask (next/signal.js);
+    // this only plans when S.autoPlan is switched on, which nothing does now.
+    if (!S.autoPlan) return;
     if (!(PLAY && PLAY.inGame) || !following() || S.planning || GL.battle || (GL.learn && !GL.learn.done) || !GL.st || GL.st.phase !== 'overworld' || !alive().length) return;
     // the nearest fight without a plan for your team as it is (the first two: a trainer in the way, then the boss)
     const b = planTargets().slice(0, 2).find(x => { const k = planKeyFor(x.i); return k && !planNowFor(k); }); if (!b) return;
@@ -312,6 +420,7 @@
     else if (L && !L.done) checkLearnDone();
     const T = GL.natureTalk;
     if (T && Date.now() - T.at >= (T.kind === 'done' ? 10000 : 180000)) { GL.natureTalk = null; now = true; }
+    if (settleHeal(Date.now())) now = true;
     if (now) paintSoon(true);
   }
   /** What to set up for a plan, each ticked off when the game shows it done: the plan's Pokémon in your party, its lead
@@ -323,7 +432,16 @@
     const inGame = m => (m && m.pid ? GL.party.find(g => g && g.pid === m.pid) || null : null);
     const items = [], nm = m => esc(monShort(m));
     const out = six.filter(m => !inGame(m));
-    items.push({ ok: !out.length, txt: out.length ? `Take ${listAnd(out.map(nm))} out of your PC` : `Bring ${listAnd(six.map(nm))}` });
+    // (Dec 13) the PC swap names who: each one to take out and its box, and who in your party goes in to make room
+    if (out.length) {
+      const boxOf = m => { const g = m.pid ? (setupPc() || []).find(x => x.pid === m.pid) : null; return g && g.boxNo ? ` <small>(Box ${g.boxNo})</small>` : ''; };
+      const sixPids = new Set(six.map(m => m.pid).filter(Boolean)), party = GL.party.filter(Boolean);
+      const extra = party.filter(g => !sixPids.has(g.pid)), room = Math.max(0, party.length + out.length - 6);
+      const away = !room || !extra.length ? '' : room >= extra.length ? `, and put ${listAnd(extra.map(g => `<b>${esc(gameName(g))}</b>`))} in the PC`
+        : `, and put ${room} of ${listAnd(extra.map(g => `<b>${esc(gameName(g))}</b>`))} in the PC`;
+      items.push({ ok: false, txt: `At the PC: take out ${listAnd(out.map(m => `<b>${nm(m)}</b>${boxOf(m)}`))}${away}`,
+        short: `take ${listAnd(out.map(nm))} out of your PC` });
+    } else items.push({ ok: true, txt: `Bring ${listAnd(six.map(nm))}` });
     const leads = [].concat(res.lead).map(i => res.roster[i] && byKey.get(res.roster[i].key)).filter(Boolean);
     if (!leads.length && six[0]) leads.push(six[0]);
     const front = GL.party.filter(Boolean).slice(0, leads.length).map(g => g.pid);
@@ -334,8 +452,11 @@
       if ((x.it || null) !== (x.itFrom || null)) items.push({ ok: !!g && (g.it || null) === (x.it || null), txt: x.it ? `${nm(m)} holds <b>${esc(E.itemName(x.it) || '?')}</b>${src[m.key] ? ` <small>(${esc(src[m.key])})</small>` : ''}` : `${nm(m)} holds nothing <small>(its item goes to another)</small>` });
       if (x.nat != null && x.nat !== x.natFrom) items.push({ ok: !!g && g.nat === x.nat, txt: `${nm(m)}: <b>${esc(D.natures[x.nat].n)}</b> nature <small>(${esc(natureText(x.nat).replace(/^\S+ \((.*)\)$/, '$1'))}; free at the Nature Change)</small>` });
       if (x.mv && x.mvFrom && mvKey(x.mv) !== mvKey(x.mvFrom)) {
-        const tch = (x.teach || []).map(t => `<b>${esc(mvName(t.id))}</b> <small>(${esc(teachHow(t))})</small>${t.forget != null ? ` for ${esc(mvName(t.forget))}` : ''}`);
-        items.push({ ok: !!g && mvKey(g.mv) === mvKey(x.mv), txt: `${nm(m)} learns ${tch.length ? tch.join(', ') : esc(x.mv.map(mvName).join(', '))}` });
+        // (v95) one line for each move to teach, each ticked on its own: teaching one of two is progress, not a new team
+        const gm = g ? g.mv || [] : [];
+        const tch = (x.teach || []).length ? x.teach : x.mv.filter(id => !x.mvFrom.includes(id)).map(id => ({ id }));
+        for (const t of tch) items.push({ ok: !!g && gm.includes(t.id) && (t.forget == null || !gm.includes(t.forget)), txt: `${nm(m)} learns <b>${esc(mvName(t.id))}</b>${t.forget != null ? ` over ${esc(mvName(t.forget))}` : ''}${t.tm != null || t.lv != null || t.tutor || t.up ? ` <small>(${esc(teachHow(t))})</small>` : ''}`,
+          short: `${nm(m)} learns ${esc(mvName(t.id))}` });
       }
     }
     const cap = capNow(), under = six.filter(m => (inGame(m) || m).lv < cap);
@@ -346,17 +467,42 @@
   // ---------------- each turn: the simulator's battle, built from the game ----------------
   /** The battle as the game has it right now, in the simulator: both teams (exact stats from the game's own values),
    *  who is out, HP, status, stat stages, held items, moves, weather, terrain and screens. null when it can't be built. */
+  /** (v83) Whether battler k (who: side and team spot) is on its first turn out: true for the leads on turn 1, and for a
+   *  Pokémon on the turn after it came in (by a switch, a pivot or a replacement). Fake Out and First Impression work only
+   *  then, so a Fake Out user that came in mid-battle was never expected to use it (seen in a run). The turn being decided is the
+   *  one whose prompt is up (no lines yet), else the next one. */
+  function onFieldFirstTurn(B, k, who) {
+    const deciding = B.prompt && !B.turnLines.length ? B.turn : B.turn + 1;
+    B.inSince = B.inSince || {};
+    const was = B.inSince[k];
+    if (!was || was.who !== who) B.inSince[k] = { who, turn: deciding };
+    return B.inSince[k].turn === deciding;
+  }
   function gameBattle() {
     const st = GL.st, B = GL.battle;
     if (!st || !B) return null;
     const slotTo = [], pSpecs = [], aSpecs = [], party = [];
-    GL.party.forEach((g, i) => { if (!g) return; slotTo[i] = pSpecs.length; pSpecs.push(gameSpec(g, 'p', pSpecs.length)); party.push(g); });
+    const idx = (st.idx || [0, 0, 1, 1]).slice();
+    const dbl = !!st.double && (st.nb || 2) >= 4;
+    // (v83) a partner trainer on your side (Brendan with you against Archer and Ariana): its Pokémon aren't yours, so they
+    // get no picks and are never a switch, and yours are named by the battle's own Pokémon, not by party order
+    const mine = partnerSplit(dbl);
+    GL.party.forEach((g, i) => { if (!g) return; slotTo[i] = pSpecs.length; const o = gameSpec(g, 'p', pSpecs.length); if (mine && !mine.has(g.pid)) { o.tr = 1; o.partner = true; } else if (mine) o.tr = 0; pSpecs.push(o); party.push(g); });
     GL.enemy.forEach((g, i) => aSpecs.push(gameSpec(g, 'a', i)));
     if (!pSpecs.length || !aSpecs.length) return null;
-    const idx = st.idx || [0, 0, 1, 1];
-    const dbl = !!st.double && (st.nb || 2) >= 4;
-    const pSlots = (dbl ? [idx[0], idx[2]] : [idx[0]]).map(i => slotTo[i]).filter(i => i != null);
-    const aSlots = (dbl ? [idx[1], idx[3]] : [idx[1]]).filter(i => i != null && i < aSpecs.length);
+    // a battler of yours the party doesn't hold (the partner's, when the party read is your own): add it from the battle
+    if (mine) for (const k of [0, 2]) {
+      const bm = GL.mons[k]; if (!bm || !bm.s || !bm.pid) continue;
+      const at = GL.party.findIndex(g => g && g.pid === bm.pid);
+      if (at >= 0) { if (at !== idx[k]) idx[k] = at; continue; }
+      const g = battlerAsMon(bm);
+      const o = gameSpec(g, 'p', pSpecs.length); o.tr = 1; o.partner = true;
+      slotTo[100 + k] = pSpecs.length; pSpecs.push(o); party.push(g); idx[k] = 100 + k;
+    }
+    const pPos = (dbl ? [idx[0], idx[2]] : [idx[0]]).map(i => (slotTo[i] != null ? slotTo[i] : -1));
+    // (v64) their battlers by party slot: a partner trainer's Pokemon sit in slots 3-5, past a short first party
+    const aPos = (dbl ? [idx[1], idx[3]] : [idx[1]]).map(i => (i == null ? -1 : LIVE.enemyAt(GL.enemy, i)));
+    const pSlots = pPos.filter(i => i >= 0), aSlots = aPos.filter(i => i >= 0);
     if (!pSlots.length || !aSlots.length) return null;
     const w = st.wx || null, forGood = !!(w && (st.wxRaw & 0x154));   // rain, sand, sun or hail set for good (a map or an ability)
     const sim = SIM.newBattle(pSpecs, aSpecs, { doubles: dbl, lead: pSlots[0], weather: forGood ? w : null });
@@ -371,7 +517,7 @@
     // who is out: what the battle holds (stat stages, items used up, confusion)
     for (let k = 0; k < Math.min(st.nb || 2, 4); k++) {
       const bm = GL.mons[k]; if (!bm || !bm.s) continue;
-      const side = k % 2 ? 'a' : 'p', i = sim[side].slots[k >> 1];
+      const side = k % 2 ? 'a' : 'p', i = (side === 'a' ? aPos : pPos)[k >> 1];   // (v64) battler k's own Pokemon
       const m = i != null ? sim[side].team[i] : null;
       if (!m) continue;
       if (bm.maxHp > 0) { m.maxHp = bm.maxHp; m.hp = Math.min(bm.hp, bm.maxHp); m.fainted = bm.hp <= 0; }
@@ -381,10 +527,19 @@
       m.item = bm.item || null;
       m.confused = bm.status2 & 0x7;
       const mv = bm.mv.filter(id => E.mv(id)); if (mv.length) m.moves = mv;
-      m.firstTurn = B.turn <= 1 && !B.turns.length;
+      m.firstTurn = onFieldFirstTurn(B, k, side + i);
       // what the battle holds it to or changed on it: its last move, Encore, Taunt, Disable, Torment, a Choice lock, a
       // Substitute, a rampage, a two-turn move, a recharge, its types
       SIM.fromGame(m, LIVE.volatileOf(bm, (GL.bx || [])[k], (st.st3 || [])[k]));
+      // (Dec 14) PP left on each move, as the battle has it: a move at 0 PP is never suggested (Moonlight at 0 PP in a run)
+      if (bm.pp && bm.pp.length === bm.mv.length) { m.ppLeft = {}; bm.mv.forEach((id, j) => { m.ppLeft[id] = bm.pp[j]; }); }
+      // (Dec 14) the moves it has used since it came in (the battle keeps only the last one, so the Coach keeps the list
+      // as it watches): Last Resort works once every other move has been used, so after Protect it's coming
+      B.used = B.used || {}; B.usedWho = B.usedWho || [];
+      const who = side + i, lm = ((GL.bx || [])[k] || {}).lastMove;
+      if (B.usedWho[k] !== who) { B.used[who] = []; B.usedWho[k] = who; }
+      if (lm && m.moves.includes(lm) && !B.used[who].includes(lm)) B.used[who].push(lm);
+      m.usedMoves = B.used[who].length ? B.used[who].slice() : null;
       // the boss's spot that chose to pivot instead of switching (it won't switch by choice for the rest of the battle),
       // and the Pokemon it means to bring in with its next pivot
       const x = (GL.bx || [])[k];
@@ -398,8 +553,70 @@
     sim.terrain = st.terrainName || null; sim.terrainTurns = sim.terrain ? 5 : 0;
     ['p', 'a'].forEach((side, k) => { const sc = (st.screens || [])[k] || {}; sim[side].screens.reflect = sc.reflect ? 5 : 0; sim[side].screens.light = sc.light ? 5 : 0; });
     sim.turn = Math.max(0, (B.turn || 1) - 1);
+    // (v86) entry hazards and Salt Cure, read from the battle's text (the game's read has neither), and each foe's habits
+    // this battle where the model guessed wrong
+    try {
+      const lines = B.lines && B.lines.length ? B.lines : [].concat(...(B.turns || []).map(t => t.lines || []), B.turnLines || []);
+      const fld = SIM.fieldFromText(lines);
+      for (const side of ['p', 'a']) {
+        sim[side].hazards = fld.hazards[side];
+        for (const m of SIM.actives(sim, side)) if (fld.saltCured[side].has(String(m.name || '').toLowerCase())) m.saltCure = true;
+      }
+      // (v87) Trick Room, Tailwind, Aurora Veil and how long screens have left, from the text turn by turn
+      const tm = SIM.fieldTimers((B.turns || []).map(t => t.lines || []).concat(B.turnLines && B.turnLines.length ? [B.turnLines] : []));
+      if (tm.trickRoom) sim.trickRoom = tm.trickRoom;
+      for (const side of ['p', 'a']) {
+        if (tm.tailwind[side]) sim[side].tailwind = tm.tailwind[side];
+        if (tm.veil[side]) sim[side].screens.veil = tm.veil[side];
+        for (const k of ['reflect', 'light']) if (sim[side].screens[k] && tm[k][side]) sim[side].screens[k] = tm[k][side];
+      }
+      // (v87) with what each did in your earlier runs against this trainer
+      const tid = B.t && B.t.b ? B.t.b.id : null, md = B.mode || modeNow();
+      for (const m of sim.a.team) m.habit = SIM.mergeHabits(SIM.habitFrom(B.checks, m.name, m.moves), SIM.priorHabit(habitTally(md, tid, m.name), m.moves));
+    } catch (e) { /* the text can't be read: the field stays as the game gives it */ }
+    // (v84) switches you just made, read from the battle's text: the planner charges more for each switch in a row (the
+    // foe gets a free turn each time), so it stops trading switches while a foe sets up
+    if (!dbl) {
+      const chain = switchChain(B), me = SIM.act(sim, 'p');
+      if (chain && me && me.firstTurn) {
+        me.enteredTurn = sim.turn - 1;
+        sim.switchedTurn = Object.assign({}, sim.switchedTurn, { p: sim.turn - 1 });
+        sim.swChain = Object.assign({}, sim.swChain, { p: chain });
+      }
+    }
     sim.policies = { p: dbl ? SIM.doublesPlanner() : SIM.plannerPolicy(), a: SIM.bossPolicy() };
     return sim;
+  }
+  /** (v84) How many turns in a row, up to the last one, you switched by choice (the turn's text has your Pokémon called
+   *  back and no move of yours): 0 when the last turn wasn't a switch. A replacement after a faint isn't a choice. */
+  function switchChain(B) {
+    const ts = (B && B.turns) || [];
+    let n = 0;
+    for (let j = ts.length - 1; j >= 0; j--) {
+      const t = ts[j], lines = t.lines || [];
+      const back = lines.some(l => /^(?!The (?:opposing|wild) ).+?(?:, come back!|Come back!)$/i.test(l));
+      if (!back || (t.you && t.you.length)) break;
+      n++;
+    }
+    return n;
+  }
+  /** (v83) Your own Pokémon's pids in a double battle that has a partner trainer on your side, or null for any other
+   *  battle. Yours are the ones in your roster (or lent by a trial); a battler of yours that's neither is the partner's. */
+  function partnerSplit(dbl) {
+    if (!dbl || !S.roster || !S.roster.length || (GL.battle && GL.battle.kind !== 'trainer')) return null;
+    const own = new Set(S.roster.map(r => r.pid).filter(x => x != null));
+    for (const g of GL.party) if (g && g.pid && typeof isLoaner === 'function' && isLoaner(g)) own.add(g.pid);
+    const out = [GL.mons[0], GL.mons[2]].filter(b => b && b.s && b.pid);
+    const party = GL.party.filter(g => g && g.pid);
+    if (!out.some(b => !own.has(b.pid)) && !party.some(g => !own.has(g.pid))) return null;
+    if (!party.some(g => own.has(g.pid))) return null;   // none of the party is known as yours: the roster isn't in step
+    return own;
+  }
+  /** A battler read from the battle as a party Pokémon (the partner's: no nature or IVs known, so neutral and 31s). */
+  function battlerAsMon(bm) {
+    const sp = E.sp(bm.s) || {};
+    return { s: bm.s, pid: bm.pid, lv: bm.lv || 50, nat: 0, ab: (sp.a || [])[0] || null, it: bm.item || null, mv: (bm.mv || []).slice(),
+      iv: [31, 31, 31, 31, 31, 31], ev: [0, 0, 0, 0, 0, 0], hp: bm.hp, maxHp: bm.maxHp, status: bm.status || '', partner: true };
   }
   function gameSpec(g, side, i) {
     const o = { key: side + i, s: g.s, lv: g.lv, nat: g.nat, ab: side === 'p' ? E.canonAbility(E.hardcoreAbility(g.ab, g.s)) : E.canonAbility(g.ab), it: g.it || null,
@@ -407,6 +624,7 @@
     if (side === 'a') {
       const t = GL.battle && GL.battle.t;
       o.ai = 7; o.fieldWx = t ? t.b.wx || null : null;
+      if (t && t.b.with && g.pi != null) o.tr = g.pi < 3 ? 0 : 1;   // (v64) two trainers: slots 0-2 the first's, 3-5 the partner's
       // Return and Frustration: trainers' Pokémon have the friendship their move wants
       o.fr = o.mv.some(id => mvName(id) === 'Frustration') ? 0 : 255;
     }
@@ -433,7 +651,9 @@
     if (!force && B.adv && B.adv.sig === sig) return;
     try { B.adv = adviseFrom(sim, B); } catch (e) { B.adv = { err: String(e && e.message || e) }; }
     B.adv.sig = sig;
-    if (B.kind === 'trainer' && sim.size === 1 && B.adv.opts && B.adv.opts.length > 1) startCheck(B, sim);
+    if (B.adv.opts && B.adv.opts[0] && typeof logCall === 'function') logCall(B, 'top', B.adv.opts[0]);   // (v94) the run log: each new top choice
+    if (B.kind !== 'wild' && sim.size === 1 && B.adv.opts && B.adv.opts.length > 1) startCheck(B, sim);
+    else if (B.kind !== 'wild' && sim.size > 1 && B.adv.recs && B.adv.recs.length) startCheckDoubles(B, sim);
   }
   /** How often their AI picks each action right now, from 24 tries with the game's coin flips (action key -> share). */
   function gameOdds(sim) {
@@ -449,29 +669,79 @@
     }
     return tally;
   }
+  /** (v92) Your moves the game said "It doesn't affect" this foe earlier in this battle (from the battle text): names. */
+  function noEffectMoves(B, foe) {
+    const out = new Set(); if (!B || !foe) return out;
+    const lines = B.lines && B.lines.length ? B.lines : [].concat(...(B.turns || []).map(t => t.lines || []), B.turnLines || []);
+    let used = null;
+    for (const l of lines) {
+      const u = /^(?!The (?:opposing|wild) )(.+?) used (.+?)!$/.exec(l);
+      if (u) { used = u[2]; continue; }
+      const n = /^It doesn[’']t affect (?:The|the) (?:opposing|wild) (.+?)[….]*$/.exec(l);
+      if (n && used && n[1].trim() === foe.name) out.add(used);
+      if (/ used .+!$/.test(l)) used = null;
+    }
+    return out;
+  }
+  /** (v92) Drops the moves the game already said do nothing to this foe (while anything else is left). */
+  function dropNoEffect(opts, B, foe) {
+    const none = noEffectMoves(B, foe);
+    if (!none.size) return opts;
+    const keep = opts.filter(x => !(x.type === 'move' && none.has(mvName(x.id))));
+    return keep.length ? keep : opts;
+  }
   function adviseFrom(sim, B) {
     const out = { turn: B.turn };
     const me = SIM.actives(sim, 'p'), them = SIM.actives(sim, 'a');
     if (!me.length || !them.length) return out;
     if (sim.size > 1) {
       const d = sim.policies.p.decide(sim, 'p');
-      out.recs = me.map((m, k) => ({ who: m.name, label: actionLabel(sim, 'p', d.acts[k]) }));
+      // (v83) the partner trainer's Pokémon: its trainer picks, so no pick for it
+      out.recs = me.map((m, k) => ({ who: m.name, label: actionLabel(sim, 'p', d.acts[k]), partner: !!(m.spec && m.spec.partner) })).filter(x => !x.partner);
+      if (me.some(m => m.spec && m.spec.partner)) out.partnerOut = me.filter(m => m.spec && m.spec.partner).map(m => m.name);
       out.rec = out.recs.map(x => `${x.who}: ${x.label}`).join('; ');
+      // (v96) what their AI will most likely do with each of theirs, so double battles get the same prediction check
+      if (B.kind !== 'wild') out.preds = them.map((f, k) => {
+        const a = (d.ai || [])[k];
+        return a && a.type === 'move' ? { mon: f.name, name: mvName(a.id) } : a && a.type === 'switch' ? { mon: f.name, sw: (sim.a.team[a.to] || {}).name || '?' } : null;
+      }).filter(Boolean);
       return out;
     }
     const m = me[0], foe = them[0];
-    const opts = sim.policies.p.evaluate(sim, 'p');
+    const opts = dropNoEffect(sim.policies.p.evaluate(sim, 'p'), B, foe);
+    // (v83) every way of staying in faints it, and no switch costs less: hit them as hard as it can on the way out, not a
+    // Recover that can't keep up (a run's Garganacl against Dusknoir)
+    if (opts[0] && opts[0].type === 'move' && opts[0].risk >= 0.95) {
+      const hitOf = x => { const d = moveLine(sim, m, foe, x.id); return d && !d.status && !d.none ? (d.lo + d.hi) / 2 : 0; };
+      const best = opts.filter(x => x.type === 'move' && x.risk >= 0.95 && !x.sac).reduce((a, b) => (hitOf(b) > hitOf(a) ? b : a), opts[0]);
+      if (best !== opts[0] && hitOf(best) > hitOf(opts[0])) { opts.splice(opts.indexOf(best), 1); opts.unshift(best); }
+      out.goneAnyway = true;
+    }
     // the top five, and always the best attack and the best switch (the played-out check may pick either)
     const shown = opts.slice(0, 5);
     for (const o of [opts.find(x => x.type === 'move'), opts.find(x => x.type === 'switch')]) if (o && !shown.includes(o)) shown.push(o);
     out.opts = shown.map(o => ({ type: o.type, id: o.id, z: !!o.z, to: o.to, label: o.label, risk: o.risk, key: actKey(o), entryPct: o.entryPct,
-      dmg: o.type === 'move' ? moveLine(sim, m, foe, o.id) : null }));
+      dmg: o.type === 'move' ? moveLine(sim, m, foe, o.id) : null, note: o.note || null, sac: !!o.sac, thenTo: o.thenTo, then: o.then || null, sureKO: !!o.sureKO, likelyKO: o.likelyKO || 0 }));
+    // (Dec 13) yours is locked into a move (Thrash, Outrage, Rollout…) or charging: the card says so
+    const lk = SIM.lockInfo(m);
+    if (lk && lk.move != null) out.locked = { move: mvName(lk.move), left: lk.left || 0, kind: lk.kind, rampage: E.mv(lk.move) && E.mv(lk.move).e === 27 };
     out.rec = opts[0] ? opts[0].label : '';
     // why a switch: what staying in costs (its best attack's risk), sleep and Yawn
     const stay = opts.find(x => x.type === 'move');
     out.stay = stay ? { label: stay.label, risk: stay.risk } : null;
     out.me = { name: shortName(m.name), asleep: m.status === 'slp' ? m.sleep || 0 : null, drowsy: m.yawn === 1 && !m.status };
-    if (B.kind === 'trainer') {
+    // (v95) asleep and still told to stay in: why staying beats a switch (e.g. Claydol asleep against Jumpluff)
+    const sw = opts.find(x => x.type === 'switch');
+    if (out.me.asleep > 0 && opts[0] && opts[0].type === 'move')
+      out.sleepWhy = sw ? `${sw.sac || sw.risk >= 0.5 ? `switching only sends ${shortName(sim.p.team[sw.to].name)} into a hit (${Math.round(100 * sw.risk)}% it faints)` : `a switch costs more here`}, so staying in costs least` : 'and nothing can switch in';
+    // (v95) a lost position: every choice loses the one out. Say so, don't feed it a second one, and name who to keep
+    // for after (e.g. Steelix and Skarmory against +2 Kingambit)
+    if (opts.length && opts.every(x => x.risk >= 0.95)) {
+      let save = null;
+      try { const i = sim.policies.p.replace(sim, 'p'); if (i != null && sim.p.team[i] && !sim.p.team[i].fainted) save = shortName(sim.p.team[i].name); } catch (e) { save = null; }
+      out.lost = { save };
+    }
+    if (B.kind !== 'wild') {   // (v83) a trainer, or a scripted battle like the tower Marowak
       const a = sim.policies.a.choose(sim, 'a', SIM.expectedDice(), true, true);
       const odds = gameOdds(sim), key = actKey(a);
       out.predAlts = Object.entries(odds).filter(([k, p]) => k !== key && p >= 0.15).sort((x, y) => y[1] - x[1]).slice(0, 2)
@@ -482,11 +752,28 @@
         const sc = a.scores ? Object.values(a.scores).filter(x => x && x.id).sort((x, y) => y.score - x.score) : [];
         const next = sc.find(x => x.id !== a.id);
         if (!out.predAlts.length && next && sc[0] && sc[0].score - next.score <= 3) out.predMaybe = mvName(next.id);
+        // (v83) a move it already used in this battle that the model doesn't expect now (e.g. Destiny Bond, Tailwind,
+        // Dark Void, Shed Tail came as surprises): it's named as a maybe, marked as seen
+        if (!out.predAlts.length && !out.predMaybe) {
+          const seen = foeSeenMoves(B, foe).filter(n => n !== out.predName && !['Fake Out', 'First Impression'].includes(n));
+          if (seen.length) { out.predMaybe = seen[seen.length - 1]; out.predSeen = true; }
+        }
       } else if (a && a.type === 'switch') out.predSwitch = (sim.a.team[a.to] || {}).name || '?';
     } else {
       // a wild Pokémon: what each of your moves does to it from the HP it has now
       out.catchMoves = SIM.usable(m, sim).map(id => moveLine(sim, m, foe, id)).filter(Boolean);
     }
+    return out;
+  }
+  /** (v83) The moves this foe used earlier in this battle (from the battle text, and its moves since it came in), each
+   *  once, that it still has. */
+  function foeSeenMoves(B, foe) {
+    const has = new Set((foe.moves || []).map(mvName)), out = [];
+    for (const r of B.turns || []) for (const f of r.foe || []) {
+      const x = /^(.+?): (.+)$/.exec(f);
+      if (x && x[1] === foe.name && has.has(x[2]) && !out.includes(x[2])) out.push(x[2]);
+    }
+    for (const id of foe.usedMoves || []) { const n = mvName(id); if (has.has(n) && !out.includes(n)) out.push(n); }
     return out;
   }
   /** One of your moves against them from the HP they have now: the damage (% of its max HP, as the game's HP bar shows
@@ -508,19 +795,67 @@
     if (B.check && B.check.sig === sig) return;
     if (B.check && B.check.ctl && B.check.ctl.cancel) B.check.ctl.cancel();
     let opts;
-    try { opts = sim.policies.p.evaluate(sim, 'p'); } catch (e) { B.check = null; return; }
+    try { opts = dropNoEffect(sim.policies.p.evaluate(sim, 'p'), B, SIM.actives(sim, 'a')[0]); } catch (e) { B.check = null; return; }
     const cands = SIM.candidateActions(sim, 'p', { options: opts });
     if (cands.length < 2) { B.check = null; return; }
-    const job = B.check = { sig, state: 'running', frac: 0, res: null, ctl: {} };
+    const job = B.check = { sig, state: 'running', frac: 0, res: null, ctl: {}, at: Date.now() };
     const plain = SIM.cloneState(sim); plain.policies = null; plain.log = []; plain.events = [];
     const input = { st: plain, cands: cands.map(c => ({ type: c.type, id: c.id, z: !!c.z, to: c.to, key: c.key, label: c.label })) };
-    const o = { rounds: [16, 16, 32], seed: 101 + sim.turn };
+    const o = { rounds: [16, 16, 32], seed: 101 + sim.turn, deeper: { rounds: [24, 24, 48], closeRound: 48 } };   // (v96) deeper: on phones with cores to spare
     const live = () => GL.battle === B && B.check === job;
     const onProgress = frac => { if (!live()) return; job.frac = frac || 0; paintSoon(false); };
     inWorker({ kind: 'live', input, opts: Object.assign({ mode: modeNow(), cleared: !!S.run.postgame }, o) }, onProgress,
       () => SIM.checkActions(input.st, input.cands, Object.assign({}, o, { onProgress, stop: () => !live() })), job.ctl)
       .then(res => { if (!live()) return; job.res = res; job.state = 'done'; paintSoon(true); })
       .catch(() => { if (live()) { job.state = 'failed'; paintSoon(false); } });
+  }
+  /** (v96) A double battle: the doubles planner's best few pairs of actions, each played out to the end of the battle on
+   *  the same dice (like startCheck in singles). The card waits for it (8 seconds at most), then keeps its pick for the
+   *  turn: dblRecs. */
+  function startCheckDoubles(B, sim) {
+    const sig = B.adv.sig;
+    if (B.check && B.check.sig === sig) return;
+    if (B.check && B.check.ctl && B.check.ctl.cancel) B.check.ctl.cancel();
+    let cands;
+    try { cands = SIM.doublesCands(sim, 'p'); } catch (e) { B.check = null; return; }
+    if (cands.length < 2) { B.check = null; return; }
+    const me = SIM.actives(sim, 'p');
+    const recsOf = cands.map(c => me.map((m, k) => ({ who: m.name, label: actionLabel(sim, 'p', c.acts[k]), partner: !!(m.spec && m.spec.partner) })).filter(x => !x.partner));
+    const job = B.check = { sig, dbl: true, state: 'running', frac: 0, res: null, ctl: {}, at: Date.now(), recsOf, keys: cands.map(c => c.key) };
+    const plain = SIM.cloneState(sim); plain.policies = null; plain.log = []; plain.events = [];
+    const input = { st: plain, cands };
+    const o = { rounds: [8, 8, 16], seed: 101 + sim.turn, maxTurns: 40, deeper: { rounds: [12, 12, 24], closeRound: 24 } };
+    const live = () => GL.battle === B && B.check === job;
+    const onProgress = frac => { if (!live()) return; job.frac = frac || 0; paintSoon(false); };
+    inWorker({ kind: 'live', input, opts: Object.assign({ mode: modeNow(), cleared: !!S.run.postgame }, o) }, onProgress,
+      () => SIM.checkActions(input.st, input.cands, Object.assign({}, o, { onProgress, stop: () => !live() })), job.ctl)
+      .then(res => { if (!live()) return; job.res = res; job.state = 'done'; paintSoon(true); })
+      .catch(() => { if (live()) { job.state = 'failed'; paintSoon(false); } });
+  }
+  /** (v96) The turn's picks in a double battle: null while the played-out check is still running (8 seconds at most),
+   *  then the check's pair when it clearly wins more (else the planner's), kept for the rest of the turn. */
+  function dblRecs(B) {
+    const adv = B.adv; if (!adv || !adv.recs) return null;
+    const who = adv.recs.map(x => x.who).join('+'), L = B.lockedD;
+    if (L && L.turn === B.turn && L.who === who) return L.recs;
+    const j = B.check, mine = j && j.dbl && j.sig === adv.sig;
+    if (mine && j.state === 'running' && Date.now() - (j.at || 0) < 8000) return null;
+    let recs = adv.recs, src = 'plan', key = mine && j.keys ? j.keys[0] : null;
+    if (mine && j.state === 'done' && j.res && j.res.pick && j.res.pick.rank > 0 && j.recsOf[j.res.pick.rank]) { recs = j.recsOf[j.res.pick.rank]; src = 'check'; key = j.res.pick.key; }
+    if (typeof logCall === 'function') logCall(B, 'pick', { label: recs.map(x => `${x.who}: ${x.label}`).join('; ') }, src);
+    B.lockedD = { turn: B.turn, who, recs, src, key };
+    return recs;
+  }
+  /** (v96) One line on the doubles check for the card: how often the pick won when played out. */
+  function dblCheckLine(B) {
+    const j = B.check, adv = B.adv;
+    if (!j || !j.dbl || !adv || j.sig !== adv.sig) return 'The Coach plays the battle out from here before it picks.';
+    if (j.state === 'running') return `Playing the battle out from here… ${Math.round(100 * j.frac)}%`;
+    if (j.state !== 'done' || !j.res || !j.res.list || !j.res.list.length) return 'The Coach looks one turn ahead here.';
+    const L = B.lockedD, key = L && L.turn === B.turn && L.key ? L.key : j.keys[0];
+    const row = j.res.list.find(x => x.key === key);
+    if (!row) return 'The Coach looks one turn ahead here.';
+    return `Played out ${row.n} times from here: this pair wins ${fmtPct(row.pWin)}.${L && L.src === 'check' ? ' It beat the Coach’s first idea.' : ''}`;
   }
   // ---------------- the Coach battles for you ----------------
   /** "Let the Coach battle": each time this battle waits on you, the Coach takes its own advice and presses the game's
@@ -562,7 +897,7 @@
     stuck: 'a menu’s cursor didn’t move', slow: 'the game took too long', menu: 'a menu it didn’t expect came up', party: 'the party menu came up when it didn’t expect it' };
   /** The game thread's answer to a goal. */
   function onPilot(m) {
-    if (onCandy(m) || onSetup(m)) return;   // a Rare Candy goal's answer (coach/candy.js), a party set-up's (coach/setup.js)
+    if (onCandy(m) || onSetup(m) || onCodes(m)) return;   // a Rare Candy goal's answer (coach/candy.js), a party set-up's (coach/setup.js)
     const P = GL.pilot; if (!P || !P.busy || P.busy.id !== m.id) return;
     const g = P.busy.goal; P.busy = null;
     if (g.kind === 'press') GL.seenAt = Date.now();   // the next press waits for the game to stay put again
@@ -587,7 +922,7 @@
     // the battle's own step (the strip can be showing a new move's advice for a few seconds after it's learned)
     const bc = ctx.next && (ctx.next.act || ctx.next.sendIn) ? ctx : B.kind === 'wild' ? wildContext(B) : trainerContext(B);
     const next = bc.next || {};
-    const wait = B.kind === 'trainer' && !!B.check && B.check.state === 'running' && !!B.prompt && Date.now() - B.prompt.at < 8000;
+    const wait = B.kind !== 'wild' && thinking(B);
     const r = LIVE.pilotRule({ ctl: st.ctl, cb2: st.cb2, text: GL.textNow, still: Date.now() - GL.seenAt, act: next.act || null, wait, sendIn: next.sendIn || null });
     // the menu is up and no pick comes (the Coach couldn't read the turn): give it 10 seconds, then hand over
     const atMenu = st.cb2 === LIVE.CB2.BATTLE && (st.ctl === LIVE.CTL.ACTION || st.ctl === LIVE.CTL.MOVE);
@@ -609,19 +944,77 @@
     P.busy = { id, goal: g, at: Date.now() };
   }
   /** Who to send in when yours is down and the party menu asks: the planner's pick against the foe that's out. */
+  // (v82, Dec 14) A Volt Switch got no pick. Before, a pick came for a pivot only when the turn's
+  // locked pick was that move with its "then send in" note; now any party menu that comes up mid-turn while yours is
+  // still up counts (U-turn, Volt Switch, Flip Turn, Parting Shot, Teleport, Baton Pass, Shed Tail, Chilly Reception,
+  // Eject Button, Eject Pack, Emergency Exit, Wimp Out), and doubles get a pick too (a faint or a pivot on either side).
+  const PIVOT_LINE = /^(?!The (?:opposing|wild) )(.+?) used (U-turn|Volt Switch|Flip Turn|Parting Shot|Teleport|Baton Pass|Shed Tail|Chilly Reception)!$/;
+  const OUT_LINE = /(?:went back to|is switched out with the Eject|Eject Button|Eject Pack|Emergency Exit|Wimp Out|come back!)/;
+  function midTurnSwitch(B) {
+    const lines = B.turnLines || [];
+    if (!lines.length) return null;
+    for (let k = lines.length - 1; k >= 0; k--) {
+      const m = PIVOT_LINE.exec(lines[k]); if (m) return { why: 'move', who: m[1], move: m[2] };
+      if (OUT_LINE.test(lines[k]) && !/^The (?:opposing|wild) /.test(lines[k])) return { why: 'item', line: lines[k] };
+    }
+    return { why: 'menu' };   // the party menu with the turn under way and yours still up: the game asks who comes in
+  }
   function sendInPick(B) {
-    const st = GL.st, me = GL.mons[0];
-    if (!st || st.cb2 !== LIVE.CB2.PARTY || st.ctl !== LIVE.CTL.PARTY || !me || !me.s || me.hp > 0 || B.double) return null;
-    const key = `${B.turn}|${GL.party.map(g => (g ? `${g.pid}:${g.hp}` : '-')).join(',')}|${GL.enemy.map(g => g.hp).join(',')}`;
+    const st = GL.st, dbl = !!B.double;
+    if (!st || st.cb2 !== LIVE.CB2.PARTY || st.ctl !== LIVE.CTL.PARTY) return null;
+    const mine = (dbl ? [GL.mons[0], GL.mons[2]] : [GL.mons[0]]).filter(m => m && m.s);
+    if (!mine.length) return null;
+    const down = mine.some(m => m.hp <= 0);
+    // yours is still up: a pick only when the turn is under way (the switch menu at the start of a turn is your own choice)
+    const L = B.locked, planned = !dbl && L && L.turn === B.turn && L.pick && L.pick.type === 'move' && L.pick.then ? L.pick : null;
+    const mid = down ? null : midTurnSwitch(B);
+    if (!down && !mid && !planned) return null;
+    const pivot = !down;
+    const key = `${pivot ? 'pivot|' : ''}${dbl ? 'd|' : ''}${B.turn}|${(B.turnLines || []).length}|${GL.party.map(g => (g ? `${g.pid}:${g.hp}` : '-')).join(',')}|${GL.enemy.map(g => g.hp).join(',')}`;
     if (B.sendIn && B.sendIn.key === key) return B.sendIn.pick;
     let pick = null;
     try {
-      const sim = gameBattle(), to = sim ? sim.policies.p.replace(sim, 'p', SIM.mulberry32(1), 'faint', 0) : null;
-      const g = to != null ? GL.party.filter(Boolean)[to] : null;
-      if (g && g.hp > 0) pick = { pid: g.pid, s: g.s, name: gameName(g) };
+      const party = GL.party.filter(Boolean), out = new Set(mine.map(m => m.pid).filter(x => x != null));
+      const own = partnerSplit(dbl);   // (v83) never the partner trainer's Pokémon
+      const ok = g => g && g.hp > 0 && !out.has(g.pid) && (!own || own.has(g.pid));
+      const fromPlan = planned && planned.thenTo != null ? party[planned.thenTo] : null;
+      let g = ok(fromPlan) ? fromPlan : null;
+      if (!g) {
+        const sim = gameBattle();
+        const to = sim ? sim.policies.p.replace(sim, 'p', SIM.mulberry32(1), pivot ? 'pivot' : 'faint', 0) : null;
+        g = to != null && ok(party[to]) ? party[to] : null;
+        // the planner had none (or named one that's out): the healthiest one on the bench
+        if (!g) g = party.filter(ok).sort((x, y) => y.hp / (y.maxHp || 1) - x.hp / (x.maxHp || 1))[0] || null;
+      }
+      // (v83) Giovanni (Dec 15): Lapras came in at 1% against Garchomp and the Coach said attack; it went down before it
+      // moved. One that can't take a hit and can't hit first gives way to one that can; if none can, the card says so.
+      let doomed = false;
+      if (g) {
+        const fate = sendInFate(party, g);
+        if (fate && fate.doomed) {
+          const alt = party.filter(x => ok(x) && x !== g).map(x => ({ x, f: sendInFate(party, x) })).filter(y => y.f && !y.f.doomed)
+            .sort((a, b) => a.f.risk - b.f.risk)[0];
+          if (alt) g = alt.x; else doomed = true;
+        }
+      }
+      if (g) pick = { pid: g.pid, s: g.s, name: gameName(g), why: pivot ? (mid && mid.move) || (planned && planned.label.replace(/^Use /, '')) || 'switch' : 'faint', doomed };
     } catch (e) { pick = null; }
     B.sendIn = { key, pick };
     return pick;
+  }
+  /** (v83) How one of yours fares coming in now against the foe that's out: doomed when it can't survive the hit and can't
+   *  move first (hazards and the foe's boosts counted): every damage roll of its best hit knocks it out first. */
+  function sendInFate(party, g) {
+    const sim = gameBattle(); if (!sim) return null;
+    const i = party.indexOf(g), b = sim.p.team[i], foe = SIM.actives(sim, 'a')[0];
+    if (!b || !foe || foe.fainted) return null;
+    const hz = SIM.hazardDamage ? SIM.hazardDamage(sim, 'p', b) : 0, left = b.hp - hz;
+    if (left <= 0) return { risk: 1, doomed: true };
+    const bs = Object.assign(SIM.specNow(b), { entry: true, hpPct: 100 * left / b.maxHp });
+    const mu = E.matchup(bs, Object.assign(SIM.specNow(foe), { entry: false }), { weather: sim.weather, entry: true });
+    // doomed: it goes down to their hit, every damage roll, before it moves
+    const th = mu.threat, pct = 100 * left / b.maxHp;
+    return { risk: mu.risk, doomed: !mu.meFirst && !!th && th.minPct >= pct };
   }
   /** The autopilot's bar: the button that starts it, or what it's doing and Stop. */
   function pilotHTML(cls) {
@@ -631,12 +1024,64 @@
     if (!P) return wrap(`<div class="nx-acts"><button class="btn primary nx-auto" data-pc="pilot">▶ Let the Coach battle</button></div>`);
     return wrap(`<div class="nx-acts nx-auto-on" role="status"><span class="nx-auto-what">${P.paused ? `⏸ Your call: ${esc(P.paused)} The Coach carries on after.` : '🤖 The Coach is battling for you. Any button takes over.'}</span><button class="btn small" data-pc="pilot-stop">Stop</button></div>`);
   }
+  /** (Dec 13) Still thinking: the played-out check for this turn is running (8 seconds at most). The card shows
+   *  "Thinking…" instead of a pick that might change a moment later. */
+  function thinking(B) {
+    const adv = B.adv, j = B.check;
+    if (!adv || !adv.opts || (B.locked && B.locked.turn === B.turn)) return false;
+    return !!j && j.sig === adv.sig && j.state === 'running' && Date.now() - (j.at || 0) < 8000;
+  }
+  /** (Dec 13) The turn's pick: thought through first (null while thinking), then kept for the rest of the turn so it
+   *  doesn't flip when the screen re-reads. It's dropped only if the Pokemon out changes or the pick can't be done any
+   *  more (a switch to one that fainted). */
+  function turnPick(B) {
+    const adv = B.adv; if (!adv || !adv.opts || !adv.opts[0]) return null;
+    const party = GL.party.filter(Boolean), me = GL.mons[0], who = me && me.s ? `${me.s}:${me.lv}` : '';
+    const L = B.locked;
+    if (L && L.turn === B.turn && L.who === who) {
+      const o = adv.opts.find(x => x.key === L.key) || L.pick;
+      const gone = o.type === 'switch' && (!party[o.to] || party[o.to].hp <= 0);
+      if (!gone) return o;
+    }
+    if (thinking(B)) { if (typeof logCall === 'function') logCall(B, 'think'); return null; }
+    const chk = checkedPick(B), pick = chk || adv.opts[0];
+    // (v94) the run log: the pick the card shows, and when (a pick dropped and picked again later in the turn shows too)
+    if (typeof logCall === 'function') logCall(B, 'pick', pick, chk ? 'check' : L && L.turn === B.turn ? 'again' : 'plan');
+    B.locked = { turn: B.turn, who, key: pick.key, pick };
+    return pick;
+  }
+  /** (v95) What the card says when the turn is hard: asleep and still staying in (why), or a lost position (say so, don't
+   *  feed it a second Pokémon, and who to keep for after). '' when neither. The battle as a whole counts as lost when the
+   *  played-out check finds no line that wins even 3 times in 100. */
+  function hardTurnLine(B, pick) {
+    const adv = B.adv; if (!adv || !pick) return '';
+    const nm = (adv.me && adv.me.name) || 'Yours', bits = [];
+    if (adv.me && adv.me.asleep > 0 && pick.type === 'move' && adv.sleepWhy)
+      bits.push(`${nm} is asleep (${adv.me.asleep} more turn${adv.me.asleep === 1 ? '' : 's'}) and can’t move: ${adv.sleepWhy}`);
+    if (adv.lost) {
+      const j = B.check, allLose = j && j.state === 'done' && j.sig === adv.sig && j.res && j.res.list && j.res.list.length && j.res.list.every(x => x.pWin < 0.03);
+      bits.push(`${nm} faints whatever you pick${pick.type === 'move' ? ', and switching only loses a second one' : ''}${adv.lost.save ? `. Keep ${adv.lost.save} for after: it does best against this one` : ''}`);
+      if (allLose) bits.push('From here every line likely loses the battle: hit as hard as you can, or reset');
+    }
+    return bits.join('. ');
+  }
   /** The played-out check's pick when it overrules the planner's (null otherwise). */
   function checkedPick(B) {
     const j = B.check, adv = B.adv;
     if (!j || j.state !== 'done' || !j.res || !j.res.pick || !adv || !adv.opts || j.sig !== adv.sig) return null;
     const p = j.res.pick, top = adv.opts[0];
     if (!top || p.key === top.key) return null;
-    return adv.opts.find(o => o.key === p.key) || { type: p.type, id: p.id, to: p.to, label: p.label, key: p.key, dmg: null };
+    const o = adv.opts.find(x => x.key === p.key);
+    // (v83) the played-out check follows the likeliest dice only: it never overrules a safe pick into one that likely
+    // faints (e.g. it kept Gible in with Metal Burst against Shadow Sneak when a switch was safe)
+    if (o && o.risk >= 0.85 && top.risk + 0.3 < o.risk) return null;
+    // (v92) never away from a sure knockout before they move (e.g. Gyarados's Bite on a 9% Scizor became a switch)
+    if (top.sureKO || (p.type === 'switch' && adv.opts.some(x => x.sureKO))) return null;
+    // (v95) nor away from a likely knockout that goes first into a switch, unless the switch clearly wins more
+    if (p.type === 'switch' && top.likelyKO) {
+      const rp = j.res.list.find(x => x.key === p.key), rt = j.res.list.find(x => x.key === top.key);
+      if (!rp || !rt || rp.pWin < rt.pWin + 0.15) return null;
+    }
+    return o || { type: p.type, id: p.id, to: p.to, label: p.label, key: p.key, dmg: null };
   }
 

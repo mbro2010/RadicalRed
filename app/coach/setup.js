@@ -15,7 +15,30 @@
   const SETUP_WHY = { battle: 'a battle started', busy: 'the game was busy (someone talking, a scene)', nomon: 'a Pokémon of the plan isn’t in your party',
     stuck: 'a menu’s cursor didn’t move', menu: 'a menu wasn’t the one expected', party: 'the party menu was in another mode', slow: 'it took too long',
     gone: 'the game isn’t up', you: 'you pressed a button', stop: 'you stopped it', full: 'your party was full',
-    nopc: 'the PC isn’t on the Start menu yet', pcfull: 'every PC box is full' };
+    nopc: 'the PC isn’t on the Start menu yet', pcfull: 'every PC box is full',
+    pcodd: 'the PC showed something the Coach didn’t expect, so it pressed nothing more. Look at the screen before you press anything: if it asks a question, answer No' };
+  /** (v74) Who's in your PC: [{ pid, s, it, boxNo, slot }] from the game thread's 'pcb' (all 25 boxes, each Pokémon in
+   *  CFRU's packed 58 bytes: personality at 0, species at 0x1C, held item at 0x1E; emu/pc.js). Before v74 the set-up
+   *  looked for your PC Pokémon in GL.box, which reads FireRed's 80-byte form and so never found one in Radical Red:
+   *  the plan named a PC move, but the button left it out and only did the items and the order. */
+  function pcMons(b) {
+    const R = self.RRPC || (typeof RRPC !== 'undefined' ? RRPC : null); if (!R) return null;
+    const out = [], per = R.PER_BOX * R.MON, u16 = o => b[o] | b[o + 1] << 8;
+    for (let bx = 0; bx < R.BOXES; bx++) for (let j = 0; j < R.PER_BOX; j++) {
+      const o = bx * per + j * R.MON;
+      if (o + R.MON > b.length) return out;
+      if (R.slot(b, o) !== 'mon') continue;
+      const pid = (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0, it = u16(o + 0x1E);
+      // (v75) and the rest of it (level, moves, IVs, where it was met...) for the Coach's team, where it reads
+      const full = typeof SR !== 'undefined' && SR && SR.readPacked ? SR.readPacked(b, o) : null;
+      out.push(Object.assign(full || {}, { pid, s: u16(o + 0x1C), it: it || 0, boxNo: bx + 1, slot: j, full: !!full }));
+    }
+    return out;
+  }
+  /** Your PC as the set-up sees it (null until the game thread has read it, a few seconds after the game starts). */
+  const setupPc = () => GL.pc || null;
+  /** (v73) Every Pokémon in the party and the boxes, by pid: taken before the set-up and checked after it. */
+  const setupCensus = () => new Set(GL.party.filter(Boolean).concat(setupPc() || []).map(g => g.pid));
   /** The game's party: [{ pid, it }] in slot order (eggs left out). */
   const setupParty0 = () => GL.party.filter(Boolean).map(g => ({ pid: g.pid, it: g.it || 0 }));
   /** The steps for the game thread: the items of the party's Pokémon that hand theirs over (or hold nothing) taken,
@@ -23,7 +46,7 @@
    *  left), then the rest of the takes, the gives, and swaps into the plan's order. */
   function setupSteps(res) {
     const set = res.setupBy || {}, byKey = new Map(S.roster.map(m => [m.key, m])), pidOf = k => (byKey.get(k) || {}).pid;
-    const boxIt = new Map((GL.box || []).map(g => [g.pid, g.it || 0]));
+    const boxIt = new Map((setupPc() || []).map(g => [g.pid, g.it || 0]));
     let cur = setupParty0();   // the party as the steps leave it: [{ pid, it }]
     const has = pid => cur.some(g => g.pid === pid), itOf = pid => (cur.find(g => g.pid === pid) || {}).it || 0;
     const team = planOrder(res).map(pidOf).filter(pid => pid != null && (has(pid) || boxIt.has(pid)));
@@ -59,9 +82,11 @@
     if (!setupInGame()) return applyPlanSetup(res);
     if (GL.battle) { flash('After the battle: the Coach sets your party up once you’re back on the map.'); return Promise.resolve(); }
     if (GL.candy || GL.setup) { flash('One thing at a time: the Coach is already pressing the game’s buttons.'); return Promise.resolve(); }
+    // (v74) a PC move needs your PC read first (every few seconds while the game runs)
+    if (!setupPc() && prepItems(res).some(x => !x.ok && x.short && /out of your PC/.test(x.short))) { flash('The Coach is still reading your PC: try again in a few seconds.'); return Promise.resolve(); }
     const steps = setupSteps(res);
     if (!steps.length) { setupAfter(res, 0, []); return Promise.resolve(); }
-    GL.setup = { res, bi, steps, speed: PLAY.speed, busy: null, at: Date.now() };
+    GL.setup = { res, bi, steps, speed: PLAY.speed, busy: null, at: Date.now(), census: setupPc() ? setupCensus() : null };
     if (PLAY.speed < 3) PLAY.setSpeed(3);
     const id = PLAY.pilot({ kind: 'party', steps });
     if (!id) { setupEnd('gone'); return Promise.resolve(); }
@@ -85,11 +110,11 @@
     if (PLAY && PLAY.speed !== U.speed) PLAY.setSpeed(U.speed);
     const done = (m && m.done) || 0, missed = (m && m.missed) || [];
     if (why !== 'done') addNote(`The party set-up stopped (${esc(SETUP_WHY[why] || 'the game went a way the Coach didn’t expect')}) after ${done} of ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}.`, null);
-    setTimeout(() => setupAfter(U.res, why === 'done' ? done : -1, missed), 1500);
+    setTimeout(() => setupAfter(U.res, why === 'done' ? done : -1, missed, U), 1500);
     paintSoon(true);
   }
   /** After the game's party is read again: your run takes the game's order, and the Coach says how it went. */
-  function setupAfter(res, done, missed) {
+  function setupAfter(res, done, missed, U) {
     const ids = setupParty0().map(g => g.pid), base = Math.min(0, ...S.roster.map(x => x.ord || 0)) - ids.length - 1;
     ids.forEach((pid, j) => { const m = S.roster.find(x => x.pid === pid && x.box !== 'dead'); if (m && m.ord !== base + j) { m.ord = base + j; store.saveMon(m); } });
     S.roster.sort((a, b) => (a.ord || 0) - (b.ord || 0));
@@ -99,8 +124,30 @@
     if (done > 0) bits.push(`Party set up in the game (${done} change${done === 1 ? '' : 's'}).`);
     else if (done === 0) bits.push('Your party’s order and items already match the plan.');
     if (gone.length) bits.push(`Not in your bag: ${listAnd(gone)}.`);
+    // (v73) checked in the game: the plan's Pokémon in the party, and nobody missing from the party and boxes
+    const pc = U ? U.steps.filter(x => x.op === 'withdraw' || x.op === 'deposit') : [];
+    if (pc.length) {
+      const inParty = new Set(setupParty0().map(g => g.pid)), nameOf = pid => { const m = S.roster.find(x => x.pid === pid); return m ? monShort(m) : 'a Pokémon'; };
+      const outOk = pc.filter(x => x.op === 'withdraw' && inParty.has(x.pid)), inOk = pc.filter(x => x.op === 'deposit' && !inParty.has(x.pid));
+      if (outOk.length) bits.push(`Out of the PC: ${listAnd(outOk.map(x => esc(nameOf(x.pid))))}.`);
+      if (inOk.length) bits.push(`Into the PC: ${listAnd(inOk.map(x => esc(nameOf(x.pid))))}.`);
+      const notOut = pc.filter(x => x.op === 'withdraw' && !inParty.has(x.pid));
+      if (notOut.length) bits.push(`Still in the PC: ${listAnd(notOut.map(x => esc(nameOf(x.pid))))}.`);
+    }
+    if (U && U.census && pc.length) setupCensusCheck(U, 0);
     if (left.length) bits.push(`Still to do: ${left.map(x => x.txt).join('; ')}.`);
     if (bits.length) addNote(bits.join(' '), null);
+    paintSoon(true);
+  }
+  /** (v73) After PC moves: is everyone still in the party or the boxes? The boxes are read every few seconds, so one
+   *  that seems missing is looked for again twice before the Coach says so. */
+  function setupCensusCheck(U, tries) {
+    if (!setupPc()) return;
+    const now = setupCensus(), lost = [...U.census].filter(pid => !now.has(pid));
+    if (!lost.length) return;
+    if (tries < 2) { setTimeout(() => setupCensusCheck(U, tries + 1), 5000); return; }
+    const names = lost.map(pid => { const m = S.roster.find(x => x.pid === pid); return esc(m ? monShort(m) : 'a Pokémon'); });
+    addNote(`Check your PC now: ${listAnd(names)} ${lost.length === 1 ? 'isn’t' : 'aren’t'} in your party or boxes as the Coach reads them after the set-up.`, null);
     paintSoon(true);
   }
   function setupStop() { if (GL.setup) setupEnd('stop'); }
@@ -108,4 +155,82 @@
   function setupBanner() {
     const U = GL.setup; if (!U) return '';
     return `Setting up your party: ${U.steps.length} change${U.steps.length === 1 ? '' : 's'} · Tap to stop`;
+  }
+
+  // ---------------- (v89) the cheat codes, typed for you at the start of a run ----------------
+  // Radical Red takes its codes (EZCatch, Woyaopp, SO2Toxic) at a sign in Pallet Town, on the game's own keyboard. Where
+  // the game keeps that keyboard isn't known here, so the Coach can't type them from scratch: you type them once while it
+  // records your button presses frame by frame (play-worker.js recFrame), and in every run after it presses the same
+  // buttons on the same frames (the goal { kind: 'replay' }), from the same spot: standing at the sign, facing it.
+  const CODES = 'EZCatch, Woyaopp and SO2Toxic';
+  const CODES_WHY = { battle: 'a battle started', you: 'you pressed a button', slow: 'it took too long', gone: 'the game isn’t up' };
+  /** A recording worth keeping: [[keys, frames], ...] with some presses, under 10 minutes. */
+  function codesOk(runs) {
+    if (!Array.isArray(runs) || !runs.length || runs.length > 8000) return false;
+    let total = 0, pressed = 0;
+    for (const r of runs) {
+      if (!Array.isArray(r) || r.length !== 2 || !Number.isInteger(r[0]) || !Number.isInteger(r[1]) || r[0] < 0 || r[0] > 0x3FF || r[1] < 1) return false;
+      total += r[1]; if (r[0]) pressed++;
+    }
+    return pressed >= 3 && total <= 60 * 600;
+  }
+  /** The step at the start of a run (no badges yet, in Pallet Town) until your codes are in. */
+  function codesNext() {
+    const C = GL.codes, st = GL.st;
+    if (C && C.rec) return { kicker: 'Cheat codes · recording', big: `Type ${CODES} at the sign`, small: 'The Coach is recording your button presses. Tap Done once the last code is in.', tone: 'go',
+      extra: `<div class="lc-btns"><button class="btn small primary" data-pc="codes" data-v="done">Done</button><button class="btn small ghost" data-pc="codes" data-v="cancel">Cancel</button></div>` };
+    if (C && C.busy) return { kicker: 'Cheat codes', big: 'Typing your codes…', small: 'Press any button to stop.' };
+    if (S.run.codesDone || !st || st.phase !== 'overworld' || (st.badges | 0) || !GL.inArea || GL.area !== 'Pallet Town') return null;
+    const btn = (v, label, p) => `<button class="btn small${p ? ' primary' : ' ghost'}" data-pc="codes" data-v="${v}">${label}</button>`;
+    if (S.run.codesRec) return { kicker: 'Start of your run', big: 'Type your cheat codes', small: `Stand at the code sign in Pallet Town, facing it, and the Coach types ${CODES} the way you did.`,
+      extra: `<div class="lc-btns">${btn('type', 'Type my codes', true)}${btn('have', 'They’re in')}${btn('rerecord', 'Record again')}</div>` };
+    return { kicker: 'Start of your run', big: 'Enter your cheat codes', small: `At the code sign in Pallet Town: ${CODES}. Stand facing it and tap Record, then type them yourself once: from your next run on, the Coach types them for you.`,
+      extra: `<div class="lc-btns">${btn('rec', 'Record', true)}${btn('have', 'They’re in')}</div>` };
+  }
+  function codesDone(note) {
+    S.run.codesDone = true; S.run.care = true;   // SO2Toxic is the care package code
+    if (typeof CARE !== 'undefined') CARE = null;
+    store.saveRun();
+    if (note) addNote(note, null);
+    paintSoon(true);
+  }
+  /** The buttons on the step. */
+  function codesClick(v) {
+    const st = GL.st;
+    if (v === 'have') { codesDone('Cheat codes noted as in: held-item tips include the care package from here.'); return; }
+    if (v === 'rec' || v === 'rerecord') {
+      if (!PLAY || !PLAY.record(true)) { flash('Start the game first.'); return; }
+      GL.codes = { rec: true, map: st ? st.g + '.' + st.n : null, at: Date.now() };
+      paintSoon(true); return;
+    }
+    if (v === 'cancel') { GL.codes = null; if (PLAY) PLAY.record(false); paintSoon(true); return; }
+    if (v === 'done') { if (GL.codes) GL.codes.stop = true; if (!PLAY || !PLAY.record(false)) { GL.codes = null; paintSoon(true); } return; }
+    if (v === 'type') {
+      const R = S.run.codesRec; if (!R || !codesOk(R.runs)) { flash('There’s no recording to type from: tap Record and type them once.'); return; }
+      if (R.map && st && R.map !== st.g + '.' + st.n) { flash('Go to the code sign in Pallet Town and stand facing it first.'); return; }
+      const speed = PLAY.speed;
+      PLAY.setSpeed(3);
+      const id = PLAY.pilot({ kind: 'replay', runs: R.runs });
+      if (!id) { PLAY.setSpeed(speed); flash('Start the game first.'); return; }
+      GL.codes = { busy: { id }, speed };
+      paintSoon(true);
+    }
+  }
+  /** The recording, from the game thread (on Done). */
+  function onRec(m) {
+    const C = GL.codes; GL.codes = null;
+    if (!C || !C.stop) { paintSoon(true); return; }   // cancelled
+    if (!codesOk(m.runs)) { addNote('Nothing usable was recorded (no presses, or over 10 minutes), so nothing was saved. Tap Record and try again.', null); paintSoon(true); return; }
+    S.run.codesRec = { runs: m.runs, map: C.map, at: Date.now() };
+    codesDone('Recorded. From your next run on, the Coach types your codes for you at the sign.');
+  }
+  /** The game thread's answer to typing them (from onPilot): true when it was this. */
+  function onCodes(m) {
+    const C = GL.codes; if (!C || !C.busy || C.busy.id !== m.id) return false;
+    GL.codes = null;
+    if (PLAY && PLAY.speed !== C.speed) PLAY.setSpeed(C.speed);
+    if (m.why === 'replaced') return true;
+    if (m.ok) codesDone(`Typed ${CODES}. Look at the sign’s answers on screen: if one didn’t take, type that one yourself.`);
+    else { addNote(`Typing your codes stopped (${esc(CODES_WHY[m.why] || 'the game went a way the Coach didn’t expect')}). Stand at the sign facing it and try again, or type them yourself.`, null); paintSoon(true); }
+    return true;
   }
