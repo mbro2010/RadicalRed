@@ -12,7 +12,7 @@ too. The walking coach is parked: `app/emu/hands.js` (not loaded; its header say
 `tools/walking/worker-hooks.diff`.
 
 
-**v98 (2026-12-17, not published): the party set-up finishes, and teaches the plan's Move Relearner moves.** The
+**v98 (2026-12-17, live with v102): the party set-up finishes, and teaches the plan's Move Relearner moves.** The
 player said "when it goes to set up my team it sometimes just stops". The run log showed three causes:
 - After the PC's last withdrawal the next step (a swap with that Pokémon) ended with `nomon`: in the PC the party's
   count byte (0x02024029) is only set on the way out, so `partySlotOf` didn't see the Pokémon that came out last. The
@@ -43,7 +43,7 @@ experience too (`SR.expFor`). Tests: the ROM worker test (relearns on a new game
 and two coach tests. The planner already counted relearnable moves after Cerulean (`movePools`); it was the set-up
 that never did them.
 
-**v99 (2026-12-17, not published, kept on the branch until the player says): the played-out check decides every
+**v99 (2026-12-17, live with v102): the played-out check decides every
 battle turn.** Asked for after a study of the run logs: the check rarely chose the pick, because the card waited 8
 seconds at most and then kept the planner's pick, sure knockouts were never checked, and three vetoes (v83, v92, v95)
 overruled it. What changed:
@@ -99,7 +99,7 @@ leader shown, no vetoes, kept once done, the 20 s and 45 s fallbacks, the run lo
 a new made-up state (`checking` in `tools/next_states.js`), and the replay gate: replaying every saved fight log gives
 byte-for-byte the same report before and after (the change doesn't touch the battle mechanics).
 
-**v100 (2026-12-18, not published, kept on the branch until the player says): the fight plan picks its six, lead and
+**v100 (2026-12-18, live with v102): the fight plan picks its six, lead and
 moves by battles.** Asked for as the third change after the run-log study: plan from simulated battles against the
 boss's real team and habits, instead of pruning with one-on-one matchup scores first. What changed (`planFight` in
 `sim.js`, `planSetup` in `advice.js`):
@@ -176,7 +176,7 @@ and `engine.test.js` (the advice's other sets of four and its item counts), the 
 byte for byte as v99's), and the phone check on both layouts, upright and sideways (no errors). Not yet timed on the
 phone itself.
 
-**v101 (2026-12-18, not published, kept on the branch until the player says): a learned chooser plays your side inside
+**v101 (2026-12-18, live with v102, the chooser off): a learned chooser plays your side inside
 the check's battles.** Asked for as the second change after the run-log study: make your side play better inside the
 simulated battles, so the check's picks can be trusted. What changed (`sim.js`; `startCheck` in live.js, `liveCheck` in
 battle.js):
@@ -237,7 +237,7 @@ or its best switch, attack or status move, never a second switch in a row, and l
 deterministic), the v99 check test in `coach.test.js` now also passes `plannerOpts`, the replay gate (438 logs: the same
 report as v100's), and the phone check on both layouts, upright and sideways (no errors). Not yet timed on the phone.
 
-**v102 (2026-12-18, not published, kept on the branch until the player says): the planner that plays inside the
+**v102 (2026-12-18, live since 2026-12-18 at the player's word, version `1797611981-9ea7`): the planner that plays inside the
 simulated battles, fixed where its predictions were wrong, with two of its weights reset by whole battles.** Asked for
 after v101 (the player's choice: the chooser off, and "teach the planner the kinds of mistake the study found, checked on
 fights it hasn't seen"). The planner plays your side in every play-out of the battle check and in every battle of the
@@ -304,8 +304,8 @@ Karate Chop the better planner won with Wartortle alone), the replay gate (438 l
 check on both layouts, upright and sideways (no errors). Not yet timed on the phone.
 
 **v58 to v97 were made in Claude Duet, straight on the published artifact, then brought into the repo (2026-12-17).**
-The live artifact is Duet's v97; the repo has it (commit 85234d0, comments made anonymous: no player name or run numbers
-in the repo) plus the fixes below and v98 (above), none of it published yet. What each version changed is in
+Duet's v97 was live until v102 (version `1797519393-6be6`); the repo has it (commit 85234d0, comments made anonymous: no player name or run numbers
+in the repo) plus the fixes below and v98 to v102 (above), all live since v102. What each version changed is in
 the code's own `(vNN)` comments. Fixes found by the full suite, which Duet couldn't run (228 pass, with `RR_ROM` too):
 - v91's prediction record was a second `predictionHTML` (coach/runs.js, loaded last), so the battle report showed the
   record where each foe's likely move belongs: renamed `predictionRecordHTML`.
@@ -338,7 +338,7 @@ the doubles check was left as it was. v100's plan has not been timed on the phon
 2.5-3.7× v99's battles (easy fights about half); natures and items are still chosen by the matchups (see v100).
 v101's chooser is level with the planner inside the check on fresh battles (see v101), so it is off on the page.
 v102's planner is better alone on fights it never saw, but level inside the check on the four bosses, worse on one
-(see v102): undecided, on the branch only. `stopKO` (reading a Protect, heal or pivot from the AI's guess) is off.
+(see v102): live since 2026-12-18 at the player's word, to be watched on the next run. `stopKO` (reading a Protect, heal or pivot from the AI's guess) is off.
 
 **New in v57: the plan's Pokémon brought out of the PC (Phase 2, step 2c).** "Set up my party like this" now also does
 the PC, from anywhere: Radical Red's Start menu has a second page (Right: DexNav, PC, Exit), and its PC opens the boxes
@@ -561,7 +561,10 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v54 is live: version `1797085030-b1ab`, from 6165f7b:
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v102 is live: version `1797611981-9ea7`, from f3860b3,
+  27 files over Duet's v97, `1797519393-6be6`, the version to go back to; every served file matches the repo's `app/`,
+  except `emu/hands.js`, which the page doesn't load and was never sent. nuzlocke-coach was not moved for v102: it is at
+  3ab5540. v54 was `1797085030-b1ab`, from 6165f7b:
   the catch fix and the box and keys above (`coach/evolve.js`, `coach/follow.js`, `next/next.css`, `next/panel.js`, `play.js`,
   `emu/play-worker.js`). v53 was `1797077467-7160`, from 132a9eb:
   End run / New run and the clean reset above (`coach/core.js`, `coach/extras.js`, `coach/runs.js`, `next/*`, `play.js`,
