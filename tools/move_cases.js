@@ -19,7 +19,7 @@ const CASES = [
   ['Charizard 56 +Inferno', 'Charizard', 56, ['Flamethrower', 'Air Slash', 'Dragon Claw', 'Ancient Power'], 'Inferno', { learn: false }],
   ['Blastoise 60 +Hydro Pump', 'Blastoise', 60, ['Scald', 'Ice Beam', 'Bite', 'Rapid Spin'], 'Hydro Pump', { learn: true, forget: ['Bite'] }],
   ['Gardevoir 70 +Recover', 'Gardevoir', 70, ['Moonblast', 'Psychic Noise', 'Magical Leaf', 'Draining Kiss'], 'Recover', { learn: true, forget: ['Magical Leaf'] }],
-  ['Gardevoir 14 +Wish', 'Gardevoir', 14, ['Confusion', 'Disarming Voice', 'Teleport', 'Growl'], 'Wish', { learn: true, forget: ['Growl'] }],
+  ['Gardevoir 14 +Wish', 'Gardevoir', 14, ['Confusion', 'Disarming Voice', 'Teleport', 'Growl'], 'Wish', { learn: true, forget: ['Teleport', 'Growl'] }],   // (v104) Teleport is filler now
   // already right before the change: these must stay right
   ['R Blastoise 44 +Ice Beam', 'Blastoise', 44, ['Scald', 'Water Pulse', 'Bite', 'Rapid Spin'], 'Ice Beam', { learn: true, forget: ['Water Pulse'] }],
   ['R Scizor 50 Tech +Iron Head', 'Scizor', 50, ['Bullet Punch', 'X-Scissor', 'Night Slash', 'Metal Claw'], 'Iron Head', { learn: true, forget: ['Metal Claw'] }, 'Technician'],

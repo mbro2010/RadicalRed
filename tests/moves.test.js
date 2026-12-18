@@ -200,9 +200,11 @@ test('moves: level-up choices: every case in tools/move_cases.js (healing, answe
 test('moves: what a move does besides damage, and where it counts (hazard clearing only against a setter)', () => {
   const { ADV } = require('./lib');
   const want = { Recover: 'heal', Synthesis: 'heal', Roost: 'heal', Wish: 'heal', Whirlwind: 'answer', Roar: 'answer', 'Dragon Tail': 'answer', Haze: 'answer',
-    'Clear Smog': 'answer', Encore: 'answer', 'U-turn': 'pivot', Teleport: 'pivot', 'Rapid Spin': 'spin', Defog: 'spin', 'Knock Off': 'knock',
+    'Clear Smog': 'answer', Encore: 'answer', 'U-turn': 'pivot', Teleport: null, 'Rapid Spin': 'spin', Defog: 'spin', 'Knock Off': 'knock',
     'Fake Out': 'fakeout', 'Quick Attack': 'priority', 'Sucker Punch': 'priority', Counter: 'counter', Tackle: null, Growl: null };
   for (const [n, r] of Object.entries(want)) assert(ADV.roleOf(mid(n)) === r, `${n}: ${ADV.roleOf(mid(n))}`);
+  // (v104) Teleport is filler: the battle planner never uses it, so plans don't weigh it or teach it
+  assert(ADV.filler(mid('Teleport')) === 2 && !ADV.weighable(mid('Teleport')), 'Teleport is filler, not weighed');
   const { mon } = require('./lib');
   const spinner = mon('Blastoise', 68, { moves: ['Scald', 'Ice Beam', 'Bite', 'Rapid Spin'] });
   let withSetter = 0, without = 0;

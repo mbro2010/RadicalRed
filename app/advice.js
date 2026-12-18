@@ -435,7 +435,10 @@
   // effect numbers, the ROM's (as the engine runs them)
   const HEAL_EFF = new Set([32, 132, 179]);        // Recover, Roost, Slack Off...; Synthesis, Morning Sun, Shore Up...; Wish
   const ANSWER_EFF = new Set([28, 25, 222, 90]);   // Whirlwind, Roar, Dragon Tail, Circle Throw; Haze; Clear Smog; Encore
-  const PIVOT_EFF = new Set([127, 153]);           // U-turn, Volt Switch, Flip Turn, Parting Shot, Baton Pass; Teleport
+  // U-turn, Volt Switch, Flip Turn, Parting Shot, Baton Pass. (v104) Not Teleport or Chilly Reception (effect 153): the
+  // battle planner never picks them (it has no scoring for a move that goes last and then switches), so a plan that
+  // taught one for its pivot role gave up a move slot (Teleport, taught twice in a run, used in none of its 60 fights)
+  const PIVOT_EFF = new Set([127]);
   const COUNTER_EFF = new Set([89, 144]);          // Counter, Metal Burst, Comeuppance; Mirror Coat
   const WISH_EFF = 179, SPIN_EFF = 129, KNOCK_EFF = 188, FAKE_EFF = 158, HAZARD_EFF = 112;
   const CHARGE_EFF = new Set([151, 145, 75, 39]), RECHARGE_EFF = 80;
