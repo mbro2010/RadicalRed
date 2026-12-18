@@ -73,6 +73,21 @@ and 1.46 lost; sure knockouts with zPick 1.5: 2.46 and 1.00), and v99's rounds w
 standard error, chance alone talks the check out of it now and then. At the player's word v99 now uses zPick 1.5,
 keeping the rest: 0.93 / 1.45 over the four fights (Giovanni 0.92 / 2.08, Morty 0.96 / 1.04, Caitlin 0.83 / 2.13, Terry
 1.00 / 0.54), a little ahead of the study's player.
+**The ceiling** (measured after v100 at the player's request, scratch scripts, nothing changed in the coach): how much
+room battle play has left with the team fixed, on the same four fights and dice. (a) v99, rerun battle by battle: 0.93 /
+1.45, as above. (b) A fair player with no time limit: every action the planner lists, rounds 16, 16, 32 and 64, the best
+by battles with no lean to the planner's pick: 0.93 / 1.85, +0.41 ± 0.24 lost against v99 on the same dice (clearly
+worse on Morty, +2.1; clearly better on Caitlin, −1.3), at 1.8 times v99's battles. (c) A player that sees the dice
+(each turn every action played out on the battle's own dice, the best taken): 1.00 / 0.26 (Giovanni 0.38, Morty 0.67,
+none on the others). With no luck at all in the battle (every move hits, no critical hits, the middle roll; one battle a
+fight) v99 still wins all four and loses 1.25 a fight (3, 1, 0, 1), and the planner alone loses Morty and Caitlin. So
+critical hits and misses cost v99 only about 0.2 a fight; the hard ceiling with these teams is about 1.2 Pokémon and 7
+points of wins above v99, but thinking harder with the planner inside the play-outs doesn't reach it (more options
+picked on raw battles is noisier than v99's lean to the planner's pick): the play-outs' player (the second change) is
+the limit. Noise at 24 battles: won ± 0.03 and lost ± 0.17 over the four fights; a difference between two players ± 0.24
+lost (the battles part ways after the first different choice, so the same dice help little). Who comes in after a faint
+is the planner's choice in all of them; a deeper search inside each play-out wasn't run (each play-out would carry
+checks of its own: hundreds of times the cost).
 The fight plan is not part of this: `planFight` picks the six and the lead from battles the planner plays alone (no
 check), and the moves, held items and natures (`planSetup`) from the matchups, so its odds are for the planner's play.
 How long it takes: over 32 positions from those fights, v98's check played 189 battles a turn; v99's first answer comes
