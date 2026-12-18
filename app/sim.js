@@ -2292,9 +2292,12 @@
     // hit after coming in), healCost, koBonus (a sure knockout), bounceK (switching straight back). priKO, laterKO and
     // stopKO: v102's sure-knockout checks (see koStopped and hitsLater); stopKO is off.
     const o = Object.assign({ hpWeight: 0.08, hpLost: true, again: 0.1, chain: 0.08, feedSetup: 0.05, sweep: 0.5, sweepMax: 0.6, tspikes: [0, 0.05, 0.08], koFirst: true,
-      stopKO: false, priKO: true, laterKO: true, swCost: 0.03, sacK: 0.35, seqK: 0.8, healCost: 0.02, statCost: 0.04, koBonus: 0.03, bounceK: 0.25 }, opts || {});
+      stopKO: false, priKO: true, laterKO: true, swCost: 0.03, sacK: 0.35, seqK: 0.8, healCost: 0.02, statCost: 0.04, koBonus: 0.03, bounceK: 0.25, doomSwap: true, koReorder: false }, opts || {});
     // koFirst: false turns off v92/v95's "a knockout that goes first beats a switch", so a test can compare the scoring
-    // under it (hpLost and the rest) on its own
+    // under it (hpLost and the rest) on its own. (v103) koReorder: v92's "a sure knockout always goes above a switch",
+    // off: where it overruled the cost (0.3% of positions on 25 boss fights) the switch did better, 14 positions to 5
+    // played out (NOTES, v103); the sure knockout keeps its bonus (koBonus) and the check still plays it out.
+    // doomSwap: see bestIn.
     const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : 1);
     // (v101) learned: true for the learned chooser (CHOOSER), or a table of its own ({ names, w }) for testing
     const learned = o.learned === true ? CHOOSER : o.learned || null;
@@ -2854,9 +2857,10 @@
       // equal costs: prefer the faster knockout, then more damage
       for (const x of options) if (x.mu && x.mu.best) x.cost += 0.001 * Math.min(10, x.mu.toKOthem) - 0.00001 * x.mu.best.minPct;
       options.sort((x, y) => x.cost - y.cost);
-      // (v92) a sure knockout before they move always beats a switch (a set-up move with its sweep credit can still come first)
+      // (v92) a sure knockout before they move always beats a switch (a set-up move with its sweep credit can still come
+      // first). (v103) Off (koReorder): the cost, with the knockout's bonus, decides
       const ko = options.find(x => x.sureKO);
-      if (ko && options[0] !== ko && options[0].type === 'switch') { options.splice(options.indexOf(ko), 1); options.unshift(ko); }
+      if (o.koReorder && ko && options[0] !== ko && options[0].type === 'switch') { options.splice(options.indexOf(ko), 1); options.unshift(ko); }
       // (v95) a likely knockout that goes first beats a switch unless the switch is clearly safer
       else if (options[0] && options[0].type === 'switch') {
         const lk = options.filter(x => x.likelyKO).sort((a, b) => b.likelyKO - a.likelyKO)[0];
@@ -2882,7 +2886,7 @@
         const alts = st.opts.record ? opts.slice(0, 3).map(x => ({ label: x.label, risk: x.risk })) : null;
         return pick.type === 'switch' ? { type: 'switch', to: pick.to, why: 'plan', risk: pick.risk, alts } : { type: 'move', id: pick.id, z: !!pick.z, risk: pick.risk, alts };
       },
-      replace(st, side, rng, why) { return bestIn(st, side); },
+      replace(st, side, rng, why) { return bestIn(st, side, why); },
       /** (v101) The options in the order this player takes them: with the learned chooser, its pick first. */
       ranked(st, side) {
         if (!learned) return evaluate(st, side);
@@ -2905,8 +2909,10 @@
       return opts;
     }
     /** Who comes in next (after a faint, or after U-turn / Volt Switch / Flip Turn): the one that does best against the
-     *  foe out now, counting what it takes coming in. */
-    function bestIn(st, side) {
+     *  foe out now, counting what it takes coming in. (v103) After a faint, one that goes down before it moves (doomed)
+     *  gives way to the least risky one that doesn't: the page's own rule since v83 (live.js sendInFate), now in the
+     *  simulated battles too (option doomSwap). */
+    function bestIn(st, side, why) {
         const foe = act(st, other(side));
         let bestI = null, bestC = Infinity;
         st[side].team.forEach((b, i) => {
@@ -2918,6 +2924,23 @@
           const c = mu.risk * value(b) + hpCost(b, mu.hpLeftPct);
           if (c < bestC) { bestC = c; bestI = i; }
         });
+        // (v103) the cost above can send in a low-value Pokémon that can't take the hit (a sacrifice the play-outs found
+        // costly: where the page swapped one, the swap won +0.10 a battle over 108 positions on 25 boss fights). Doomed:
+        // every roll of the foe's best hit knocks it out before it moves (hazards counted), as live.js sendInFate has it.
+        if (o.doomSwap && why === 'faint' && bestI != null && foe && !foe.fainted) {
+          const fate = i => {
+            const b = st[side].team[i], left = b.hp - hazardDamage(st, side, b);
+            if (left <= 0) return { risk: 1, doomed: true };
+            const pct = 100 * left / b.maxHp;
+            const mu = E.matchup(Object.assign(specNow(b), { entry: true, hpPct: pct }), Object.assign(specNow(foe), { entry: false }), { weather: st.weather, entry: true });
+            return { risk: mu.risk, doomed: !mu.meFirst && !!mu.threat && mu.threat.minPct >= pct };
+          };
+          if (fate(bestI).doomed) {
+            const alt = st[side].team.map((b, i) => i).filter(i => i !== bestI && !st[side].team[i].fainted && !st[side].slots.includes(i))
+              .map(i => ({ i, f: fate(i) })).filter(y => !y.f.doomed).sort((a, b) => a.f.risk - b.f.risk)[0];
+            if (alt) bestI = alt.i;
+          }
+        }
         return bestI;
     }
   }
@@ -3502,7 +3525,11 @@
       // crit on a 35% Arbok), needs only to be clearly ahead, not ahead by 0.02: in a nuzlocke a death is for good
       const noLoss = !best.c.sac && meanOf(best.l, best.l.length) === 0 && meanOf(mine.l, mine.l.length) >= 0.03;
       const bar = best.c.sac && !mine.c.sac ? Math.max(0.1, (o.zPick + 1) * gain.se) : noLoss ? Math.max(0.005, o.zPick * gain.se) : Math.max(0.02, o.zPick * gain.se);
-      const pick = best !== mine && gain.mean > bar ? best.c : mine.c;
+      // (v103) a pick dropped in a round as clearly behind can't come back: its fewer battles made the bar wider than the
+      // gap that dropped it (a switch 0.44 behind a sure knockout, over 16 battles, kept against a bar of 0.50). Rare: none in
+      // 236 checks on 17 boss fights. A sacrifice still has to clear its own bar
+      const dropped = mine.u.length < n && !(best.c.sac && !mine.c.sac);
+      const pick = best !== mine && (gain.mean > bar || dropped) ? best.c : mine.c;
       return Object.assign({ n, pick, best: best.c, list, battles: done }, more || round < o.rounds.length ? { partial: true, round } : {});
     }
   }
@@ -3511,7 +3538,7 @@
    *  compared on the same luck. Yields the share done between battles; returns { n, pick, best, list } where list has, for
    *  each action, { key, label, n, pWin, pNoLoss, expLosses, u, vs: { mean, se } (against the best) }; losses count only
    *  Pokemon that faint from here on. pick is the planner's own pick unless the best beats it by more than zPick
-   *  standard errors (and 0.02). */
+   *  standard errors (and 0.02), or a round dropped it (v103). */
   function* checkGen(st0, cands, opts) {
     const o = checkDefaults(opts);
     const before = st0.p.team.filter(m => m.fainted).length;

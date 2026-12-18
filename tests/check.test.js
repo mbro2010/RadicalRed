@@ -1,7 +1,7 @@
 // Choosing the next action in a battle: the planner's scoring (HP lost, not HP left; a second switch in a row costs a
 // free turn), switches a policy chooses start the switching cooldown, the live check that plays each action out to the
 // end of the battle, and the replay counting moves tied for the AI's top score as its pick.
-const { SIM, E, D, test, assert, mon, mid } = require('./lib');
+const { SIM, E, D, test, assert, mon, mid, bossSpecs } = require('./lib');
 const R = require('../app/replay.js')(E, SIM);
 
 // Normal Mode Bugsy at the cap (rain on Route 25): Lokix, Ledian, Scyther, Scizor
@@ -35,6 +35,47 @@ test('planner: finishes a weakened foe rather than switching to a healthy bench 
     const old = SIM.plannerPolicy({ hpLost: false, again: 0, koFirst: false, hpWeight: 0.15 }).evaluate(st, 'p');   // (v102) at the old weight
     assert(old[0].type === 'switch', 'counting HP left switches: ' + label(st, old[0]));
   } finally { E.setMode('hardcore', false); }
+});
+
+test('planner (v103): after a faint it does not send in one that goes down before it moves; a pivot still may', () => {
+  // the cost counts HP lost, so a Slowpoke at 15% looks cheap against a Golem's Earthquake: it is slower and every roll
+  // knocks it out, so the Pidgeotto (immune) comes in instead, as the page has done since v83
+  const team = [mon('Wartortle', 30), mon('Slowpoke', 30), mon('Pidgeotto', 30), mon('Charmeleon', 30)];
+  const st = SIM.newBattle(team, [mon('Golem', 30, { moves: ['Earthquake', 'Rock Slide'] })], { lead: 0 });
+  st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
+  SIM.begin(st, SIM.expectedDice());
+  st.turn = 1;
+  const slow = st.p.team[1];
+  slow.hp = Math.round(0.15 * slow.maxHp);
+  st.p.team[0].hp = 0; st.p.team[0].fainted = true;
+  const name = i => st.p.team[i].name;
+  const off = SIM.plannerPolicy({ doomSwap: false }).replace(st, 'p', null, 'faint');
+  assert(name(off) === 'Slowpoke', 'without the rule the cost sends in the Slowpoke: ' + name(off));
+  const on = SIM.plannerPolicy().replace(st, 'p', null, 'faint');
+  assert(name(on) === 'Pidgeotto', 'the one that survives the hit comes in: ' + name(on));
+  // after U-turn and the like the cost alone decides, as before
+  assert(name(SIM.plannerPolicy().replace(st, 'p', null, 'pivot')) === 'Slowpoke', 'a pivot is unchanged');
+});
+
+test('planner (v103): a sure knockout no longer jumps above a switch the cost prefers; the check still plays both out', () => {
+  // Golem leading into Archer's Glimmet: Magnitude and Bulldoze are sure knockouts, and the cost puts a switch to
+  // Starmie first. v92 moved the knockout above it (option koReorder); over 25 boss fights, where that changed the
+  // planner's pick the switch did better more often (14 positions to 5), so the cost decides now. Here the knockout is
+  // right, and the check, which plays every candidate out, takes one: it drops the switch after 16 battles as clearly
+  // behind, and (v103) a dropped pick can't come back as the pick (before, its wider bar over fewer battles kept it).
+  const bi = D.bosses.findIndex(b => b.id === 46), lv = D.bosses[bi].cap;
+  const st = SIM.newBattle(['Golem', 'Starmie', 'Haunter', 'Snorlax'].map(n => mon(n, lv)), bossSpecs(46), { lead: 0 });
+  st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
+  SIM.begin(st, SIM.expectedDice());
+  assert(SIM.act(st, 'a').name === 'Glimmet', 'Glimmet leads: ' + SIM.act(st, 'a').name);
+  const now = SIM.plannerPolicy().evaluate(st, 'p'), old = SIM.plannerPolicy({ koReorder: true }).evaluate(st, 'p');
+  const label = o => o.label + ' ' + o.cost.toFixed(3) + (o.sureKO ? ' (sure)' : '');
+  assert(now[0].type === 'switch' && now.some(o => o.sureKO), 'the cost puts a switch first: ' + now.slice(0, 3).map(label).join(', '));
+  assert(old[0].sureKO, 'with koReorder the sure knockout goes first: ' + old.slice(0, 3).map(label).join(', '));
+  const cands = SIM.candidateActions(st, 'p', { options: now, sure: true });
+  assert(cands.some(c => c.type === 'move' && now.find(o => o.sureKO && o.id === c.id)), 'a sure knockout is among the candidates');
+  const r = SIM.checkActionsSync(st, cands, { rounds: [8, 8, 16], seed: 101 });
+  assert(r.pick && r.pick.type === 'move', 'the check takes a knockout over the switch: ' + r.list.map(x => x.label + ' ' + x.u.toFixed(2)).join(', '));
 });
 
 test('planner: switching again right after a switch costs more (another free turn for the boss); moves cost the same', () => {
