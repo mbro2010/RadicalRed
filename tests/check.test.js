@@ -62,7 +62,8 @@ test('planner (v103): a sure knockout no longer jumps above a switch the cost pr
   // Starmie first. v92 moved the knockout above it (option koReorder); over 25 boss fights, where that changed the
   // planner's pick the switch did better more often (14 positions to 5), so the cost decides now. Here the knockout is
   // right, and the check, which plays every candidate out, takes one: it drops the switch after 16 battles as clearly
-  // behind, and (v103) a dropped pick can't come back as the pick (before, its wider bar over fewer battles kept it).
+  // behind, and (v103) a dropped pick the best is ahead of doesn't come back as the pick (before, the wider bar of its
+  // fewer battles kept it).
   const bi = D.bosses.findIndex(b => b.id === 46), lv = D.bosses[bi].cap;
   const st = SIM.newBattle(['Golem', 'Starmie', 'Haunter', 'Snorlax'].map(n => mon(n, lv)), bossSpecs(46), { lead: 0 });
   st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };

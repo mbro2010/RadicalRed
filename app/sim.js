@@ -3525,10 +3525,11 @@
       // crit on a 35% Arbok), needs only to be clearly ahead, not ahead by 0.02: in a nuzlocke a death is for good
       const noLoss = !best.c.sac && meanOf(best.l, best.l.length) === 0 && meanOf(mine.l, mine.l.length) >= 0.03;
       const bar = best.c.sac && !mine.c.sac ? Math.max(0.1, (o.zPick + 1) * gain.se) : noLoss ? Math.max(0.005, o.zPick * gain.se) : Math.max(0.02, o.zPick * gain.se);
-      // (v103) a pick dropped in a round as clearly behind can't come back: its fewer battles made the bar wider than the
-      // gap that dropped it (a switch 0.44 behind a sure knockout, over 16 battles, kept against a bar of 0.50). Rare: none in
-      // 236 checks on 17 boss fights. A sacrifice still has to clear its own bar
-      const dropped = mine.u.length < n && !(best.c.sac && !mine.c.sac);
+      // (v103) a pick dropped in a round as clearly behind doesn't come back when the best is ahead of it on the battles
+      // they share: its fewer battles made the bar wider than the gap that dropped it (a switch 0.44 behind a sure
+      // knockout over 16 battles, kept against a bar of 0.50). Rare: 2 of 464 checks on 29 boss fights kept a dropped
+      // pick, one of them ahead on its battles (dropped behind another). A sacrifice still has to clear its own bar
+      const dropped = mine.u.length < n && !(best.c.sac && !mine.c.sac) && gain.mean > 0.02;
       const pick = best !== mine && (gain.mean > bar || dropped) ? best.c : mine.c;
       return Object.assign({ n, pick, best: best.c, list, battles: done }, more || round < o.rounds.length ? { partial: true, round } : {});
     }
@@ -3538,7 +3539,7 @@
    *  compared on the same luck. Yields the share done between battles; returns { n, pick, best, list } where list has, for
    *  each action, { key, label, n, pWin, pNoLoss, expLosses, u, vs: { mean, se } (against the best) }; losses count only
    *  Pokemon that faint from here on. pick is the planner's own pick unless the best beats it by more than zPick
-   *  standard errors (and 0.02), or a round dropped it (v103). */
+   *  standard errors (and 0.02), or a round dropped it and the best is ahead of it (v103). */
   function* checkGen(st0, cands, opts) {
     const o = checkDefaults(opts);
     const before = st0.p.team.filter(m => m.fainted).length;
