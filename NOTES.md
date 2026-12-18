@@ -303,6 +303,95 @@ example in `check.test.js` at the old weight; the v100 plan test's bad change is
 Karate Chop the better planner won with Wartortle alone), the replay gate (438 logs, the same report), and the phone
 check on both layouts, upright and sideways (no errors). Not yet timed on the phone.
 
+**v103 (2026-12-18, on the branch, not live): a wider test set, the old patches checked (the page's send-in swap moved
+into the plans' battles, v92's sure-knockout rule off, a check fix), and Think harder.** Asked for after v102 was published (the player's "Send 4, 5 and 6": clear out old patches that
+can still fire when they shouldn't, let the plan think longer before big fights, test on more bosses).
+
+The wider test set (item 6). v102 and before were judged on four late boss fights. Added: 25 boss fights no tuning had
+used, from the logs: the same four bosses' other logged attempts (11 fights, other teams and leads) and 14 mid-game gym
+and Rocket fights where the planner still loses Pokémon. Each fight is its logged team and lead against the boss's team;
+the same dice for every version.
+- The planner alone, 96 battles a fight: v102 against v99/v100's planner, −0.006 ± 0.008 utility a battle (won 91.4% →
+  91.0%, lost 1.34 → 1.35 a fight; −0.009 on the other attempts at the four, −0.003 on the mid-game fights). v102's +0.11
+  on the four (see v102) doesn't carry over: level.
+- The check as the page runs it is too slow to play on all of them (about 24 CPU hours a version at 24 battles a fight):
+  not done; the check numbers below are on the four, as before.
+
+The old patches (item 4). Rules added after a run went wrong, judged now that the play-out decides every turn:
+- The page's own send-in swap (v83, `live.js` sendInFate): after a faint it never sends in a Pokémon that goes down
+  before it moves (every damage roll of the foe's best hit, hazards counted), but the simulated battles didn't have it,
+  so the plans played a different player from the page. Where the page swaps (108 of 1,872
+  faint replacements in planner battles on the 25 fights), both choices played out 96 times: the swap won by +0.10 ± 0.03
+  a swap (44 better, 18 worse). Now in the planner (`bestIn`, option `doomSwap`; not in the check's play-outs, see
+  below): the planner alone +0.016 ± 0.005 on
+  the 25 fights (lost 1.35 → 1.30), +0.034 on the four, +0.002 ± 0.001 on the training bench of v102 (278 fights, where it
+  rarely fires).
+- Every other rule of the planner, on 9,535 positions from planner battles on the 25 fights: where turning one off
+  changes the planner's first choice, both choices played out 96 times (the rule's choice minus the other):
+
+  | Rule | first choice changed | the rule's choice, utility |
+  |---|---|---|
+  | (v84) switching again right after a switch (chain) | 1.9% | +0.042 ± 0.014 |
+  | switching straight back to the one that just left (bounceK) | 1.0% | +0.076 ± 0.026 |
+  | (Dec 13) a sacrifice's cost (sacK) | 0.9% | +0.017 ± 0.021 |
+  | (v92) a sure knockout's bonus | 2.0% | +0.005 ± 0.008 |
+  | (v92) a sure knockout always goes above a switch | 0.3% | −0.079 ± 0.030 (5 better, 14 worse) |
+  | (v97) fainting to the next hit after coming in (seqK) | 1.4% | −0.046 ± 0.021 |
+  | (v85) a set-up move's sweep credit | 0.7% | −0.016 ± 0.006 |
+  | (v95) a likely knockout, feeding a set-up, Yawn | about 0 | — |
+
+  The three that looked wrong, in whole battles (the planner alone, the 25 fights and the four, then the training bench):
+  v92's "always above a switch" off, +0.003 ± 0.003 and +0.0011 ± 0.0008 (12 fights up, 5 down): off now (`koReorder`;
+  the knockout keeps its bonus, and the check still plays it out). The sweep credit off, +0.001: kept. seqK swings by
+  fight (off: +0.34 on one mid-game fight, −0.27 on one late one); halved, +0.010 ± 0.008 on the 25 but −0.015 ± 0.011 on
+  the four and +0.0010 ± 0.0007 on the bench: kept at 0.8.
+- The check itself: a pick dropped in a round as clearly behind could still come back as the pick, because its fewer
+  battles made the bar wider than the gap that dropped it (found in a test: a switch 0.44 behind a sure knockout over 16
+  battles, kept against a bar of 0.50). 2 of 464 checks on the 29 fights kept a dropped pick; in one of them the
+  dropped pick was ahead on the battles they shared (it had been dropped behind another), so a dropped pick gives way
+  only when the best is ahead of it on those.
+- Not studied: the check's own bars (Dec 13's for a sacrifice, Dec 14's when one choice loses nobody).
+- v103 against v102, the planner alone: +0.019 ± 0.006 utility a battle on the 25 fights (won 91.0% → 91.7%, lost 1.35 →
+  1.29), +0.032 ± 0.018 on the four, +0.0030 ± 0.0011 on the training bench (lost −0.014; 16 fights up, 2 down).
+- Inside the check, as the page runs it (sure knockouts checked, rounds 8/8/16/32, `zPick` 1.5), on the four, the same
+  48 battles a fight as v102's, v103 as first built (the swap in the check's play-outs too; without the dropped-pick
+  rule):
+
+  | Boss (48 battles) | v102: won / lost | v103: won / lost | utility, paired |
+  |---|---|---|---|
+  | Giovanni | 0.90 / 2.27 | 0.85 / 1.98 | +0.03 ± 0.11 |
+  | Morty | 0.98 / 0.79 | 0.98 / 0.79 | 0.00 ± 0.03 (9 battles changed) |
+  | Caitlin | 0.92 / 1.40 | 0.92 / 1.40 | the same 48 battles |
+  | Terry | 1.00 / 0.50 | 0.98 / 1.06 | −0.13 ± 0.05 |
+  | All four | 0.95 / 1.24 | 0.93 / 1.31 | −0.03 ± 0.03 |
+
+  (lost counts six for a lost battle.) Level inside the check again, as v102 was: better alone, and here one boss worse.
+  On Terry, 19 of the 28 battles that changed went worse; in the one traced, the first change is at the check's first
+  turn, before any faint, so it comes through the play-outs' estimates. Terry inside the check with each change alone:
+  the send-in swap −0.15 ± 0.07 (30 battles changed), v92's rule off +0.004 (1 changed). And the page as it is, the swap
+  after a real faint (`sendInFate`) without it in the play-outs: the same 48 battles as without any swap (it never
+  fired there). So the swap costs the check only inside its play-outs: they play the planner without it now
+  (`checkPlayer`, `sim.js`), and the plans' battles and the planner alone keep it. The page still swaps after a real
+  faint, as since v83. v103 as committed, inside the check on the four: being measured (192 battles against v102).
+
+Think harder (item 5). The plan search with twice the battles for each choice and a third pass (24/48/400 and 3 passes
+against the 12/24/300 and 2 of a phone with three or more helper threads), on the saved plans (27 fights; the same
+inputs as the page: roster, the boss's team, move pools and held items), each plan judged on 600 fresh battles:
+- All 27: the same plan on 18; +0.0043 ± 0.0010 utility a fight, 0.112 → 0.096 Pokémon lost a fight; 2.1× the battles,
+  1.8× the time.
+- The 8 where the plan still loses Pokémon (0.05 or more a fight): +0.014 ± 0.003, lost 0.36 → 0.31 a fight. Erika
+  1.28 → 0.80 (clean wins 28% → 36%), Whitney 0.40 → 0.33, Misty 0.13 → 0.09; level on Bugsy, Caitlin and Brock; a
+  little worse on a Rocket grunt (0.08 → 0.10) and on Lt. Surge (0.61 → 0.77, −0.014 ± 0.020: the longer search can
+  still settle on a worse plan, by the luck of its own battles).
+A Think harder button sits beside Plan again on the plan page and the coach card, and on the boss card when the plan
+still loses Pokémon; it plans again with the longer search (`planFight`'s `harder`), says "Thinking harder" while it
+runs, and isn't offered again for a plan that used it.
+
+Checked: the full suite (with `RR_ROM` too: 241 pass), new tests (the send-in swap after a faint and not after a pivot,
+in `check.test.js`; the sure knockout no longer forced above a switch, with the check still taking it; the longer search
+plays more battles, in `sim.test.js`; the boss card offers Think harder once, in `next.test.js`), the replay gate (438
+logs, the same report), and the phone check on both layouts, upright and sideways (no errors). Not timed on the phone.
+
 **v58 to v97 were made in Claude Duet, straight on the published artifact, then brought into the repo (2026-12-17).**
 Duet's v97 was live until v102 (version `1797519393-6be6`); the repo has it (commit 85234d0, comments made anonymous: no player name or run numbers
 in the repo) plus the fixes below and v98 to v102 (above), all live since v102. What each version changed is in
@@ -339,6 +428,10 @@ the doubles check was left as it was. v100's plan has not been timed on the phon
 v101's chooser is level with the planner inside the check on fresh battles (see v101), so it is off on the page.
 v102's planner is better alone on fights it never saw, but level inside the check on the four bosses, worse on one
 (see v102): live since 2026-12-18 at the player's word, to be watched on the next run. `stopKO` (reading a Protect, heal or pivot from the AI's guess) is off.
+v103 (on the branch, not live): on 25 new boss fights v102's planner alone is level with v99's; v103's planner alone is
+better there, but changes to the planner keep failing to show inside the check, so the check's play-outs keep v102's
+player. Think harder helps where a plan still loses Pokémon, at about twice the time. Not timed on the phone. The
+check's own bars (Dec 13, Dec 14) are not studied yet.
 
 **New in v57: the plan's Pokémon brought out of the PC (Phase 2, step 2c).** "Set up my party like this" now also does
 the PC, from anywhere: Radical Red's Start menu has a second page (Right: DexNav, PC, Exit), and its PC opens the boxes
@@ -564,7 +657,7 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 - The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v102 is live: version `1797611981-9ea7`, from f3860b3,
   27 files over Duet's v97, `1797519393-6be6`, the version to go back to; every served file matches the repo's `app/`,
   except `emu/hands.js`, which the page doesn't load and was never sent. nuzlocke-coach was not moved for v102: it is at
-  3ab5540. v54 was `1797085030-b1ab`, from 6165f7b:
+  3ab5540. v103 is on the branch, not published. v54 was `1797085030-b1ab`, from 6165f7b:
   the catch fix and the box and keys above (`coach/evolve.js`, `coach/follow.js`, `next/next.css`, `next/panel.js`, `play.js`,
   `emu/play-worker.js`). v53 was `1797077467-7160`, from 132a9eb:
   End run / New run and the clean reset above (`coach/core.js`, `coach/extras.js`, `coach/runs.js`, `next/*`, `play.js`,
