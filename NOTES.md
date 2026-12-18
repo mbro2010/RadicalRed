@@ -237,6 +237,58 @@ or its best switch, attack or status move, never a second switch in a row, and l
 deterministic), the v99 check test in `coach.test.js` now also passes `plannerOpts`, the replay gate (438 logs: the same
 report as v100's), and the phone check on both layouts, upright and sideways (no errors). Not yet timed on the phone.
 
+**v102 (2026-12-18, not published, kept on the branch until the player says): the planner that plays inside the
+simulated battles, fixed where its predictions were wrong, with two of its weights reset by whole battles.** Asked for
+after v101 (the player's choice: the chooser off, and "teach the planner the kinds of mistake the study found, checked on
+fights it hasn't seen"). The planner plays your side in every play-out of the battle check and in every battle of the
+fight plan's races, so both change. What changed (`sim.js`, `engine.js`):
+- Hand-made rules for the study's mistake kinds don't carry over: "switch when the Pokémon out can't survive" lost 0.04
+  a position on the labelled positions (worse on 10 of 15 fights), like the learned weights before it. So instead the
+  planner's own predictions were checked against what the battle then did, over 62,000 of its picks in 7,400 battles of
+  the training fights (the player's logs and saved plans, never the four late bosses), and the wrong ones fixed:
+  - Sure knockouts: 8.6% of 21,426 "sure" knockouts hit and didn't knock out. Dig, Fly, Dive, Bounce, Phantom and Shadow
+    Force, the charge moves and Future Sight were called sure though they hit a turn or two later: `hitsLater` (option
+    `laterKO`). The check looked only at the foe's likeliest knockout for who goes first, so a weaker priority move that
+    still knocks out went unseen: now every move of theirs that could (`priKO`). And when the boss moved first with
+    Protect, a heal, a pivot (U-turn, Parting Shot...), Fake Out or a sleep move, "sure" knockouts failed 60-96% of the
+    time: `koStopped` (`stopKO`) reads that from the AI's guess, but it is off: leaning on the guess cost a few wins.
+  - The one-on-one races (`E.matchup`, what every option's risk comes from) left out the terrain and the screens, which
+    the battle has: `muField` passes them, and the race counts terrain damage, Grassy Glide going first in Grassy
+    Terrain, Surge Surfer's and Quark Drive's Speed, and Reflect, Light Screen and Aurora Veil on each side.
+  - Switch-ins were already well judged (of 10,419 called safe, 0.1% fainted coming in): unchanged.
+- Weights, by whole battles: a bench of the planner alone against the boss AI on the training fights (all 278 fights,
+  24,600 battles, and the 11 hard and medium ones at 300 battles a fight, 16,200 battles; the same dice for every
+  variant). Each weight moved down and up on its own, kept only if it helped on both halves of the fights (split by
+  fight): `hpWeight` 0.15 → 0.08 (+0.015 ± 0.006 utility a battle) and `statCost`, the cost of a turn spent on a status
+  or set-up move, 0.01 → 0.04 (+0.010 ± 0.005; cheaper lost 0.010). A dearer switch helped alone but added nothing on
+  top. The rest were noise, and dropping the cost of switching twice in a row lost 0.012. The other weights are options
+  now (`swCost`, `sacK`, `seqK`, `healCost`, `koBonus`, `bounceK`).
+- On the bench, all of it together: +0.027 ± 0.007 utility a battle on the hard and medium fights (+0.022 and +0.033 on
+  the two halves; every hard fight up), and +0.0055 ± 0.0018 on all 278 (0.024 fewer Pokémon lost a battle; 15 fights
+  up, 5 down, the worst −0.02).
+
+Measured on the ceiling's four late boss fights, which none of the above ever saw (the logged teams and leads, the same
+dice as v99's ceiling):
+- The planner alone, 96 battles a fight: won 0.583 → 0.633 and lost 4.01 → 3.66 overall.
+
+  | Boss | old planner: won / lost | v102: won / lost | utility, paired |
+  |---|---|---|---|
+  | Giovanni | 0.42 / 4.44 | 0.48 / 4.22 | +0.09 ± 0.05 |
+  | Morty | 0.63 / 4.33 | 0.76 / 3.45 | +0.29 ± 0.09 |
+  | Caitlin | 0.63 / 4.03 | 0.56 / 4.28 | −0.10 ± 0.07 |
+  | Terry | 0.67 / 3.24 | 0.73 / 2.67 | +0.17 ± 0.12 |
+
+- Inside the check, as the page runs it (sure knockouts checked, rounds 8/8/16/32, `zPick` 1.5), 48 battles a fight:
+
+  (running: the table goes here when the 192 battles are in.)
+
+Checked: the full suite (with `RR_ROM` too: to be rerun with the table), new tests in `sim.test.js` (Dig is no sure knockout this
+turn, Slash is; a 1 HP Pikachu's Thunder Shock is no sure knockout against Quick Attack; the race counts Grassy Glide's
+priority and power in Grassy Terrain, Electric Terrain and Reflect), two tests moved with the weights (the HP-left
+example in `check.test.js` at the old weight; the v100 plan test's bad change is now Low Kick for Splash, because with
+Karate Chop the better planner won with Wartortle alone), the replay gate (438 logs, the same report), and the phone
+check on both layouts, upright and sideways (no errors). Not yet timed on the phone.
+
 **v58 to v97 were made in Claude Duet, straight on the published artifact, then brought into the repo (2026-12-17).**
 The live artifact is Duet's v97; the repo has it (commit 85234d0, comments made anonymous: no player name or run numbers
 in the repo) plus the fixes below and v98 (above), none of it published yet. What each version changed is in

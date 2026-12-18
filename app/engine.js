@@ -454,7 +454,7 @@
     att.qp = qpStat(attSpec, o.weather, o.terrain); def.qp = qpStat(defSpec, o.weather, o.terrain);
     // Meteor Beam and Electro Shot raise Sp. Atk on the charge turn, before they hit (callers that already raised it take one off)
     if (m.f === 'Meteor Beam' || m.f === 'Electro Shot') att.b = Object.assign({}, att.b, { spa: Math.min(6, (att.b.spa || 0) + 1) });
-    const fo = { weather: o.weather || null, terrain: o.terrain || null, crit: !!o.crit, bp: o.bp || 0, priority: priorityOfMove(attSpec, m),
+    const fo = { weather: o.weather || null, terrain: o.terrain || null, crit: !!o.crit, bp: o.bp || 0, priority: priorityOfMove(attSpec, m, o.terrain),
       reflect: !!(ds && ds.isReflect), lightScreen: !!(ds && ds.isLightScreen), auroraVeil: !!(ds && ds.isAuroraVeil),
       defIn: o.defIn, spdIn: o.spdIn };
     const first = rrd.rolls(att, def, m, fo);
@@ -531,8 +531,9 @@
     return Math.min(1, p);
   }
   /** A move's priority with the abilities that change it (Gale Wings and Blazing Soul at full HP, Triage, Prankster). */
-  function priorityOfMove(attSpec, m) {
+  function priorityOfMove(attSpec, m, terrain) {
     let p = m.r || 0;
+    if (m.f === 'Grassy Glide' && terrain === 'Grassy') p++;   // (v102) first in Grassy Terrain, as the battle has it
     const full = attSpec.hpPct == null || attSpec.hpPct >= 100;
     if (attSpec.ab === 'Gale Wings' && m.t === 'Flying' && full) p++;
     if (attSpec.ab === 'Blazing Soul' && m.t === 'Fire' && full) p++;
@@ -616,7 +617,7 @@
       move: m, moveName: m.f, type: r.type, eff: r.eff, hp, cur,
       min, max, minPct: 100 * min / hp, maxPct: 100 * max / hp,
       critMax: Math.max(...rc.rolls), critMaxPct: 100 * Math.max(...rc.rolls) / hp, critMinPct: 100 * Math.min(...rc.rolls) / hp,
-      hits: r.hits, acc: Math.round(100 * accuracyOf(attSpec, defSpec, m)), priority: priorityOfMove(attSpec, m), seq, seqHold: !!steps,
+      hits: r.hits, acc: Math.round(100 * accuracyOf(attSpec, defSpec, m)), priority: priorityOfMove(attSpec, m, terrain), seq, seqHold: !!steps,
       ko: { text, n: min >= cur ? 1 : n, chance: koAll }, sashed, notes,
       critChance: critChanceOf(attSpec, defSpec, m),
     };
@@ -748,7 +749,8 @@
   function matchup(mine, theirs, opts) {
     const o = opts || {};
     const key = ['MU', specKey(mine, true), sleepTag(mine), (mine.mv || []).join('.'), specKey(theirs, true), sleepTag(theirs), (theirs.mv || []).join('.'),
-      o.weather === undefined ? 'auto:' + (mine.fieldWx || theirs.fieldWx || '') : (o.weather || ''), o.entry === false ? 0 : 1].join('|');
+      o.weather === undefined ? 'auto:' + (mine.fieldWx || theirs.fieldWx || '') : (o.weather || ''), o.entry === false ? 0 : 1,
+      o.terrain || '', sideKey(o.mySide), sideKey(o.theirSide)].join('|');
     return memo(key, () => matchupRaw(mine, theirs, o));
   }
   const NO_REST = Object.freeze(new Array(41).fill(0));
@@ -797,7 +799,11 @@
     if (n === 'Poltergeist') return !!target.it;
     return false;   // Fake Out, First Impression (first turn only), Steel Roller (no terrain here), Belch (no berry eaten)
   }
-  function matchupRaw(mine, theirs, { weather: forced, entry = true } = {}) {
+  /** (v102) The screens up on one side ({ isReflect, isLightScreen, isAuroraVeil }) as a short key. */
+  const sideKey = ds => (ds ? (ds.isReflect ? 'r' : '') + (ds.isLightScreen ? 'l' : '') + (ds.isAuroraVeil ? 'v' : '') : '');
+  // (v102) terrain: the field's terrain for the race (damage, Grassy Glide's priority, Surge Surfer and Quark Drive);
+  // mySide / theirSide: the screens on each side ({ isReflect, isLightScreen, isAuroraVeil }), on the hits taken there
+  function matchupRaw(mine, theirs, { weather: forced, entry = true, terrain = null, mySide = null, theirSide = null } = {}) {
     // Intimidate: theirs arrives after a KO (set mode) and lowers my Attack; mine lowers theirs when I switch in
     const me = Object.assign({}, mine, { boosts: Object.assign({}, mine.boosts) });
     const them = Object.assign({}, theirs, { boosts: Object.assign({}, theirs.boosts), firstTurn: entry });
@@ -808,9 +814,9 @@
     }
     const prelimMeFaster = speedOf(me, null) > speedOf(them, null);
     const weather = forced !== undefined ? forced : weatherFor(me, them, prelimMeFaster);
-    const mySpeed = speedOf(me, weather), theirSpeed = speedOf(them, weather);
-    const myHits = (me.mv || []).map(id => damage(me, them, id, { weather })).filter(Boolean);
-    const theirHits = (them.mv || []).map(id => damage(them, me, id, { weather, worst: true })).filter(Boolean);
+    const mySpeed = speedOf(me, weather, terrain), theirSpeed = speedOf(them, weather, terrain);
+    const myHits = (me.mv || []).map(id => damage(me, them, id, { weather, terrain, defSide: theirSide })).filter(Boolean);
+    const theirHits = (them.mv || []).map(id => damage(them, me, id, { weather, worst: true, terrain, defSide: mySide })).filter(Boolean);
     // (Dec 13) the race uses one move every turn, so moves that only work under a condition don't race unless the
     // condition holds every turn: Upper Hand only when the other side's attack has priority, Sucker Punch only when it
     // attacks, Focus Punch only when nothing hits it first, Fake Out and First Impression never (first turn only),

@@ -125,16 +125,17 @@ test('sim: changes are kept one Pokemon at a time (v100): a good move kept, a ba
   const team = bossSpecs(414, 28);   // Brock
   const weak = [mon('Wartortle', 28, { moves: ['Splash', 'Tail Whip', 'Withdraw'] }), mon('Mankey', 28, { moves: ['Karate Chop', 'Low Kick', 'Fury Swipes'] }), mon('Pidgeotto', 28, { moves: ['Gust', 'Quick Attack', 'Sand Attack'] })];
   const info = (six, specs) => six.map((s, k) => ({ key: s.key, nat: specs[k].nat, natFrom: s.nat, it: specs[k].it || null, itFrom: s.it || null, mv: specs[k].mv.slice(), mvFrom: s.mv.slice(), teach: [] }));
-  // Wartortle gets Water Gun back (good); Mankey forgets Karate Chop for Splash (bad)
+  // Wartortle gets Water Gun back (good); Mankey forgets Low Kick, its main hit on Brock's heavy team, for Splash (bad).
+  // (v102: with Karate Chop as the bad change, the better planner won with Wartortle alone and Mankey's moves stopped mattering)
   const mixed = six => {
     const specs = six.map(s => s.key === 'Wartortle' ? Object.assign({}, s, { mv: [mid('Water Gun'), mid('Tail Whip'), mid('Withdraw')] })
-      : s.key === 'Mankey' ? Object.assign({}, s, { mv: [mid('Splash'), mid('Low Kick'), mid('Fury Swipes')] }) : s);
+      : s.key === 'Mankey' ? Object.assign({}, s, { mv: [mid('Karate Chop'), mid('Splash'), mid('Fury Swipes')] }) : s);
     return { changed: true, specs, info: info(six, specs) };
   };
   const r = await SIM.planFight(weak, team, { setup: mixed, screenRuns: 4, leadRuns: 8, finalRuns: 40 });
   const w = (r.setup || []).find(x => x.key === 'Wartortle'), m = (r.setup || []).find(x => x.key === 'Mankey');
   assert(w && w.mv.includes(mid('Water Gun')), 'Water Gun kept: ' + r.use);
-  assert(m && m.mv.includes(mid('Karate Chop')) && !m.mv.includes(mid('Splash')) && !(m.teach || []).length, 'Splash dropped: ' + JSON.stringify(m));
+  assert(m && m.mv.includes(mid('Low Kick')) && !m.mv.includes(mid('Splash')) && !(m.teach || []).length, 'Splash dropped: ' + JSON.stringify(m));
   assert(r.use === 'some' && r.baseOdds && r.gain.mean > 0, 'only some of the changes, and better than none: ' + r.use);
 });
 test('sim: options the battles can\'t tell apart come back as toss-ups', async () => {
@@ -585,4 +586,40 @@ test('sim: the learned chooser (v101) takes the planner\'s pick or its best swit
     const a = SIM.checkActionsSync(st, cands, { rounds: [4, 4], plannerOpts: { learned: true } }), b = SIM.checkActionsSync(st, cands, { rounds: [4, 4], plannerOpts: { learned: true } });
     assert(a.pick.key === b.pick.key && JSON.stringify(a.list.map(x => x.u)) === JSON.stringify(b.list.map(x => x.u)), 'the same battles');
   }
+});
+
+// ---- (v102) the planner's sure knockouts and its one-on-one races, checked against what the battle does
+test('planner (v102): a two-turn move (Dig, Fly) or Future Sight is no sure knockout this turn; an ordinary hit is', () => {
+  const st = SIM.newBattle([mon('Sandslash', 40, { moves: ['Dig', 'Slash'] })], [mon('Rattata', 20, { moves: ['Tackle'] }), mon('Pidgey', 20, { moves: ['Tackle'] })], { lead: 0 });
+  st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
+  SIM.begin(st, SIM.expectedDice());
+  const foe = SIM.act(st, 'a'); foe.hp = 1;
+  const opts = st.policies.p.evaluate(st, 'p');
+  const dig = opts.find(x => x.type === 'move' && SIM.meta(x.id).name === 'Dig'), slash = opts.find(x => x.type === 'move' && SIM.meta(x.id).name === 'Slash');
+  assert(slash && slash.sureKO, 'Slash knocks out a 1 HP Rattata first: ' + opts.map(x => x.label).join(', '));
+  assert(dig && !dig.sureKO && !dig.likelyKO, 'Dig hits next turn: no sure knockout now');
+  const old = SIM.plannerPolicy({ laterKO: false }).evaluate(st, 'p').find(x => x.type === 'move' && SIM.meta(x.id).name === 'Dig');
+  assert(old && old.sureKO, 'v101 called it one');
+});
+test('planner (v102): a sure knockout goes first against every move of theirs that could knock mine out, a weaker priority move too', () => {
+  // their likeliest knockout (Tackle) is slower than mine, but Quick Attack knocks out a 1 HP Pikachu before it moves
+  const st = SIM.newBattle([mon('Pikachu', 30, { moves: ['Thunder Shock'] }), mon('Onix', 30, { moves: ['Rock Throw'] })], [mon('Rattata', 20, { moves: ['Tackle', 'Quick Attack'] }), mon('Pidgey', 20, { moves: ['Tackle'] })], { lead: 0 });
+  st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
+  SIM.begin(st, SIM.expectedDice());
+  const me = SIM.act(st, 'p'), foe = SIM.act(st, 'a');
+  me.hp = 1; foe.hp = 1;
+  const pick = p => p.evaluate(st, 'p').find(x => x.type === 'move' && SIM.meta(x.id).name === 'Thunder Shock');
+  assert(!pick(SIM.plannerPolicy()).sureKO, 'Quick Attack goes first: not sure');
+  assert(pick(SIM.plannerPolicy({ priKO: false })).sureKO, 'v101 looked only at Tackle');
+});
+test('engine (v102): the one-on-one race counts the terrain (Grassy Glide first, Electric Terrain\'s stronger hits) and the screens on each side', () => {
+  const grass = mon('Bulbasaur', 30, { moves: ['Grassy Glide'] }), fast = mon('Jolteon', 30, { moves: ['Thunder Shock'] });
+  const plain = E.matchup(grass, fast, { weather: null, entry: false }), grassy = E.matchup(grass, fast, { weather: null, entry: false, terrain: 'Grassy' });
+  assert(plain.myHits[0].priority === 0 && grassy.myHits[0].priority === 1, 'Grassy Glide goes first only in Grassy Terrain: ' + plain.myHits[0].priority + '/' + grassy.myHits[0].priority);
+  assert(grassy.myHits[0].max > plain.myHits[0].max, 'and hits harder there');
+  const elec = E.matchup(grass, fast, { weather: null, entry: false, terrain: 'Electric' });
+  assert(elec.theirHits[0].max > plain.theirHits[0].max, 'Electric Terrain: Jolteon hits harder');
+  const phys = mon('Machop', 30, { moves: ['Karate Chop'] }), tank = mon('Snorlax', 30, { moves: ['Tackle'] });
+  const open = E.matchup(tank, phys, { weather: null, entry: false }), wall = E.matchup(tank, phys, { weather: null, entry: false, mySide: { isReflect: true } });
+  assert(wall.theirHits[0].max < open.theirHits[0].max && wall.myHits[0].max === open.myHits[0].max, 'Reflect on my side softens their physical hits, not mine');
 });

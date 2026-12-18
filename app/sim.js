@@ -2192,13 +2192,20 @@
   // ---------------- the player's planner ----------------
   /** Analytic estimate of the chance `me` faints before knocking out `foe`, from the current battle state,
    *  if `me` keeps using `moveId` and `foe` keeps using its strongest move (via the engine's matchup). */
+  /** (v102) The field for the planner's one-on-one races, from `side`'s point of view: the terrain and the screens up on
+   *  each side. (The races left them out: Electric and Grassy Terrain's stronger hits, Grassy Glide going first and
+   *  Reflect or Light Screen went unseen, while the battle itself has them.) */
+  function muField(st, side) {
+    const ds = s => { const sc = st[s] && st[s].screens; return sc && (sc.reflect || sc.light || sc.veil) ? { isReflect: !!sc.reflect, isLightScreen: !!sc.light, isAuroraVeil: !!sc.veil } : null; };
+    return { terrain: st.terrain || null, mySide: ds(side), theirSide: ds(other(side)) };
+  }
   function duelRisk(st, me, foe, moveId, mePct, foePct, nextTurn) {
     const ms = Object.assign(specNow(me), { mv: moveId ? [moveId] : me.moves, entry: false });
     if (mePct != null) ms.hpPct = mePct;
     const fs = Object.assign(specNow(foe), { mv: threatMoves(st, foe, me), entry: false });
     if (foePct != null) fs.hpPct = foePct;
     if (nextTurn) { sleepOn(ms); sleepOn(fs); }
-    const mu = E.matchup(ms, fs, { weather: st.weather, entry: false });
+    const mu = E.matchup(ms, fs, Object.assign({ weather: st.weather, entry: false }, muField(st, me.side)));
     return mu;
   }
   /** A spec as it'll be next turn for sleep: a turn slept through (or woken up), and Yawn's drowsiness turning into
@@ -2237,8 +2244,55 @@
   /** One of their Pokemon that undoes a set-up: Unaware, or Roar, Whirlwind, Dragon Tail, Circle Throw, Haze, Clear Smog or Encore. */
   const UNDO_EFF = new Set([28, 25, 222, 90]);
   const undoesSetup = b => b.ability === 'Unaware' || (b.moves || []).some(id => UNDO_EFF.has((meta(id) || {}).eff));
+  /** (v102) What the boss is expected to do this turn (aiMove: its pick as the AI makes it) that stops a knockout with my
+   *  move myId: a switch (my hit lands on whoever comes in); or, when its move comes before mine, Protect and the like,
+   *  a heal, Substitute or Endure, a move that takes it out (U-turn, Volt Switch, Flip Turn, Parting Shot, Teleport,
+   *  Baton Pass, Shed Tail), Fake Out on its first turn, a sleep move that can land, or a drop of the stat my move uses.
+   *  Seen over some 21,000 battle turns: "sure" knockouts failed 60-96% of the time against each of these. Off by default
+   *  (stopKO): leaning on the AI's guess this way lost a few battles on the bench (the guess isn't always what it does). */
+  const STOP_PROTECT = new Set(['Protect', 'Detect', 'Spiky Shield', "King's Shield", 'Baneful Bunker', 'Obstruct', 'Silk Trap', 'Burning Bulwark', 'Max Guard']);
+  const STOP_OUT = new Set(['Parting Shot', 'Baton Pass', 'Shed Tail']);
+  const STOP_HEAL = new Set(['Roost', 'Strength Sap', 'Shore Up', 'Swallow', 'Substitute', 'Endure']);
+  function koStopped(st, me, foe, aiMove, myId) {
+    if (!aiMove) return false;
+    if (aiMove.type === 'switch') return true;
+    if (aiMove.type !== 'move' || !aiMove.id) return false;
+    const fm = meta(aiMove.id);
+    if (!fm || !firstMover(st, foe, me, priorityOf(st, foe, aiMove.id), priorityOf(st, me, myId))) return false;
+    const n = fm.name, e = fm.eff;
+    if (e === PROTECT_EFF || STOP_PROTECT.has(n)) return true;
+    if (e === HEAL_HALF || e === HEAL_WEATHER || e === 37 || STOP_HEAL.has(n)) return true;
+    if (e === PIVOT || e === TELEPORT || STOP_OUT.has(n)) return true;
+    if (e === FAKE_OUT && n === 'Fake Out' && foe.firstTurn) return true;
+    const fx = statusEffect(aiMove.id);
+    if (fx && fx.status === 'slp' && !me.status && canStatus(st, me, 'slp', n, foe)) return true;
+    const k = meta(myId).cat === 'P' ? 'atk' : 'spa';
+    if (fx && fx.foe && (fx.foe[k] || 0) < 0 && !['Clear Body', 'White Smoke', 'Full Metal Body'].includes(me.ability) && itemName(me) !== 'Clear Amulet') return true;
+    return false;
+  }
+  /** (v102) A move that hits on a later turn: Dig, Fly, Dive, Bounce, Phantom Force and Shadow Force (a turn out of
+   *  sight first), a charge turn (Sky Attack, Razor Wind, Meteor Beam, Solar Beam outside the sun, Electro Shot outside
+   *  the rain; not with a Power Herb), and Future Sight or Doom Desire (two turns later). */
+  function hitsLater(st, me, id) {
+    const mm = meta(id), e = mm.eff;
+    if (e === FUTURE) return true;
+    if (me.charging) return false;
+    if (e === SEMI_INV) return true;
+    if (!(e === CHARGE || e === SOLAR || e === SKY_ATTACK || e === RAZOR_WIND || mm.name === 'Geomancy' || mm.name === 'Meteor Beam' || mm.name === 'Electro Shot')) return false;
+    if (itemName(me) === 'Power Herb') return false;
+    if (e === SOLAR && /Sun/.test(wx(st) || '')) return false;
+    if (mm.name === 'Electro Shot' && /Rain/.test(wx(st) || '')) return false;
+    return true;
+  }
   function plannerPolicy(opts) {
-    const o = Object.assign({ hpWeight: 0.15, hpLost: true, again: 0.1, chain: 0.08, feedSetup: 0.05, sweep: 0.5, sweepMax: 0.6, tspikes: [0, 0.05, 0.08], koFirst: true }, opts || {});
+    // (v102) hpWeight 0.15 -> 0.08 and statCost 0.01 -> 0.04 (the cost of a turn spent on a status or set-up move), set by
+    // whole battles: the planner alone on the hard and medium fights of the player's logs and saved plans (never the four
+    // late bosses), each change kept only when it helped on both halves of those fights (NOTES, v102). The other weights
+    // are options so a test or a bench can move them: swCost (a switch), sacK (a sacrifice), seqK (fainting on the next
+    // hit after coming in), healCost, koBonus (a sure knockout), bounceK (switching straight back). priKO, laterKO and
+    // stopKO: v102's sure-knockout checks (see koStopped and hitsLater); stopKO is off.
+    const o = Object.assign({ hpWeight: 0.08, hpLost: true, again: 0.1, chain: 0.08, feedSetup: 0.05, sweep: 0.5, sweepMax: 0.6, tspikes: [0, 0.05, 0.08], koFirst: true,
+      stopKO: false, priKO: true, laterKO: true, swCost: 0.03, sacK: 0.35, seqK: 0.8, healCost: 0.02, statCost: 0.04, koBonus: 0.03, bounceK: 0.25 }, opts || {});
     // koFirst: false turns off v92/v95's "a knockout that goes first beats a switch", so a test can compare the scoring
     // under it (hpLost and the rest) on its own
     const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : 1);
@@ -2296,7 +2350,7 @@
         if (b === exclude) continue;
         const fs = Object.assign(specNow(foe), { hpPct: foePct, mv: threatMoves(st, foe, b), entry: false });
         const bs = enteringSpec(st, side, b).spec;
-        const mu = E.matchup(bs, fs, { weather: st.weather, entry: true });
+        const mu = E.matchup(bs, fs, Object.assign({ weather: st.weather, entry: true }, muField(st, side)));
         best = Math.min(best, mu.risk * value(b) + hpCost(b, mu.hpLeftPct) + debrisOfDuel(st, side, foe, mu));
       }
       return best === Infinity ? 3 : best;   // nobody left: very bad
@@ -2558,7 +2612,7 @@
             const clean = cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me);
             if (hz) st[side].hazards = hz;
             // a turn spent: it has to be worth it (attacking wins a tie)
-            options.push({ type: 'move', id, cost: r * (value(me) + clean) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)) + 0.01 + debrisOfDuel(st, side, foe, mu) - sweep, risk: r, label: `Use ${mm.name}`, sweep,
+            options.push({ type: 'move', id, cost: r * (value(me) + clean) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)) + o.statCost + debrisOfDuel(st, side, foe, mu) - sweep, risk: r, label: `Use ${mm.name}`, sweep,
               note: sweep >= 0.05 ? `${foe.name} can't hurt ${me.name} much: the boost carries into their next Pokémon` : undefined });
           }
         }
@@ -2569,7 +2623,7 @@
             const afterPct = Math.min(100, 100 * (me.hp + me.maxHp / 2 - hit.mean) / me.maxHp);
             const mu = duelRisk(st, me, foe, null, afterPct, null, true);
             const r = hit.ko + (1 - hit.ko) * mu.risk;
-            options.push({ type: 'move', id, cost: r * value(me) + hpCost(me, afterPct) + 0.02 + debrisOfDuel(st, side, foe, mu), risk: r, label: `Use ${mm.name}` });
+            options.push({ type: 'move', id, cost: r * value(me) + hpCost(me, afterPct) + o.healCost + debrisOfDuel(st, side, foe, mu), risk: r, label: `Use ${mm.name}` });
           }
         }
       }
@@ -2609,11 +2663,11 @@
           fs.boosts = Object.assign({}, fs.boosts);
           for (const [k, v] of Object.entries(setupBoost)) if (k in fs.boosts) fs.boosts[k] = Math.max(-6, Math.min(6, (fs.boosts[k] || 0) + v));
         }
-        let mu = E.matchup(bs, fs, { weather: st.weather, entry: true });
+        let mu = E.matchup(bs, fs, Object.assign({ weather: st.weather, entry: true }, muField(st, side)));
         if (inStatus && pStatus > 0) {
           const bx = Object.assign({}, bs, { status: inStatus, toxic: 0 });
           if (inStatus === 'slp') bx.sleepLeft = 2;
-          const mx = E.matchup(bx, fs, { weather: st.weather, entry: true });
+          const mx = E.matchup(bx, fs, Object.assign({ weather: st.weather, entry: true }, muField(st, side)));
           // the race with the status (Speed halved, the burn's chip, turns asleep), weighed by its chance to land; the
           // status lasts after this foe too, so a race it barely changes still costs a little
           const blend = Object.assign({}, mx, { risk: pStatus * mx.risk + (1 - pStatus) * mu.risk, hpLeftPct: pStatus * mx.hpLeftPct + (1 - pStatus) * mu.hpLeftPct });
@@ -2629,12 +2683,12 @@
           for (const [k, v] of Object.entries(setupBoost)) if (k in foe.boosts) foe.boosts[k] = Math.max(-6, Math.min(6, (foe.boosts[k] || 0) + v));
           try { cleanCost = cleanup(st, side, foe, foeAfter, b); } finally { foe.boosts = fb; }
         } else cleanCost = cleanup(st, side, foe, foeAfter, b);
-        const cost = risk * (value(b) + cleanCost) + hpCost(b, Math.min(afterPct, mu.hpLeftPct)) + 0.03
+        const cost = risk * (value(b) + cleanCost) + hpCost(b, Math.min(afterPct, mu.hpLeftPct)) + o.swCost
           - (hzIn.absorbs ? tspikesCost(st, side, st[side].hazards.tspikes, b) : 0) + (hzIn.absorbs ? 0 : debrisOfDuel(st, side, foe, mu));
         // (v84) a chain of switches: each one in a row gives the foe another free turn (a free set-up, free chip), so the
         // second and later ones in a row cost more and more
         const chain = justSwitched(st, side, me) ? ((st.swChain && st.swChain[side]) || 1) : 0;
-        const bounce = (st[side].lastOut === b.key && st.turn - (st[side].lastOutTurn || 0) <= 2 ? 0.25 : 0) + (chain ? (o.again || 0) + (o.chain || 0) * chain : 0)
+        const bounce = (st[side].lastOut === b.key && st.turn - (st[side].lastOutTurn || 0) <= 2 ? o.bounceK : 0) + (chain ? (o.again || 0) + (o.chain || 0) * chain : 0)
           + (setupBoost ? (o.feedSetup || 0) : 0);
         // (Dec 13) a sacrifice: it likely faints coming in, to the predicted hit or to any of their attacks (the boss may
         // not use the one we expect). Sometimes that's what saves a run (a free switch-in after), so it stays an option,
@@ -2684,8 +2738,8 @@
         for (const fid of threatMoves(st, foe, b)) if (meta(fid).cat !== 'X' && fid !== inId) pSeq = Math.max(pSeq, seq(fid, 0.5));
         pWorst = Math.max(pWorst, pSeq);
         const sac = Math.max(pEntry, pWorst) >= 0.5;
-        const sacCost = sac ? 0.35 * value(b) * Math.max(pEntry, 0.6 * pWorst) : 0;
-        options.push({ type: 'switch', to: st[side].team.indexOf(b), pSeq, cost: cost + bounce + sacCost + statusCost + pSeq * value(b) * 0.8, risk: Math.max(risk, Math.min(1, pEntry + (1 - pEntry) * 0.5 * pWorst), pSeq), mu, label: `Switch to ${b.name}`, entryPct: 100 - afterPct,
+        const sacCost = sac ? o.sacK * value(b) * Math.max(pEntry, 0.6 * pWorst) : 0;
+        options.push({ type: 'switch', to: st[side].team.indexOf(b), pSeq, cost: cost + bounce + sacCost + statusCost + pSeq * value(b) * o.seqK, risk: Math.max(risk, Math.min(1, pEntry + (1 - pEntry) * 0.5 * pWorst), pSeq), mu, label: `Switch to ${b.name}`, entryPct: 100 - afterPct,
           sac: sac || undefined, note: sac ? `a sacrifice: ${b.name} likely faints coming in, picked only because every other choice loses more` : undefined });
       }
       // (v95) Giga Impact, Hyper Beam, Blast Burn...: the turn after, this Pokémon can't move. A run lost to Rival Terry this
@@ -2765,15 +2819,22 @@
       // (v92) a sure knockout now, before they move (or one they can't answer): take it. Switching away from one handed
       // them free turns in a run (Gyarados's Bite on a 9% Scizor, Granbull's Brick Break on Pawniard)
       if (!sleepingNow && o.koFirst) {
-        const foeBest = bestDamage(st, foe, me).reduce((a, b) => (b.ko > a.ko ? b : a), { ko: 0, pri: 0 });
+        const foeDmg = bestDamage(st, foe, me);
+        const foeBest = foeDmg.reduce((a, b) => (b.ko > a.ko ? b : a), { ko: 0, pri: 0 });
         const pAct = (me.status === 'par' ? 0.75 : 1) * (confTries > 0 ? 2 / 3 : 1);
+        // (v102) it goes first against every one of their moves that could knock mine out (v92 looked only at their
+        // likeliest knockout, so a weaker priority move that still knocks it out, Mach Punch or Aqua Jet, went unseen)
+        const beaten = id => (o.priKO ? foeDmg.some(y => y.ko >= 0.1 && !firstMover(st, me, foe, priorityOf(st, me, id), y.pri))
+          : !firstMover(st, me, foe, priorityOf(st, me, id), foeBest.pri) && foeBest.ko >= 0.1);
+        // (v102) what the boss is expected to do this turn (aiMove) stops it (koStopped), and a move that hits on a later
+        // turn (Dig, Fly, Future Sight, Solar Beam outside the sun) knocks nothing out this turn
+        const blocked = id => (o.stopKO && koStopped(st, me, foe, aiMove, id)) || (o.laterKO && hitsLater(st, me, id));
         for (const x of options) {
           if (x.type !== 'move' || x.selfKO || x.fails || x.lock || x.sac || x.recharge) continue;
           const d = myDmg.find(y => y.id === x.id);
           if (!d || d.ko * pAct < 0.9) continue;
-          const first = firstMover(st, me, foe, priorityOf(st, me, x.id), foeBest.pri);
-          if (!first && foeBest.ko >= 0.1) continue;
-          x.sureKO = true; x.cost -= 0.03;
+          if (beaten(x.id) || blocked(x.id)) continue;
+          x.sureKO = true; x.cost -= o.koBonus;
         }
         // (v95) a likely knockout that goes first (e.g. Blastoise's Aqua Tail on a low Centiskorch became a switch to
         // Flareon): not sure enough to always win, but a switch has to be clearly safer to beat it
@@ -2782,6 +2843,7 @@
           const d = myDmg.find(y => y.id === x.id);
           if (!d || d.ko * pAct < 0.6) continue;
           if (!firstMover(st, me, foe, priorityOf(st, me, x.id), foeBest.pri)) continue;
+          if (blocked(x.id)) continue;
           x.likelyKO = d.ko * pAct;
         }
       }
@@ -2852,7 +2914,7 @@
           if (!foe || foe.fainted) { if (bestI == null) bestI = i; return; }
           const bs = Object.assign(specNow(b), { entry: true });
           const fs = Object.assign(specNow(foe), { mv: threatMoves(st, foe, b), entry: false });
-          const mu = E.matchup(bs, fs, { weather: st.weather, entry: true });
+          const mu = E.matchup(bs, fs, Object.assign({ weather: st.weather, entry: true }, muField(st, side)));
           const c = mu.risk * value(b) + hpCost(b, mu.hpLeftPct);
           if (c < bestC) { bestC = c; bestI = i; }
         });

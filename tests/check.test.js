@@ -32,7 +32,7 @@ test('planner: finishes a weakened foe rather than switching to a healthy bench 
     const lost = SIM.plannerPolicy({ koFirst: false }).evaluate(st, 'p');
     assert(lost[0].type === 'move', 'counting HP lost attacks on its own: ' + label(st, lost[0]));
     // ...and the old way (HP left) sends in the full-HP Raticate: it ends the duel with more HP, having lost more
-    const old = SIM.plannerPolicy({ hpLost: false, again: 0, koFirst: false }).evaluate(st, 'p');
+    const old = SIM.plannerPolicy({ hpLost: false, again: 0, koFirst: false, hpWeight: 0.15 }).evaluate(st, 'p');   // (v102) at the old weight
     assert(old[0].type === 'switch', 'counting HP left switches: ' + label(st, old[0]));
   } finally { E.setMode('hardcore', false); }
 });
