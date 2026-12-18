@@ -896,11 +896,12 @@
   }
   /** (v95) Whether a name in the battle text is this Pokémon. The text names a regional form without its region
    *  ("Graveler" for Graveler-Alola) and a changed type without its label ("Carnivine" for "Carnivine (Poison/Steel)":
-   *  a run recorded that one's faint twice), and uses the nickname when it has one. */
+   *  a run recorded that one's faint twice), and uses the nickname when it has one. (v104) A name longer than the game's
+   *  ten letters is the game's own short spelling ("Crabminble" for Crabominable: a run counted that faint twice). */
   function faintNamed(name, g) {
     const up = s => String(s || '').toUpperCase().trim(), n = gameName(g);
     const base = n.replace(/ \(.*\)$/, '');
-    return [n, g.nick, base, base.replace(/-[A-Za-z]+$/, '')].filter(Boolean).map(up).includes(up(name));
+    return [n, g.nick, base, base.replace(/-[A-Za-z]+$/, ''), ((E && E.sp(g.s)) || {}).g].filter(Boolean).map(up).includes(up(name));
   }
   /** (Dec 13) Yours that fainted in the battle: from its text, turn by turn (with the move that did it), and anyone at
    *  0 HP at the end that the text missed. */

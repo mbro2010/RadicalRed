@@ -336,3 +336,15 @@ test('coach: "Set up my party like this" brings the plan\'s Pokémon out of the 
   run(`GL.pc = []`);
   assert(!JSON.parse(run(`JSON.stringify(setupSteps(${res}))`)).some(x => x.op === 'withdraw'), 'not in the PC: no withdrawal');
 });
+
+test('coach: the faint log knows a Pokémon by the game\'s ten-letter spelling of its name (v104: "Crabminble" counted a faint twice)', () => {
+  const run = coachScope();
+  run('D = __D; E = __E');
+  const crab = sid('Crabominable');
+  assert(run(`faintNamed('Crabminble', { s: ${crab}, nick: null })`), 'the game\'s spelling is the same Pokémon');
+  assert(run(`faintNamed('Crabominable', { s: ${crab}, nick: null })`), 'and the full name still is');
+  assert(!run(`faintNamed('Snorlax', { s: ${crab}, nick: null })`), 'another name is not');
+  run(`GL.party = [{ s: ${crab}, maxHp: 195, hp: 0 }]`);
+  const out = JSON.parse(run(`JSON.stringify(faintsOf({ faintLog: [{ name: 'Crabminble', turn: 7, cause: 'Earthquake' }], partyEnd: GL.party }))`));
+  assert(out.length === 1 && out[0].cause === 'Earthquake', 'one faint, not two: ' + JSON.stringify(out));
+});
