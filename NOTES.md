@@ -139,6 +139,13 @@ planner against v100's, both with the page's worker settings (12/24/300):
   on one (0.01 → 0.04 lost). Of the changes the matchups proposed for the six that went in, v100 took 12 of 48 move
   changes, 17 of 36 items, 17 of 46 natures, and once a set of four the matchups ranked lower. Battles 1.56× v99's in
   all; on the hardest fights 2.5-3.7× (one late gym: 1176 → 4374), easy fights about half.
+- Against a wider search, for the six and lead (the same planner with twice the battles and three passes, from the
+  matchup cover and from v99's six, then every lead of its best six, chosen on other dice: seed 777, 600 battles each):
+  on the held-out dice it loses 0.145 a fight (clean 90.7%, wins 99.54%), so v100 closes 75% of v99's gap to it in
+  utility (63% in Pokémon lost). Same six as the wider search: v99 16 of 27, v100 17 (on the 14 fights where anyone
+  loses a Pokémon: 3 and 5); same six and lead: 13 and 12. It is ahead of v100 beyond 2 standard errors on 5 fights (a
+  late gym 2.50 → 2.00 lost, an early gym 0.39 → 0.23, three by 0.01 to 0.08) and behind on none, at 8,000 to 13,700
+  battles on those fights against v100's 300 to 2,300.
 - Natures by battles, on two of the hardest fights (the six as they are, each Pokémon with each of 13 common natures,
   300 battles each on the plan's dice): 29 of 74 and 36 of 73 swaps differed from the nature it has beyond 2 standard
   errors, so natures matter. But the good ones mostly show late: the biggest gain (+0.111 ± 0.028 utility) was +0.031 ±
