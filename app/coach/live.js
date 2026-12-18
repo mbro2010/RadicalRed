@@ -801,8 +801,9 @@
     let opts;
     try { opts = dropNoEffect(sim.policies.p.evaluate(sim, 'p'), B, SIM.actives(sim, 'a')[0]); } catch (e) { B.check = null; return; }
     // (v101) the learned chooser's pick goes first (the check's own pick, kept unless another clearly wins more), and it
-    // plays your side in the check's battles (plannerOpts): on four late boss fights the check then won 0.98 of the time
-    // and lost 1.0 Pokémon a fight, against v99's 0.93 and 1.3 on the same dice (NOTES, v101)
+    // plays your side in the check's battles (plannerOpts): on four late boss fights, 48 battles each on v99's dice, the
+    // check won 0.97 of the time and lost 1.17 Pokémon a fight against v99's 0.95 and 1.31, with 12% less work: level
+    // within the noise, one boss clearly better (NOTES, v101)
     try { opts = SIM.learnedFirst(sim, 'p', opts); } catch (e) { /* the planner's order */ }
     const cands = SIM.candidateActions(sim, 'p', { options: opts, sure: true });
     if (cands.length < 2) { B.check = null; return; }

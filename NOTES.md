@@ -176,6 +176,65 @@ and `engine.test.js` (the advice's other sets of four and its item counts), the 
 byte for byte as v99's), and the phone check on both layouts, upright and sideways (no errors). Not yet timed on the
 phone itself.
 
+**v101 (2026-12-18, not published, kept on the branch until the player says): a learned chooser plays your side inside
+the check's battles.** Asked for as the second change after the run-log study: make your side play better inside the
+simulated battles, so the check's picks can be trusted. What changed (`sim.js`; `startCheck` in live.js, `liveCheck` in
+battle.js):
+- `plannerPolicy({ learned: true })` (or `learned:` a weights object keyed by name): at a choice with two options or
+  more, `learnedPick` scores a few of the planner's best six options and takes the best: the planner's own pick, and the
+  first switch, the first status move and the first attack among the six. The score is a sum of weights (`CHOOSER`)
+  times 21 features (`optionFeatures`): the planner's cost, rank and risk; switch, status move, sure knockout,
+  sacrifice; knockout odds, going first, the HP it leaves; the foe's knockout odds after a switch; a "revenge" term (the
+  best knockout chance anyone on the foe's bench has on you, halved when slower); stat-up, paralysis, sleep and heal
+  moves; and a few products (a switch at high HP, a switch into a knockout threat, a switch or a knockout when revenge
+  waits). Nothing else in the planner changed; `ranked(st, side)` is its order with the chooser's pick first.
+- Two guards. No switch on the first turn of a Pokémon that came in by a switch (the chooser learned from one choice at a
+  time; two switches in a row give the foe free hits: without it, one boss saw 1.1 switches a battle go to 4.2). And no
+  choice when the planner's pick is a sure knockout on their last Pokémon (that ends the battle).
+- The check: `learnedFirst` puts the chooser's pick first among the candidates (so it is the check's own pick, kept
+  unless another clearly wins more), and `plannerOpts: { learned: true }` makes the chooser play your side in every
+  play-out (it goes to the helper threads with the job). The 20-second fallback, with no answer yet, still takes the
+  planner's pick. The fight plan's races (`planFight`) and `checkedPolicy`'s default keep the planner: see below.
+
+Where the weights come from: 8,010 positions from 65 fights of the player's logs and saved plans, none of them the four
+test fights. At each position the planner's best few options were each played out 16 times on shared dice (the option, then the
+planner, the boss's AI throughout) and scored by the battles' utility (a win is 1 − 0.2 per Pokémon lost, a loss −1).
+Taking the option that played out best would gain +0.04 to +0.06 a position over the planner's pick. About half of the
+planner's misses are attacking where a switch did better (sacrifices and sure knockouts included); next come switching
+where attacking did better, healing where a switch did better, and attacking where setting up did better. A ridge fit on
+the 21 features, tested on whole fights held out: +0.0085 ± 0.0025 a position on fights it hadn't seen (+0.006 ± 0.0014
+once the chooser's own battles were added to the positions, 1,804 of the 8,010). Tried and dropped, as none of them
+carried over to unseen fights: a linear score on 89 features (+0.023 on its own fights, about 0 held out), a small neural
+net (+0.055 and 0), and tuning the planner's own weights on positions (+0.009 on the half tuned, below 0 on the other).
+
+Measured on the ceiling's four late boss fights (the logged teams and leads, the same dice as v99's ceiling):
+- The chooser alone, no check, 96 battles a fight: won 0.583 → 0.576, lost 4.01 → 4.02, so not better on its own. One
+  boss went up (+0.18 won, 0.67 fewer lost) and one went down (−0.18, 0.47 more lost): the chooser never heals with
+  Moonlight or sets up with Agility there, which the planner did 63 and 67 times in 40 battles. So the plan's races keep
+  the planner.
+- Inside the check, as the page runs it (sure knockouts checked, rounds 8/8/16/32, `zPick` 1.5), 48 battles a fight:
+
+  | Boss (48 battles) | v99 and v100: won / lost | v101: won / lost | utility, paired |
+  |---|---|---|---|
+  | Giovanni | 0.96 / 1.83 | 0.94 / 1.92 | −0.03 ± 0.10 |
+  | Morty | 0.98 / 1.15 | 0.98 / 1.17 | −0.00 ± 0.08 |
+  | Caitlin | 0.90 / 1.52 | 1.00 / 0.56 | +0.28 ± 0.10 |
+  | Terry | 0.98 / 0.75 | 0.96 / 1.02 | −0.07 ± 0.07 |
+  | All four | 0.95 / 1.31 | 0.97 / 1.17 | +0.04 ± 0.04 |
+
+  (lost counts six for a lost battle; v100 changed only the plan, so its play in battle is v99's.) Level within the
+  noise: one boss clearly better, the others even or a shade worse. The first 24 battles of each fight said more (+0.12 ±
+  0.07), but they were seen while the weights and guards were chosen (and the chooser alone was tuned on these fights'
+  battles); the 24 after them, run once the choice was made, came out −0.03 ± 0.06. So the chooser does not yet make the
+  check's picks or the plan's rankings trustworthy: on fights it never saw it takes about a seventh of what picking by
+  play-outs would gain (+0.006 of +0.04 a position), too little to show in battles. The check did 12% less work with it
+  (16,800 s of CPU against 19,200 s for the 192 battles): its battles end sooner.
+
+Checked: the full suite (with `RR_ROM` too: 235 pass), a new test in `sim.test.js` (the chooser's pick is the planner's
+or its best switch, attack or status move, never a second switch in a row, and leads the check; the check with it is
+deterministic), the v99 check test in `coach.test.js` now also passes `plannerOpts`, the replay gate (438 logs: the same
+report as v100's), and the phone check on both layouts, upright and sideways (no errors). Not yet timed on the phone.
+
 **v58 to v97 were made in Claude Duet, straight on the published artifact, then brought into the repo (2026-12-17).**
 The live artifact is Duet's v97; the repo has it (commit 85234d0, comments made anonymous: no player name or run numbers
 in the repo) plus the fixes below and v98 (above), none of it published yet. What each version changed is in
@@ -209,6 +268,9 @@ v57's PC set-up read `GL.box`, FireRed's 80-byte form, always empty in Radical R
 v99's check has not been timed on the phone itself (how long "Thinking…" shows and when the pick stops changing), and
 the doubles check was left as it was. v100's plan has not been timed on the phone either: on the hardest saved fights it plays
 2.5-3.7× v99's battles (easy fights about half); natures and items are still chosen by the matchups (see v100).
+v101's chooser is level with the planner inside the check on fresh battles (see v101): its pick leads the page's check,
+easy to turn off (`plannerOpts` and `learnedFirst` in `startCheck` and `liveCheck`). What it misses most: healing and
+set-up moves the planner uses well (Moonlight, Agility), and more of the attack-or-switch calls the play-outs make.
 
 **New in v57: the plan's Pokémon brought out of the PC (Phase 2, step 2c).** "Set up my party like this" now also does
 the PC, from anywhere: Radical Red's Start menu has a second page (Right: DexNav, PC, Exit), and its PC opens the boxes

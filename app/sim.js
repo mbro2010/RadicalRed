@@ -2869,7 +2869,8 @@
    *  the planner's best switch, best attack and best status move (of its six best), on 21 numbers about each (CHOOSER),
    *  and never switches twice in a row. On fights it never saw: +0.006 ± 0.0014 a position (the best option by play-outs:
    *  +0.06). Alone, a whole battle each turn, it is no better than the planner (better on one boss, worse on another), so
-   *  the fight plan keeps the planner; inside the check it was ahead (NOTES, v101). */
+   *  the fight plan keeps the planner; inside the check it was level within the noise, one boss clearly better (NOTES,
+   *  v101). */
   const CHOOSER = {
     "dc": -1.880577,
     "rank0": 0.553763,
