@@ -84,6 +84,76 @@ leader shown, no vetoes, kept once done, the 20 s and 45 s fallbacks, the run lo
 a new made-up state (`checking` in `tools/next_states.js`), and the replay gate: replaying every saved fight log gives
 byte-for-byte the same report before and after (the change doesn't touch the battle mechanics).
 
+**v100 (2026-12-18, not published, kept on the branch until the player says): the fight plan picks its six, lead and
+moves by battles.** Asked for as the third change after the run-log study: plan from simulated battles against the
+boss's real team and habits, instead of pruning with one-on-one matchup scores first. What changed (`planFight` in
+`sim.js`, `planSetup` in `advice.js`):
+- **The six.** The matchup cover (`coverSix`) is only where the search starts (`opts.start` can give another start).
+  Every swap of one of the six for anyone on the bench is played on the same dice (v99 played the swaps with the two
+  bench Pokémon the matchups liked best: 13 sixes at most). `halve` plays them in rounds of `screenRuns`/2,
+  `screenRuns`, 2× and 4× battles each (6, 12, 24, 48 with three or more helper threads); after each round the best
+  third go on (`keepFirst`, `keepLater`, at least three) and any clearly behind the best (2 standard errors) drop. Ties
+  go to the six it stands on, then by the matchups. When the six it stands on won every battle of the second round's
+  count without a loss, nothing can beat it on those battles, so there's no race: most early fights stop there, with
+  fewer battles than v99 played. A second pass (`passes`, 2) starts from the winner when the six or the lead changed,
+  with only the bench Pokémon whose swap made the first pass's first cut.
+- **The lead.** Every one of the six (every pair in doubles: fifteen; v99 raced the matchups' best three), `leadRuns`
+  battles at a time up to three times that; one drops only when clearly behind (in doubles the best half go on too).
+  Raced again when moves or items change the pick.
+- **Lost battles told apart.** On equal utility, an option that knocked out more of theirs ranks higher (`res.k`, the
+  count per battle): in a fight none of the options wins yet, the search can still climb.
+- **Moves, held items and natures.** `planSetup` still proposes them from the matchups, and now also hands back every
+  other set of four it weighed for each Pokémon (`info.alts`: its swaps, the move plan's four, the team pass; each with
+  what teaching it takes) and how many of each held item there are (`counts`). The proposal is asked for the winning six
+  and for the two closest other sixes the search found (a six a little behind as it is can come out ahead with its
+  changes), and each is raced whole (the winning six also in parts: moves only, items and natures only). Those play with
+  the lead their six came in with, and new moves or items can want another lead (a six a hair ahead that way was clearly
+  behind once both had their best lead), so the best of the two best sixes each get their lead raced again before one
+  goes on. Then, for that six, one Pokémon at a time (the lead first): each of its changes alone (its moves, each other
+  set of four, its item, its nature) against the team as it stands. A change of course needs to be clearly ahead on the
+  same battles (2 standard errors, as dropping an option does): with six short races in a row, a lower bar kept and
+  dropped changes on luck. So one Pokémon's new move can be kept and another's dropped (`use: 'some'`; the card names
+  the changes kept), and a set of four the matchups ranked second can win. An item is never handed out more times than
+  you have it.
+- **Natures and items stay proposed by the matchups;** the battles decide whether each Pokémon takes the proposal, not
+  which nature or item it is. Picking natures by battles was measured and left out (below): a better nature mostly shows
+  only after hundreds of battles, while the matchups see the stat a nature moves against the boss's moves without dice.
+  Items go the same way, from what you have (not measured on their own).
+- The boss's habits were already in plan battles (`planTeam`, since v87), and the player's side is played by the planner
+  as before: a played-out check inside plan battles is the second change, not this one.
+- Final odds as before (300 battles in the worker with three or more helper threads): the pick, your Pokémon as they
+  are, and the proposal as the whole-and-parts race took it when one Pokémon at a time changed it. When the best two are
+  within 2 standard errors, they and your Pokémon as they are get 450. A tie goes to the one that knocked out more of
+  theirs, then to fewer changes. Toss-ups: the closest eight sixes, leads or changes.
+
+**Measured** on 27 boss fights saved from real play (the fights as they stood when each plan was made, the boss's habits
+as the page had them), each plan judged on held-out dice (600 battles, seed 5000, the same luck for every plan), v99's
+planner against v100's, both with the page's worker settings (12/24/300):
+- The six and lead alone (no setup step): Pokémon lost per fight 0.244 → 0.182, clean wins 86.1% → 89.4%, wins 99.07% →
+  99.67%; better on 5 fights beyond 2 standard errors (a late gym won 79% → 94%, a doubles fight 0.61 → 0.01 lost, a
+  late boss 0.41 → 0.14, an early gym 0.22 → 0.10), worse on one (−0.003 utility, 0.00 → 0.01 lost). Battles 1.42× v99's
+  in all: easy fights take about half as many (300 against 636: the first six wins every battle, so no race), the
+  hardest about three times as many.
+- With the setup step (move pools: what each knows and its level-up moves from the Move Relearner; held items: what the
+  party holds): lost per fight 0.132 → 0.091, clean wins 90.1% → 93.8%, wins 99.78% → 99.73%; better on 5 fights, worse
+  on one (0.01 → 0.04 lost). Of the changes the matchups proposed for the six that went in, v100 took 12 of 48 move
+  changes, 17 of 36 items, 17 of 46 natures, and once a set of four the matchups ranked lower. Battles 1.56× v99's in
+  all; on the hardest fights 2.5-3.7× (one late gym: 1176 → 4374), easy fights about half.
+- Natures by battles, on two of the hardest fights (the six as they are, each Pokémon with each of 13 common natures,
+  300 battles each on the plan's dice): 29 of 74 and 36 of 73 swaps differed from the nature it has beyond 2 standard
+  errors, so natures matter. But the good ones mostly show late: the biggest gain (+0.111 ± 0.028 utility) was +0.031 ±
+  0.028 after 72 battles, a race's longest, and two others of +0.04 to +0.05 at 300 were below zero at 72. The bad ones
+  show early (−0.44 at 300, −0.54 at 72 for a defence-down nature on a physical attacker). Racing natures would take
+  about 300 battles each: 13 natures × 6 Pokémon, some 23,000 battles, five times a whole plan on the hardest fight.
+Before the lead step above, the extra sixes in the setup race lost a late gym badly (0.65 more lost: the six a hair
+ahead with its old lead won); with it, that fight is level with v99 again (−0.027 ± 0.018).
+
+Checked: the full suite (with `RR_ROM` too: 234 pass), new tests in `sim.test.js` (the six from a bad start: the bench
+Pokémon that win come in; changes kept one Pokémon at a time: a good move kept and a bad one dropped in the same plan)
+and `engine.test.js` (the advice's other sets of four and its item counts), the replay gate (438 logs: the same report
+byte for byte as v99's), and the phone check on both layouts, upright and sideways (no errors). Not yet timed on the
+phone itself.
+
 **v58 to v97 were made in Claude Duet, straight on the published artifact, then brought into the repo (2026-12-17).**
 The live artifact is Duet's v97; the repo has it (commit 85234d0, comments made anonymous: no player name or run numbers
 in the repo) plus the fixes below and v98 (above), none of it published yet. What each version changed is in
@@ -115,7 +185,8 @@ Anne are runtime patches (`fixBossData`, coach/runs.js), not in `rrdata.json`; D
 the repo. The PokéVial's uses left are a u16 at 0x0203B5C6 and its maximum at 0x0203B5C8 (v89 guesses the count).
 v57's PC set-up read `GL.box`, FireRed's 80-byte form, always empty in Radical Red: v74 reads the PC as CFRU packs it.
 v99's check has not been timed on the phone itself (how long "Thinking…" shows and when the pick stops changing), and
-the doubles check was left as it was.
+the doubles check was left as it was. v100's plan has not been timed on the phone either: on the hardest saved fights it plays
+2.5-3.7× v99's battles (easy fights about half); natures and items are still chosen by the matchups (see v100).
 
 **New in v57: the plan's Pokémon brought out of the PC (Phase 2, step 2c).** "Set up my party like this" now also does
 the PC, from anywhere: Radical Red's Start menu has a second page (Right: DexNav, PC, Exit), and its PC opens the boxes
@@ -998,11 +1069,11 @@ What still differs: the game scores Sleep Talk while awake and First Impression 
 
 **The plan** (`planFight`) races options on the same battles: one drops out when the best so far is ahead of it by more than two standard errors of their paired difference. Close ones get more battles, and the race stops when every battle went the same way for all of them. The stages are:
 
-1. **The six**, when you have more than six: the matchup cover (`coverSix`) and single swaps with the two strongest on the bench, 8 battles at a time, up to 32, keeping the best three.
-2. **The lead** for that six as they are: the three best by matchups against their lead, up to 48 battles.
-3. **The setup**: plain (as they are) against the moves, held items and natures together, the moves alone, the items and natures alone, and the runner-up six as it is and set up, up to 48 battles.
-4. **The lead again**, for the winner if it isn't plain.
-5. **Finals**: the pick against plain (and the closest changed option, when the pick changes nothing), 200 battles each, 300 when it's close. A change is kept only if it does better than plain on the same battles; ties go to fewer changes.
+1. **The six**, when you have more than six (v100): a search from the matchup cover (`coverSix`). Every swap of one of the six for anyone on the bench, in rounds of 4, 8, 16 and 32 battles each (6, 12, 24, 48 in the worker with three or more helper threads), the best third going on each round (`halve`); none when the six it stands on has won every battle so far without a loss. Before v100: the cover and single swaps with the two strongest on the bench by matchups, 8 battles at a time up to 32.
+2. **The lead** for that six as they are (v100): every one of the six (every pair in doubles), up to 48 battles (72 in the worker), dropping only those clearly behind. Then the six again from the winner when either changed, with only the bench Pokémon that made the first cut. Before v100: the three best by matchups.
+3. **The setup**: plain (as they are) against the moves, held items and natures together, the moves alone, the items and natures alone, and the two closest other sixes (v99: one) as they are and set up, up to 48 battles. (v100) The best of the two best sixes then each get their lead raced again, as those options played with the lead their six came in with; then one Pokémon at a time, each of its changes alone and each other set of four the advice weighed (`info.alts`), kept only when clearly ahead (two standard errors) on the same battles.
+4. **The lead again**, for the winner if it isn't plain (v100: unless it was just raced and nothing changed since).
+5. **Finals**: the pick against plain (and the closest changed option, when the pick changes nothing; v100: and the setup race's winner when one Pokémon at a time changed it), 200 battles each (300 in the worker), 300 (450) for the best two when they're close. A change is kept only if it does better than plain on the same battles; a tie goes to the one that knocked out more of theirs (v100, `res.k`: it breaks ties in every race), then to fewer changes.
 
 What it tried and dropped is reported ("Also tried: Gyarados: Aqua Fang for Splash. On the same 200 battles that did no better…"), and options still within the luck of that many battles come back as **toss-ups**. The player's planner policy caches its decisions by a signature of the battle (HP to the nearest 5%, status, boosts, items), which doesn't name the species, so a policy is never shared between different teams.
 

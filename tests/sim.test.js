@@ -110,6 +110,33 @@ test('sim: the plan keeps changes only when they do better on the same battles, 
   const same = await SIM.planFight(mine, team, { setup: six => ({ changed: false, specs: six, info: [] }), screenRuns: 4, leadRuns: 6, finalRuns: 30 });
   assert(same.baseOdds === null && same.tried === null, 'no comparison when nothing changes');
 });
+test('sim: the six comes from a search by battles (v100): from a bad start it swaps in whoever on the bench wins', async () => {
+  const team = bossSpecs(414, 16);   // Brock
+  const karp = k => Object.assign(mon('Magikarp', 16, { moves: ['Splash', 'Tackle'] }), { key: 'karp' + k, label: 'Magikarp ' + k });
+  const good = [mon('Wartortle', 24, { moves: ['Water Gun', 'Bite', 'Rapid Spin', 'Withdraw'] }), mon('Ivysaur', 24, { moves: ['Vine Whip', 'Razor Leaf', 'Tackle'] })];
+  const roster = [0, 1, 2, 3, 4, 5].map(karp).concat(good);
+  const r = await SIM.planFight(roster, team, { start: [0, 1, 2, 3, 4, 5], screenRuns: 4, leadRuns: 6, finalRuns: 20 });
+  const keys = r.lineup.map(i => roster[i].key);
+  assert(keys.includes('Wartortle') && keys.includes('Ivysaur'), 'both come in from the bench: ' + keys.join(', '));
+  assert(['Wartortle', 'Ivysaur'].includes(roster[r.lead].key), 'one of them leads: ' + roster[r.lead].key);
+  assert(r.odds.pWin > 0.5, 'and it wins: ' + r.odds.pWin);
+});
+test('sim: changes are kept one Pokemon at a time (v100): a good move kept, a bad one dropped, in the same plan', async () => {
+  const team = bossSpecs(414, 28);   // Brock
+  const weak = [mon('Wartortle', 28, { moves: ['Splash', 'Tail Whip', 'Withdraw'] }), mon('Mankey', 28, { moves: ['Karate Chop', 'Low Kick', 'Fury Swipes'] }), mon('Pidgeotto', 28, { moves: ['Gust', 'Quick Attack', 'Sand Attack'] })];
+  const info = (six, specs) => six.map((s, k) => ({ key: s.key, nat: specs[k].nat, natFrom: s.nat, it: specs[k].it || null, itFrom: s.it || null, mv: specs[k].mv.slice(), mvFrom: s.mv.slice(), teach: [] }));
+  // Wartortle gets Water Gun back (good); Mankey forgets Karate Chop for Splash (bad)
+  const mixed = six => {
+    const specs = six.map(s => s.key === 'Wartortle' ? Object.assign({}, s, { mv: [mid('Water Gun'), mid('Tail Whip'), mid('Withdraw')] })
+      : s.key === 'Mankey' ? Object.assign({}, s, { mv: [mid('Splash'), mid('Low Kick'), mid('Fury Swipes')] }) : s);
+    return { changed: true, specs, info: info(six, specs) };
+  };
+  const r = await SIM.planFight(weak, team, { setup: mixed, screenRuns: 4, leadRuns: 8, finalRuns: 40 });
+  const w = (r.setup || []).find(x => x.key === 'Wartortle'), m = (r.setup || []).find(x => x.key === 'Mankey');
+  assert(w && w.mv.includes(mid('Water Gun')), 'Water Gun kept: ' + r.use);
+  assert(m && m.mv.includes(mid('Karate Chop')) && !m.mv.includes(mid('Splash')) && !(m.teach || []).length, 'Splash dropped: ' + JSON.stringify(m));
+  assert(r.use === 'some' && r.baseOdds && r.gain.mean > 0, 'only some of the changes, and better than none: ' + r.use);
+});
 test('sim: options the battles can\'t tell apart come back as toss-ups', async () => {
   // two of the same Pokemon: leading with either is the same battle, every time
   const team = bossSpecs(414, 16);

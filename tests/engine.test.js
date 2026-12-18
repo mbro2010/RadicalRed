@@ -183,6 +183,15 @@ test('advice: the plan picks moves too (Thunder Punch from a TM you have; Splash
   assert(!gy.mv.includes(mid('Splash')) && gy.teach.some(t => t.forget === mid('Splash')), 'Splash goes: ' + JSON.stringify(gy));
   assert(pk.mv.includes(mid('Thunder Punch')) && pk.teach.some(t => t.tm === tpunch), 'teaches Thunder Punch with the TM: ' + JSON.stringify(pk));
   assert(r.changed && r.specs.find(x => x.key === 'pk').mv.includes(mid('Thunder Punch')), 'the plan fights with them');
+  // (v100) the other sets of four it weighed come back too, for the plan to play, each with what teaching it takes;
+  // and how many of each held item there are
+  for (const x of r.info) for (const a of x.alts || []) {
+    assert(a.mv.length && a.mv.join() !== x.mv.join() && a.mv.join() !== x.mvFrom.join(), 'another set: ' + JSON.stringify(a));
+    assert(a.teach.every(t => t.id && !x.mvFrom.includes(t.id) && a.mv.includes(t.id)), 'what it takes: ' + JSON.stringify(a.teach));
+  }
+  assert(r.info.some(x => (x.alts || []).length), 'some other set was weighed');
+  const lefties = +Object.keys(D.items).find(k => D.items[k].n === 'Leftovers');
+  assert(ADV.planSetup(six, team, [[lefties, 2]], { moves }).counts[lefties] === 2, 'item counts');
   // without move pools, moves stay
   const r2 = ADV.planSetup(six, team, [], {});
   assert(r2.info.every(x => x.mv.join() === x.mvFrom.join()), 'no pools: moves stay');

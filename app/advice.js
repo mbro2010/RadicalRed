@@ -1113,13 +1113,23 @@
     // (at most three changes), keeping a swap only for a real gain. A move that does nothing makes way for anything.
     const work = specs.map(sp => Object.assign({}, sp));
     const candsOf = [], listOf = [];
-    const record = (k, cur, curR) => {
-      const sp = specs[k], from = (sp.mv || []).filter(id => E.mv(id));
-      if (cur.join('.') === from.join('.')) return;
+    /** What teaching these moves takes: each new move, the one it replaces and where it comes from. */
+    const teachOf = (k, cur) => {
+      const from = (specs[k].mv || []).filter(id => E.mv(id));
       const how = new Map((listOf[k] || []).map(x => [x.id, x]));
       const added = cur.filter(id => !from.includes(id)), gone = from.filter(id => !cur.includes(id));
+      return added.map((id, j) => Object.assign({ id, forget: gone[j] != null ? gone[j] : null }, how.get(id) || {}));
+    };
+    // (v100) every set of four weighed along the way (the swaps, the move plan's four, the team pass): the plan plays
+    // the ones not picked too (info.alts), and keeps whichever does best in its battles
+    const seen = specs.map(() => []);
+    const noteSet = (k, mv) => { if (mv && mv.length && !seen[k].some(x => x.join('.') === mv.join('.'))) seen[k].push(mv.slice()); };
+    const record = (k, cur, curR) => {
+      const sp = specs[k], from = (sp.mv || []).filter(id => E.mv(id));
+      noteSet(k, cur);
+      if (cur.join('.') === from.join('.')) return;
       info[k].mv = cur;
-      info[k].teach = added.map((id, j) => Object.assign({ id, forget: gone[j] != null ? gone[j] : null }, how.get(id) || {}));
+      info[k].teach = teachOf(k, cur);
       info[k].gMv = curR.v - rateMv(sp, from).v;
       work[k] = Object.assign({}, sp, { mv: cur });
     };
@@ -1165,6 +1175,7 @@
         if (!best) break;
         cur = best.mv; curR = best.r;
       }
+      noteSet(k, cur);
       // (v85) also the four its move plan picks for this fight (fourFor, the same choice as the plan screen): taken when
       // it wins more here, or does as well in the matchups and hits harder (a TM that beats an old attack)
       const fresh = fourFor(at, foes, list, cur, dbl).map(x => x.id);
@@ -1173,6 +1184,7 @@
         const mv = cur.map(id => (fresh.includes(id) ? id : add.shift())).filter(id => id != null).concat(add).slice(0, 4);   // kept moves stay in their slots
         const r = rateMv(sp, mv);
         void keep;
+        noteSet(k, mv);
         if (r.v - curR.v >= o.moveGain || (r.v >= curR.v - 0.05 && r.c > curR.c + 0.05)) { cur = mv; curR = r; }
       }
       record(k, cur, curR);
@@ -1281,7 +1293,16 @@
       if (best && best.n !== sp.nat && best.v - base >= o.natGain) { info[k].nat = best.n; info[k].gNat = best.v - base; }
     });
     const changed = info.some(x => x.nat !== x.natFrom || x.it !== x.itFrom || x.mv.join('.') !== x.mvFrom.join('.'));
-    return { changed, info, specs: specs.map((sp, k) => Object.assign({}, sp, { nat: info[k].nat, it: info[k].it, mv: info[k].mv })) };
+    // (v100) the other sets of four, with what teaching each takes; and how many of each held item there are, so the
+    // plan can hand items back and forth without giving out more than you have
+    info.forEach((x, k) => {
+      const from = (specs[k].mv || []).filter(id => E.mv(id)).join('.');
+      const alts = seen[k].filter(mv => mv.join('.') !== x.mv.join('.') && mv.join('.') !== from).slice(0, 3);
+      if (alts.length) x.alts = alts.map(mv => ({ mv, teach: teachOf(k, mv), gMv: rateMv(specs[k], mv).v - rateMv(specs[k], (specs[k].mv || []).filter(id => E.mv(id))).v }));
+    });
+    const counts = {};
+    for (const [id, c] of pool || []) counts[id] = (counts[id] || 0) + c;
+    return { changed, info, counts, specs: specs.map((sp, k) => Object.assign({}, sp, { nat: info[k].nat, it: info[k].it, mv: info[k].mv })) };
   }
 
   // ---------------- (v87) the boss threat check ----------------

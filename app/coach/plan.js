@@ -694,7 +694,8 @@
     if (close.length && o.pWin > 0.01 && o.pNoLoss < 0.99) {
       const line = c => {
         const what = c.kind === 'lead' ? `Leading with ${names(c.lead)}` : c.kind === 'six' ? swapTxt(c.lineup).replace(/^b/, 'B') || 'Another six'
-          : c.use === 'none' ? 'Your Pokémon as they are' : c.use === 'moves' ? 'Only the new moves' : c.use === 'gear' ? 'Only the held items and natures' : 'All the changes';
+          : c.use === 'none' ? 'Your Pokémon as they are' : c.use === 'moves' ? 'Only the new moves' : c.use === 'gear' ? 'Only the held items and natures'
+          : c.use === 'some' ? (changeSummary(c.info) || 'Some of the changes') : 'All the changes';
         return `<div>${esc(what)}: ${odds(c.odds)} <span class="muted">(this plan: ${odds(c.vs)}; ${c.n} battles each)</span></div>`;
       };
       out.push(`<b>Toss-ups:</b> these did about as well on the same battles, within the luck of the dice.${close.map(line).join('')}`);
