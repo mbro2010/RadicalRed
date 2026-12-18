@@ -1658,6 +1658,17 @@
       || (!item && need && need === m.item && /ium Z$/.test(itemName(m) || '')));                                               // Ultra Burst
     return hit ? hit[1] : null;
   }
+  /** (v103, off) The battle as it will stand once side's active has Mega Evolved (it does as it attacks this turn), or null
+   *  when it won't: no Mega Stone, or its side has used its Mega Evolution (an Ultra Burst isn't counted). A copy: what
+   *  the Mega's ability does on entry (weather, Intimidate) lands in the copy only. */
+  function megaAhead(st, side) {
+    const m = act(st, side);
+    if (!m || m.fainted || st[side].megaUsed || /ium Z$/.test(itemName(m) || '') || !megaTarget(m)) return null;
+    const c = cloneState(st);
+    megaEvolve(c, side, act(c, side));
+    c.log = []; c.events = [];
+    return c;
+  }
   function megaEvolve(st, side, m) {
     m = m || act(st, side);
     const to = megaTarget(m);
@@ -2292,12 +2303,12 @@
     // hit after coming in), healCost, koBonus (a sure knockout), bounceK (switching straight back). priKO, laterKO and
     // stopKO: v102's sure-knockout checks (see koStopped and hitsLater); stopKO is off.
     const o = Object.assign({ hpWeight: 0.08, hpLost: true, again: 0.1, chain: 0.08, feedSetup: 0.05, sweep: 0.5, sweepMax: 0.6, tspikes: [0, 0.05, 0.08], koFirst: true,
-      stopKO: false, priKO: true, laterKO: true, swCost: 0.03, sacK: 0.35, seqK: 0.8, healCost: 0.02, statCost: 0.04, koBonus: 0.03, bounceK: 0.25, doomSwap: true, koReorder: false }, opts || {});
+      stopKO: false, priKO: true, laterKO: true, swCost: 0.03, sacK: 0.35, seqK: 0.8, healCost: 0.02, statCost: 0.04, koBonus: 0.03, bounceK: 0.25, doomSwap: true, koReorder: false, megaAware: false }, opts || {});
     // koFirst: false turns off v92/v95's "a knockout that goes first beats a switch", so a test can compare the scoring
     // under it (hpLost and the rest) on its own. (v103) koReorder: v92's "a sure knockout always goes above a switch",
     // off: where it overruled the cost (0.3% of positions on 25 boss fights) the switch did better, 14 positions to 5
     // played out (NOTES, v103); the sure knockout keeps its bonus (koBonus) and the check still plays it out.
-    // doomSwap: see bestIn.
+    // doomSwap: see bestIn. megaAware (off): see evaluate.
     const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : 1);
     // (v101) learned: true for the learned chooser (CHOOSER), or a table of its own ({ names, w }) for testing
     const learned = o.learned === true ? CHOOSER : o.learned || null;
@@ -2482,14 +2493,24 @@
       const cost = risk * (value(me) + cleanup(st, side, foe, foeAfter, me)) + hpCost(me, rest ? Math.min(meAfter, rest.hpLeftPct) : meAfter) - 0.0005 + debrisCost(st, side, foe, id);
       return { type: 'move', id, cost, risk, mu: rest, label: `Use ${n}` };
     }
+    /** (v103, off) A foe that still holds its Mega Stone Mega Evolves as it attacks this turn, before any move (megaEvolve in
+     *  playTurn): every hit this turn is the Mega's, with its stats, types and ability (Mega Gengar's Shadow Tag traps
+     *  whoever comes in). So the options are scored against the Mega (option megaAware); the boss still picks its move
+     *  in the form it has now, as it does in the game. (A switch-in scored 4% against a Gengar took 71% from the Mega and
+     *  couldn't get out.) Off: level on whole battles, because the race (E.matchup) counts hits from the lowest roll and
+     *  so reads a good switch-in against the faster Mega as lost (NOTES). */
     function evaluate(st, side) {
+      const ahead = o.megaAware ? megaAhead(st, other(side)) : null;
+      return ahead ? evaluateNow(ahead, side, st) : evaluateNow(st, side, st);
+    }
+    function evaluateNow(st, side, aiSt) {
       const me = act(st, side), foe = act(st, other(side));
       const options = [];
       // stay and attack
       const moves = usable(me, st);
       const myDmg = bestDamage(st, me, foe);
       // what the boss AI does this turn (it chose without knowing mine): conditional moves and switch-ins depend on it
-      const aiMove = st.policies[other(side)].choose(st, other(side), expectedDice(), false, true);
+      const aiMove = st.policies[other(side)].choose(aiSt, other(side), expectedDice(), false, true);
       for (const id of moves) {
         const mm = meta(id);
         if (mm.cat === 'X') continue;
@@ -2631,7 +2652,8 @@
         }
       }
       // switch: the boss already chose its move against `me` (aiMove, above); the newcomer takes it
-      for (const b of canSwitch(st, me) ? bench(st, side) : []) {
+      // (v103) whether I can switch out is decided before the boss Mega Evolves (aiSt: the battle as it is now)
+      for (const b of canSwitch(aiSt, act(aiSt, side)) ? bench(st, side) : []) {
         const hzIn = entryHazards(st, side, b);
         let entryDmg = hzIn.dmg, pEntry = 0;
         // (Dec 14) Assist: the newcomer takes the worst move it can call

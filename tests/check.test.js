@@ -57,6 +57,32 @@ test('planner (v103): after a faint it does not send in one that goes down befor
   assert(name(SIM.plannerPolicy().replace(st, 'p', null, 'pivot')) === 'Slowpoke', 'a pivot is unchanged');
 });
 
+test('planner (option megaAware, off by default): a foe holding its Mega Stone is scored as the Mega; you can still switch out', () => {
+  // A Gengar with its Gengarite Mega Evolves as it attacks, before any move, so this turn's hits are the Mega's: no more
+  // Levitate (Earthquake lands), more Sp. Atk and Speed, and Shadow Tag. Switching out happens before it Mega Evolves,
+  // so switches stay on the list. Off by default: level on whole battles, planner alone (NOTES: three faints on v102)
+  E.setMode('normal', false);
+  try {
+    const gen = { moves: ['Shadow Ball', 'Sludge Wave', 'Focus Blast'], nature: 'Timid' };
+    const battle = foe => {
+      const st = SIM.newBattle([mon('Kangaskhan', 45, { moves: ['Body Slam', 'Earthquake'] }), mon('Venomoth', 45), mon('Machamp', 45), mon('Snorlax', 45)], [foe], { lead: 0 });
+      st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
+      SIM.begin(st, SIM.expectedDice());
+      st.turn = 1;
+      return st;
+    };
+    const st = battle(mon('Gengar', 45, Object.assign({ item: 'Gengarite' }, gen)));
+    const ready = battle(mon('Gengar-Mega', 45, Object.assign({ ability: 'Shadow Tag' }, gen)));
+    const eq = opts => opts.find(o => o.label === 'Use Earthquake');
+    const off = SIM.plannerPolicy().evaluate(st, 'p'), on = SIM.plannerPolicy({ megaAware: true }).evaluate(st, 'p'), mega = SIM.plannerPolicy().evaluate(ready, 'p');
+    const show = opts => opts.map(o => o.label + ' ' + (100 * o.risk).toFixed(1)).join(', ');
+    assert(eq(off).risk > 0.99, 'off: Levitate, so Earthquake does nothing to it: ' + show(off));
+    assert(Math.abs(eq(on).risk - eq(mega).risk) < 1e-9 && eq(on).risk < 0.95, 'on: scored as the Mega: ' + show(on) + ' / ' + show(mega));
+    assert(!mega.some(o => o.type === 'switch') && on.filter(o => o.type === 'switch').length === 3, 'Shadow Tag traps only once it has Mega Evolved: ' + show(on));
+    assert(SIM.act(st, 'a').name === 'Gengar' && !st.a.megaUsed && st.log.length === 0, 'the battle itself is left as it was');
+  } finally { E.setMode('hardcore', false); }
+});
+
 test('planner (v103): a sure knockout no longer jumps above a switch the cost prefers; the check still plays both out', () => {
   // Golem leading into Archer's Glimmet: Magnitude and Bulldoze are sure knockouts, and the cost puts a switch to
   // Starmie first. v92 moved the knockout above it (option koReorder); over 25 boss fights, where that changed the

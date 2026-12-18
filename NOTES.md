@@ -392,6 +392,35 @@ in `check.test.js`; the sure knockout no longer forced above a switch, with the 
 plays more battles, in `sim.test.js`; the boss card offers Think harder once, in `next.test.js`), the replay gate (438
 logs, the same report), and the phone check on both layouts, upright and sideways (no errors). Not timed on the phone.
 
+**Three faints on v102 against a predicted knockout (2026-12-18, looked into; no behaviour change).** In each the card's
+pick stayed in (or sent one in) and the move that knocked it out was the one the card predicted. Each position was
+rebuilt from the battle's log and the check run on it again, with the page's settings (rounds 8/8/16/32, zPick 1.5,
+seed 101 + turn):
+- Erika, a Pokémon asleep at a third of its HP against her Electric/Grass Electrode (faster, Life Orb, Chloroblast): a
+  sacrifice the check chose. The planner's pick was a switch to the team's Grass resist (a sacrifice itself, risk 50%:
+  Explosion, or Chloroblast then Thunderbolt). In the check's battles staying lost only the sleeper (won 1.00, 1.05
+  lost), the switch won 0.875 with 1.72 lost (the weakened switch-in fell later to Rillaboom and Meowscarada; 4 of 32
+  battles lost the fight): +0.23 ± 0.11 for staying, over the bar of 0.16. Chloroblast's recoil (half the damage
+  dealt, the ROM's list) and the sleep are modelled right.
+- Morty, a full-HP lead against Ceruledge (Focus Sash, Sharpness): a sacrifice the check chose the turn before. It
+  overruled the planner's switch (risk 15%) to a slower Pokémon that resists its moves: there Ceruledge sets up Swords
+  Dance, two Bitter Blades get through the Sash, and the rest of the fight goes worse. Played out again, 48 battles
+  each: staying 0.72 ± 0.04, the switch 0.58 ± 0.06. Sash and speed order modelled right.
+- Morty, a switch-in against Gengar holding its Gengarite: scored 4% because the planner rates the turn against the
+  form it has now, but a boss Mega Evolves as it attacks, before any move. The Mega's Shadow Ball took 71% and Shadow
+  Tag kept it in for the knockout. The check's battles do Mega Evolve it (the switch-in fell in 12 of 12), but every
+  option there lost about one Pokémon (1.02 to 1.14), so the planner's pick stood and the card showed 4%.
+
+A fix for the third, built and measured, not on: option `megaAware` (`sim.js` planner `evaluate`, `megaAhead`)
+scores the turn against the Mega the foe becomes, its ability and entry effects included; whether you can switch out
+is still decided before it Mega Evolves, and the boss picks its move in the form it has (as the game does). Planner
+alone, the 8 of the wider set's 29 fights with a boss Mega Stone, 384 battles each, against v103: by fight +0.011 ±
+0.019; one Morty team +0.15 ± 0.03, the other (the four's Morty) −0.04 ± 0.01, an Erika −0.03 ± 0.02, the rest level.
+Where it loses, it is the race (`E.matchup`) underneath: it counts my hits from the lowest roll, so a 75% one-hit
+knockout counts as two, and against the Mega's extra Speed a good switch-in reads as lost (a slower Water/Ground one
+with Earthquake into Mega Gengar: 6% against the Gengar, 99.6% against the Mega; played out it does well). Off until the race counts a
+knockout's chance; the test shows what it does when on.
+
 **v58 to v97 were made in Claude Duet, straight on the published artifact, then brought into the repo (2026-12-17).**
 Duet's v97 was live until v102 (version `1797519393-6be6`); the repo has it (commit 85234d0, comments made anonymous: no player name or run numbers
 in the repo) plus the fixes below and v98 to v102 (above), all live since v102. What each version changed is in
@@ -431,7 +460,9 @@ v102's planner is better alone on fights it never saw, but level inside the chec
 v103 (on the branch, not live): on 25 new boss fights v102's planner alone is level with v99's; v103's planner alone is
 better there, but changes to the planner keep failing to show inside the check, so the check's play-outs keep v102's
 player. Think harder helps where a plan still loses Pokémon, at about twice the time. Not timed on the phone. The
-check's own bars (Dec 13, Dec 14) are not studied yet.
+check's own bars (Dec 13, Dec 14) are not studied yet: the sacrifice bar covers a switch-in that likely faints, not
+staying in to faint (two of the three faints above were that). The race (`E.matchup`) counts my hits from the lowest
+roll (a 75% one-hit knockout as two hits): the next thing to change in the planner's estimates, then `megaAware` again.
 
 **New in v57: the plan's Pokémon brought out of the PC (Phase 2, step 2c).** "Set up my party like this" now also does
 the PC, from anywhere: Radical Red's Start menu has a second page (Right: DexNav, PC, Exit), and its PC opens the boxes
