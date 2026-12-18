@@ -3659,15 +3659,53 @@
   function checkedPolicy(opts) {
     const o = opts || {};
     const pl = plannerPolicy(o.plannerOpts);
-    return {
-      evaluate: pl.evaluate, replace: (...x) => pl.replace(...x),
+    const pol = {
+      evaluate: pl.evaluate, replace: (...x) => pl.replace(...x), vetoes: 0,
       choose(st, side, rng, e, pk, slot) {
-        const cands = side === 'p' && !pk ? candidateActions(st, side, { player: pl, top: o.top, sure: !!o.sure }) : [];
-        if (cands.length < 2) return pl.choose(st, side, rng, e, pk, slot);
-        const res = checkActionsSync(st, cands, Object.assign({}, o.check, { player: checkPlayer(o.plannerOpts), seed: (o.seed || 101) + 7 * st.turn }));
-        return { type: res.pick.type, id: res.pick.id, z: !!res.pick.z, to: res.pick.to };
+        const a = pick(st, side, rng, e, pk, slot);
+        if (!o.stayVeto || side !== 'p' || pk) return a;
+        const v = stayVeto(st, side, a, pl);
+        if (v !== a) pol.vetoes++;
+        return v;
       },
     };
+    function pick(st, side, rng, e, pk, slot) {
+      // the page's candidates (its top four and the extras: candidateActions' defaults). Until this fix an unset top here
+      // reached candidateActions as top: undefined, so every option the planner listed was played out, not the page's few
+      const cands = side === 'p' && !pk ? candidateActions(st, side, Object.assign({ player: pl, sure: !!o.sure }, o.top ? { top: o.top } : {})) : [];
+      if (cands.length < 2) return pl.choose(st, side, rng, e, pk, slot);
+      const res = checkActionsSync(st, cands, Object.assign({}, o.check, { player: checkPlayer(o.plannerOpts), seed: (o.seed || 101) + 7 * st.turn }));
+      return { type: res.pick.type, id: res.pick.id, z: !!res.pick.z, to: res.pick.to };
+    }
+    return pol;
+  }
+  /** (option stayVeto of checkedPolicy, off; for testing) A pick that stays in when the boss's predicted move knocks
+   *  yours out before it can move (every damage roll; it moves first, or yours is asleep or frozen; 90% accuracy or
+   *  more; no Sturdy or Focus Sash at full HP): switch instead, to the planner's best switch whose newcomer takes that
+   *  move and stays up on every roll (hazards counted). None: the pick stands. Asked for as a narrow rule after three
+   *  faints against a predicted knockout; v83 had a wider one (any pick that likely faints), dropped with the others in
+   *  v99. */
+  function stayVeto(st, side, a, pl) {
+    if (!a || a.type !== 'move' || st.size > 1) return a;
+    const me = act(st, side), foe = act(st, other(side));
+    if (!me || me.fainted || !foe || foe.fainted || me.charging || me.recharge || (me.rampage && me.lock) || !canSwitch(st, me)) return a;
+    const ai = st.policies[other(side)].choose(st, other(side), expectedDice(), false, true);
+    if (!ai || ai.type !== 'move' || (meta(ai.id).cat === 'X' && !E.isMetronome(ai.id))) return a;
+    const mm = meta(ai.id), fo = fieldOpts(st, side);
+    const rolls = (b, hp) => E.rawRolls(specNow(foe), Object.assign(specNow(b), { hpPct: 100 * hp / b.maxHp }), ai.id, Object.assign({ hits: mm.multihit ? 3 : 0 }, fo));
+    const rr = rolls(me, me.hp);
+    if (!rr || !rr.rolls.length || Math.min(...rr.rolls) < me.hp || hitChance(st, foe, me, mm) < 0.9) return a;
+    if (me.hp === me.maxHp && (me.ability === 'Sturdy' || itemName(me) === 'Focus Sash')) return a;
+    const stuck = (me.status === 'slp' && (me.sleep || 0) > 0) || me.status === 'frz';
+    if (!stuck && !firstMover(st, foe, me, priorityOf(st, foe, ai.id), priorityOf(st, me, a.id))) return a;
+    for (const x of pl.evaluate(st, side)) {
+      if (x.type !== 'switch') continue;
+      const b = st[side].team[x.to], left = b.hp - hazardDamage(st, side, b);
+      if (left <= 0) continue;
+      const r2 = rolls(b, left);
+      if (!r2 || !r2.rolls.length || Math.max(...r2.rolls) < left) return { type: 'switch', to: x.to, why: 'veto' };
+    }
+    return a;
   }
 
   /** (v96) A double battle's best few pairs of actions (the doubles planner's one-turn look), as candidates for
