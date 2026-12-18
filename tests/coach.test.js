@@ -272,6 +272,8 @@ test('coach: the played-out check decides each turn (v99): sure knockouts checke
   const msg = JSON.parse(run('JSON.stringify(__msg)'));
   assert(msg.kind === 'live' && msg.input.cands.length >= 2 && msg.input.cands[0].label === 'Use Thunder Shock', 'the sure knockout and the rest go to the check: ' + msg.input.cands.map(c => c.label).join(', '));
   assert(JSON.stringify(msg.opts.rounds) === '[8,8,16,32]' && msg.opts.zPick === 1.5 && msg.opts.deeper && msg.opts.deeper.closeRound > 0, 'rounds of 8, 8, 16, then 32; zPick 1.5: ' + JSON.stringify(msg.opts));
+  // (v101) the learned chooser plays your side in the check's battles; a sure knockout on their last Pokémon stays first
+  assert(msg.opts.plannerOpts && msg.opts.plannerOpts.learned === true, 'the chooser plays your side: ' + JSON.stringify(msg.opts.plannerOpts));
   run(`__c = __msg.input.cands; __B.adv.opts = __c.map((c, k) => Object.assign({}, c, { risk: k === 1 ? 0.9 : 0, sureKO: k === 0 }));
     __sw = __c.findIndex(c => c.type === 'switch');
     __row = c => ({ key: c.key, label: c.label, n: 8, pWin: 0.5, pNoLoss: 0.5, expLosses: 1, u: 0 })`);

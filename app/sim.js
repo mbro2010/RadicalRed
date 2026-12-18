@@ -2242,6 +2242,8 @@
     // koFirst: false turns off v92/v95's "a knockout that goes first beats a switch", so a test can compare the scoring
     // under it (hpLost and the rest) on its own
     const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : 1);
+    // (v101) learned: true for the learned chooser (CHOOSER), or a table of its own ({ names, w }) for testing
+    const learned = o.learned === true ? CHOOSER : o.learned || null;
     // what a line costs in HP: what this Pokemon loses from where it is now. (Counting the HP it ends with instead
     // makes a switch to a healthy bench Pokemon look better than finishing a weakened foe, and the team bleeds HP
     // switching back and forth; hpLost: false keeps that old way for comparison.)
@@ -2812,17 +2814,34 @@
         if (me.charging || (me.rampage && me.lock) || me.recharge) return { type: 'move', id: forced[0] };
         // (v96) remembered per battle, so a battle plays the same whatever was played before it (helper threads share
         // battles out in different orders)
-        let memo = memoDecisions.get(st);
-        if (!memo) { memo = new Map(); memoDecisions.set(st, memo); }
-        const key = sig(st, side);
-        let opts = memo.get(key);
-        if (!opts) { opts = evaluate(st, side); memo.set(key, opts); }
-        const pick = opts[0] || { type: 'move', id: forced[0] };
+        const opts = decided(st, side);
+        // (v101) with the learned chooser (learned), its pick among the planner's best few
+        const pick = (opts.learnedPick) || opts[0] || { type: 'move', id: forced[0] };
         const alts = st.opts.record ? opts.slice(0, 3).map(x => ({ label: x.label, risk: x.risk })) : null;
         return pick.type === 'switch' ? { type: 'switch', to: pick.to, why: 'plan', risk: pick.risk, alts } : { type: 'move', id: pick.id, z: !!pick.z, risk: pick.risk, alts };
       },
       replace(st, side, rng, why) { return bestIn(st, side); },
+      /** (v101) The options in the order this player takes them: with the learned chooser, its pick first. */
+      ranked(st, side) {
+        if (!learned) return evaluate(st, side);
+        const opts = decided(st, side), lp = opts.learnedPick;
+        return lp && lp !== opts[0] ? [lp, ...opts.filter(x => x !== lp)] : opts;
+      },
     };
+    /** The options at this position, remembered per battle (v96: so a battle plays the same whatever was played before
+     *  it; helper threads share battles out in different orders); with the learned chooser, its pick too. */
+    function decided(st, side) {
+      let memo = memoDecisions.get(st);
+      if (!memo) { memo = new Map(); memoDecisions.set(st, memo); }
+      const key = sig(st, side);
+      let opts = memo.get(key);
+      if (!opts) {
+        opts = evaluate(st, side);
+        if (learned && opts.length > 1) opts.learnedPick = learnedPick(st, side, opts, learned);
+        memo.set(key, opts);
+      }
+      return opts;
+    }
     /** Who comes in next (after a faint, or after U-turn / Volt Switch / Flip Turn): the one that does best against the
      *  foe out now, counting what it takes coming in. */
     function bestIn(st, side) {
@@ -2839,6 +2858,120 @@
         });
         return bestI;
     }
+  }
+
+  // ---------------- (v101) the learned chooser ----------------
+  /** Inside the played-out check's battles your side is played by the planner. The learned chooser takes one of the
+   *  planner's options there instead, by weights learned from battles: about 8,000 positions from the fight logs and saved
+   *  plans (none against the four late bosses it was then tested on), each of the planner's best six options played out
+   *  16 times on the same dice, the weights fitted so the option it would pick does best in those battles (some positions
+   *  from its own battles, so it learns what its own picks lead to). It only chooses between the planner's own pick and
+   *  the planner's best switch, best attack and best status move (of its six best), on 21 numbers about each (CHOOSER),
+   *  and never switches twice in a row. On fights it never saw: +0.006 ± 0.0014 a position (the best option by play-outs:
+   *  +0.06). Alone, a whole battle each turn, it is no better than the planner (better on one boss, worse on another), so
+   *  the fight plan keeps the planner; inside the check it was ahead (NOTES, v101). */
+  const CHOOSER = {
+    "dc": -1.880577,
+    "rank0": 0.553763,
+    "risk": -0.947954,
+    "sw": -0.855165,
+    "stat": -2.232949,
+    "sureKO": 2.951954,
+    "sac": 0.930121,
+    "pSeq": -2.875668,
+    "entry": -2.565565,
+    "hpLeft": 1.915429,
+    "ko": 0.6752,
+    "first": 0.950934,
+    "sw*myHp": 0.900686,
+    "sw*foeKO": 5.337423,
+    "sw*revenge": -5.665102,
+    "ko*revenge": 0.366757,
+    "atk*myHp": 0.801653,
+    "sUp": -2.769917,
+    "sPar": 8.486482,
+    "sSlp": 2.429469,
+    "sHeal": -0.410201,
+  };
+  /** The planner's best few options (by its cost), one per action. */
+  function learnTop(opts) {
+    const out = [], seen = new Set();
+    for (const x of opts) {
+      if (out.length >= 6) break;
+      const key = actionKey(x.type === 'switch' ? { type: 'switch', to: x.to } : { type: 'move', id: x.id, z: !!x.z });
+      if (seen.has(key)) continue;
+      seen.add(key); out.push(x);
+    }
+    return out;
+  }
+  /** What the learned chooser reads about each option, by CHOOSER's names: the planner's own scoring of it (its cost
+   *  above the best, whether it's the planner's pick, its risk, sure knockout, sacrifice, the chance of fainting coming in
+   *  and the hit taken coming in, the HP the duel leaves), the hit it is (knockout chance, first or not), what a status
+   *  move does (set-up, paralysis or sleep on a foe that can take it, healing), and the battle around it: my HP, their
+   *  knockout chance on mine now, and their next Pokemon's (revenge: coming in free after a knockout, the likeliest to
+   *  knock mine out as it is now, in full when it's faster, half when it isn't). */
+  function optionFeatures(st, side, opts) {
+    const me = act(st, side), foe = act(st, other(side));
+    const live = foe && !foe.fainted;
+    const myDmg = live ? bestDamage(st, me, foe) : [];
+    const foeDmg = live ? bestDamage(st, foe, me) : [];
+    const foeBest = foeDmg.reduce((a, b) => (b.ko > a.ko ? b : a), { ko: 0, pri: 0 });
+    const myHp = me.hp / me.maxHp;
+    let revenge = 0;
+    for (const b of bench(st, other(side))) {
+      const h = bestDamage(st, b, me).reduce((a, x) => Math.max(a, x.ko), 0);
+      const fast = st.trickRoom ? speed(st, b) < speed(st, me) : speed(st, b) > speed(st, me);
+      revenge = Math.max(revenge, h * (fast ? 1 : 0.5));
+    }
+    const minC = Math.min(...opts.map(x => x.cost));
+    return opts.map((x, i) => {
+      const sw = x.type === 'switch' ? 1 : 0, mm = sw ? null : meta(x.id), stat = mm && mm.cat === 'X' ? 1 : 0, atk = sw || stat ? 0 : 1;
+      const d = sw ? null : myDmg.find(y => y.id === x.id), mu = x.mu || null;
+      const ko = d ? d.ko : 0;
+      const fx = stat ? statusEffect(x.id) : null, acc = fx ? fx.acc : 0;
+      const gives = k => (fx && fx.status === k && live && canStatus(st, foe, fx.status, mm.name, me) ? acc : 0);
+      return {
+        dc: Math.min(3, x.cost - minC), rank0: i === 0 ? 1 : 0, risk: Math.min(1, Math.max(0, x.risk || 0)), sw, stat, sureKO: x.sureKO ? 1 : 0,
+        sac: x.sac ? 1 : 0, pSeq: x.pSeq || 0, entry: (x.entryPct || 0) / 100, hpLeft: mu && mu.hpLeftPct != null ? Math.max(0, mu.hpLeftPct) / 100 : 0,
+        ko, first: d && live ? (firstMover(st, me, foe, d.pri, foeBest.pri) ? 1 : 0) : 0, 'sw*myHp': sw * myHp, 'sw*foeKO': sw * foeBest.ko,
+        'sw*revenge': sw * revenge, 'ko*revenge': ko * revenge, 'atk*myHp': atk * myHp,
+        sUp: fx && fx.self ? Object.values(fx.self).reduce((a, v) => a + Math.max(0, v), 0) / 3 : 0, sPar: gives('par'), sSlp: gives('slp'),
+        sHeal: fx && fx.heal ? Math.min(fx.heal, 1 - myHp) * 2 : 0,
+      };
+    });
+  }
+  /** The learned chooser's pick: the planner's own pick, or its best switch, best attack or best status move (of its six
+   *  best), whichever scores highest on the weights W (CHOOSER); null when there's nothing to choose. No switch right
+   *  after coming in by a switch (it learned from one choice at a time, and two switches in a row hand the foe free turns),
+   *  and no choice when the planner's pick is a sure knockout on their last Pokemon. */
+  function learnedPick(st, side, opts, W) {
+    const top = learnTop(opts);
+    if (top.length < 2) return null;
+    // a sure knockout on their last Pokemon ends the battle: nothing to choose (it learned to weigh a switch against
+    // their next Pokemon's hit, and there's none)
+    if (top[0].sureKO && !bench(st, other(side)).length) return null;
+    const me = act(st, side), fresh = !!(me.firstTurn && st.switchedTurn && st.switchedTurn[side] === me.enteredTurn);
+    const kind = x => (x.type === 'switch' ? 's' : meta(x.id).cat === 'X' ? 'x' : 'a');
+    const open = new Set([0]);
+    for (const k of ['s', 'x', 'a']) {
+      if (k === 's' && fresh) continue;
+      const j = top.findIndex(x => kind(x) === k);
+      if (j >= 0) open.add(j);
+    }
+    if (open.size < 2) return null;
+    const f = optionFeatures(st, side, top);
+    let best = 0, bs = -Infinity;
+    for (const i of open) {
+      let s = 0;
+      for (const n in W) s += (f[i][n] || 0) * W[n];
+      if (s > bs + 1e-12 || (Math.abs(s - bs) <= 1e-12 && i < best)) { bs = s; best = i; }
+    }
+    return top[best];
+  }
+  /** (v101) A list of the planner's options with the learned chooser's pick first (for the page's check). */
+  function learnedFirst(st, side, opts) {
+    const lp = opts && opts.length > 1 ? learnedPick(st, side, opts, CHOOSER) : null;
+    return lp && lp !== opts[0] ? [lp, ...opts.filter(x => x !== lp)] : opts;
   }
 
   // ---------------- the player's planner in doubles ----------------
@@ -3192,7 +3325,9 @@
     side = side || 'p';
     const me = act(st, side);
     if (st.size > 1 || !me || me.fainted || me.charging || (me.rampage && me.lock) || me.recharge) return [];
-    const list = o.options || (o.player || plannerPolicy(o.plannerOpts)).evaluate(st, side);
+    const pl = o.player || plannerPolicy(o.plannerOpts);
+    // (v101) in the order the player takes them: with the learned chooser, its pick first (the check's own pick)
+    const list = o.options || (pl.ranked ? pl.ranked(st, side) : pl.evaluate(st, side));
     // (v92) a sure knockout before they move: nothing to play out (the played-out check overruled such picks in a run).
     // (v99) The live battle checks it too (sure): the check decides every turn (taking a sure knockout can still lose
     // the battle, e.g. into a revenge kill the check sees)
@@ -3995,5 +4130,5 @@
     return { winner: st.winner, turns, faints, totalTurns: st.turn, order, faces };
   }
 
-  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, routeOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, fromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers };
+  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, routeOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, fromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers, learnedFirst, optionFeatures };
 });

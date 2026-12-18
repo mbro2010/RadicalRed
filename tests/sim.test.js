@@ -544,3 +544,45 @@ test('sim: Parental Bond: a spread move hits twice in a single battle, once when
   const eq2 = E.rawRolls(Object.assign({}, k, { mv: [mid('Earthquake')] }), t, mid('Earthquake'), { multi: true });
   assert(eq.rolls[15] > eq2.rolls[15], 'Earthquake too');
 });
+test('sim: the learned chooser (v101) takes the planner\'s pick or its best switch, attack or status move, never a second switch in a row, and leads the check', () => {
+  const team = bossSpecs(D.bosses[D.bosses.findIndex(b => b.n === 'Brock')].id, 18);
+  const mine = [mon('Charmander', 18, { moves: ['Ember', 'Scratch', 'Smokescreen'] }), mon('Pidgeotto', 18, { moves: ['Gust', 'Quick Attack', 'Sand Attack'] }),
+    mon('Wartortle', 18, { moves: ['Water Gun', 'Bite', 'Withdraw'] }), mon('Mankey', 18, { moves: ['Karate Chop', 'Low Kick', 'Leer'] })];
+  const key = x => SIM.actionKey(x.type === 'switch' ? { type: 'switch', to: x.to } : { type: 'move', id: x.id, z: !!x.z });
+  let seen = 0, changed = 0;
+  for (let k = 0; k < 6; k++) {
+    const st = SIM.newBattle(mine, team, { lead: k % 4 });
+    const pl = SIM.plannerPolicy({ learned: true }), base = SIM.plannerPolicy(), rng = SIM.mulberry32(SIM.seedAt(5, k));
+    st.policies = { p: pl, a: SIM.bossPolicy() };
+    SIM.begin(st, rng);
+    while (!st.over && st.turn < 60) {
+      const me = SIM.act(st, 'p');
+      if (me && !me.fainted && !me.charging && !me.recharge && !(me.rampage && me.lock)) {
+        const opts = base.evaluate(st, 'p'), top = [], keys = new Set();
+        for (const x of opts) if (top.length < 6 && !keys.has(key(x))) { keys.add(key(x)); top.push(x); }
+        const kind = x => (x.type === 'switch' ? 's' : SIM.meta(x.id).cat === 'X' ? 'x' : 'a');
+        const open = new Set([key(top[0] || opts[0])]);
+        for (const kd of ['s', 'x', 'a']) { const x = top.find(y => kind(y) === kd); if (x) open.add(key(x)); }
+        const first = SIM.learnedFirst(st, 'p', opts)[0];
+        assert(open.has(key(first)), 'one of the open options: ' + key(first));
+        const fresh = me.firstTurn && st.switchedTurn && st.switchedTurn.p === me.enteredTurn;
+        if (fresh && first.type === 'switch') assert(key(first) === key(opts[0]), 'no second switch in a row unless the planner picks it');
+        const c = SIM.candidateActions(st, 'p', { player: pl, sure: true });
+        if (c.length) assert(c[0].key === key(first), 'the check\'s own pick is the chooser\'s: ' + c[0].key + ' / ' + key(first));
+        seen++; if (key(first) !== key(opts[0])) changed++;
+      }
+      SIM.playTurn(st, rng);
+    }
+    assert(st.over, 'the battle ends');
+  }
+  assert(seen > 10 && changed > 0, 'positions: ' + seen + ', the chooser changed ' + changed);
+  // the check's battles with the chooser playing your side: the same answer twice
+  const st = SIM.newBattle(mine, team, { lead: 0 });
+  st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
+  SIM.begin(st, SIM.mulberry32(9));
+  const cands = SIM.candidateActions(st, 'p', { player: SIM.plannerPolicy({ learned: true }), sure: true });
+  if (cands.length >= 2) {
+    const a = SIM.checkActionsSync(st, cands, { rounds: [4, 4], plannerOpts: { learned: true } }), b = SIM.checkActionsSync(st, cands, { rounds: [4, 4], plannerOpts: { learned: true } });
+    assert(a.pick.key === b.pick.key && JSON.stringify(a.list.map(x => x.u)) === JSON.stringify(b.list.map(x => x.u)), 'the same battles');
+  }
+});

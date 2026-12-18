@@ -288,12 +288,15 @@
     const sig = liveSig(st);
     if (L.playout && L.playout.sig === sig) return L.playout;
     if (L.playout && L.playout.ctl && L.playout.ctl.cancel) L.playout.ctl.cancel();
-    const cands = SIM.candidateActions(st, 'p', { options: opts });
+    // (v101) the learned chooser's pick first, and it plays your side in the check's battles (as in the live battle's check)
+    let order = opts;
+    try { order = SIM.learnedFirst(st, 'p', opts); } catch (e) { /* the planner's order */ }
+    const cands = SIM.candidateActions(st, 'p', { options: order });
     if (cands.length < 2) { L.playout = null; return null; }
     const job = L.playout = { sig, turn: st.turn, state: 'running', frac: 0, res: null, pick: null, ctl: {}, cands };
     const plain = SIM.cloneState(st); plain.policies = null; plain.log = []; plain.events = [];
     const input = { st: plain, cands: cands.map(c => ({ type: c.type, id: c.id, z: !!c.z, to: c.to, key: c.key, label: c.label })) };
-    const o = { rounds: [16, 16, 32], seed: 101 + st.turn, deeper: { rounds: [24, 24, 48], closeRound: 48 } };   // (v96) deeper: on phones with cores to spare
+    const o = { rounds: [16, 16, 32], seed: 101 + st.turn, deeper: { rounds: [24, 24, 48], closeRound: 48 }, plannerOpts: { learned: true } };   // (v96) deeper: on phones with cores to spare
     const onProgress = frac => { if (L.playout !== job) return; job.frac = frac || 0; paintCheck(false); };
     setTimeout(() => {
       if (L.playout !== job || S.live !== L) return;
