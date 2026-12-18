@@ -741,7 +741,9 @@
       ${planCompareHTML(res)}
       <p class="note" style="margin:0">From ${o.runs} simulated battles against the boss AI ported from Radical Red's engine: the same move scores, fighting styles, targeting and switching rules.${res.battles ? ` ${res.battles.toLocaleString()} battles in all went into choosing, every option on the same dice, so the differences come from the options and not luck.` : ''}</p>
       ${overCapNote()}
-      <div class="row"><button class="btn small" id="bp-redo">Plan again</button></div></div>`;
+      ${res.harder ? '<p class="note" style="margin:0">Planned with the longer search (Think harder).</p>' : ''}
+      <div class="row"><button class="btn small" id="bp-redo"${S.planning ? ' disabled' : ''}>Plan again</button>${res.harder ? '' : `<button class="btn small ghost" id="bp-harder"${S.planning ? ' disabled' : ''}>Think harder</button>`}</div>
+      ${res.harder ? '' : '<p class="note" style="margin:0">Think harder plays twice the battles for each choice and checks the six and lead once more: about twice as long. It helps most where the plan still loses Pokémon.</p>'}</div>`;
     h += lineupHTML(res);
     const causes = Object.entries(o.causes).sort((a, b) => b[1] - a[1]).slice(0, 4);
     if (causes.length) h += `<div class="card"><h3>What can go wrong</h3>${causes.map(([k, n]) => `<div class="small">${esc(k)} <span class="muted">· ${Math.round(100 * n / o.runs)}% of battles</span></div>`).join('')}</div>`;
@@ -813,6 +815,8 @@
     const key = planKey();
     const go = $('#bp-go'); if (go) go.onclick = () => { lockPlan(S.planBoss); runPlan(key); };
     const redo = $('#bp-redo'); if (redo) redo.onclick = () => { runLog('planAgain', { f: (D.bosses[S.planBoss] || {}).n || null, where: 'plan page' }); delete S.plans[key]; runPlan(key); };
+    // (v103) planned again with the longer search
+    const harder = $('#bp-harder'); if (harder) harder.onclick = () => { runLog('planHarder', { f: (D.bosses[S.planBoss] || {}).n || null, where: 'plan page' }); delete S.plans[key]; runPlan(key, false, true); };
     const res = planNow(key); if (!res) return;
     main.querySelectorAll('[data-bpgive]').forEach(b => b.onclick = () => giveFromPlan(res, b.dataset.bpgive, +b.dataset.v || null));
     main.querySelectorAll('[data-bpnat]').forEach(b => b.onclick = async () => {
@@ -976,8 +980,9 @@
     }
     if ($('#th-out') === out) out.innerHTML = battleSummary(script) + (theater[T.key] ? `<div class="note">${tallyText(theater[T.key])}</div>` : '');
   }
-  /** quiet: planned from the Play screen (nothing else on the page changes, no replay waits on the Fight screen). */
-  async function runPlan(key, quiet) {
+  /** quiet: planned from the Play screen (nothing else on the page changes, no replay waits on the Fight screen).
+   *  harder (v103): the longer search (Think harder: SIM.planFight's harder). */
+  async function runPlan(key, quiet, harder) {
     if (S.planning) return;
     const pbi = S.planBoss;   // (v94) the fight being planned (the Play screen's buttons put S.planBoss back meanwhile)
     const { roster, specs, team } = planInputs();
@@ -986,18 +991,18 @@
     // the Lv 22 Gyarados it became, set off a check after every Rare Candy and a "plan again")
     const capped = {};
     for (const r of roster) { const f = capForm(r); if (f !== r) capped[r.key] = { s: f.s, lv: f.lv, mv: (f.mv || []).slice(), up: (f.capUp || []).map(x => x.id), from: { s: r.s, lv: r.lv, ab: r.ab, mv: (r.mv || []).slice() } }; }
-    S.planning = { key, frac: 0, text: 'Starting…' };
+    S.planning = { key, frac: 0, text: harder ? 'Thinking harder…' : 'Starting…', harder: !!harder };
     if (!quiet) render();
     try {
-      const res = await planInBackground(specs, team, { doubles: !!D.bosses[S.planBoss].dbl, pool: setupPool(), moves: movePools(roster), onProgress: (frac, text) => {
-        S.planning.frac = frac; S.planning.text = text;
+      const res = await planInBackground(specs, team, { doubles: !!D.bosses[S.planBoss].dbl, pool: setupPool(), moves: movePools(roster), harder: !!harder, onProgress: (frac, text) => {
+        S.planning.frac = frac; S.planning.text = (harder ? 'Thinking harder: ' : '') + text;
         const bar = document.querySelector('#bp .progress span'); if (bar) bar.style.width = Math.round(100 * frac) + '%';
-        const st = $('#bp-status'); if (st) st.textContent = text;
+        const st = $('#bp-status'); if (st) st.textContent = S.planning.text;
       } });
       const before = {}, setupBy = {};
       for (const r of roster) before[r.key] = { nat: r.nat, it: r.it || null, mv: (r.mv || []).slice() };
       for (const x of res.setup || []) setupBy[x.key] = x;
-      Object.assign(res, { roster, before, setupBy, capped });
+      Object.assign(res, { roster, before, setupBy, capped }, harder ? { harder: true } : {});
       Object.assign(res, setupSources(res));
       healFill(res);
       { const keep = S.planBoss; S.planBoss = pbi; try { res.inputs = planInputsKey(); res.sig0 = planSig(res, pbi); } finally { S.planBoss = keep; } }
@@ -1007,7 +1012,7 @@
       // (v94) the run log: the plan as made, its six and every change it asks for
       try {
         const o = res.odds || {}, nm = i => { const r = res.roster[i]; const m = r && S.roster.find(x => x.key === r.key); return m ? monShort(m) : '?'; };
-        runLog('plan', { f: (D.bosses[pbi] || {}).n || null, win: Math.round(100 * (o.pWin || 0)), clean: Math.round(100 * (o.pNoLoss || 0)),
+        runLog('plan', { f: (D.bosses[pbi] || {}).n || null, win: Math.round(100 * (o.pWin || 0)), clean: Math.round(100 * (o.pNoLoss || 0)), harder: !!harder,
           six: res.lineup.map(nm), lead: [].concat(res.lead != null ? res.lead : []).map(nm), changes: changeSummary(res.setup || []) || 'none', quiet: !!quiet });
         PWATCH.bi = null; planWatch();
       } catch (e) { /* the log never stops a plan */ }

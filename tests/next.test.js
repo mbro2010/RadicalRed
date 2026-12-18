@@ -123,8 +123,11 @@ test('next: the signal follows the game: the right panel mode for each made-up s
     planNowFor = () => res;
     try {
       const s = nxSignal(), v = nxView(s), old = bossBlock(s.fight, true), txt = h => String(h).replace(/<[^>]+>/g, '');
-      return { mode: s.mode, big: v.big, sub: v.sub, warn: v.warn, items: [...v.body.matchAll(/<li[^>]*>.*?<\\/span><span>(.*?)<\\/span><\\/li>/g)].map(m => txt(m[1])),
-        oldItems: prepItems(res).map(x => txt(x.txt)), old: txt(old) };
+      const out = { mode: s.mode, big: v.big, sub: v.sub, warn: v.warn, items: [...v.body.matchAll(/<li[^>]*>.*?<\\/span><span>(.*?)<\\/span><\\/li>/g)].map(m => txt(m[1])),
+        oldItems: prepItems(res).map(x => txt(x.txt)), old: txt(old), act: v.act };
+      // (v103) planned with the longer search: no second "Think harder"
+      res.harder = true; out.actHarder = nxView(nxSignal()).act; out.oldHarder = txt(bossBlock(s.fight, true));
+      return out;
     } finally { S.roster = keep.roster; planNowFor = keep.planNowFor; }
   })()`);
   assert(same.mode === 'boss', 'still the boss with a plan in: ' + same.mode);
@@ -132,6 +135,9 @@ test('next: the signal follows the game: the right panel mode for each made-up s
   assert(/Lead with Bulbasaur/.test(same.sub) && /Lead with Bulbasaur/.test(same.old), `same lead: "${same.sub}"`);
   assert(same.items.length && JSON.stringify(same.items) === JSON.stringify(same.oldItems), `same checklist: ${JSON.stringify(same.items)} / ${JSON.stringify(same.oldItems)}`);
   assert(/Peck/.test(same.warn) && /Peck/.test(same.old), `same warning for low odds: "${same.warn}"`);
+  // (v103) a plan that still loses Pokémon offers the longer search, once
+  assert(/data-pc="harder"[^>]*>Think harder</.test(same.act) && /Think harder/.test(same.old), 'Think harder on offer: ' + same.act);
+  assert(!/Think harder/.test(same.actHarder) && !/Think harder/.test(same.oldHarder), 'not again after it: ' + same.actHarder);
   const name = run(`D.bosses[${run(`bossesHere('Route 22')[0].i`)}].n`);
   run(`S.run.beaten.push(...bossesHere('Route 22').map(b => b.i));`);
   assert(at('Route 22').mode !== 'boss' || !at('Route 22').head.includes(name), 'a beaten boss is no longer the subject');

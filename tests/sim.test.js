@@ -85,6 +85,15 @@ test('sim: battle k meets the same dice whatever else is run: in pieces, in chun
   assert(Math.abs(d.mean - 0.05) < 1e-9 && d.se > 0 && d.n === 4, 'paired difference: ' + JSON.stringify(d));
   assert(SIM.utilityOf(true, 0) === 1 && SIM.utilityOf(true, 1) < 1 && SIM.utilityOf(false, 0) < SIM.utilityOf(true, 5), 'a lost fight is the worst');
 });
+test('sim (v103): Think harder plays more battles for each choice than the plan asked for, and the same fight', async () => {
+  const team = bossSpecs(414, 16);   // Brock
+  const mine = [mon('Wartortle', 16), mon('Mankey', 16)];
+  const plain = await SIM.planFight(mine, team, { screenRuns: 4, leadRuns: 6, finalRuns: 30 });
+  const hard = await SIM.planFight(mine, team, { screenRuns: 4, leadRuns: 6, finalRuns: 30, harder: true });
+  assert(plain.odds.runs === 30, 'the plan as asked: ' + plain.odds.runs);
+  assert(hard.odds.runs === 400 && hard.battles > 2 * plain.battles, 'harder: 400 battles for the plan, ' + hard.battles + ' in all against ' + plain.battles);
+  assert(hard.lineup.length === plain.lineup.length, 'the same fight: ' + hard.lineup + ' / ' + plain.lineup);
+});
 test('sim: the plan keeps changes only when they do better on the same battles, and says what it tried', async () => {
   const team = bossSpecs(414, 16);   // Brock
   const mine = [mon('Wartortle', 16, { moves: ['Water Gun', 'Bite', 'Rapid Spin', 'Withdraw'] }), mon('Mankey', 16, { moves: ['Karate Chop', 'Low Kick', 'Fury Swipes'] }), mon('Pidgeotto', 16, { moves: ['Gust', 'Quick Attack', 'Sand Attack'] })];

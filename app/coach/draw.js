@@ -201,7 +201,7 @@
     const team = E.bossTeam(b.i, gameTop());
     const key = planKeyFor(b.i), res = key ? planNowFor(key) : null;
     let plan;
-    if (S.planning && S.planning.key === key) plan = `<p class="small">Planning for your team as it is now… ${Math.round(100 * (S.planning.frac || 0))}%</p>`;
+    if (S.planning && S.planning.key === key) plan = `<p class="small">${S.planning.harder ? 'Thinking harder' : 'Planning'} for your team as it is now… ${Math.round(100 * (S.planning.frac || 0))}%</p>`;
     else if (res && res.odds) {
       const order = planOrder(res).map(k => S.roster.find(r => r.key === k)).filter(Boolean);
       const items = prepItems(res), todo = items.filter(x => !x.ok && !x.info).length;
@@ -210,7 +210,7 @@
 ${lowOdds(res)}
         <div class="lbl">${todo ? `Get ready: ${items.filter(x => !x.info).length - todo} of ${items.filter(x => !x.info).length} done (each one ticks itself off when your game shows it done)` : 'You’re set up for this plan'}</div>
         <ul class="lc-prep">${items.map(x => `<li class="${x.info ? 'info' : x.ok ? 'ok' : ''}"><span aria-hidden="true">${x.info ? 'ℹ️' : x.ok ? '✅' : '⬜'}</span><span>${x.txt}</span></li>`).join('')}</ul>
-        <div class="lc-btns"><button class="btn small" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button><button class="btn small ghost" data-pc="fullplan" data-bi="${b.i}">The whole plan</button></div>`;
+        <div class="lc-btns"><button class="btn small" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button>${res.harder ? '' : `<button class="btn small ghost" data-pc="harder" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Think harder</button>`}<button class="btn small ghost" data-pc="fullplan" data-bi="${b.i}">The whole plan</button></div>`;
     } else if (!alive().length) plan = '';
     else if (following()) plan = `<p class="small">Ready to plan for ${esc(b.n)}?</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan it</button>`;
     else plan = `<p class="small">No plan yet for your team as it is now.</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Make the plan</button>`;
@@ -417,7 +417,7 @@ ${lowOdds(res)}
       else if (v) vialSet({ left: v.left + (k === '+1' ? 1 : -1) });
       GL.nextHtml = null; paintSoon(true); return;
     }
-    if (what === 'plan' || what === 'replan') {
+    if (what === 'plan' || what === 'replan' || what === 'harder') {
       if (S.planning) return;
       const keep = S.planBoss, tb = D.bosses[+b.dataset.bi];
       if (tb && tb.route) tb.cap = capNow();
@@ -426,7 +426,9 @@ ${lowOdds(res)}
       lockPlan(+b.dataset.bi);   // (v93) this is the fight the cards and the Nature Change stay on until it's done
       const key = planKey();
       if (what === 'replan') { runLog('planAgain', { f: tb ? tb.n : null, where: 'card' }); delete S.plans[key]; }
-      runPlan(key, true).then(() => paintSoon(true));
+      // (v103) Think harder: planned again with the longer search (about twice as long)
+      if (what === 'harder') { runLog('planHarder', { f: tb ? tb.n : null, where: 'card' }); delete S.plans[key]; }
+      runPlan(key, true, what === 'harder').then(() => paintSoon(true));
       S.planBoss = keep;   // runPlan read it before its first wait
       paintSoon(true);
       return;

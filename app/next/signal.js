@@ -153,7 +153,7 @@
     const swap = other ? `<button class="btn nx-act ghost" data-pc="plan" data-bi="${other.i}"${S.planning ? ' disabled' : ''}>Plan ${esc(other.n)} instead</button>` : '';
     if (other) v.body = `<p class="nx-line small">${nxName(other)} is here too. Your plan stays on ${esc(fight.n)} until that fight is done.</p>` + v.body;
     v.act = `<button class="btn nx-act" data-pc="fullplan" data-bi="${fight.i}">Plan for ${esc(fight.n)}</button>` + swap;
-    if (P.busy) return Object.assign(v, { big: `Planning ${esc(fight.n)}… ${nxPct(P.frac)}`, sub: 'Your team as it is now' });
+    if (P.busy) return Object.assign(v, { big: `${S.planning && S.planning.harder ? 'Thinking harder about' : 'Planning'} ${esc(fight.n)}… ${nxPct(P.frac)}`, sub: 'Your team as it is now' });
     if (P.res) {
       const st = planStanding(P.res);
       const items = prepItems(P.res).filter(x => !x.info), todo = items.filter(x => !x.ok), w = st.redo && P.res.check ? P.res.check.odds.pWin : P.res.odds.pWin;
@@ -203,7 +203,7 @@
     const head = `${nxName(b)}${b.with ? ' and ' + esc(b.with) : ''}${b.dbl ? ' · double' : ''}${b.route ? ' · can’t be avoided' : ''}`;
     const foes = `<div class="nx-foes">${team.map(t => `<span class="nx-mon">${icon(t.s)}<small>${t.lv}</small></span>`).join('')}</div>`;
     const full = `<button class="btn nx-act" data-pc="fullplan" data-bi="${b.i}">Full plan</button>`, ico = nxIco(team.length ? team[0].s : null);
-    if (P.busy) return { ico, head, warn: heal, big: `Planning the fight… ${nxPct(P.frac)}`, sub: 'Your team as it is now, at the cap', body: foes, act: full };
+    if (P.busy) return { ico, head, warn: heal, big: `${S.planning && S.planning.harder ? 'Thinking harder about the fight' : 'Planning the fight'}… ${nxPct(P.frac)}`, sub: 'Your team as it is now, at the cap', body: foes, act: full };
     if (!P.res) {
       const make = `<button class="btn primary nx-act" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan it</button>`;
       return { ico, head, warn: heal, big: `Ready to plan for ${esc(b.n)}?`, sub: `${esc(b.n)} is here · your team as it is now`, body: foes, act: make + full };
@@ -217,11 +217,13 @@
     const setup = can ? `<button class="btn primary nx-act" data-nx="setup" data-bi="${b.i}">${stop ? 'Carry on setting up' : 'Set up my party like this'}</button>` : '';
     const stopLine = stop ? `The set-up stopped: ${esc(stop.txt)} (${stop.done} of ${stop.of} changes done)` : '';
     const redo = st.redo ? `<button class="btn primary nx-act" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button>` : '';
+    // (v103) a plan that still loses Pokémon can be planned again with the longer search (about twice as long)
+    const harder = !st.redo && !res.harder && res.odds.pNoLoss < 0.9 ? `<button class="btn nx-act ghost" data-pc="harder" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Think harder</button>` : '';
     const nIt = items.filter(x => !x.info).length;
     return { ico, head, tone: st.redo ? 'warn' : nxTone(w),
       warn: heal || stopLine || (st.warn ? esc(st.warn) : '') || (t ? `Get stronger first: ${esc(t[0])} hurts most` : ''),
       big: `You win ${nxPct(w)}`, sub: `${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${nIt - todo.length} of ${nIt} done, next: ${todo[0].short || todo[0].txt.replace(/ ?<small>.*?<\/small>/g, '')}` : `${lead ? ' · ' : ''}all set up`}`,
-      body: foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + list, act: redo + (st.redo ? '' : setup) + full };
+      body: foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + list, act: redo + (st.redo ? '' : setup) + harder + full };
   }
   /** A trainer battle: death risk first, their likely move, then your best move and its damage. */
   function nxBattleView(s) {
