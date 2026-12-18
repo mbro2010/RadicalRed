@@ -280,11 +280,25 @@ dice as v99's ceiling):
 
 - Inside the check, as the page runs it (sure knockouts checked, rounds 8/8/16/32, `zPick` 1.5), 48 battles a fight:
 
-  (running: the table goes here when the 192 battles are in.)
+  | Boss (48 battles) | v99 and v100: won / lost | v102: won / lost | utility, paired |
+  |---|---|---|---|
+  | Giovanni | 0.96 / 1.83 | 0.90 / 2.27 | −0.14 ± 0.09 |
+  | Morty | 0.98 / 1.15 | 0.98 / 0.79 | +0.07 ± 0.04 |
+  | Caitlin | 0.90 / 1.52 | 0.92 / 1.40 | +0.04 ± 0.05 |
+  | Terry | 0.98 / 0.75 | 1.00 / 0.50 | +0.07 ± 0.05 |
+  | All four | 0.95 / 1.31 | 0.95 / 1.24 | +0.01 ± 0.03 |
 
-Checked: the full suite (with `RR_ROM` too: to be rerun with the table), new tests in `sim.test.js` (Dig is no sure knockout this
+  (lost counts six for a lost battle.) Level within the noise again: fewer Pokémon lost on three bosses, but Giovanni
+  lost four battles v99 won (and won one it lost), and the bosses that moved most with the planner alone are not the
+  ones that moved most here (Caitlin was the one down alone, Giovanni here). These battles were all fresh: nothing was
+  chosen after seeing any of them (the first 24 of each fight −0.02 ± 0.05, the 24 after +0.04 ± 0.04). So the better
+  planner shows clearly on its own, where it decides every turn, and hardly inside the check, likely because there its
+  play-outs only rank the check's few candidates, and the check's own look-ahead already catches many of the mistakes. The check took 6% less time
+  (18,000 s of CPU against 19,200 s for the 192 battles).
+
+Checked: the full suite (with `RR_ROM` too: 238 pass), new tests in `sim.test.js` (Dig is no sure knockout this
 turn, Slash is; a 1 HP Pikachu's Thunder Shock is no sure knockout against Quick Attack; the race counts Grassy Glide's
-priority and power in Grassy Terrain, Electric Terrain and Reflect), two tests moved with the weights (the HP-left
+priority and power in Grassy Terrain, Electric Terrain's stronger hits, and Reflect on one side only), two tests moved with the weights (the HP-left
 example in `check.test.js` at the old weight; the v100 plan test's bad change is now Low Kick for Splash, because with
 Karate Chop the better planner won with Wartortle alone), the replay gate (438 logs, the same report), and the phone
 check on both layouts, upright and sideways (no errors). Not yet timed on the phone.
@@ -322,8 +336,9 @@ v57's PC set-up read `GL.box`, FireRed's 80-byte form, always empty in Radical R
 v99's check has not been timed on the phone itself (how long "Thinking…" shows and when the pick stops changing), and
 the doubles check was left as it was. v100's plan has not been timed on the phone either: on the hardest saved fights it plays
 2.5-3.7× v99's battles (easy fights about half); natures and items are still chosen by the matchups (see v100).
-v101's chooser is level with the planner inside the check on fresh battles (see v101), so it is off on the page. Next
-(asked for): teach the planner itself the kinds of mistake the study found, checked on fights it hasn't seen.
+v101's chooser is level with the planner inside the check on fresh battles (see v101), so it is off on the page.
+v102's planner is better alone on fights it never saw, but level inside the check on the four bosses, worse on one
+(see v102): undecided, on the branch only. `stopKO` (reading a Protect, heal or pivot from the AI's guess) is off.
 
 **New in v57: the plan's Pokémon brought out of the PC (Phase 2, step 2c).** "Set up my party like this" now also does
 the PC, from anywhere: Radical Red's Start menu has a second page (Right: DexNav, PC, Exit), and its PC opens the boxes
