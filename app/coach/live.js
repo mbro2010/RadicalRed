@@ -800,11 +800,8 @@
     if (B.check && B.check.ctl && B.check.ctl.cancel) B.check.ctl.cancel();
     let opts;
     try { opts = dropNoEffect(sim.policies.p.evaluate(sim, 'p'), B, SIM.actives(sim, 'a')[0]); } catch (e) { B.check = null; return; }
-    // (v101) the learned chooser's pick goes first (the check's own pick, kept unless another clearly wins more), and it
-    // plays your side in the check's battles (plannerOpts): on four late boss fights, 48 battles each on v99's dice, the
-    // check won 0.97 of the time and lost 1.17 Pokémon a fight against v99's 0.95 and 1.31, with 12% less work: level
-    // within the noise, one boss clearly better (NOTES, v101)
-    try { opts = SIM.learnedFirst(sim, 'p', opts); } catch (e) { /* the planner's order */ }
+    // (v101) the learned chooser (SIM.learnedFirst, plannerOpts: { learned: true }) is off: level with the planner here
+    // within the noise on fresh battles (NOTES, v101)
     const cands = SIM.candidateActions(sim, 'p', { options: opts, sure: true });
     if (cands.length < 2) { B.check = null; return; }
     const job = B.check = { sig, state: 'running', frac: 0, res: null, lead: null, ctl: {}, at: Date.now() };
@@ -812,7 +809,7 @@
     const input = { st: plain, cands: cands.map(c => ({ type: c.type, id: c.id, z: !!c.z, to: c.to, key: c.key, label: c.label })) };
     // (v99) the study's rounds (8, 8, then 16) give the first answers; one more round of 32 for the best and the planner's
     // own pick firms it up. (v96) deeper: on phones with cores to spare
-    const o = { rounds: CHECK_ROUNDS, zPick: 1.5, seed: 101 + sim.turn, deeper: CHECK_DEEPER, plannerOpts: { learned: true } };
+    const o = { rounds: CHECK_ROUNDS, zPick: 1.5, seed: 101 + sim.turn, deeper: CHECK_DEEPER };
     const live = () => GL.battle === B && B.check === job;
     const onProgress = (frac, text, lead) => {
       if (!live()) return;

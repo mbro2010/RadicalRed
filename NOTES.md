@@ -191,10 +191,12 @@ battle.js):
 - Two guards. No switch on the first turn of a Pokémon that came in by a switch (the chooser learned from one choice at a
   time; two switches in a row give the foe free hits: without it, one boss saw 1.1 switches a battle go to 4.2). And no
   choice when the planner's pick is a sure knockout on their last Pokémon (that ends the battle).
-- The check: `learnedFirst` puts the chooser's pick first among the candidates (so it is the check's own pick, kept
-  unless another clearly wins more), and `plannerOpts: { learned: true }` makes the chooser play your side in every
-  play-out (it goes to the helper threads with the job). The 20-second fallback, with no answer yet, still takes the
-  planner's pick. The fight plan's races (`planFight`) and `checkedPolicy`'s default keep the planner: see below.
+- The check, as measured: `learnedFirst` put the chooser's pick first among the candidates (so it was the check's own
+  pick, kept unless another clearly won more), and `plannerOpts: { learned: true }` made the chooser play your side in
+  every play-out (it goes to the helper threads with the job). **Off on the page since the result below** (the player's
+  choice, 2026-12-18): `startCheck` and `liveCheck` pass neither, so the page plays as v99 and v100 did (the planner
+  alone plays the same 384 battles as before, and the replay gate is unchanged). The code stays in `sim.js`, off unless
+  asked for. The fight plan's races (`planFight`) keep the planner too: see below.
 
 Where the weights come from: 8,010 positions from 65 fights of the player's logs and saved plans, none of them the four
 test fights. At each position the planner's best few options were each played out 16 times on shared dice (the option, then the
@@ -268,9 +270,8 @@ v57's PC set-up read `GL.box`, FireRed's 80-byte form, always empty in Radical R
 v99's check has not been timed on the phone itself (how long "Thinking…" shows and when the pick stops changing), and
 the doubles check was left as it was. v100's plan has not been timed on the phone either: on the hardest saved fights it plays
 2.5-3.7× v99's battles (easy fights about half); natures and items are still chosen by the matchups (see v100).
-v101's chooser is level with the planner inside the check on fresh battles (see v101): its pick leads the page's check,
-easy to turn off (`plannerOpts` and `learnedFirst` in `startCheck` and `liveCheck`). What it misses most: healing and
-set-up moves the planner uses well (Moonlight, Agility), and more of the attack-or-switch calls the play-outs make.
+v101's chooser is level with the planner inside the check on fresh battles (see v101), so it is off on the page. Next
+(asked for): teach the planner itself the kinds of mistake the study found, checked on fights it hasn't seen.
 
 **New in v57: the plan's Pokémon brought out of the PC (Phase 2, step 2c).** "Set up my party like this" now also does
 the PC, from anywhere: Radical Red's Start menu has a second page (Right: DexNav, PC, Exit), and its PC opens the boxes
