@@ -3471,6 +3471,10 @@
     return out;
   }
   const checkDefaults = o => Object.assign({ rounds: [16, 16, 32], seed: 101, z: 2, zPick: 1.5, maxTurns: 60, closeRound: 0 }, o || {});
+  // (v103) the player in the check's play-outs: the planner without the send-in swap (doomSwap), which helps it alone
+  // and in the plans' battles but, in the play-outs, cost the check on one of the four late bosses (NOTES, v103). The
+  // page still swaps after a real faint (live.js sendInFate)
+  const checkPlayer = po => plannerPolicy(Object.assign({ doomSwap: false }, po || {}));
   /** The check's rounds. Yields the battles it wants next ([{ row, from, n }]) and is sent their lists back
    *  ([{ u, w, l, clean }] in the same order); returns the result (see checkGen). In rounds: an action clearly behind
    *  the best so far (by more than z standard errors of the paired difference) gets no more battles; the last round only
@@ -3543,7 +3547,7 @@
   function* checkGen(st0, cands, opts) {
     const o = checkDefaults(opts);
     const before = st0.p.team.filter(m => m.fainted).length;
-    const pl = o.player || (st0.size > 1 ? doublesPlanner() : plannerPolicy(o.plannerOpts));
+    const pl = o.player || (st0.size > 1 ? doublesPlanner() : checkPlayer(o.plannerOpts));
     const ai = o.ai || bossPolicy();
     const total = checkTotal(o, cands.length);
     const core = checkCore(st0, cands, o);
@@ -3610,7 +3614,7 @@
     if (job.kind === 'sim') return simulate(job.specs, job.team, job.opts);
     if (job.kind === 'play') {
       const st0 = job.st, o = Object.assign({ seed: 101, maxTurns: 60 }, job.o);
-      const pl = st0.size > 1 ? doublesPlanner() : plannerPolicy(o.plannerOpts);
+      const pl = st0.size > 1 ? doublesPlanner() : checkPlayer(o.plannerOpts);
       return playRange(st0, job.c, job.from, job.n, o, pl, bossPolicy(), st0.p.team.filter(m => m.fainted).length);
     }
     throw new Error('unknown job ' + job.kind);
@@ -3638,7 +3642,7 @@
       choose(st, side, rng, e, pk, slot) {
         const cands = side === 'p' && !pk ? candidateActions(st, side, { player: pl, top: o.top, sure: !!o.sure }) : [];
         if (cands.length < 2) return pl.choose(st, side, rng, e, pk, slot);
-        const res = checkActionsSync(st, cands, Object.assign({}, o.check, { player: plannerPolicy(o.plannerOpts), seed: (o.seed || 101) + 7 * st.turn }));
+        const res = checkActionsSync(st, cands, Object.assign({}, o.check, { player: checkPlayer(o.plannerOpts), seed: (o.seed || 101) + 7 * st.turn }));
         return { type: res.pick.type, id: res.pick.id, z: !!res.pick.z, to: res.pick.to };
       },
     };
