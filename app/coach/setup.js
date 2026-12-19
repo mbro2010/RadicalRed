@@ -285,10 +285,11 @@
     const V = GL.setupLvl; if (!V) return;
     if (GL.battle) { setupLvlEnd('battle'); return; }
     const pid = V.queue.shift();
-    if (pid == null) { setupLvlEnd('done'); return; }
+    // (v121) nobody left: the party menu the Rare Candies left open is closed first
+    if (pid == null) { if (GL.candyOpen) candyClose(() => { if (GL.setupLvl === V) setupLvlEnd('done'); }); else setupLvlEnd('done'); return; }
     const g = GL.party.find(x => x && x.pid === pid);
     if (!g || g.lv >= capNow()) { setupLvlNext(); return; }
-    candyStart(pid, true, { moves: true, setup: true });
+    candyStart(pid, true, { moves: true, setup: true, stay: true });
     if (!GL.candy) setupLvlEnd('odd');
   }
   /** (v119) A move the game offers one being levelled for the plan: { learn, forget } as the advice has it, from the
@@ -312,6 +313,7 @@
   function setupLvlEnd(why) {
     const V = GL.setupLvl; if (!V) return;
     GL.setupLvl = null;
+    if (GL.candyOpen) { if (['you', 'battle', 'gone'].includes(why)) GL.candyOpen = null; else candyClose(null); }   // (v121)
     const name = pid => { const g = GL.party.find(x => x && x.pid === pid); const r = S.roster.find(x => x.pid === pid); return esc(g ? gameName(g) : r ? monShort(r) : 'a Pokémon'); };
     const pre = [];
     if (V.levelled.length) pre.push(`Levelled to ${capNow()}: ${listAnd(V.levelled.map(name))}${V.used ? ` (${V.used} Rare Cand${V.used === 1 ? 'y' : 'ies'})` : ''}.`);
@@ -330,7 +332,7 @@
     // the moves (the evolved Pokémon's own level-up moves came with the candies): the set-up once more, after a moment
     // for the game's party to be read again
     setTimeout(() => {
-      if (GL.setup || GL.candy || GL.battle || !setupInGame()) { if (PLAY && PLAY.speed !== V.speed) PLAY.setSpeed(V.speed); setupAfter(V.res, 0, [], { steps: [], pre: P }, []); return; }
+      if (GL.setup || GL.candy || GL.candyClosing || GL.battle || !setupInGame()) { if (PLAY && PLAY.speed !== V.speed) PLAY.setSpeed(V.speed); setupAfter(V.res, 0, [], { steps: [], pre: P }, []); return; }
       setupParty(V.res, V.bi, { lvlRound: true, speed: V.speed, pre: P });
     }, 1500);
   }

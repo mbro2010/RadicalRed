@@ -75,7 +75,7 @@
     const to = capNow();
     if (g.lv >= to) { addNote(`${esc(gameName(g))} is already at the level cap (${to}).`, null); return; }
     GL.candy = { pid, name: gameName(g), from: g.lv, s0: g.s, to, auto: !!auto, busy: null, paused: null, used: 0, speed: PLAY.speed, at: Date.now(),
-      moves: !!opts.moves, lvl: !!opts.lvl, setup: !!opts.setup, manual: false, picked: 0 };
+      moves: !!opts.moves, lvl: !!opts.lvl, setup: !!opts.setup, stay: !!opts.stay, manual: false, picked: 0 };
     if (PLAY.speed < 3) PLAY.setSpeed(3);
     if (!GL.candyTimer) GL.candyTimer = setInterval(() => { if (GL.candy) candyStep(); else { clearInterval(GL.candyTimer); GL.candyTimer = 0; } }, 500);
     candyGo();
@@ -89,6 +89,10 @@
     // (v79) the Coach picks the moves: straight to the cap, through every evolution (A never cancels one)
     const goal = C.moves && !C.manual ? { kind: 'candy', pid: C.pid, to: C.to, stopAt: false, evo: true, auto: true }
       : { kind: 'candy', pid: C.pid, to: plan.to, stopAt: plan.stopAt, evo: !candyEvoRisk(g) };
+    // (v121) more Pokémon to level after this one: the party menu stays up with the Rare Candy, and this goal starts
+    // from it when the last one left it open
+    if (C.stay) goal.stay = true;
+    if (GL.candyOpen) { if (GL.candyOpen.cur0 != null) goal.cur0 = GL.candyOpen.cur0; GL.candyOpen = null; }
     const id = PLAY && PLAY.pilot(goal);
     if (!id) { candyEnd('gone'); return; }
     C.busy = { id, at: Date.now() };
@@ -107,6 +111,8 @@
   }
   /** The game thread's answer (from onPilot): true when it was a candy goal's. */
   function onCandy(m) {
+    const K = GL.candyClosing;
+    if (K && K.id === m.id) { GL.candyClosing = null; if (m.why !== 'replaced' && K.then) K.then(m); return true; }
     if (onLvl(m)) return true;
     const C = GL.candy; if (!C || !C.busy || C.busy.id !== m.id) return false;
     const was = C.busy;
@@ -119,6 +125,7 @@
       return true;
     }
     C.used += m.used || 0;
+    if (m.open) GL.candyOpen = { at: Date.now(), cur0: m.cur0 != null ? m.cur0 : null };
     if (m.why === 'prompt' && C.moves && !C.manual) { C.paused = 'choose'; C.pausedAt = Date.now(); paintSoon(true); return true; }
     if (m.why === 'prompt' || m.why === 'evolving') { C.paused = m.why === 'evolving' ? 'evolving' : 'move'; C.pausedAt = Date.now(); paintSoon(true); return true; }
     C.paused = null;
@@ -146,6 +153,22 @@
     }[why];
     addNote(say || `The Coach stopped giving Rare Candies: ${CANDY_WHY[why] || 'the game went a way it didn’t expect'}. ${nm} is Lv ${lv}${used}.`, null);
     paintSoon(true);
+  }
+  /** (v121) The party menu and the bag that the last Rare Candies left open (C.stay) are closed, then then(m) (the
+   *  game thread's answer). false when nothing was open (then runs at once). */
+  function candyClose(then) {
+    const O = GL.candyOpen; GL.candyOpen = null;
+    const id = O && PLAY && PLAY.inGame && !GL.battle ? PLAY.pilot(Object.assign({ kind: 'candy', close: true }, O.cur0 != null ? { cur0: O.cur0 } : null)) : 0;
+    if (!id) { if (then) then({ ok: true, why: 'done' }); return false; }
+    GL.candyClosing = { id, then: then || null, at: Date.now() };
+    return true;
+  }
+  /** (v121) A close that the game never answered (half a minute) is let go. */
+  function candyClosingNow() {
+    const K = GL.candyClosing; if (!K) return false;
+    if (Date.now() - K.at < 30000) return true;
+    GL.candyClosing = null; if (K.then) K.then({ ok: false, why: 'stall' });
+    return false;
   }
   function candyStop() { if (GL.candy) candyEnd('stop'); else if (GL.lvl) lvlEnd('stop'); }
   /** After each repaint: a catch made while the Coach battled is levelled once you're back on the map. */
@@ -200,6 +223,8 @@
       const slot = adv.learn ? g.mv.indexOf(adv.forget) : MOVE_KEEP;
       if (slot < 0) return candyManual(C, id, 'the move the Coach would forget isn’t one it knows');
       C.pick = { id, slot, forget: slot < MOVE_KEEP ? g.mv[slot] : null, mvBefore: g.mv.slice(), adv, L, s: g.s, lv: g.lv, at: Date.now() };
+      // (v121) the strip's own ending of this move (it may see the game's line first) says it was the Coach's pick
+      if (L) { L.auto = true; L.adv = adv; }
       const pid = PLAY && PLAY.pilot({ kind: 'forget', pid: C.pid, slot });
       if (!pid) { candyEnd('gone'); return; }
       C.paused = null; C.busy = { id: pid, at: Date.now(), forget: true };
@@ -238,6 +263,7 @@
     C.picked++;
     const did = P.slot < MOVE_KEEP ? 'learned' : 'skipped';
     if (P.L && !P.L.done && GL.learn === P.L) { P.L.forgot = P.forget; P.L.auto = true; endLearn(P.L, did); }
+    else if (P.L && P.L.done) { /* (v121) the strip ended it already, with its log line and note: not twice */ }
     else {
       logMoveChoice(P.s, P.lv, P.id, P.mvBefore, P.adv, did, P.forget);
       if (!C.setup) addNote(P.slot < MOVE_KEEP ? `The Coach’s pick: ${nm} learned ${mn} and forgot ${esc(mvName(P.forget))}.` : `The Coach’s pick: ${nm} kept its four moves (not ${mn}).`, null);
@@ -352,7 +378,7 @@
     const V = GL.lvl; if (!V || document.hidden) return;
     // (v81) a PC move the game never answered: stop and say so instead of showing it as still running
     if (V.busy && !GL.candy && Date.now() - (V.lastStep || V.at) > 90000) { lvlEnd('stall'); return; }
-    if (V.busy || GL.candy) return;
+    if (V.busy || GL.candy || candyClosingNow()) return;
     if (GL.battle) { lvlEnd('battle'); return; }
     if (V.waitUntil) { if (Date.now() < V.waitUntil) return; V.waitUntil = 0; paintSoon(true); }
     // (v81) nothing has happened for a while and nothing is running: say so and stop, rather than look busy
@@ -394,7 +420,13 @@
     }
     if (T.stage === 'level') {
       if (V.stop) T.left = [];
+      // (v121) one that came out of the PC late (the party read behind the game) is levelled too before they go back
+      if (!T.left.length && !V.stop) {
+        const late = T.batch.filter(p => ids.includes(p) && !(T.seen || []).includes(p) && (candyMon(p) || { lv: 0 }).lv < V.to);
+        if (late.length) { lvlNote('late', { n: late.length }); T.left = late; }
+      }
       const pid = T.left.shift();
+      if (pid != null) (T.seen = T.seen || []).push(pid);
       if (pid != null) {
         const g = candyMon(pid);
         if (!g) { lvlNote('skip', lvlUnread(pid)); if (!V.skipped.includes(pid)) V.skipped.push(pid); return; }   // (v81) left as it is
@@ -426,12 +458,18 @@
   function lvlCandy(pid) {
     const V = GL.lvl; V.n++;
     lvlNote('candy', { pid });
-    candyStart(pid, true, { moves: true, lvl: true });
+    candyStart(pid, true, { moves: true, lvl: true, stay: true });
     if (!GL.candy) lvlEnd('odd');
   }
   /** PC moves for the turn, as the party set-up presses them (play-worker.js setupKeys). */
   function lvlPilot(steps, next) {
     const V = GL.lvl, T = V.turn;
+    // (v121) the PC moves start from the map: the party menu left open for the Rare Candies is closed first
+    if (GL.candyOpen && steps.length) {
+      lvlNote('close', { next });
+      candyClose(m => { if (GL.lvl !== V) return; if (m.ok) lvlPilot(steps, next); else lvlEnd(m.why || 'odd'); });
+      return;
+    }
     T.stage = next; T.waitAt = Date.now();
     if (!steps.length) return;
     const id = PLAY && PLAY.pilot({ kind: 'party', steps });
@@ -476,6 +514,7 @@
     }
     GL.lvl = null;
     lvlNote('end', { why, levelled: V.levelled.length, used: V.used, turns: V.turns });
+    if (GL.candyOpen) { if (['you', 'battle', 'gone'].includes(why)) GL.candyOpen = null; else candyClose(null); }   // (v121)
     // (v80) nobody levelled and you didn't stop it: the question comes back in a minute, to try again
     const again = !V.levelled.length && !['you', 'stop', 'done', 'nocandy'].includes(why);
     if (again) { S.run.lvlAsked = null; GL.lvlAskHold = Date.now() + 60000; }

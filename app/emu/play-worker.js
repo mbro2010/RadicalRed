@@ -9,7 +9,7 @@ self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v120';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v121';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -479,8 +479,12 @@ function bagFind(pocket, id) {
 /** The keys for a candy goal this frame (see above). p.done: the candies are in (why in p.why); then it backs out. */
 function candyKeys(p, g, press) {
   const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f);
-  const slot = partySlotOf(g.pid);
-  if (slot < 0 && cb2 !== CA.CB2_EVO) { pilotEnd(false, 'nomon'); return 0; }
+  // (v121) g.close: only back out of the bag and the menu that an earlier goal left open (g.stay, below); g.cur0: where
+  // the player had the Start menu's cursor when the first of those goals opened it
+  if (p.cur0 == null && g.cur0 != null) p.cur0 = g.cur0;
+  if (g.close && !p.done) { p.done = true; p.why = 'done'; }
+  const slot = g.close ? -1 : partySlotOf(g.pid);
+  if (slot < 0 && !g.close && cb2 !== CA.CB2_EVO) { pilotEnd(false, 'nomon'); return 0; }
   const lv = slot < 0 ? p.lvSeen : rd(LA.PARTY + 100 * slot + 84, 1)[0];
   if (p.lvSeen == null) p.lv0 = lv;
   if (lv !== p.lvSeen) { if (p.lvSeen != null && lv > p.lvSeen) p.used = (p.used || 0) + (lv - p.lvSeen); p.lvSeen = lv; p.moves = 0; }
@@ -497,14 +501,19 @@ function candyKeys(p, g, press) {
   if (CA.CB2_SUMMARY.includes(cb2)) { pilotEnd(true, 'prompt'); return 0; }
   if (cb2 === PA.CB2_PARTY && CA.T_PROMPT.some(has)) {
     if (!g.auto) { pilotEnd(true, 'prompt'); return 0; }   // the player's choice
-    if (has(PM.T_YESNO) && rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP);   // Yes is first
+    // (v121) "Delete a move to make room for ...?" is up: it stops there, and the 'forget' goal answers it once the page
+    // has picked (No keeps the four: "Stop trying to teach ...?" Yes; Yes goes on to the screen that picks the move)
+    if (has(PM.T_YESNO)) { pilotEnd(true, 'prompt', { ask: true }); return 0; }
     if ((p.asks = (p.asks || 0) + 1) > 40) { pilotEnd(false, 'stuck'); return 0; }
-    return press(K.A, 24);
+    return press(K.A, 24);   // "... wants to learn ...": on to the question
   }
   if (cb2 === PA.CB2_PARTY) {
     if (rd(CA.PARTY_ACTION, 1)[0] !== 3 || rd16(CA.ITEM) !== CA.RARE_CANDY) { if (p.done) return press(K.B, 20); pilotEnd(false, 'party'); return 0; }
     if (has(CA.T_PICK)) {
       if (p.capped) finish('cap');
+      // (v121) g.stay: the next Pokémon's Rare Candies come straight after, so the party menu stays up with the Rare
+      // Candy in hand (the next goal starts from here; a 'close' goal backs out once there's no one left)
+      if (p.done && g.stay && !g.close && (p.why === 'done' || p.why === 'cap')) { pilotEnd(true, p.why, { open: true, cur0: p.cur0 != null ? p.cur0 : null }); return 0; }
       if (p.done) return press(K.B, 20);
       if (bagFind(0, CA.RARE_CANDY).n <= 0) { finish('nocandy'); return press(K.B, 20); }
       const at = rd(PA.PARTY_SLOT, 1)[0];
@@ -546,6 +555,7 @@ function candyKeys(p, g, press) {
 // After the pick it presses only A (Yes is first on every question here; A never cancels an evolution) until the party
 // menu picks a Pokémon again or the map is back: 'done', with the moves the game now has (moves: in party order).
 const FG = { WAIT: 70, STEP: 26, MAX_COPIES: 3 };
+const MOVE_NEW = 4;   // the summary screen's row for the new move itself (the forget goal's slot that keeps the four)
 /** The Pokémon's four moves in its party slot (Radical Red keeps party data in order, unencrypted: the moves at +44),
  *  or null when the data is the vanilla, encrypted kind. */
 function partyMoves(slot) {
@@ -595,8 +605,27 @@ function forgetKeys(p, g, press) {
   if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
   const back = () => { const slot = partySlotOf(g.pid); pilotEnd(true, 'done', { moves: slot >= 0 ? partyMoves(slot) : null }); return 0; };
   if (!p.chosen) {
-    if (!CA.CB2_SUMMARY.includes(cb2)) { if (++p.out > 120) pilotEnd(false, 'pickodd'); return 0; }
+    if (!CA.CB2_SUMMARY.includes(cb2)) {
+      // (v121) started at "Delete a move to make room for ...?" (the candy goal stops there): keeping the four is No,
+      // then "Stop trying to teach ...?" Yes (below, once chosen); forgetting one is Yes, then the summary screen's pick
+      if (cb2 === PA.CB2_PARTY && CA.T_PROMPT.some(has)) {
+        p.out = 0;
+        if (!has(PM.T_YESNO)) { if ((p.texts = (p.texts || 0) + 1) > 40) { pilotEnd(false, 'stuck'); return 0; } return press(K.A, 24); }
+        if (g.slot === MOVE_NEW) { p.chosen = true; p.saidNo = true; return press(K.B, 24); }
+        if (rd(CA.MENU_CUR, 1)[0] !== 0) { if (++p.moves > 12) { pilotEnd(false, 'stuck'); return 0; } return press(K.UP, 10); }
+        if ((p.yes = (p.yes || 0) + 1) > 6) { pilotEnd(false, 'stuck'); return 0; }
+        p.moves = 0;
+        return press(K.A, 40);
+      }
+      if (++p.out > 240) pilotEnd(false, 'pickodd');
+      return 0;
+    }
     return summaryPick(p, g.slot, press, (why, more) => pilotEnd(false, why, more));
+  }
+  // (v121) No didn't take (the question was answered Yes): the summary screen's own pick of the new move keeps the four
+  if (CA.CB2_SUMMARY.includes(cb2) && p.saidNo && !(p.pk2 && p.pk2.chosen)) {
+    p.pk2 = p.pk2 || {};
+    return summaryPick(p.pk2, MOVE_NEW, press, (why, more) => pilotEnd(false, why, more));
   }
   // picked: the screen should close; back on it means the game said no (an HM, say): stop there for you
   if (CA.CB2_SUMMARY.includes(cb2)) { pilotEnd(false, 'pickodd', { again: true }); return 0; }

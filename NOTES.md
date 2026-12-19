@@ -666,6 +666,28 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
+**v121 (2026-12-19, not live until the player says so; built on v120): the Rare Candy levelling.** The player, after
+"Level up Pokémon?" to 34 on v119: "It does so well then it just goes crazy", it closed and opened the bag for every
+Pokémon, and it said Yes to a move it didn't want and then backed out of the forget screen. Its log (`lvlLog`): 10
+levelled with 92 candies, then his Stop during the PC's move back; one PC Pokémon read late (10 s after the PC moves)
+was left out of the turn ('partial') and went back unlevelled; every move choice was logged and noted twice.
+- **The menu stays open.** With more to level (`stay`: "Level up Pokémon?" and the set-up's levelling), the candy goal
+  ends on the party menu with the Rare Candy in hand (`open`, with the Start menu's cursor), and the next one's goal
+  starts from it. A `close` goal backs out before the PC moves (`lvlPilot`), after the last one (`setupLvlNext`) and
+  at any end but a button, a battle or the game gone (`candyClose`; `GL.candyClosing` holds the next step meanwhile).
+- **No to a move.** With the Coach picking, the candy goal now stops with "Delete a move to make room for ...?" up
+  (`prompt`, `ask`), and the forget goal answers it: keeping the four is No (B), then "Stop trying to teach ...?" Yes;
+  forgetting one is Yes, then the summary screen's pick. A No that didn't take (the summary screen up anyway) picks the
+  new move there (`MOVE_NEW`), as before.
+- **Late from the PC.** Before a turn's Pokémon go back, any of them now in the party, under the cap and not yet
+  levelled is levelled (`T.seen`).
+- **Once.** A move the strip ended by itself (the game's line came first) isn't logged or noted again by `candyCheck`;
+  the strip's note says it was the Coach's pick.
+
+Checked: the full suite (278 pass, ROM tests skipped) and `tests/v121.test.js` (a made-up game memory: the party menu
+kept open and the next goal starting from it, the close goal; the question stopped at, No then Yes, Yes then the pick,
+the No that didn't take; the page's open/close order around the PC moves; the late PC Pokémon; the one note).
+
 **v120 (2026-12-19, not live until the player says so; v119 `1797696974-4e28` is the version to go back to): the
 freezes while planning and a pad direction that stuck.** The player, on an Android phone with v119: "it's freezing much
 more during planning", and a d-pad direction sometimes stayed held after he let go.
