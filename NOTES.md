@@ -523,7 +523,12 @@ changed keeps the plan and says so. When something changed, the new search races
 (`basisDiff`) and how the two did (`planWhyText`). Think harder always searches again, with your plan in the race. A
 failed or stopped search leaves the plan you had. Tests in `sim.test.js` and `coach.test.js`.
 
-**v107: more battles in the plan's first round (fix 7): being measured, not yet in.**
+**v107: not used. More battles in the plan's first round (fix 7) was measured and left out.** The six search's
+rounds were 4, 8, 16, 32 battles a candidate (half a screen round first, a third kept); tried: 12, 24, 48, and the same
+keeping half at the first cut. On the 14 fights of v105's measurement, against v105: +0.010 ± 0.025 and +0.008 ± 0.020
+utility a battle (by fight; won 94.0% → 94.6% and 94.4%), almost all from one Giovanni team (+0.31 and +0.24), with
+Morty −0.08, Brock −0.04 and the hardest Giovanni −0.09 ± 0.04; and Plan again kept the same six and lead on 7 and 8 of
+14, against 10 with the rounds as they are. It was meant to make plans steadier; it didn't.
 
 **v108 (2026-12-19, on the branch, not live): the Pokémon Tower's Marowak is a fight you can plan (fix 9).** The
 scripted battle at the top had no entry in the fight list. It is now listed after the route trainers
