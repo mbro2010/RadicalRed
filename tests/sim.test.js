@@ -185,6 +185,22 @@ test('sim: options the battles can\'t tell apart come back as toss-ups', async (
   const c = r.close.find(x => x.kind === 'lead');
   assert(c && c.d.mean === 0 && c.odds.pWin === c.vs.pWin, 'a toss-up between the twins: ' + JSON.stringify(r.close.map(x => x.kind)));
 });
+test('sim (v106): the plan you have races the new pick on the same battles and stays unless the new one is clearly better', async () => {
+  const team = bossSpecs(414, 16);   // Brock
+  const mine = [mon('Wartortle', 24, { moves: ['Water Gun', 'Bite', 'Rapid Spin', 'Withdraw'] }), mon('Mankey', 24, { moves: ['Karate Chop', 'Low Kick', 'Fury Swipes'] }), mon('Pidgeotto', 24, { moves: ['Gust', 'Quick Attack', 'Sand Attack'] })];
+  const quick = { screenRuns: 4, leadRuns: 6, finalRuns: 30 };
+  const first = await SIM.planFight(mine, team, quick);
+  assert(!first.kept && first.keptVs === null, 'no plan to keep: ' + JSON.stringify(first.keptVs));
+  // the same plan again: it stays (the new search can't beat it clearly), with both on the same battles
+  const again = await SIM.planFight(mine, team, Object.assign({ keep: { idxs: first.lineup, specs: first.lineup.map(i => mine[i]), lead: first.lead } }, quick));
+  assert(again.kept && again.lineup.join() === first.lineup.join() && again.lead === first.lead, 'kept: ' + again.lineup + ' / ' + first.lineup);
+  assert(!again.keptVs || (again.keptVs.n >= 30 && !(again.keptVs.d.mean > 2 * again.keptVs.d.se)), 'its rival not clearly better: ' + JSON.stringify(again.keptVs));
+  // a plan that can't win (Pidgeotto alone, Sand Attack only): the new pick replaces it, and says how both did
+  const bad = { idxs: [2], specs: [Object.assign({}, mine[2], { mv: [mid('Sand Attack')] })], lead: 2 };
+  const fresh = await SIM.planFight(mine, team, Object.assign({ keep: bad }, quick));
+  assert(!fresh.kept && fresh.keptVs && fresh.keptVs.rival.pWin > fresh.keptVs.kept.pWin && fresh.keptVs.d.mean > 0, 'replaced: ' + JSON.stringify(fresh.keptVs));
+  assert(fresh.lineup.length > 1 || fresh.lineup[0] !== 2, 'by a real plan: ' + fresh.lineup);
+});
 // ---- moves that lock you in, trap you or lock a move out (what can cost a Geodude its life against Falkner)
 function duel(mine, theirs, o) {
   const st = SIM.newBattle(mine, theirs, Object.assign({ record: true }, o || {}));

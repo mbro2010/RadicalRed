@@ -208,6 +208,7 @@
       const st = planStanding(res);
       plan = `${st.warn ? `<p class="small lc-warn">⚠️ ${esc(st.warn)}</p>` : st.note ? `<p class="small muted">${esc(st.note)}</p>` : ''}<p class="small"><b>The plan:</b> you win ${Math.round(100 * res.odds.pWin)}% (${Math.round(100 * res.odds.pNoLoss)}% with nobody fainting). Lead with <b>${esc(order[0] ? monShort(order[0]) : '?')}</b>${order.length > 1 ? `, then ${esc(order.slice(1).map(monShort).join(', '))}` : ''}.</p>
 ${lowOdds(res)}
+${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}
         <div class="lbl">${todo ? `Get ready: ${items.filter(x => !x.info).length - todo} of ${items.filter(x => !x.info).length} done (each one ticks itself off when your game shows it done)` : 'You’re set up for this plan'}</div>
         <ul class="lc-prep">${items.map(x => `<li class="${x.info ? 'info' : x.ok ? 'ok' : ''}"><span aria-hidden="true">${x.info ? 'ℹ️' : x.ok ? '✅' : '⬜'}</span><span>${x.txt}</span></li>`).join('')}</ul>
         <div class="lc-btns"><button class="btn small" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button>${res.harder ? '' : `<button class="btn small ghost" data-pc="harder" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Think harder</button>`}<button class="btn small ghost" data-pc="fullplan" data-bi="${b.i}">The whole plan</button></div>`;
@@ -425,10 +426,9 @@ ${lowOdds(res)}
       S.planBoss = +b.dataset.bi;
       lockPlan(+b.dataset.bi);   // (v93) this is the fight the cards and the Nature Change stay on until it's done
       const key = planKey();
-      if (what === 'replan') { runLog('planAgain', { f: tb ? tb.n : null, where: 'card' }); delete S.plans[key]; }
-      // (v103) Think harder: planned again with the longer search (about twice as long)
-      if (what === 'harder') { runLog('planHarder', { f: tb ? tb.n : null, where: 'card' }); delete S.plans[key]; }
-      runPlan(key, true, what === 'harder').then(() => paintSoon(true));
+      // (v106) Plan again keeps the plan when nothing it was worked out from has changed, else races it against the new
+      // pick (planAgain). (v103) Think harder: planned again with the longer search (about twice as long)
+      Promise.resolve(what === 'plan' ? runPlan(key, true) : planAgain(key, 'card', what === 'harder', true)).then(() => paintSoon(true));
       S.planBoss = keep;   // runPlan read it before its first wait
       paintSoon(true);
       return;

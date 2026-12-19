@@ -4239,6 +4239,13 @@
     // battles, for the final battles to decide (none by default: on the saved fights two of them cost half as many
     // battles again and didn't pick better)
     for (const c of [...new Set(plainRace.close.concat(pickRace.close))].filter(x => !finals.includes(x) && x.use !== 'ready').sort(byMean).slice(0, o.contenders)) finals.push(c);
+    // (v106) opts.keep: the plan you have ({ idxs, specs, lead } in this roster, its changes counted as made), on the same
+    // battles: it stays unless the new pick is clearly ahead of it (z standard errors), as a change of course has to be
+    let kept = null;
+    if (o.keep && Array.isArray(o.keep.idxs) && Array.isArray(o.keep.specs) && o.keep.idxs.length === o.keep.specs.length && o.keep.idxs.every(i => roster[i])) {
+      kept = opt(o.keep.idxs, o.keep.specs, o.keep.lead, 'kept', null);
+      if (!finals.includes(kept)) finals.push(kept);
+    }
     stage('Final odds', at[4], 1, finals.length * o.finalRuns);
     await extendAll(finals, o.finalRuns);
     // the best; a tie goes to the plan with fewer changes. (v100) When the best two are still within the luck of the
@@ -4249,18 +4256,28 @@
     const tight = top2.length > 1 && (d => d.mean !== 0 && Math.abs(d.mean) <= o.z * d.se)(paired(top2[0].res.u, top2[1].res.u, o.finalRuns));
     if (tight && o.closeRuns > o.finalRuns) {
       last = top2;
-      const more = finals.filter(x => top2.includes(x) || x === plain);
+      const more = finals.filter(x => top2.includes(x) || x === plain || x === kept);
       phase = 'Close call: more battles'; spanMax += more.length * (o.closeRuns - o.finalRuns);
       await extendAll(more, o.closeRuns);
     }
     const nAll = Math.min(...last.map(x => x.res.runs));
     pick = last.slice().sort(better(nAll))[0];
+    let keptVs = null;
+    if (kept) {
+      // the best new option against the plan you have, on the same battles
+      const rival = pick !== kept ? pick : finals.filter(x => x !== kept).sort(better(Math.min(...finals.map(x => x.res.runs))))[0];
+      if (rival) {
+        const n = Math.min(rival.res.runs, kept.res.runs), d = paired(rival.res.u, kept.res.u, n);
+        if (pick !== kept && !(d.mean > o.z * d.se)) pick = kept;
+        keptVs = { n, kept: oddsAt(kept, n), rival: oddsAt(rival, n), d };
+      }
+    }
     let gain = null, tried = null;
     const base = pick.use === 'none' ? null : plain;
     if (base) gain = paired(pick.res.u, base.res.u, Math.min(pick.res.runs, base.res.runs));
     else {
       // no changes in the plan: say what was tried and how it did on the same battles
-      const alt = finals.find(x => x.use !== 'none') || [...memo.values()].filter(x => x.use !== 'none' && x.use !== 'ready' && x.res.runs).sort(byMean)[0];
+      const alt = finals.find(x => x.use !== 'none' && x !== kept) || [...memo.values()].filter(x => x.use !== 'none' && x.use !== 'ready' && x.res.runs).sort(byMean)[0];
       if (alt) {
         const n = Math.min(alt.res.runs, pick.res.runs);
         tried = { use: alt.use, lineup: alt.idxs, lead: alt.lead, info: alt.info, odds: oddsAt(alt, n), vs: oddsAt(pick, n), d: paired(alt.res.u, pick.res.u, n) };
@@ -4286,6 +4303,7 @@
     for (const c of close) c.info = keepOnly(c.info, c.use);
     return {
       lineup: pick.idxs, lead: pick.lead, doubles, odds: oddsOnly(pick.res), baseOdds: base ? oddsOnly(base.res) : null, baseLineup: base ? base.idxs : null, baseLead: base ? base.lead : null,
+      kept: !!kept && pick === kept, keptVs,
       setup: pick.use === 'none' ? null : keepOnly(pick.info, pick.use), use: pick.use, gain, tried, close, battles: done,
       script: scriptOf(script), grid
     };

@@ -442,6 +442,86 @@
     for (const [k, y] of A) if (!B.has(k)) out.push(`${nm(y)} left (fainted, over the cap or gone)`);
     return out.join('; ') || 'the plan’s inputs changed';
   }
+  /** (v106, fix 6) What a plan is worked out from, apart from how your team is set up now (since v105 the plan doesn't
+   *  hang on that): the fight and the level cap, their team (levels, and their habits from your earlier fights), every
+   *  Pokémon you could bring as the plan has them (form, level, ability, IVs, EVs), the held items you own and the moves
+   *  each can be taught (TMs, the Move Relearner, tutors). Plan again with the same basis keeps the plan. */
+  function planBasis() {
+    if (S.planBoss == null) return '';
+    const bi = S.planBoss, rule = bossRule(bi);
+    const roster = underCap().filter(m => !breaksRule(rule, capForm(m))).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const mons = roster.map(m => { const f = capForm(m); return [m.key, f.s, f.lv, f.ab || m.ab || null, m.iv || null, m.ev || null]; });
+    const team = planTeam(bi).map(t => [t.s, t.lv, t.habit ? JSON.stringify(t.habit) : 0]);
+    const pool = setupPool().map(([id, c]) => [+id, c]).sort((a, b) => a[0] - b[0]);
+    const pools = movePools(roster);
+    const moves = roster.map(m => [m.key, [...new Set((pools[m.key] || []).map(x => x.id))].sort((a, b) => a - b)]);
+    return JSON.stringify([modeNow(), bi, planCap(), team, mons, pool, moves]);
+  }
+  /** (v106) What changed between two bases, in words ('' when nothing did, or for a plan from before v106). */
+  function basisDiff(oldB, newB) {
+    let a, b; try { a = JSON.parse(oldB); b = JSON.parse(newB); } catch (e) { return ''; }
+    if (!Array.isArray(a) || !Array.isArray(b)) return '';
+    const out = [], nm = k => { const r = S.roster.find(m => m.key === k); return r ? monShort(r) : 'one of yours'; };
+    if (a[2] !== b[2]) out.push(`the level cap is ${b[2]} (was ${a[2]})`);
+    const ta = a[3] || [], tb = b[3] || [];
+    if (JSON.stringify(ta.map(t => t[0])) !== JSON.stringify(tb.map(t => t[0]))) out.push('their team changed');
+    else if (JSON.stringify(ta.map(t => t[1])) !== JSON.stringify(tb.map(t => t[1])) && a[2] === b[2]) out.push('their levels changed');   // (with the cap: the cap says it)
+    if (JSON.stringify(ta.map(t => t[2])) !== JSON.stringify(tb.map(t => t[2])) && JSON.stringify(ta.map(t => t[0])) === JSON.stringify(tb.map(t => t[0]))) out.push('the Coach learned more of their habits');
+    const A = new Map((a[4] || []).map(x => [x[0], x])), B = new Map((b[4] || []).map(x => [x[0], x]));
+    for (const [k, x] of B) {
+      const y = A.get(k);
+      if (!y) { out.push(`${nm(k)} joined`); continue; }
+      if (y[1] !== x[1]) out.push(`${nm(k)} evolved`);
+      else if (y[2] !== x[2] && !(a[2] !== b[2] && x[2] === b[2])) out.push(`${nm(k)} Lv ${y[2]} → ${x[2]}`);   // (at the new cap: the cap says it)
+      if (y[3] !== x[3]) out.push(`${nm(k)}'s ability changed`);
+      if (JSON.stringify(y.slice(4)) !== JSON.stringify(x.slice(4))) out.push(`${nm(k)}'s IVs or EVs changed`);
+    }
+    for (const [k] of A) if (!B.has(k)) out.push(`${nm(k)} left (fainted, over the cap or gone)`);
+    const ia = new Map(a[5] || []), ib = new Map(b[5] || []), iname = id => E.itemName(id) || 'an item';
+    const got = [...ib].filter(([id, c]) => c > (ia.get(id) || 0)).map(([id]) => iname(id)), lost = [...ia].filter(([id, c]) => c > (ib.get(id) || 0)).map(([id]) => iname(id));
+    if (got.length) out.push(`you have ${listAnd(got)} now`);
+    if (lost.length) out.push(`no more ${listAnd(lost)}`);
+    const ma = new Map(a[6] || []);
+    for (const [k, ids] of b[6] || []) {
+      if (!A.has(k) || !ma.has(k)) continue;
+      const was = new Set(ma.get(k)), now = new Set(ids);
+      const add = ids.filter(id => !was.has(id)), gone = [...was].filter(id => !now.has(id));
+      if (add.length) out.push(`${nm(k)} can learn ${listAnd(add.slice(0, 3).map(id => (E.mv(id) || {}).f || '?'))}${add.length > 3 ? ' and more' : ''}`);
+      if (gone.length) out.push(`${nm(k)} can't learn ${listAnd(gone.slice(0, 3).map(id => (E.mv(id) || {}).f || '?'))} any more`);
+    }
+    return out.length > 8 ? out.slice(0, 7).join('; ') + `; and ${out.length - 7} more` : out.join('; ');
+  }
+  /** (v106, fix 6) Plan again (the plan page's and the card's button; harder: Think harder). When nothing the plan was
+   *  worked out from has changed (planBasis) and its odds haven't dropped, the plan stands: another search on the same
+   *  battles only reshuffles its close calls (seen before one fight: 80%, 58%, then 72%). Otherwise it plans again with
+   *  the plan you have in the race (it stays unless the new pick is clearly better) and says what changed. Think harder
+   *  always searches again, the plan you have in the race too. Returns the plan's promise, or null when it stood. */
+  function planAgain(key, where, harder, quiet) {
+    const res = S.plans[key], f = (D.bosses[S.planBoss] || {}).n || null;
+    const old = res && planFits(res) ? res : null;
+    if (!harder && old && old.basis && old.basis === planBasis() && !(old.check && old.check.drop)) {
+      runLog('planKept', { f, where, why: 'nothing changed' });
+      flash(`Nothing that changes this fight has changed since this plan (your Pokémon, the level cap, your items and moves, what the Coach knows of ${f || 'them'}), so it stands. Think harder searches longer.`);
+      return null;
+    }
+    runLog(harder ? 'planHarder' : 'planAgain', { f, where });
+    delete S.plans[key];
+    return runPlan(key, quiet, harder, old);
+  }
+  /** (v106) Why the plan was made again and how the plan you had did against the new pick on the same battles: kept
+   *  (yours still did best, or the new one wasn't clearly better) or replaced. '' when neither applies. */
+  function planWhyText(res) {
+    if (!res) return '';
+    const why = res.why ? `Planned again after: ${res.why}.` : '';
+    const v = res.keptVs, pc = x => Math.round(100 * (x || 0));
+    if (!v || !v.kept || !v.rival) return why;
+    let how;
+    if (res.keptAt) how = v.d && v.d.mean > 0
+      ? `The best new plan won ${pc(v.rival.pWin)}% to your plan’s ${pc(v.kept.pWin)}% on the same ${v.n} battles: too close to call, so your plan stays.`
+      : `Your plan still did best: it won ${pc(v.kept.pWin)}% on the same ${v.n} battles, the best new one ${pc(v.rival.pWin)}%.`;
+    else how = `Your old plan won ${pc(v.kept.pWin)}% on the same ${v.n} battles; this one ${pc(v.rival.pWin)}%, clearly better.`;
+    return why ? `${why} ${how}` : how;
+  }
   /** (v94) Watch the plan the Coach is working to (the locked fight, else the next one): log when it stops standing or
    *  differs from your team and why, and each of its changes as you make it. (v95) It also starts the quiet re-check of
    *  the odds when your team has changed since the plan. */
@@ -742,6 +822,7 @@
       <p class="note" style="margin:0">From ${o.runs} simulated battles against the boss AI ported from Radical Red's engine: the same move scores, fighting styles, targeting and switching rules.${res.battles ? ` ${res.battles.toLocaleString()} battles in all went into choosing, every option on the same dice, so the differences come from the options and not luck.` : ''}</p>
       ${overCapNote()}
       ${res.harder ? '<p class="note" style="margin:0">Planned with the longer search (Think harder).</p>' : ''}
+      ${(t => t ? `<p class="note" style="margin:0">${esc(t)}</p>` : '')(planWhyText(res))}
       <div class="row"><button class="btn small" id="bp-redo"${S.planning ? ' disabled' : ''}>Plan again</button>${res.harder ? '' : `<button class="btn small ghost" id="bp-harder"${S.planning ? ' disabled' : ''}>Think harder</button>`}</div>
       ${res.harder ? '' : '<p class="note" style="margin:0">Think harder plays twice the battles for each choice and checks the six and lead once more: about twice as long. It helps most where the plan still loses Pokémon.</p>'}</div>`;
     h += lineupHTML(res);
@@ -814,9 +895,10 @@
   function wireBattlePlan() {
     const key = planKey();
     const go = $('#bp-go'); if (go) go.onclick = () => { lockPlan(S.planBoss); runPlan(key); };
-    const redo = $('#bp-redo'); if (redo) redo.onclick = () => { runLog('planAgain', { f: (D.bosses[S.planBoss] || {}).n || null, where: 'plan page' }); delete S.plans[key]; runPlan(key); };
+    // (v106) Plan again keeps the plan when nothing it was worked out from has changed (planAgain)
+    const redo = $('#bp-redo'); if (redo) redo.onclick = () => { planAgain(key, 'plan page'); };
     // (v103) planned again with the longer search
-    const harder = $('#bp-harder'); if (harder) harder.onclick = () => { runLog('planHarder', { f: (D.bosses[S.planBoss] || {}).n || null, where: 'plan page' }); delete S.plans[key]; runPlan(key, false, true); };
+    const harder = $('#bp-harder'); if (harder) harder.onclick = () => { planAgain(key, 'plan page', true); };
     const res = planNow(key); if (!res) return;
     main.querySelectorAll('[data-bpgive]').forEach(b => b.onclick = () => giveFromPlan(res, b.dataset.bpgive, +b.dataset.v || null));
     main.querySelectorAll('[data-bpnat]').forEach(b => b.onclick = async () => {
@@ -981,11 +1063,24 @@
     if ($('#th-out') === out) out.innerHTML = battleSummary(script) + (theater[T.key] ? `<div class="note">${tallyText(theater[T.key])}</div>` : '');
   }
   /** quiet: planned from the Play screen (nothing else on the page changes, no replay waits on the Fight screen).
-   *  harder (v103): the longer search (Think harder: SIM.planFight's harder). */
-  async function runPlan(key, quiet, harder) {
+   *  harder (v103): the longer search (Think harder: SIM.planFight's harder).
+   *  old (v106): the plan you have (planAgain): it races the new pick on the same battles and stays unless that's clearly
+   *  better; either way the plan says what changed since it was made. */
+  async function runPlan(key, quiet, harder, old) {
     if (S.planning) return;
     const pbi = S.planBoss;   // (v94) the fight being planned (the Play screen's buttons put S.planBoss back meanwhile)
     const { roster, specs, team } = planInputs();
+    // (v106) the plan you have, in this roster, its changes counted as made (plannedSpecs)
+    let keep = null;
+    if (old && planFits(old)) {
+      try {
+        const at = i => roster.findIndex(r => r.key === (old.roster[i] || {}).key);
+        const idxs = old.lineup.map(at), lead = old.doubles ? [].concat(old.lead).map(at) : at(old.lead), sp = plannedSpecs(old);
+        if (idxs.every(i => i >= 0) && [].concat(lead).every(i => i >= 0) && sp.every(Boolean)) keep = { idxs, specs: sp, lead };
+      } catch (e) { keep = null; }
+    }
+    const basisWas = old ? old.basis || null : null;
+    let basis = ''; try { basis = planBasis(); } catch (e) { basis = ''; }   // what this plan is worked out from, as it starts
     // (v97) who the plan levelled to the cap (capForm), as it was then: levelling it there, evolving on the way and the
     // moves it learns meanwhile are the plan coming true, not a new team (e.g. a Lv 5 Magikarp just caught, planned as
     // the Lv 22 Gyarados it became, set off a check after every Rare Candy and a "plan again")
@@ -994,15 +1089,29 @@
     S.planning = { key, frac: 0, text: harder ? 'Thinking harder…' : 'Starting…', harder: !!harder };
     if (!quiet) render();
     try {
-      const res = await planInBackground(specs, team, { doubles: !!D.bosses[S.planBoss].dbl, pool: setupPool(), moves: movePools(roster), harder: !!harder, onProgress: (frac, text) => {
+      const res = await planInBackground(specs, team, { doubles: !!D.bosses[S.planBoss].dbl, pool: setupPool(), moves: movePools(roster), harder: !!harder, keep, onProgress: (frac, text) => {
         S.planning.frac = frac; S.planning.text = (harder ? 'Thinking harder: ' : '') + text;
         const bar = document.querySelector('#bp .progress span'); if (bar) bar.style.width = Math.round(100 * frac) + '%';
         const st = $('#bp-status'); if (st) st.textContent = S.planning.text;
       } });
+      const why = basisWas ? basisDiff(basisWas, basis) : '';
+      if (res.kept && old) {
+        // (v106) the plan you have still does best: it stays, with its odds and most likely run on today's battles
+        Object.assign(old, { odds: res.odds, script: res.script, battles: res.battles, basis, why, keptVs: res.keptVs, keptAt: Date.now(), close: [], tried: null, gain: null, baseOdds: null },
+          harder ? { harder: true } : {});
+        delete old.check;
+        { const k0 = S.planBoss; S.planBoss = pbi; try { old.inputs = planInputsKey(); old.sig0 = planSig(old, pbi); } finally { S.planBoss = k0; } }
+        S.plans[key] = old;
+        keepPlan(pbi, old);
+        try { runLog('planKept', { f: (D.bosses[pbi] || {}).n || null, why: why || 'searched again', win: Math.round(100 * (res.odds.pWin || 0)),
+          rival: res.keptVs ? Math.round(100 * res.keptVs.rival.pWin) : null, harder: !!harder }); PWATCH.bi = null; planWatch(); } catch (e) { /* the log never stops a plan */ }
+        if (!quiet) S.autoWatch = key;
+        return;
+      }
       const before = {}, setupBy = {};
       for (const r of roster) before[r.key] = { nat: r.nat, it: r.it || null, mv: (r.mv || []).slice() };
       for (const x of res.setup || []) setupBy[x.key] = x;
-      Object.assign(res, { roster, before, setupBy, capped }, harder ? { harder: true } : {});
+      Object.assign(res, { roster, before, setupBy, capped, basis }, harder ? { harder: true } : {}, why ? { why } : {});
       Object.assign(res, setupSources(res));
       healFill(res);
       { const keep = S.planBoss; S.planBoss = pbi; try { res.inputs = planInputsKey(); res.sig0 = planSig(res, pbi); } finally { S.planBoss = keep; } }
@@ -1018,6 +1127,7 @@
       } catch (e) { /* the log never stops a plan */ }
     } catch (e) {
       if (typeof runLog === 'function') runLog('planFail', { f: (D.bosses[pbi] || {}).n || null, err: String(e && e.message ? e.message : e).slice(0, 200) });
+      if (old && !S.plans[key]) S.plans[key] = old;   // (v106) a failed or stopped Plan again leaves the plan you had
       if (!quiet) flash('Planning failed: ' + (e && e.message ? e.message : e));
       else if (typeof console !== 'undefined') console.warn('planning failed', e);
     } finally {

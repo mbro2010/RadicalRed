@@ -348,3 +348,45 @@ test('coach: the faint log knows a Pokémon by the game\'s ten-letter spelling o
   const out = JSON.parse(run(`JSON.stringify(faintsOf({ faintLog: [{ name: 'Crabminble', turn: 7, cause: 'Earthquake' }], partyEnd: GL.party }))`));
   assert(out.length === 1 && out[0].cause === 'Earthquake', 'one faint, not two: ' + JSON.stringify(out));
 });
+test('coach (v106): Plan again keeps the plan when nothing it was made from has changed, and says what changed when something did', async () => {
+  const run = coachScope();
+  run('D = __D; E = __E');
+  const { D: LD, mid } = require('./lib');
+  const lefties = +Object.keys(LD.items).find(k => LD.items[k].n === 'Leftovers');
+  const abra = sid('Abra'), kadabra = sid('Kadabra'), squirtle = sid('Squirtle');
+  run(`var W = { runs: [], flash: [], log: [] };
+    runPlan = async (key, quiet, harder, old) => { W.runs.push({ key, quiet: !!quiet, harder: !!harder, old: old ? old.id : null }); };
+    flash = t => W.flash.push(t); runLog = k => W.log.push(k); planFits = r => !!r && !r.gone;
+    S.planBoss = D.bosses.findIndex(b => b.n === 'Brock'); S.plans = {};
+    S.roster = [{ key: 'a', s: ${abra}, lv: 20, box: 'party' }, { key: 'b', s: ${squirtle}, lv: 20, box: 'party' }];
+    var BASIS = 'B1'; planBasis = () => BASIS;`);
+  // nothing changed: the plan stands, nothing is searched
+  run(`S.plans.k = { id: 'p1', basis: 'B1' }`);
+  assert(run(`planAgain('k', 'card')`) === null && run('W.runs.length') === 0 && run('S.plans.k.id') === 'p1', 'the plan stands');
+  assert(run('W.log.join()') === 'planKept' && /Nothing that changes this fight has changed/.test(run('W.flash[0]')), 'and it says so: ' + run('W.flash[0]'));
+  // Think harder always searches again, with the plan you have in the race
+  await run(`planAgain('k', 'card', true, true)`);
+  assert(run('JSON.stringify(W.runs[0])') === JSON.stringify({ key: 'k', quiet: true, harder: true, old: 'p1' }) && !run('S.plans.k'), 'Think harder searches: ' + run('JSON.stringify(W.runs)'));
+  // something changed, the odds dropped, or a plan from before v106: planned again, the plan you have in the race
+  run(`S.plans.k = { id: 'p2', basis: 'B1' }; BASIS = 'B2'`); await run(`planAgain('k', 'plan page')`);
+  run(`S.plans.k = { id: 'p3', basis: 'B2', check: { drop: true } }`); await run(`planAgain('k', 'plan page')`);
+  run(`S.plans.k = { id: 'p4' }`); await run(`planAgain('k', 'plan page')`);
+  run(`S.plans.k = { id: 'p5', basis: 'B2', gone: true }`); await run(`planAgain('k', 'plan page')`);
+  assert(run('W.runs.map(x => x.old).join()') === 'p1,p2,p3,p4,', 'planned again each time, a plan that no longer fits not in the race: ' + run('JSON.stringify(W.runs)'));
+  // what changed, in words
+  const bi = run('S.planBoss');
+  const base = (cap, mons, pool, moves) => JSON.stringify(['normal', bi, cap, [[74, cap, 0]], mons, pool, moves]);
+  const was = base(20, [['a', abra, 20, 'Synchronize', null, null], ['b', squirtle, 20, 'Torrent', null, null]], [], [['a', [mid('Confusion')]], ['b', [mid('Water Gun')]]]);
+  const now = base(22, [['a', kadabra, 22, 'Synchronize', null, null], ['b', squirtle, 21, 'Torrent', null, null], ['c', squirtle, 22, 'Torrent', null, null]], [[lefties, 1]],
+    [['a', [mid('Confusion'), mid('Psybeam')]], ['b', [mid('Water Gun')]], ['c', [mid('Water Gun')]]]);
+  const why = run(`basisDiff(${JSON.stringify(was)}, ${JSON.stringify(now)})`);
+  assert(/the level cap is 22 \(was 20\)/.test(why) && /Abra evolved/.test(why) && /Squirtle Lv 20 → 21/.test(why) && /one of yours joined/.test(why), 'the Pokémon: ' + why);
+  assert(/you have Leftovers now/.test(why) && /Abra can learn Psybeam/.test(why), 'items and moves: ' + why);
+  assert(run(`basisDiff(${JSON.stringify(was)}, ${JSON.stringify(was)})`) === '' && run(`basisDiff('', ${JSON.stringify(was)})`) === '', 'nothing, or a plan from before v106: no words');
+  // the plan page's line: kept, a near tie kept, replaced
+  const v = (k, r, mean) => ({ n: 300, kept: { pWin: k }, rival: { pWin: r }, d: { mean, se: 0.02 } });
+  assert(/^Planned again after: Kadabra joined\. Your plan still did best: it won 80% on the same 300 battles, the best new one 72%\.$/.test(run(`planWhyText({ why: 'Kadabra joined', keptAt: 1, keptVs: ${JSON.stringify(v(0.8, 0.72, -0.05))} })`)), 'kept');
+  assert(/too close to call, so your plan stays/.test(run(`planWhyText({ keptAt: 1, keptVs: ${JSON.stringify(v(0.78, 0.8, 0.01))} })`)), 'a near tie: kept');
+  assert(/Your old plan won 58% on the same 300 battles; this one 80%, clearly better/.test(run(`planWhyText({ keptVs: ${JSON.stringify(v(0.58, 0.8, 0.12))} })`)), 'replaced');
+  assert(run(`planWhyText({ odds: {} })`) === '', 'a first plan: no line');
+});
