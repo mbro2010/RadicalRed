@@ -48,8 +48,8 @@ test('engine (v115): the race counts the chance my attack knocks them out sooner
 });
 test('engine (v104): their threat is the move that leaves my best attack most at risk, not the one with the biggest top roll', () => {
   // a multi-hit move's top roll counts every hit landing: +2 Garchomp's Scale Shot (two to five hits) topped a sure-knockout
-  // Earthquake, so Crabominable's risk came out at a third and the Coach said stay in; Earthquake knocked it out
-  const crab = Object.assign(mon('Crabominable', 57, { ability: 'Hyper Cutter', moves: ['Ice Hammer', 'Ice Shard'] }), { hpPct: 88 });
+  // Earthquake, so an Ice type's risk at 88% came out at a third and the Coach said stay in; Earthquake knocked it out
+  const crab = Object.assign(mon('Beartic', 57, { moves: ['Icicle Crash', 'Ice Shard'] }), { hpPct: 88 });
   const chomp = Object.assign(mon('Garchomp', 57, { nature: 'Jolly', ability: 'Sand Veil', item: 'Yache Berry', moves: ['Swords Dance', 'Earthquake', 'Rock Slide', 'Scale Shot'] }), { hpPct: 53, boosts: { atk: 2 } });
   const all = E.matchup(crab, chomp, { weather: 'Sand', entry: false });
   const eq = E.matchup(crab, Object.assign({}, chomp, { mv: [mid('Earthquake')] }), { weather: 'Sand', entry: false });

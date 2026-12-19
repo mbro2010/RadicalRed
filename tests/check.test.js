@@ -87,16 +87,17 @@ test('planner (option megaAware, on since v115): a foe holding its Mega Stone is
 });
 
 test('planner (option keepAnswer, off by default): my only answer to one of their Pokemon still to come is spent less', () => {
-  // run 15 at Giovanni: against Garganacl, the planner switched to Sneasler (into Salt Cure), the only one of the team that
-  // handles the Garchomp behind it (every other one risks all against its Earthquake); Garchomp then swept. With the
-  // option, Sneasler is worth more, so a switch to Venusaur comes first; with it off, nothing changes
+  // a logged Giovanni fight: against Garganacl, the planner switched into Salt Cure with the only one of the team that
+  // handles the Garchomp behind it (every other one risks all against its Earthquake); Garchomp then swept. Here the
+  // answer is an Air Balloon Infernape: with the option it is worth more, so a switch to Sceptile comes first; with it
+  // off, nothing changes
   E.setMode('normal', false);
   try {
-    const mine = [mon('Mr. Rime', 57, { moves: ['Psychic', 'Freeze-Dry', 'Hypnosis', 'Fake Tears'] }),
-      mon('Sneasler', 57, { ability: 'Unburden', item: 'Air Balloon', nature: 'Jolly', moves: ['Low Kick', 'Dual Chop', 'Screech', 'Hone Claws'] }),
-      mon('Crabominable', 57, { moves: ['Ice Hammer', 'Close Combat', 'Gigaton Hammer', 'Ice Shard'] }),
+    const mine = [mon('Jynx', 57, { moves: ['Psychic', 'Freeze-Dry', 'Lovely Kiss', 'Fake Tears'] }),
+      mon('Infernape', 57, { ability: 'Iron Fist', item: 'Air Balloon', nature: 'Jolly', moves: ['Low Kick', 'Dual Chop', 'Screech', 'Hone Claws'] }),
+      mon('Beartic', 57, { moves: ['Icicle Crash', 'Close Combat', 'Superpower', 'Ice Shard'] }),
       mon('Snorlax', 57, { item: 'Leftovers', moves: ['Giga Impact', 'Ice Punch', 'High Horsepower', 'Belly Drum'] }),
-      mon('Venusaur', 56, { moves: ['Petal Dance', 'Sleep Powder', 'Synthesis', 'Growth'] })];
+      mon('Sceptile', 56, { moves: ['Petal Dance', 'Sleep Powder', 'Synthesis', 'Growth'] })];
     const foes = [mon('Garganacl', 57, { ability: 'Purifying Salt', item: 'Leftovers', nature: 'Impish', moves: ['Protect', 'Body Press', 'Salt Cure', 'Recover'] }),
       mon('Garchomp', 57, { ability: 'Sand Veil', item: 'Yache Berry', nature: 'Jolly', moves: ['Swords Dance', 'Earthquake', 'Rock Slide', 'Scale Shot'] })];
     const st = SIM.newBattle(mine, foes, { lead: 0 });
@@ -106,9 +107,9 @@ test('planner (option keepAnswer, off by default): my only answer to one of thei
     const off = SIM.plannerPolicy().evaluate(st, 'p'), on = SIM.plannerPolicy({ keepAnswer: 1 }).evaluate(st, 'p');
     const show = opts => opts.map(o => o.label + ' ' + o.cost.toFixed(3)).join(', ');
     const cost = (opts, label) => opts.find(o => o.label === label).cost;
-    assert(off[0].label === 'Switch to Sneasler', 'off: Sneasler first, as in the run: ' + show(off));
-    assert(on[0].label === 'Switch to Venusaur' && cost(on, 'Switch to Sneasler') > cost(off, 'Switch to Sneasler'), 'on: Sneasler costs more, Venusaur first: ' + show(on));
-    assert(Math.abs(cost(on, 'Switch to Venusaur') - cost(off, 'Switch to Venusaur')) < 1e-9, 'a switch that risks nothing of Sneasler costs the same');
+    assert(off[0].label === 'Switch to Infernape', 'off: the answer first, as in the fight: ' + show(off));
+    assert(on[0].label === 'Switch to Sceptile' && cost(on, 'Switch to Infernape') > cost(off, 'Switch to Infernape'), 'on: the answer costs more, Sceptile first: ' + show(on));
+    assert(Math.abs(cost(on, 'Switch to Sceptile') - cost(off, 'Switch to Sceptile')) < 1e-9, 'a switch that risks nothing of the answer costs the same');
     assert(JSON.stringify(SIM.plannerPolicy({ keepAnswer: 0 }).evaluate(st, 'p').map(o => o.cost)) === JSON.stringify(off.map(o => o.cost)), 'off is the default');
   } finally { E.setMode('hardcore', false); }
 });

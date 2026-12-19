@@ -2515,8 +2515,8 @@
     /** (v104, option keepAnswer, off) My only answer to one of their Pokemon still to come (not the one out now): one on
      *  one, coming in after a knockout against that one as it is now, its risk under 0.9 and every other of mine at least
      *  0.3 higher. Its value goes up by keepAnswer times that gap, so the planner risks it, and its HP, less on the way
-     *  there (run 15: Sneasler, the only one faster than Giovanni's Garchomp, was switched into Garganacl's Salt Cure
-     *  early; Garchomp then swept). Returns a Map of side:key to the bonus. The planner alone on the 29-fight set,
+     *  there (in a logged Giovanni fight the only one of the team faster than his Garchomp was switched into
+     *  Garganacl's Salt Cure early; Garchomp then swept). Returns a Map of side:key to the bonus. The planner alone on the 29-fight set,
      *  keepAnswer 1: +0.008 +/- 0.005 a battle (NOTES, v104); off until the check confirms it. */
     const answerMemo = new Map();
     function answerBonus(st, side) {
