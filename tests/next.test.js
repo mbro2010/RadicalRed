@@ -243,3 +243,14 @@ test('next (v112): upright, a drag bar over the panel sets its size, kept on the
   const side = css.slice(css.indexOf('@media (orientation: landscape) and (pointer: coarse)')), big = css.slice(css.indexOf('@media (pointer: fine) and (min-width: 760px)'));
   assert(/\.nx-grip \{ display: none; \}/.test(side.slice(0, side.indexOf('\n}'))) && /\.nx-grip \{ display: none; \}/.test(big.slice(0, big.indexOf('\n}'))), 'no bar sideways or on a big screen');
 });
+
+test('next (v113): in a battle the tab row goes while the battle card shows; a planning screen opened mid-battle brings it back', () => {
+  const panel = read('next/panel.js'), css = read('next/next.css');
+  // the panel follows the game: a battle on (trainer or wild) or not, each time it paints
+  assert(/nxFightTabs\(!!GL\.battle\);/.test((panel.match(/function nxPaint\(\) \{[\s\S]*?\n {2}\}\n/) || [''])[0]), 'nxPaint sets the battle class');
+  const fight = (panel.match(/function nxFightTabs\(on\) \{[\s\S]*?\n {2}\}\n/) || [''])[0];
+  assert(/classList\.toggle\('nx-fight', on\)/.test(fight) && /on && NXP\.tab !== 'coach'[^\n]*go\('coach'\)/.test(fight), 'a battle starting brings Now back:\n' + fight);
+  // a planning tab marks itself, and the tabs show again for it
+  assert(/classList\.toggle\('nx-tabbed', tabbed\)/.test((panel.match(/function nxTab\(scr\) \{[\s\S]*?\n {2}\}\n/) || [''])[0]), 'nxTab marks a planning tab');
+  assert(/\.nx-fight:not\(\.nx-tabbed\) \.nx-tabs \{ display: none; \}/.test(css) && /\.nx-fight:not\(\.nx-tabbed\) \.nx-box \{ grid-row: 1 \/ 3; \}/.test(css), 'no tabs over the battle card, which takes their room');
+});

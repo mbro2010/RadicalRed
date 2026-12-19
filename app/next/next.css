@@ -162,6 +162,10 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-tab[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--box-edge); box-shadow: inset 0 0 0 2px var(--box-inner); }
 .nx-tab:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 @media (orientation: landscape) { .nx-tabs { gap: 2px; } .nx-tab { min-height: 30px; padding: 3px 4px; font-size: 11.5px; } }
+/* (v113) in a battle no tabs while the battle card shows: it takes the tab row's room too. A planning screen opened from
+   ☰ mid-battle brings them back, so Now is a tap away */
+.nx-fight:not(.nx-tabbed) .nx-tabs { display: none; }
+.nx-fight:not(.nx-tabbed) .nx-box { grid-row: 1 / 3; }
 .nx-end { display: grid; gap: 8px; }
 .nx-end .seg { display: flex; flex-wrap: wrap; width: auto; }
 .nx-end .seg button { flex: 1 1 auto; white-space: nowrap; }

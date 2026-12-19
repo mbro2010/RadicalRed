@@ -35,6 +35,13 @@
     boss() { reset('Route 22'); return show(); },
     battle() { reset('Pewter City', 'battle'); trainer(0.08, 'Tackle'); return show(); },
     danger() { reset('Pewter City', 'battle'); trainer(0.52, 'Rock Tomb'); return show(); },
+    // v113: in a battle the tab row goes; a planning screen opened mid-battle (☰, Boss) brings it back
+    fightplan() {
+      reset('Pewter City', 'battle'); trainer(0.08, 'Tackle'); show();
+      const tabs = () => getComputedStyle(document.querySelector('#play .nx-tabs')).display !== 'none' ? 'tabs shown' : 'no tabs';
+      const inFight = tabs(); go('fight');
+      return `battle card: ${inFight}; Boss opened: ${tabs()}`;
+    },
     // (v99) the played-out check still deepening: its leader so far (here the switch) shows, with how far it is
     checking() {
       reset('Pewter City', 'battle'); trainer(0.08, 'Tackle');

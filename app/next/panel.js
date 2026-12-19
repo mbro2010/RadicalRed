@@ -107,6 +107,7 @@
     const plan = NXP.plan, was = NXP.tab;
     NXP.tab = scr;
     NXP.el.querySelectorAll('.nx-tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === scr)));
+    { const h = document.getElementById('play'), tabbed = scr !== 'coach'; if (h) h.classList.toggle('nx-tabbed', tabbed); }
     if (scr === 'coach') {
       if (main.parentNode === plan) { main.innerHTML = ''; const pg = document.getElementById('nx-page'); if (pg) pg.appendChild(main); }
       plan.hidden = true; NXP.box.hidden = false;
@@ -226,6 +227,15 @@
       if (res) setupParty(res, bi).catch(err => flash(`The party set-up wasn’t saved (${esc((err && err.message) || String(err))}).`));
     }
   }
+  /** (v113) In a battle (a trainer's or a wild one) the tab row goes away while the battle card shows, and the card takes
+   *  its room; Now comes first when the battle starts. A planning screen opened from ☰ mid-battle shows the tabs again
+   *  (#play.nx-tabbed, set by nxTab), so Now is a tap away. The tabs return when the battle ends. */
+  function nxFightTabs(on) {
+    const h = document.getElementById('play');
+    if (!h || h.classList.contains('nx-fight') === on) return;
+    h.classList.toggle('nx-fight', on);
+    if (on && NXP.tab !== 'coach') setTimeout(() => go('coach'), 0);
+  }
   /** Fold the box away to its first line (or open it again). */
   function nxFold(on, quiet) {
     NXP.hidden = !!on;
@@ -283,6 +293,7 @@
     if (S.planning && !GL.planTick) GL.planTick = setTimeout(() => { GL.planTick = 0; paintSoon(true); }, 700);
     const box = NXP.box;
     if (sig.mode === 'ask' && NXP.hidden) nxFold(false, true);   // a question always opens the panel
+    nxFightTabs(!!GL.battle);
     box.dataset.mode = sig.mode;
     box.dataset.tone = v.tone || ''; box.dataset.danger = sig.danger ? '1' : '';
     // folded away, the top line is the one thing to know (the big line), else what the box is about
