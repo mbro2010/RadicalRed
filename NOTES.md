@@ -303,7 +303,7 @@ example in `check.test.js` at the old weight; the v100 plan test's bad change is
 Karate Chop the better planner won with Wartortle alone), the replay gate (438 logs, the same report), and the phone
 check on both layouts, upright and sideways (no errors). Not yet timed on the phone.
 
-**v103 (2026-12-18, on the branch, not live): a wider test set, the old patches checked (the page's send-in swap moved
+**v103 (2026-12-18, live with v116): a wider test set, the old patches checked (the page's send-in swap moved
 into the plans' battles, v92's sure-knockout rule off, a check fix), and Think harder.** Asked for after v102 was published (the player's "Send 4, 5 and 6": clear out old patches that
 can still fire when they shouldn't, let the plan think longer before big fights, test on more bosses).
 
@@ -434,7 +434,7 @@ knockout counts as two, and against the Mega's extra Speed a good switch-in read
 with Earthquake into Mega Gengar: 6% against the Gengar, 99.6% against the Mega; played out it does well). Off until the race counts a
 knockout's chance; the test shows what it does when on.
 
-**v104 (2026-12-19, on the branch, not live): fixes after a Pokémon lost to a move the card underrated, and the
+**v104 (2026-12-19, live with v116): fixes after a Pokémon lost to a move the card underrated, and the
 simulator's copy of the page's check made faithful.** In a logged Giovanni fight the card said stay in with an
 Ice type at 88% against his +2 Garchomp (53%, holding a Yache Berry the page knew of), rated about a third, and
 Earthquake knocked it out. Nine fixes were asked for (the player: "Yes, do all of them"), one to a version: the first
@@ -501,7 +501,7 @@ Checked: the full suite (245 pass), new tests (`engine.test.js`: the threat, and
 `check.test.js`: keepAnswer; `moves.test.js`: Teleport; `coach.test.js`: the ten-letter name), and the replay gate
 after fix 1 (438 logs, the same report).
 
-**v105 (2026-12-19, on the branch, not live): the plan searches its six and lead with each Pokémon at its best
+**v105 (2026-12-19, live with v116): the plan searches its six and lead with each Pokémon at its best
 (fix 5).** Before one fight the player pressed Plan again three times and got 80%, 58% and 72%, with a different six:
 half of the first plan's changes had been made in between, and the six search used each Pokémon's moves and item as
 they stood. Now, before the search, each Pokémon gets its best moves, item and nature for this fight from what you own
@@ -515,7 +515,7 @@ picked six goes back to your Pokémon as they are and the moves, items and natur
   +0.16, Terry +0.17; the easy ones lose a little (−0.01 to −0.03: a Rocket grunt, Edmond, Caitlin), and the hardest
   Giovanni −0.03 ± 0.04. Plan again kept the same six and lead on 10 of 14 (9 before); 18% slower.
 
-**v106 (2026-12-19, on the branch, not live): Plan again keeps the plan unless something it was made from changed
+**v106 (2026-12-19, live with v116): Plan again keeps the plan unless something it was made from changed
 (fix 6).** A plan records what it was worked out from (`planBasis`, `plan.js`): your Pokémon under the cap as the plan
 has them, the cap, the items you have, the moves each can learn, their team and habits. Plan again with none of that
 changed keeps the plan and says so. When something changed, the new search races the plan you have on the same battles
@@ -530,7 +530,7 @@ utility a battle (by fight; won 94.0% → 94.6% and 94.4%), almost all from one 
 Morty −0.08, Brock −0.04 and the hardest Giovanni −0.09 ± 0.04; and Plan again kept the same six and lead on 7 and 8 of
 14, against 10 with the rounds as they are. It was meant to make plans steadier; it didn't.
 
-**v108 (2026-12-19, on the branch, not live): the Pokémon Tower's Marowak is a fight you can plan (fix 9).** The
+**v108 (2026-12-19, live with v116): the Pokémon Tower's Marowak is a fight you can plan (fix 9).** The
 scripted battle at the top had no entry in the fight list. It is now listed after the route trainers
 (`towerMarowak`, `runs.js`) as the game had it in two runs' battle logs at cap 56: Marowak-Alola Lv 58, Jolly, Bone
 Zone, Thick Club, all IVs 31, 252 HP EVs, Bonemerang, Shadow Bone, Fire Punch, Thunder Punch, and +1 in every stat
@@ -540,27 +540,27 @@ battle log goes with the fight (bi, tid), and its habits are noted under its spe
 from its battle logs: the six as brought, 52% won and 4.0 lost in 300 battles (the real fight lost 5); the plan from
 the box (a Water lead, Water and Dark moves): won every one of 300 fresh battles, 1.3 lost (v116 plays it better). Test in `next.test.js`.
 
-**v109 (2026-12-19, on the branch, not live): near-ties are called even (fix 8).** Where the battles couldn't tell two
+**v109 (2026-12-19, live with v116): near-ties are called even (fix 8).** Where the battles couldn't tell two
 choices apart, the Coach named one as if sure. The plan card, the panel's plan card and the plan page now say so
 (`planEvenText`: another lead or another Pokémon in the six within the dice of the plan's, "Even calls"), the lead's row
 says "or X: even", and the battle card's played-out line says "About even with X (61%) on the same battles" for an
 action within two standard errors of the pick on most of its battles. The panel's plan card also shows v106's line on
 what changed. Wording only: the picks are the same. Test in `coach.test.js`.
 
-**v110 (2026-12-19, on the branch, not live): a planned loss is said as one.** When the pick for a hard turn is to
+**v110 (2026-12-19, live with v116): a planned loss is said as one.** When the pick for a hard turn is to
 leave the active in to go down (a sacrifice the play-outs found better than the switch), the battle card says so, and
 what switching would cost (`sacrificeLine`, `live.js`). Wording only. Test in `coach.test.js`.
 
 **v111: not used (the race below was measured under that name and went into v115).**
 
-**v112 to v114 (2026-12-19, on the branch, not live): the layout on a phone.** v112: upright, a drag bar between the game
+**v112 to v114 (2026-12-19, live with v116): the layout on a phone.** v112: upright, a drag bar between the game
 and the panel sets the panel's size, from 30% to 75% of the height (60% unless set), kept on the device
 (`rrcoach:next-panel`); arrow keys move it, a double tap resets it; none sideways or on a big screen. v113: in a battle
 the panel's tab row is hidden and the battle card gets its room (296 to 336 px upright); opening another screen from the
 ☰ menu brings the tabs back. v114: sideways, the panel is about 40% of the width (it was 30%). Tests in `next.test.js`;
 checked on the phone shapes (tools/phone_check.js).
 
-**v115 (2026-12-19, on the branch, not live): the race counts a knockout's chance, and the planner judges a boss holding
+**v115 (2026-12-19, live with v116): the race counts a knockout's chance, and the planner judges a boss holding
 its Mega Stone as the Mega.** The one-on-one race (`E.matchup`) took my attack's lowest roll: an attack that knocks out
 three times in four counted as two hits, and their extra attack in the meantime in full. Now the risk weighs each number
 of hits by its chance (`koDist`: higher rolls, crits, more hits from a multi-hit move; their healing and status damage as
@@ -575,7 +575,7 @@ Mega Gengar's Shadow Tag, no more Levitate) is on.
 - The plan's "as they are" odds are played on as many battles as the plan's own (the pick could keep more from the
   rounds before). Tests in `engine.test.js` and `check.test.js`.
 
-**v116 (2026-12-19, on the branch, not live): the tower Marowak, as the game runs it.** In a logged battle the Coach sent in
+**v116 (2026-12-19, live with v116): the tower Marowak, as the game runs it.** In a logged battle the Coach sent in
 a Pokémon holding an Air Balloon, and later a Flying type, as safe from Bonemerang, and both went down to it. Three
 things, each checked against the game's own code in the emulator:
 - Bone Zone's bone moves hit through an Air Balloon and Levitate as well as into a Flying type (`damage.js`; the game's
@@ -861,10 +861,12 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v102 is live: version `1797611981-9ea7`, from f3860b3,
-  27 files over Duet's v97, `1797519393-6be6`, the version to go back to; every served file matches the repo's `app/`,
-  except `emu/hands.js`, which the page doesn't load and was never sent. nuzlocke-coach was not moved for v102: it is at
-  3ab5540. v103 is on the branch, not published. v54 was `1797085030-b1ab`, from 6165f7b:
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v116 is live since 2026-12-19 at the player's word
+  ("wait for everything", then one version): version `1797666708-95bf`, from 96b1165, 17 files over v102,
+  `1797611981-9ea7`, the version to go back to; every served file matches the repo's `app/`, except `emu/hands.js`,
+  which the page doesn't load and was never sent. It holds v103 to v116 (v107 and v111 not used); off in it: fix 2,
+  keepAnswer, the stay-in rule, landed hits. v102 was `1797611981-9ea7`, from f3860b3, 27 files over Duet's v97,
+  `1797519393-6be6`. nuzlocke-coach was not moved for v102 or v116: it is at 3ab5540. v54 was `1797085030-b1ab`, from 6165f7b:
   the catch fix and the box and keys above (`coach/evolve.js`, `coach/follow.js`, `next/next.css`, `next/panel.js`, `play.js`,
   `emu/play-worker.js`). v53 was `1797077467-7160`, from 132a9eb:
   End run / New run and the clean reset above (`coach/core.js`, `coach/extras.js`, `coach/runs.js`, `next/*`, `play.js`,
