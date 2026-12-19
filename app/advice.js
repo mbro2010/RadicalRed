@@ -1056,6 +1056,9 @@
    *  and the biggest gains get their item first, as many as you have of each; a Pokemon keeps what it holds when nothing
    *  does better and nobody needs it more. Then natures, with those moves and items, only where one makes a real
    *  difference to this fight (the Nature Change service is free, but it's still a trip).
+   *  (v105) opts.fresh: moves from scratch (every move it can have, what it knows only keeping its slots) and items
+   *  as if it held nothing, so the answer is the same however your team is set up now (the plan's search for its six);
+   *  opts.bestNature: the best usual nature outright, not only for a real gain over the one it has.
    *  Returns { specs, changed, info: [{ key, nat, it, mv, natFrom, itFrom, mvFrom, teach, gNat, gIt, gMv }] }. */
   /** (v69) Healing items, best first: every Pokemon that goes into a fight holds at least one of these when the
    *  run has one to spare. Black Sludge only on a Poison type (it hurts anything else). */
@@ -1114,7 +1117,9 @@
     const info = specs.map(sp => ({ key: sp.key, nat: sp.nat, it: sp.it || null, mv: (sp.mv || []).slice(), natFrom: sp.nat, itFrom: sp.it || null, mvFrom: (sp.mv || []).slice(), teach: [], gNat: 0, gIt: 0, gMv: 0 }));
     // 1) moves, with the item and nature it has: start from what it knows; swap in its strongest options a move at a time
     // (at most three changes), keeping a swap only for a real gain. A move that does nothing makes way for anything.
-    const work = specs.map(sp => Object.assign({}, sp));
+    // (v105) opts.fresh: as if each held nothing and knew nothing (what it knows now only keeps its slots): from every move
+    // it can have and every held item you own, so the plan's search for its six doesn't hang on how your team is set up now
+    const work = specs.map(sp => Object.assign({}, sp, o.fresh && !sp.keepItem ? { it: null } : {}));
     const candsOf = [], listOf = [];
     /** What teaching these moves takes: each new move, the one it replaces and where it comes from. */
     const teachOf = (k, cur) => {
@@ -1130,27 +1135,31 @@
     const record = (k, cur, curR) => {
       const sp = specs[k], from = (sp.mv || []).filter(id => E.mv(id));
       noteSet(k, cur);
+      work[k] = Object.assign({}, work[k], { mv: cur });
       if (cur.join('.') === from.join('.')) return;
       info[k].mv = cur;
       info[k].teach = teachOf(k, cur);
-      info[k].gMv = curR.v - rateMv(sp, from).v;
-      work[k] = Object.assign({}, sp, { mv: cur });
+      info[k].gMv = curR.v - rateMv(work[k], from).v;
     };
-    if (o.moves) specs.forEach((sp, k) => {
+    /** (v105) The moves of `set` in the slots of `known`: a move it keeps stays where it is, new ones take the slots of
+     *  the ones they replace. */
+    const inSlots = (known, set) => { const add = set.filter(id => !known.includes(id)); return known.map(id => (set.includes(id) ? id : add.shift())).filter(id => id != null).concat(add).slice(0, 4); };
+    if (o.moves) specs.forEach((sp0, k) => {
+      const sp = work[k];
       const list = (o.moves[sp.key] || []).filter(x => E.mv(x.id) && !deadMove(x.id, dbl));
       if (!list.length) return;
-      const at = Object.assign({}, sp, { entry: true });
+      const at = Object.assign({}, sp, { entry: true }, o.fresh ? { mv: [] } : {});
       // its strongest options here: the attacks that do the most to their team, the status and stat moves the
       // simulator plays, and the moves with a job (healing, phazing, pivoting, clearing hazards)
       const dmg = x => foes.reduce((s, t) => { const d = E.damage(Object.assign({}, at, { mv: [x.id] }), t, x.id); return s + (d ? Math.min(100, d.minPct) * (d.acc ? d.acc / 100 : 1) : 0); }, 0);
       const attacks = list.filter(x => E.mv(x.id).k !== 'X').map(x => ({ x, d: dmg(x) })).filter(y => y.d > 0).sort((p, q) => q.d - p.d).slice(0, 8).map(y => y.x);
       // (v85) no filler (Leer, Growl, Scary Face), and a set-up move only where it fits its best attacks
-      const topIds = attacks.slice(0, 4).map(x => x.id).concat((sp.mv || []).filter(isAttack));
+      const topIds = attacks.slice(0, 4).map(x => x.id).concat(o.fresh ? [] : (sp.mv || []).filter(isAttack));
       const status = list.filter(x => E.mv(x.id).k === 'X' && filler(x.id) !== 2 && !(setupFx(x.id, sp) && !setupFits(x.id, topIds, sp))
         && ((SIM && SIM.statusEffect && SIM.statusEffect(x.id)) || roleOf(x.id))).slice(0, 6);
       const cands = attacks.concat(status);
       candsOf[k] = cands; listOf[k] = list;
-      let cur = (sp.mv || []).filter(id => E.mv(id));
+      let cur = o.fresh ? fourFor(at, foes, list, [], dbl).map(x => x.id) : (sp.mv || []).filter(id => E.mv(id));
       let curR = rateMv(sp, cur);
       const deadNow = () => cur.filter(id => deadMove(id, dbl));
       for (let round = 0; round < 3; round++) {
@@ -1190,6 +1199,7 @@
         noteSet(k, mv);
         if (r.v - curR.v >= o.moveGain || (r.v >= curR.v - 0.05 && r.c > curR.c + 0.05)) { cur = mv; curR = r; }
       }
+      if (o.fresh) cur = inSlots((specs[k].mv || []).filter(id => E.mv(id)), cur);
       record(k, cur, curR);
     });
     // (v86) 1b) the six as a team: each Pokémon was picked alone, so two could cover the same foe while nobody had an
@@ -1201,7 +1211,7 @@
       const rowOf = (k, mv) => {
         const key = k + '|' + mv.join('.');
         if (rowMemo.has(key)) return rowMemo.get(key);
-        let at = Object.assign({}, specs[k], { mv, entry: true });
+        let at = Object.assign({}, work[k], { mv, entry: true });
         const mega = at.it && SIM && SIM.heldForm ? SIM.heldForm({ spec: at, item: at.it }) : null;
         if (mega) at = Object.assign(at, { s: mega, ab: (E.sp(mega).a || [])[0] || at.ab });
         const f = fightValue(at, foes, mv), r = { g: f.per.map(p => p.score), own: f.x / STEP };
@@ -1233,7 +1243,7 @@
           if (!best) continue;
           mvs[k] = best.mv; rows[k] = best.row; moved = true;
           info[k].team = true;
-          record(k, best.mv, rateMv(specs[k], best.mv));
+          record(k, best.mv, rateMv(work[k], best.mv));
         }
         if (!moved) break;
       }
@@ -1274,12 +1284,13 @@
     });
     // (v72) one whose own item went back but found no healing item left keeps its own after all
     work.forEach((sp, k) => { if (!sp.keepItem && !info[k].it && sp.it && left.get(sp.it) > 0) { info[k].it = sp.it; left.set(sp.it, left.get(sp.it) - 1); } });
-    work.forEach((sp, k) => { info[k].gIt = score(sp, sp.nat, info[k].it) - score(sp, sp.nat, sp.it || null); });
+    work.forEach((sp, k) => { info[k].gIt = score(sp, sp.nat, info[k].it) - score(sp, sp.nat, specs[k].it || null); });
     // 3) natures, with the moves and items they'll have, where one still makes a real difference: the natures people use
     // (and the one it has); on a tie, one that doesn't lower Speed, then the finer measure, then the usual order
     const usual = CANDIDATE_NATURES;
     work.forEach((sp, k) => {
-      const tries = usual.includes(sp.nat) || sp.nat == null ? usual : [sp.nat].concat(usual);
+      // (v105) bestNature: the best of the usual natures outright, whatever it has now (the plan's search for its six)
+      const tries = o.bestNature || usual.includes(sp.nat) || sp.nat == null ? usual : [sp.nat].concat(usual);
       const it = info[k].it;
       // (v84) the moves come first: a nature that lowers the attacking stat its moves use counts a whole matchup less
       // (v85) a set-up move that fits decides the side: Swords Dance means Attack, Calm Mind means Sp. Atk
@@ -1293,7 +1304,7 @@
         const b2 = !best || (Math.abs(r.v - best.v) > 0.005 ? r.v > best.v : slow !== best.slow ? slow < best.slow : Math.abs(r.c - best.c) > 0.002 ? r.c > best.c : order < best.order);
         if (b2) best = { n, v: r.v, c: r.c, slow, order };
       });
-      if (best && best.n !== sp.nat && best.v - base >= o.natGain) { info[k].nat = best.n; info[k].gNat = best.v - base; }
+      if (best && best.n !== sp.nat && (o.bestNature || best.v - base >= o.natGain)) { info[k].nat = best.n; info[k].gNat = best.v - base; }
     });
     const changed = info.some(x => x.nat !== x.natFrom || x.it !== x.itFrom || x.mv.join('.') !== x.mvFrom.join('.'));
     // (v100) the other sets of four, with what teaching each takes; and how many of each held item there are, so the

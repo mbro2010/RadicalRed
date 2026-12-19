@@ -3937,18 +3937,38 @@
    *  clearly better on the same battles is kept. baseOdds: the six as they are, with their best lead, same battles. */
   async function planFight(roster, bossSpecs, opts) {
     // (v103) harder: the "Think harder" button, twice the battles for each choice and a third pass (about twice the time)
-    const o = Object.assign({ screenRuns: 8, leadRuns: 16, finalRuns: 200, seed: 11, z: 2, passes: 2, keepFirst: 1 / 3, keepLater: 1 / 3, contenders: 0 }, opts || {},
+    const o = Object.assign({ screenRuns: 8, leadRuns: 16, finalRuns: 200, seed: 11, z: 2, passes: 2, keepFirst: 1 / 3, keepLater: 1 / 3, contenders: 0, ready: true }, opts || {},
       opts && opts.harder ? PLAN_HARDER : {});
     if (o.closeRuns == null) o.closeRuns = Math.round(1.5 * o.finalRuns);
     const progress = o.onProgress || (() => {});
     const plannerOpts = o.plannerOpts, doubles = !!o.doubles;
     const rowOf = r => bossSpecs.map(b => E.matchup(Object.assign({}, r, { entry: true }), Object.assign({}, b, { entry: true })));
-    // the one-on-one matchups: where the search starts, and the order of options that tie in battles
-    const grid = roster.map(rowOf);
-    const score = i => grid[i].reduce((s, m) => s + VSP[m.verdict] - m.risk, 0);
-    // a six's matchup rows with the specs they'd go in with (changed ones are worked out again)
+    // (v105) ready (on): the six and the lead are searched with each Pokemon at its best for this fight, from every move it
+    // can have and every held item you own (setup(one, { fresh: true })), not as it's set up now: planning again after
+    // making some of a plan's changes searched a different field and could bring a different six (seen in a run: 80%,
+    // 58%, 72% before one fight). Items there are counted as if you had one each; the six that wins then gets its real
+    // changes (with the items as you have them) and the race against your Pokemon as they are, as before.
     const sameSpec = (a, b) => a === b || (a.nat === b.nat && (a.it || null) === (b.it || null) && (a.mv || []).join('.') === (b.mv || []).join('.'));
-    const rowsFor = (idxs, specs) => { const m = new Map(); idxs.forEach((i, k) => m.set(i, sameSpec(specs[k], roster[i]) ? grid[i] : rowOf(specs[k]))); return m; };
+    let ready = null;
+    if (o.ready && o.setup && roster.length) {
+      progress(0, 'Weighing each Pokémon’s best moves and items');
+      ready = [];
+      for (const r of roster) {
+        // the same specs however it's set up now: its best nature outright, and its moves in one order (the order of its
+        // moves can tip a close choice in a battle, and so the dice)
+        const su = await o.setup([r], { fresh: true, bestNature: true });
+        const sp = su && su.specs && su.specs[0];
+        ready.push(sp ? Object.assign({}, sp, { mv: (sp.mv || []).slice().sort((a, b) => a - b) }) : r);
+      }
+    }
+    const bestOf = i => (ready ? ready[i] : roster[i]);
+    // the one-on-one matchups: where the search starts, and the order of options that tie in battles (grid: your Pokemon
+    // as they are, for the page; sgrid: as the search has them)
+    const grid = roster.map(rowOf);
+    const sgrid = ready ? ready.map((sp, i) => (sp === roster[i] ? grid[i] : rowOf(sp))) : grid;
+    const score = i => sgrid[i].reduce((s, m) => s + VSP[m.verdict] - m.risk, 0);
+    // a six's matchup rows with the specs they'd go in with (changed ones are worked out again)
+    const rowsFor = (idxs, specs) => { const m = new Map(); idxs.forEach((i, k) => m.set(i, sameSpec(specs[k], roster[i]) ? grid[i] : sameSpec(specs[k], bestOf(i)) ? sgrid[i] : rowOf(specs[k]))); return m; };
     // the best leads by the matchups against their lead (two in doubles); all: every one of the six (every pair)
     const leadsOf = (idxs, rows, count, all) => bestLeads(idxs, i => rows.get(i), count, doubles, all);
     const sameLead = (a, b) => [].concat(a).join(',') === [].concat(b).join(',');
@@ -3966,6 +3986,8 @@
       const k = idxs.slice().sort((a, b) => a - b).join(',') + '|' + specs.map(specSig).sort().join(';') + '|' + [].concat(lead).join(',');
       let x = memo.get(k);
       if (!x) { x = { idxs, specs, lead, use, info: info || null, res: emptyRes() }; memo.set(k, x); }
+      // (v105) the search's option at its best is the same battles as a proposal with the same specs: it becomes that plan
+      else if (x.use === 'ready' && use !== 'ready') { x.use = use; x.info = info || null; }
       return x;
     };
     const leadAt = x => (doubles ? [].concat(x.lead).map(l => x.idxs.indexOf(l)) : x.idxs.indexOf(x.lead));
@@ -4032,17 +4054,20 @@
       return { best: alive[0], close: alive.slice(1), n, cut };
     }
     const asIs = idxs => idxs.map(i => roster[i]);
+    // (v105) the search's specs: at their best when ready; 'ready' marks an option that isn't your Pokemon as they are
+    const atBest = idxs => idxs.map(bestOf);
+    const useOf = idxs => (idxs.every(i => bestOf(i) === roster[i]) ? 'none' : 'ready');
     const s = Math.max(2, o.screenRuns), lr = Math.max(2, o.leadRuns);
     const sixRounds = [Math.ceil(s / 2), s, 2 * s, 4 * s];
     const many = roster.length > 6;
     const at = many ? [0, 0.4, 0.5, 0.7, 0.75] : [0, 0, 0.2, 0.45, 0.55];
 
     // 1) the six and the lead, with your Pokemon as they are
-    const leadIn = (idxs, lead) => (lead != null && [].concat(lead).length && [].concat(lead).every(l => idxs.includes(l)) ? lead : leadsOf(idxs, rowsFor(idxs, asIs(idxs)), 1)[0]);
+    const leadIn = (idxs, lead) => (lead != null && [].concat(lead).length && [].concat(lead).every(l => idxs.includes(l)) ? lead : leadsOf(idxs, rowsFor(idxs, atBest(idxs)), 1)[0]);
     const swapsOf = (x, only) => {
       const bench = roster.map((_, i) => i).filter(i => !x.idxs.includes(i) && (!only || only.has(i))), out = [];
       x.idxs.forEach((out0, k) => bench.forEach(b => { const c = x.idxs.slice(); c[k] = b; out.push({ c, g: score(b) - score(out0) }); }));
-      return out.sort((p, q) => q.g - p.g).map(y => opt(y.c, asIs(y.c), leadIn(y.c, x.lead), 'none'));
+      return out.sort((p, q) => q.g - p.g).map(y => opt(y.c, atBest(y.c), leadIn(y.c, x.lead), useOf(y.c)));
     };
     const leadsFor = x => leadsOf(x.idxs, rowsFor(x.idxs, x.specs), 99, true).filter(l => !sameLead(l, x.lead)).map(l => opt(x.idxs, x.specs, l, x.use, x.info));
     /** Every lead (every pair) for this six, lr battles at a time up to 3 lr: one drops only when clearly behind (in
@@ -4055,8 +4080,8 @@
       return race(list, lr, lr, 3 * lr, doubles ? 6 : 0);
     };
     // where the search starts: the greedy cover of their team (opts.start: six indices into the roster instead)
-    const start = !many ? roster.map((_, i) => i) : o.start && o.start.length === 6 ? o.start.slice() : coverSix(grid);
-    let plain = opt(start, asIs(start), leadIn(start, null), 'none');
+    const start = !many ? roster.map((_, i) => i) : o.start && o.start.length === 6 ? o.start.slice() : coverSix(sgrid);
+    let plain = opt(start, atBest(start), leadIn(start, null), useOf(start));
     let sixClose = [], leadClose = [], only = null;
     for (let pass = 0; pass < o.passes; pass++) {
       let moved = false;
@@ -4077,6 +4102,8 @@
       }
       if (!moved || !many) break;
     }
+    // (v105) from here on the six the search found as they are, with the lead it found
+    if (plain.use === 'ready') plain = opt(plain.idxs, asIs(plain.idxs), plain.lead, 'none');
 
     // 2) moves, held items and natures: tried whole and in parts against the six as they are, with the same lead (and,
     // v100, the two closest other sixes the search found, as they are and with their changes: a six that does a little
@@ -4115,10 +4142,11 @@
     if (o.setup) {
       const seen = new Set([setOf(plain.idxs)]), others = [];
       for (const y of sixClose.slice().sort((a, b) => meanOf(b.res.u, b.res.runs) - meanOf(a.res.u, a.res.runs))) {
-        if (others.length < 2 && !seen.has(setOf(y.idxs))) { seen.add(setOf(y.idxs)); others.push(y); }
+        if (others.length < 2 && !seen.has(setOf(y.idxs))) { seen.add(setOf(y.idxs)); others.push(y.use === 'ready' ? opt(y.idxs, asIs(y.idxs), y.lead, 'none') : y); }
       }
       for (const x of [plain].concat(others)) {
-        const su = await o.setup(asIs(x.idxs));
+        // (v105) with ready, from scratch too (freshSetup, on): the changes asked for don't hang on how it's set up now
+        const su = await o.setup(asIs(x.idxs), ready && o.freshSetup !== false ? { fresh: true } : undefined);
         if (su && su.specs && su.specs.length === x.idxs.length) ctxs.push(ctxOf(x, su));
       }
     }
@@ -4210,7 +4238,7 @@
     // (v100) opts.contenders: also the closest few other sixes or leads the search couldn't tell from it in its fewer
     // battles, for the final battles to decide (none by default: on the saved fights two of them cost half as many
     // battles again and didn't pick better)
-    for (const c of [...new Set(plainRace.close.concat(pickRace.close))].filter(x => !finals.includes(x)).sort(byMean).slice(0, o.contenders)) finals.push(c);
+    for (const c of [...new Set(plainRace.close.concat(pickRace.close))].filter(x => !finals.includes(x) && x.use !== 'ready').sort(byMean).slice(0, o.contenders)) finals.push(c);
     stage('Final odds', at[4], 1, finals.length * o.finalRuns);
     await extendAll(finals, o.finalRuns);
     // the best; a tie goes to the plan with fewer changes. (v100) When the best two are still within the luck of the
@@ -4232,7 +4260,7 @@
     if (base) gain = paired(pick.res.u, base.res.u, Math.min(pick.res.runs, base.res.runs));
     else {
       // no changes in the plan: say what was tried and how it did on the same battles
-      const alt = finals.find(x => x.use !== 'none') || [...memo.values()].filter(x => x.use !== 'none' && x.res.runs).sort(byMean)[0];
+      const alt = finals.find(x => x.use !== 'none') || [...memo.values()].filter(x => x.use !== 'none' && x.use !== 'ready' && x.res.runs).sort(byMean)[0];
       if (alt) {
         const n = Math.min(alt.res.runs, pick.res.runs);
         tried = { use: alt.use, lineup: alt.idxs, lead: alt.lead, info: alt.info, odds: oddsAt(alt, n), vs: oddsAt(pick, n), d: paired(alt.res.u, pick.res.u, n) };
@@ -4242,7 +4270,7 @@
     let close = [];
     const specsOf = x => x.specs.map(specSig).sort().join(';');
     for (const x of new Set(plainRace.close.concat(setupRace.close, pickRace.close))) {
-      if (x === pick) continue;
+      if (x === pick || x.use === 'ready') continue;   // (v105) the search's options at their best aren't plans you could follow as they stand
       const n = Math.min(x.res.runs, pick.res.runs), d = paired(pick.res.u, x.res.u, n);
       if (!n || d.mean > o.z * d.se) continue;
       const kind = setOf(x.idxs) !== setOf(pick.idxs) ? 'six' : x.use !== pick.use || specsOf(x) !== specsOf(pick) ? 'setup' : 'lead';

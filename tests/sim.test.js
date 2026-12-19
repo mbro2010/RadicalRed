@@ -101,7 +101,8 @@ test('sim: the plan keeps changes only when they do better on the same battles, 
   // a bad change: Wartortle forgets Water Gun for Splash
   let seen = null;
   const worse = six => { seen = six.map(s => s.key); const specs = six.map(s => s.key === 'Wartortle' ? Object.assign({}, s, { mv: [mid('Splash'), mid('Bite'), mid('Rapid Spin'), mid('Withdraw')] }) : s); return { changed: true, specs, info: info(six, specs) }; };
-  const a = await SIM.planFight(mine, team, { setup: worse, screenRuns: 4, leadRuns: 6, finalRuns: 30 });
+  // (v105) ready off: these made-up setups would be each Pokemon's best too, and this test is about the race of changes
+  const a = await SIM.planFight(mine, team, { setup: worse, screenRuns: 4, leadRuns: 6, finalRuns: 30, ready: false });
   assert(seen && seen.length === 3, 'the setup step saw the six');
   assert(a.use === 'none' && a.setup === null && a.baseOdds === null, 'the bad change is dropped: ' + a.use);
   assert(a.tried && a.tried.use === 'all' && a.tried.odds.pNoLoss <= a.tried.vs.pNoLoss + 1e-9 && a.tried.odds.runs === a.tried.vs.runs, 'it says what it tried, on the same battles: ' + JSON.stringify(a.tried && [a.tried.odds, a.tried.vs]));
@@ -112,11 +113,11 @@ test('sim: the plan keeps changes only when they do better on the same battles, 
   // a good change: a Wartortle with no attack learns Water Gun back (a level where it wins). Kept, with the odds as they are on the same battles
   const weak = [mon('Wartortle', 28, { moves: ['Splash', 'Tail Whip', 'Withdraw'] }), mon('Mankey', 28, { moves: ['Karate Chop', 'Low Kick', 'Fury Swipes'] }), mon('Pidgeotto', 28, { moves: ['Gust', 'Quick Attack', 'Sand Attack'] })];
   const better = six => { const specs = six.map(s => s.key === 'Wartortle' ? Object.assign({}, s, { mv: [mid('Water Gun'), mid('Tail Whip'), mid('Withdraw')] }) : s); return { changed: true, specs, info: info(six, specs) }; };
-  const b = await SIM.planFight(weak, team, { setup: better, screenRuns: 4, leadRuns: 6, finalRuns: 30 });
+  const b = await SIM.planFight(weak, team, { setup: better, screenRuns: 4, leadRuns: 6, finalRuns: 30, ready: false });
   assert(b.use === 'all' && b.setup && b.setup.find(x => x.key === 'Wartortle').mv.includes(mid('Water Gun')), 'Water Gun comes back: ' + b.use);
   assert(b.baseOdds && b.baseOdds.runs === b.odds.runs && b.odds.pWin >= b.baseOdds.pWin && b.gain.mean > 0, 'better than as they are: ' + JSON.stringify([b.odds.pWin, b.baseOdds && b.baseOdds.pWin]));
   // nothing to change: no second check
-  const same = await SIM.planFight(mine, team, { setup: six => ({ changed: false, specs: six, info: [] }), screenRuns: 4, leadRuns: 6, finalRuns: 30 });
+  const same = await SIM.planFight(mine, team, { setup: six => ({ changed: false, specs: six, info: [] }), screenRuns: 4, leadRuns: 6, finalRuns: 30, ready: false });
   assert(same.baseOdds === null && same.tried === null, 'no comparison when nothing changes');
 });
 test('sim: the six comes from a search by battles (v100): from a bad start it swaps in whoever on the bench wins', async () => {
@@ -141,11 +142,40 @@ test('sim: changes are kept one Pokemon at a time (v100): a good move kept, a ba
       : s.key === 'Mankey' ? Object.assign({}, s, { mv: [mid('Karate Chop'), mid('Splash'), mid('Fury Swipes')] }) : s);
     return { changed: true, specs, info: info(six, specs) };
   };
-  const r = await SIM.planFight(weak, team, { setup: mixed, screenRuns: 4, leadRuns: 8, finalRuns: 40 });
+  const r = await SIM.planFight(weak, team, { setup: mixed, screenRuns: 4, leadRuns: 8, finalRuns: 40, ready: false });
   const w = (r.setup || []).find(x => x.key === 'Wartortle'), m = (r.setup || []).find(x => x.key === 'Mankey');
   assert(w && w.mv.includes(mid('Water Gun')), 'Water Gun kept: ' + r.use);
   assert(m && m.mv.includes(mid('Low Kick')) && !m.mv.includes(mid('Splash')) && !(m.teach || []).length, 'Splash dropped: ' + JSON.stringify(m));
   assert(r.use === 'some' && r.baseOdds && r.gain.mean > 0, 'only some of the changes, and better than none: ' + r.use);
+});
+test('sim (v105): the plan searches its six and lead with each Pokemon at its best, so the same box set up two ways plans the same fight', async () => {
+  const { ADV } = require('./lib');
+  const bugsy = D.bosses.findIndex(b => b.n === 'Bugsy');
+  const team = bossSpecs(D.bosses[bugsy].id);
+  const lefties = +Object.keys(D.items).find(k => D.items[k].n === 'Leftovers');
+  const tpunch = D.tms.indexOf(mid('Thunder Punch'));
+  const box = (gyMoves, pkMoves, pkItem) => [
+    mon('Gyarados', 28, { moves: gyMoves, ability: 'Intimidate', key: 'gy' }), mon('Pikachu', 28, { moves: pkMoves, item: pkItem || null, key: 'pk' }),
+    mon('Wartortle', 28, { key: 'wt' }), mon('Ivysaur', 28, { key: 'iv' }), mon('Pidgeotto', 28, { key: 'pg' }), mon('Mankey', 28, { key: 'mk' }), mon('Geodude', 28, { key: 'gd' })];
+  // as it is now, and the same box after some of a plan's changes (other moves, Leftovers handed to Pikachu)
+  const A = box(['Splash', 'Tackle', 'Bite', 'Leer'], ['Thunder Shock', 'Growl', 'Quick Attack', 'Tail Whip']);
+  const B = box(['Bite', 'Tackle', 'Leer', 'Twister'], ['Thunder Punch', 'Growl', 'Quick Attack', 'Thunder Shock'], 'Leftovers');
+  // what each can have: the same for both (what either knows, its level-up moves, the TM)
+  const moves = {};
+  A.forEach((a, k) => { const seen = new Map(); for (const x of ADV.available(a, 28, [tpunch]).concat(ADV.available(B[k], 28, [tpunch]))) if (!seen.has(x.id)) seen.set(x.id, x); moves[a.key] = [...seen.values()]; });
+  const pool = [[lefties, 1]];
+  const setup = (six, more) => ADV.planSetup(six, team, pool, Object.assign({ moves }, more));
+  // at its best, alone: the same moves and item however it's set up now
+  for (const k of [0, 1]) {
+    const a = setup([A[k]], { fresh: true }).specs[0], b = setup([B[k]], { fresh: true }).specs[0];
+    assert(a.mv.slice().sort().join() === b.mv.slice().sort().join() && (a.it || null) === (b.it || null), `${a.key} at its best: ${a.mv} / ${b.mv}, ${a.it} / ${b.it}`);
+  }
+  const opts = { setup, screenRuns: 4, leadRuns: 6, finalRuns: 20 };
+  const ra = await SIM.planFight(A, team, opts), rb = await SIM.planFight(B, team, opts);
+  const six = (r, box) => r.lineup.map(i => box[i].key).sort().join();
+  assert(six(ra, A) === six(rb, B), 'the same six: ' + six(ra, A) + ' / ' + six(rb, B));
+  assert(A[ra.lead].key === B[rb.lead].key, 'the same lead: ' + A[ra.lead].key + ' / ' + B[rb.lead].key);
+  assert(ra.odds.runs >= 20 && rb.odds.runs >= 20, 'both planned in full');
 });
 test('sim: options the battles can\'t tell apart come back as toss-ups', async () => {
   // two of the same Pokemon: leading with either is the same battle, every time

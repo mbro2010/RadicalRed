@@ -138,7 +138,7 @@ self.onmessage = async ev => {
       return;
     }
     // moves, held items and natures for the six it picks, from the moves each can have and the items you have
-    const setup = opts && (opts.pool || opts.moves) ? six => ADV.planSetup(six, team, opts.pool || [], { moves: opts.moves || null, doubles: !!opts.doubles }) : null;
+    const setup = opts && (opts.pool || opts.moves) ? (six, more) => ADV.planSetup(six, team, opts.pool || [], Object.assign({ moves: opts.moves || null, doubles: !!opts.doubles }, more)) : null;
     // (v96) with three or more helper threads a plan plays more battles for each choice (surer picks, tighter odds)
     const more = RUNNER.lanes() >= 3 ? { screenRuns: 12, leadRuns: 24, finalRuns: 300 } : {};
     const res = await SIM.planFight(specs, team, Object.assign({}, more, opts, { setup, onProgress: (frac, text) => self.postMessage({ id, progress: frac, text }) }));
