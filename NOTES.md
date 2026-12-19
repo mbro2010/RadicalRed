@@ -571,7 +571,19 @@ Mega Gengar's Shadow Tag, no more Levitate) is on.
   `megaAware` on, +0.030 ± 0.005 (by fight ± 0.024): won 88.2% → 88.7%, Pokémon lost a fight 1.52 → 1.38. The seven
   fights with a boss Mega Stone: +0.30, +0.11, +0.11, +0.03, +0.01, 0.00, −0.02. About a quarter slower.
 - On 172 sample matchups, 20 changed, none riskier; the mean risk 0.417 → 0.396.
-- Inside the page's check on the four bosses: queued after v104's.
+- Inside the page's check on the four bosses, the same 48 battles a boss as v104's table, the race and `megaAware`
+  together against v104 (v116's two-hit Sturdy rule aside, the code the page runs since v116):
+
+  | Boss (48 battles) | v104: won / lost | v115: won / lost |
+  |---|---|---|
+  | Giovanni | 0.958 / 1.56 | 0.896 / 1.58 |
+  | Morty | 0.938 / 0.77 | 1.000 / 0.46 |
+  | Caitlin | 0.771 / 3.00 | 0.896 / 1.90 |
+  | Terry | 0.938 / 1.02 | 0.938 / 1.40 |
+  | All four | 0.901 / 1.59 | 0.932 / 1.33 |
+
+  Won +0.031 ± 0.028, lost −0.26 ± 0.17 (Caitlin +0.125 won and −1.10 lost, Giovanni −0.06 won); against v103's
+  0.922 / 1.56 it is ahead too. The first change in a while that gains inside the page's check as well as alone.
 - The plan's "as they are" odds are played on as many battles as the plan's own (the pick could keep more from the
   rounds before). Tests in `engine.test.js` and `check.test.js`.
 
