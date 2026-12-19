@@ -217,6 +217,9 @@ test('next (v108): the tower Marowak is a fight to plan: in your way on the towe
   assert(!ids(40).includes('tower-marowak'), 'not at cap 40');
   run(`S.run.tr = { 'tower-marowak': 'won' }`);
   assert(!ids(56).includes('tower-marowak'), 'gone once beaten');
+  // (v116) its card says it battles with the basic AI
+  const card = run(`bossBlock(D.bosses[${mw.i}], true)`).replace(/<[^>]+>/g, '');
+  assert(/top of the tower/.test(card) && /basic AI/.test(card) && !/smart AI/.test(card), 'the card: ' + card);
   // the battle starts with it boosted, and the plan plays it out
   const { SIM, mon } = require('./lib');
   const st = SIM.newBattle([mon('Gyarados', 56)], t, { record: true });

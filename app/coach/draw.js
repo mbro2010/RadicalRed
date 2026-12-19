@@ -215,8 +215,8 @@ ${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t 
     } else if (!alive().length) plan = '';
     else if (following()) plan = `<p class="small">Ready to plan for ${esc(b.n)}?</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan it</button>`;
     else plan = `<p class="small">No plan yet for your team as it is now.</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Make the plan</button>`;
-    // (v108) the tower Marowak: not a trainer's line of sight but the battle at the top
-    const why = b.scripted ? '<p class="small muted">The battle at the top of the tower: no running, no Poké Balls, and it starts with +1 in every stat. It battles with the smart AI.</p>'
+    // (v108) the tower Marowak: not a trainer's line of sight but the battle at the top; (v116) with the basic AI (b.ai 1)
+    const why = b.scripted ? `<p class="small muted">The battle at the top of the tower: no running, no Poké Balls, and it starts with +1 in every stat.${b.ai === 1 ? ' It battles with the basic AI: on about half its turns it goes for a knockout or its strongest move, on the rest any move.' : ' It battles with the smart AI.'}</p>`
       : b.route ? `<p class="small muted">${b.way ? 'Their line of sight covers every way through, so you’ll have to fight them.' : 'A trainer here.'}${b.ai & 4 ? ' They battle with the smart AI.' : ''}</p>` : '';
     return `<section class="lc-sec"><h4>${here ? '⚔️ ' : 'Next: '}${esc(b.cls)} ${esc(b.n)}${b.with ? ' and ' + esc(b.with) : ''}${b.dbl ? ' (double battle)' : ''}${b.route && !here ? ` <small>${esc((b.areas || [])[0] || '')}</small>` : ''}</h4>
       <div class="lc-team">${team.map(t => `<span>${icon(t.s)}<small>${esc(spName(t.s))} ${t.lv}</small></span>`).join('')}</div>${why}${plan}</section>`;
