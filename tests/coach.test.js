@@ -390,3 +390,23 @@ test('coach (v106): Plan again keeps the plan when nothing it was made from has 
   assert(/Your old plan won 58% on the same 300 battles; this one 80%, clearly better/.test(run(`planWhyText({ keptVs: ${JSON.stringify(v(0.58, 0.8, 0.12))} })`)), 'replaced');
   assert(run(`planWhyText({ odds: {} })`) === '', 'a first plan: no line');
 });
+test('coach (v109): near-ties are called even, on the plan and on the battle card, not left as if one were sure', () => {
+  const run = coachScope();
+  run('D = __D; E = __E');
+  const sn = sid('Snorlax'), lp = sid('Lapras'), gy = sid('Gyarados'), st = sid('Starmie');
+  run(`S.roster = [{ key: 'sn', s: ${sn}, lv: 50, box: 'party' }, { key: 'lp', s: ${lp}, lv: 50, box: 'party' }, { key: 'gy', s: ${gy}, lv: 50, box: 'party' }, { key: 'st', s: ${st}, lv: 50, box: 'box' }]`);
+  const res = c => JSON.stringify({ odds: { pWin: 0.8, pNoLoss: 0.4 }, roster: [{ key: 'sn' }, { key: 'lp' }, { key: 'gy' }, { key: 'st' }], lineup: [0, 1, 2], lead: 0, close: c });
+  const lead = { kind: 'lead', lineup: [0, 1, 2], lead: 1 }, six = { kind: 'six', lineup: [0, 1, 3], lead: 0 };
+  assert(run(`planEvenText(${res([lead, six])})`) === 'Even calls: leading with Lapras and bringing Starmie instead of Gyarados did as well on the same battles. Either way is fine.', 'the plan: ' + run(`planEvenText(${res([lead, six])})`));
+  assert(run(`planEvenText(${res([])})`) === '', 'no even calls: no line');
+  assert(run(`planEvenText(${JSON.stringify({ odds: { pWin: 1, pNoLoss: 1 }, roster: [{ key: 'sn' }, { key: 'lp' }], lineup: [0, 1], lead: 0, close: [lead] })})`) === '', 'not where every option wins without a loss');
+  // the battle card: the pick and an action within the luck of the dice of it
+  const bst = "{ turn: 3, p: { slots: [0], team: [{ hp: 100 }] }, a: { slots: [0], team: [{ hp: 80 }] } }";
+  const card = list => run(`(() => { const st = ${bst}; return checkHTML({ st, playout: { sig: liveSig(st), state: 'done', res: { pick: { key: 'a' }, list: ${JSON.stringify(list)} } } }); })()`);
+  const top = { key: 'a', label: 'Use Ice Hammer', n: 64, pWin: 0.62, expLosses: 1.2, vs: { mean: 0, se: 0, n: 64 } };
+  const sw = { key: 'c', label: 'Switch to Lapras', n: 16, pWin: 0.3, expLosses: 2, vs: { mean: -0.3, se: 0.05, n: 16 } };
+  const near = card([top, { key: 'b', label: 'Use Ice Shard', n: 64, pWin: 0.61, expLosses: 1.3, vs: { mean: -0.01, se: 0.02, n: 64 } }, sw]);
+  assert(/About even with Ice Shard \(61%\) on the same battles: either is fine\./.test(near) && /Others: Switch to Lapras 30%/.test(near) && !/Others:[^<]*Ice Shard/.test(near), 'a near tie is called even: ' + near);
+  const clear = card([top, { key: 'b', label: 'Use Ice Shard', n: 64, pWin: 0.5, expLosses: 1.8, vs: { mean: -0.12, se: 0.03, n: 64 } }, sw]);
+  assert(!/About even/.test(clear) && /Others: Ice Shard 50% · Switch to Lapras 30%/.test(clear), 'a clear gap is not: ' + clear);
+});

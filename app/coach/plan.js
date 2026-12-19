@@ -522,6 +522,24 @@
     else how = `Your old plan won ${pc(v.kept.pWin)}% on the same ${v.n} battles; this one ${pc(v.rival.pWin)}%, clearly better.`;
     return why ? `${why} ${how}` : how;
   }
+  /** (v109, fix 8) The calls the battles couldn't make, in a line: another lead, or another Pokémon in the six, that did as
+   *  well as the plan's on the same battles, within the luck of the dice. '' when there's none, or where it can't
+   *  matter (every option wins without a loss, or none wins). */
+  function planEvenText(res) {
+    const o = res && res.odds;
+    if (!o || !(o.pWin > 0.01 && o.pNoLoss < 0.99)) return '';
+    const keyOf = i => (res.roster && res.roster[i] ? res.roster[i].key : null);
+    const nameOf = i => { const m = S.roster.find(r => r.key === keyOf(i)); return m ? monShort(m) : '?'; };
+    const names = l => listAnd([].concat(l).map(nameOf));
+    const out = [], close = res.close || [];
+    const lead = close.find(c => c.kind === 'lead' && c.lead != null), six = close.find(c => c.kind === 'six' && Array.isArray(c.lineup));
+    if (lead) out.push(`leading with ${names(lead.lead)}`);
+    if (six) {
+      const inn = six.lineup.filter(i => !res.lineup.includes(i)), gone = res.lineup.filter(i => !six.lineup.includes(i));
+      if (inn.length && gone.length) out.push(`bringing ${names(inn)} instead of ${names(gone)}`);
+    }
+    return out.length ? `Even calls: ${listAnd(out)} did as well on the same battles. Either way is fine.` : '';
+  }
   /** (v94) Watch the plan the Coach is working to (the locked fight, else the next one): log when it stops standing or
    *  differs from your team and why, and each of its changes as you make it. (v95) It also starts the quiet re-check of
    *  the odds when your team has changed since the plan. */
@@ -705,6 +723,9 @@
     const order = planOrder(res), set = res.setupBy || {}, faces = (res.script && res.script.faces) || {};
     const leads = [].concat(res.lead).map(i => res.roster[i].key);
     const live = new Map(S.roster.map(m => [m.key, m]));
+    // (v109, fix 8) a lead the battles couldn't tell from this one: said on the lead's row
+    const evenLead = (res.odds && res.odds.pWin > 0.01 && res.odds.pNoLoss < 0.99 && (res.close || []).find(c => c.kind === 'lead' && c.lead != null)) || null;
+    const evenNames = evenLead ? listAnd([].concat(evenLead.lead).map(i => { const r = res.roster[i], m = r && live.get(r.key); return m ? monShort(m) : '?'; })) : '';
     const cap = capNow(), src = res.sources || {}, gives = res.gives || {};
     const rows = order.map((k, j) => {
       const m = live.get(k); if (!m) return '';
@@ -736,7 +757,7 @@
         moves = done2 ? `<span>Moves: ${x.mv.map(id => esc((E.mv(id) || {}).f || '?')).join(', ')} <span class="done">✓</span></span>`
           : `<span>${tch.map(t => `Teach <b>${esc(E.mv(t.id).f)}</b> <span class="muted">(${esc(teachHow(t))})</span>${t.forget != null ? ` replacing <b>${esc((E.mv(t.forget) || {}).f || '?')}</b>${ADV.deadMove(t.forget) ? ' <span class="muted">(does nothing)</span>' : ''}` : ''}`).join('<br>')}</span><button class="btn small" data-bpmv="${esc(k)}">Taught it</button>`;
       }
-      const tags = (isLead ? `<span class="tag lead">${res.doubles ? 'Leads' : 'Lead'}</span>` : f.length ? '' : '<span class="tag">Reserve</span>')
+      const tags = (isLead ? `<span class="tag lead">${res.doubles ? 'Leads' : 'Lead'}</span>${evenLead && j === 0 ? `<span class="tag">or ${esc(evenNames)}: even</span>` : ''}` : f.length ? '' : '<span class="tag">Reserve</span>')
         + (m.box === 'party' ? '' : '<span class="tag">in your box</span>') + (m.lv < cap ? `<span class="tag warn">under the cap (${cap})</span>` : '');
       const capLine = capFormNote(m, planCap());
       return `<li class="lu-row${isLead ? ' lead' : ''}" data-lu="${esc(k)}"><span class="lu-n" aria-hidden="true">${j + 1}</span>${icon(m.s)}<div class="lu-body">
@@ -778,7 +799,7 @@
           : c.use === 'some' ? (changeSummary(c.info) || 'Some of the changes') : 'All the changes';
         return `<div>${esc(what)}: ${odds(c.odds)} <span class="muted">(this plan: ${odds(c.vs)}; ${c.n} battles each)</span></div>`;
       };
-      out.push(`<b>Toss-ups:</b> these did about as well on the same battles, within the luck of the dice.${close.map(line).join('')}`);
+      out.push(`<b>Even calls:</b> these did as well on the same battles, within the luck of the dice. Either way is fine.${close.map(line).join('')}`);
     }
     return out.map(t => `<p class="small" style="margin:0">${t}</p>`).join('');
   }

@@ -334,8 +334,12 @@
     const was = j.from ? row(actKey(j.from)) : null;
     const s = was ? `Changed after playing the rest of the battle out ${top.n} times: with ${esc(top.label.replace(/^Use /, ''))} you win ${pc(top.pWin)} (${more(top)}); with ${esc(was.label.replace(/^Use /, ''))} only ${pc(was.pWin)}.`
       : `The rest of the battle, played out ${top.n} times from here: you win ${pc(top.pWin)} (${more(top)}).`;
-    const others = res.list.filter(x => x !== top && (!j.from || x.key !== actKey(j.from))).slice(0, 3).map(x => `${esc(x.label.replace(/^Use /, ''))} ${pc(x.pWin)}`).join(' · ');
-    return `🎲 ${s}${others ? ` <span class="muted">Others: ${others}.</span>` : ''}`;
+    // (v109, fix 8) within the luck of the dice of the pick (2 standard errors of their paired difference, on most of its battles)
+    const evenTo = x => x !== top && x.vs && top.vs && x.n >= Math.min(top.n, 16) && Math.abs(x.vs.mean - top.vs.mean) <= 2 * Math.max(x.vs.se || 0, top.vs.se || 0, 0.005);
+    const even = res.list.filter(x => evenTo(x) && (!j.from || x.key !== actKey(j.from))).slice(0, 2);
+    const evenTxt = even.length ? ` About even with ${even.map(x => `${esc(x.label.replace(/^Use /, ''))} (${pc(x.pWin)})`).join(' and ')} on the same battles: either is fine.` : '';
+    const others = res.list.filter(x => x !== top && !even.includes(x) && (!j.from || x.key !== actKey(j.from))).slice(0, 3).map(x => `${esc(x.label.replace(/^Use /, ''))} ${pc(x.pWin)}`).join(' · ');
+    return `🎲 ${s}${evenTxt}${others ? ` <span class="muted">Others: ${others}.</span>` : ''}`;
   }
   // ---------------- the turn report: what happened, in taps or in words; the Coach re-plans from it ----------------
   const STATUS_OPTS = [['', 'OK'], ['par', 'PAR'], ['brn', 'BRN'], ['psn', 'PSN'], ['tox', 'TOX'], ['slp', 'SLP'], ['frz', 'FRB']];   // FRB: frostbite, Radical Red's freeze

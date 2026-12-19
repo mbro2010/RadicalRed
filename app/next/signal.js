@@ -224,7 +224,8 @@
     return { ico, head, tone: st.redo ? 'warn' : nxTone(w),
       warn: heal || stopLine || (st.warn ? esc(st.warn) : '') || (t ? `Get stronger first: ${esc(t[0])} hurts most` : ''),
       big: `You win ${nxPct(w)}`, sub: `${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${nIt - todo.length} of ${nIt} done, next: ${todo[0].short || todo[0].txt.replace(/ ?<small>.*?<\/small>/g, '')}` : `${lead ? ' · ' : ''}all set up`}`,
-      body: foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + list, act: redo + (st.redo ? '' : setup) + harder + full };
+      body: foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + [planWhyText(res), planEvenText(res)].filter(Boolean).map(x => `<p class="nx-line small">${esc(x)}</p>`).join('') + list,
+      act: redo + (st.redo ? '' : setup) + harder + full };
   }
   /** A trainer battle: death risk first, their likely move, then your best move and its damage. */
   function nxBattleView(s) {
