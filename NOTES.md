@@ -434,6 +434,150 @@ knockout counts as two, and against the Mega's extra Speed a good switch-in read
 with Earthquake into Mega Gengar: 6% against the Gengar, 99.6% against the Mega; played out it does well). Off until the race counts a
 knockout's chance; the test shows what it does when on.
 
+**v104 (2026-12-19, on the branch, not live): fixes after a Pokémon lost to a move the card underrated, and the
+simulator's copy of the page's check made faithful.** In a logged Giovanni fight the card said stay in with an
+Ice type at 88% against his +2 Garchomp (53%, holding a Yache Berry the page knew of), rated about a third, and
+Earthquake knocked it out. Nine fixes were asked for (the player: "Yes, do all of them"), one to a version: the first
+four are here; the whole box is v105, keeping the winning plan v106, more battles in the plan's first round v107 (still
+being measured), the tower Marowak v108 and near-ties v109.
+- **The simulator's check played out every option** (found while measuring). `checkedPolicy`, the simulator's copy of the
+  page's check, passed `top: undefined` to `candidateActions`, which overrode its default of four: since it was written
+  (2026-12-04) it played out every option the planner listed, not the page's top four and its extras. Every "inside the
+  check" number above (v99 to v103, the ceiling) was measured that way; the page itself never was. It now passes `top`
+  only when given. Page-faithful v102 against v103: v103's entry, its second table (level).
+- **Their threat (fix 1, on).** `E.matchup` raced my best attack against the foe's move with the highest top roll. A
+  multi-hit move's top roll counts every hit landing, so +2 Garchomp's Scale Shot (two to five hits) topped an
+  Earthquake that knocked it out on every roll, and the risk came out at 0.34. Now the threat is the move that
+  leaves my best attack most at risk: their moves in order of top roll, each raced, the riskiest kept, stopping at a
+  sure knockout (`raceAgainst` in `matchupRaw`). Another move for them can't make a matchup safer any more (a test checks
+  it over three boss teams). The planner alone on the 29 fights, 384 battles each, against v103: +0.024 ± 0.009 utility
+  a battle (won 87.5% → 88.2%, lost 1.61 → 1.52); the four with the teams that fought them +0.085 ± 0.031, the four with
+  other teams +0.025, the mid-game fights +0.006; the worst fight −0.033 ± 0.012; 8% more time. On the logged turn every
+  option now reads as near-certain loss and the planner still picks the strongest attack; the page's check picks the
+  priority move there, on v103 too (the turn was played before the check finished).
+- **Teleport is not a pivot (fix 3).** Plans counted Teleport (effect 153, with Chilly Reception) as a pivot like U-turn,
+  but it moves last, so the user takes the hit before it leaves. `PIVOT_EFF` (`advice.js`) is U-turn's effect alone, and
+  Teleport is filler in move plans. Tests in `moves.test.js`; a level-up case now accepts forgetting Teleport.
+- **The faint log missed a Pokémon whose name the game cuts to ten letters** (Fletchinder is "Fletchindr" in the ROM's
+  species table). `faintNamed` (`follow.js`) also matches the species' game name (`g`). Test in `coach.test.js`.
+- **Keep the only answer (fix 4: option `keepAnswer` of the planner, off).** When a later Pokémon of theirs has one clear
+  answer on my side (its risk under 0.9, the next best at least 0.3 higher), the planner counts that Pokémon's value and
+  HP cost 1 + keepAnswer × the gap times over (`answerBonus` in `plannerPolicy`), so it isn't traded early. On the logged
+  fight's third turn it sends in another Pokémon instead of the team's only answer to Garchomp. Planner alone, the 29 fights:
+  keepAnswer 1 on top of fix 1, +0.008 ± 0.005 (one mid-game fight +0.14, the worst −0.020 ± 0.023); on top of landed
+  hits (below) 0.5 and 1 gave +0.010 and +0.014 ± 0.009. Off until the check confirms it; a test shows what it does.
+- **Measured and not committed:**
+  - Salt Cure and the sandstorm in the race (fix 2): `restOf` counting sand's sixteenth and Salt Cure's eighth (a quarter
+    for Water and Steel types). +0.000 on the 29 fights; on the logged fight's fourth turn it made Hone Claws look
+    better, through the sweep credit.
+  - Landed hits: after a race the planner takes my hits off the foe as many times as their hits (`hitsTaken`), so a
+    slower attacker knocked out by the first hit still lands one, and an attack that can't knock them out lands as many as
+    it likes. Counting the hits that land (`landedHits`): +0.014 ± 0.010 on top of fix 1, three fights up by 0.12 to
+    0.17 and three down by 0.04 to 0.09. Too mixed for now.
+- **The stay-in rule (option `stayVeto` of `checkedPolicy`, off).** Asked for as a narrow rule after three faints
+  against a predicted knockout: when every roll of the boss's predicted move knocks the active out (90% accuracy or
+  more, no Sturdy or Focus Sash at full HP) and it moves first, or the active is asleep or frozen, switch to the
+  planner's best switch whose newcomer survives that move. On the three: it would fire on Erika's and switch to a
+  Pokémon the play-outs rate 0.56 against 0.79 for staying; it doesn't fire on Ceruledge's (+2 Close Combat 126–149
+  against 132 HP); Gengar's was trapped. Inside the page's check on the four bosses it fired 87 times and cost
+  wins (−0.047 ± 0.015; v103's entry, the last column of its second table): off.
+
+Inside the page's check (its rounds, picks and send-ins), on the four bosses, the same 48 battles a boss as v103's
+table, v103 against v104 with fix 1 alone: being measured (Giovanni won 0.938 → 0.958, lost 1.90 → 1.56; Terry won
+1.000 → 0.938, lost 0.65 → 1.02; Morty and Caitlin still running).
+
+Checked: the full suite (245 pass), new tests (`engine.test.js`: the threat, and more moves never safer;
+`check.test.js`: keepAnswer; `moves.test.js`: Teleport; `coach.test.js`: the ten-letter name), and the replay gate
+after fix 1 (438 logs, the same report).
+
+**v105 (2026-12-19, on the branch, not live): the plan searches its six and lead with each Pokémon at its best
+(fix 5).** Before one fight the player pressed Plan again three times and got 80%, 58% and 72%, with a different six:
+half of the first plan's changes had been made in between, and the six search used each Pokémon's moves and item as
+they stood. Now, before the search, each Pokémon gets its best moves, item and nature for this fight from what you own
+(`planSetup` with `fresh` and `bestNature`, one Pokémon alone); the six and the lead are raced with those, then the
+picked six goes back to your Pokémon as they are and the moves, items and natures are worked out for it as before
+(`ready`, on). The page sees no 'ready' option: they aren't plans you could follow as they stand.
+- Two set-ups of the same box (other moves, Leftovers moved) now plan the same six and lead (a test in `sim.test.js`).
+- Being measured: 14 boss fights from the logs, each planned with `ready` off and on from the box as the player had
+  it, each plan judged on fresh battles.
+
+**v106 (2026-12-19, on the branch, not live): Plan again keeps the plan unless something it was made from changed
+(fix 6).** A plan records what it was worked out from (`planBasis`, `plan.js`): your Pokémon under the cap as the plan
+has them, the cap, the items you have, the moves each can learn, their team and habits. Plan again with none of that
+changed keeps the plan and says so. When something changed, the new search races the plan you have on the same battles
+(`keep` of `planFight`), and it stays unless the new pick is clearly better (z = 2); the plan says what changed
+(`basisDiff`) and how the two did (`planWhyText`). Think harder always searches again, with your plan in the race. A
+failed or stopped search leaves the plan you had. Tests in `sim.test.js` and `coach.test.js`.
+
+**v107: more battles in the plan's first round (fix 7): being measured, not yet in.**
+
+**v108 (2026-12-19, on the branch, not live): the Pokémon Tower's Marowak is a fight you can plan (fix 9).** The
+scripted battle at the top had no entry in the fight list. It is now listed after the route trainers
+(`towerMarowak`, `runs.js`) as the game had it in two runs' battle logs at cap 56: Marowak-Alola Lv 58, Jolly, Bone
+Zone, Thick Club, all IVs 31, 252 HP EVs, Bonemerang, Shadow Bone, Fire Punch, Thunder Punch, and +1 in every stat
+from the first turn (`startBoosts`: `makeMon` starts boosted, `bossTeam` passes it to the matchups). It stands in your
+way on the tower from cap 54 and goes once beaten (`S.run.tr['tower-marowak']`, set by the live battle as before). Its
+battle log goes with the fight (bi, tid), and its habits are noted under its species name. Checked on one run's box
+from its battle logs: the six as brought, 52% won and 4.0 lost in 300 battles (the real fight lost 5); the plan from
+the box (a Water lead, Water and Dark moves): won every one of 300 fresh battles, 1.3 lost (v116 plays it better). Test in `next.test.js`.
+
+**v109 (2026-12-19, on the branch, not live): near-ties are called even (fix 8).** Where the battles couldn't tell two
+choices apart, the Coach named one as if sure. The plan card, the panel's plan card and the plan page now say so
+(`planEvenText`: another lead or another Pokémon in the six within the dice of the plan's, "Even calls"), the lead's row
+says "or X: even", and the battle card's played-out line says "About even with X (61%) on the same battles" for an
+action within two standard errors of the pick on most of its battles. The panel's plan card also shows v106's line on
+what changed. Wording only: the picks are the same. Test in `coach.test.js`.
+
+**v110 (2026-12-19, on the branch, not live): a planned loss is said as one.** When the pick for a hard turn is to
+leave the active in to go down (a sacrifice the play-outs found better than the switch), the battle card says so, and
+what switching would cost (`sacrificeLine`, `live.js`). Wording only. Test in `coach.test.js`.
+
+**v111: not used (the race below was measured under that name and went into v115).**
+
+**v112 to v114 (2026-12-19, on the branch, not live): the layout on a phone.** v112: upright, a drag bar between the game
+and the panel sets the panel's size, from 30% to 75% of the height (60% unless set), kept on the device
+(`rrcoach:next-panel`); arrow keys move it, a double tap resets it; none sideways or on a big screen. v113: in a battle
+the panel's tab row is hidden and the battle card gets its room (296 to 336 px upright); opening another screen from the
+☰ menu brings the tabs back. v114: sideways, the panel is about 40% of the width (it was 30%). Tests in `next.test.js`;
+checked on the phone shapes (tools/phone_check.js).
+
+**v115 (2026-12-19, on the branch, not live): the race counts a knockout's chance, and the planner judges a boss holding
+its Mega Stone as the Mega.** The one-on-one race (`E.matchup`) took my attack's lowest roll: an attack that knocks out
+three times in four counted as two hits, and their extra attack in the meantime in full. Now the risk weighs each number
+of hits by its chance (`koDist`: higher rolls, crits, more hits from a multi-hit move; their healing and status damage as
+before; up to five hits). With that, v103's option to score a boss holding its Mega Stone as the Mega (`megaAware`:
+Mega Gengar's Shadow Tag, no more Levitate) is on.
+- The planner alone, 29 boss fights × 384 battles, against the branch before: the race alone +0.012 ± 0.005 a battle
+  (by fight ± 0.022; one Assist team −0.39, where the race sees no threat at all and the change is in tie-breaks); with
+  `megaAware` on, +0.030 ± 0.005 (by fight ± 0.024): won 88.2% → 88.7%, Pokémon lost a fight 1.52 → 1.38. The seven
+  fights with a boss Mega Stone: +0.30, +0.11, +0.11, +0.03, +0.01, 0.00, −0.02. About a quarter slower.
+- On 172 sample matchups, 20 changed, none riskier; the mean risk 0.417 → 0.396.
+- Inside the page's check on the four bosses: queued after v104's.
+- The plan's "as they are" odds are played on as many battles as the plan's own (the pick could keep more from the
+  rounds before). Tests in `engine.test.js` and `check.test.js`.
+
+**v116 (2026-12-19, on the branch, not live): the tower Marowak, as the game runs it.** In a logged battle the Coach sent in
+a Pokémon holding an Air Balloon, and later a Flying type, as safe from Bonemerang, and both went down to it. Three
+things, each checked against the game's own code in the emulator:
+- Bone Zone's bone moves hit through an Air Balloon and Levitate as well as into a Flying type (`damage.js`; the game's
+  damage code gives the same rolls as on the ground: tools/game_damage.py). The boss AI no longer rules Bonemerang out
+  against a Flying type with Bone Zone.
+- A two-hit move (Bonemerang, Double Kick: effect 44) gets through Sturdy and a Focus Sash at full HP, in the race, the
+  planner's threat and the boss AI's knockout check; and the AI's strongest move counts a one-hit move as one short of
+  the HP against Sturdy or a Sash at full HP (the game rates Bonemerang above a stronger Fire Punch against a Sturdy
+  Skarmory).
+- The battle is a scripted wild one (BATTLE_TYPE_WILD_SCRIPTED), and GetAIFlags (0x090C77B0) gives it AI flags 1, the
+  basic AI, not 7; its script turns the AI on for the wild Pokémon (flag 0x90C). With flags 1, on about half the turns a
+  knockout move gets +7 (else the strongest +2) and on the rest every move scores the same and it picks at random: one
+  logged run's eight moves were Bonemerang twice, Thunder Punch three times, Shadow Bone twice and Fire Punch. The Coach
+  plays it that way now (`tryToKill`, back from before v58; `ai: 1` on the fight, the live battle and its log).
+- The tower Marowak against ten Pokémon at full and 40% HP (20 positions): the Coach's move scores are the game's in
+  all 20 with the basic AI, and in all 20 with the smart AI (5 before). On 800 random boss positions, unchanged:
+  scores the same 280 and 283, top move 376 and 387, switch call 374 and 376. Test in `next.test.js`.
+- The planner no longer puts a switch to a Sturdy Air Balloon holder first against it. On one run's box from its
+  battle logs, 300 battles each: the six as brought won 65%, 3.5 lost (v108's model: 52%, 4.0; the real fight lost 5);
+  the planned six won every one, 1.43 lost.
+
 **v58 to v97 were made in Claude Duet, straight on the published artifact, then brought into the repo (2026-12-17).**
 Duet's v97 was live until v102 (version `1797519393-6be6`); the repo has it (commit 85234d0, comments made anonymous: no player name or run numbers
 in the repo) plus the fixes below and v98 to v102 (above), all live since v102. What each version changed is in
