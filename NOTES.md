@@ -666,7 +666,7 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
-**v121 (2026-12-19, not live until the player says so; built on v120): the Rare Candy levelling.** The player, after
+**v121 (2026-12-19, live at the player's word with v120's changes: version `1797703059-cd05`, from d1c66e8, 8 files over v119; v119 `1797696974-4e28` is the version to go back to): the Rare Candy levelling.** The player, after
 "Level up Pokémon?" to 34 on v119: "It does so well then it just goes crazy", it closed and opened the bag for every
 Pokémon, and it said Yes to a move it didn't want and then backed out of the forget screen. Its log (`lvlLog`): 10
 levelled with 92 candies, then his Stop during the PC's move back; one PC Pokémon read late (10 s after the PC moves)
@@ -688,7 +688,7 @@ Checked: the full suite (278 pass, ROM tests skipped) and `tests/v121.test.js` (
 kept open and the next goal starting from it, the close goal; the question stopped at, No then Yes, Yes then the pick,
 the No that didn't take; the page's open/close order around the PC moves; the late PC Pokémon; the one note).
 
-**v120 (2026-12-19, not live until the player says so; v119 `1797696974-4e28` is the version to go back to): the
+**v120 (2026-12-19, went live inside v121; v119 `1797696974-4e28` is the version to go back to): the
 freezes while planning and a pad direction that stuck.** The player, on an Android phone with v119: "it's freezing much
 more during planning", and a d-pad direction sometimes stayed held after he let go.
 - **Plans ran on the page.** A job (a plan, a move's or a nature's advice, a check) that heard nothing of its own for
