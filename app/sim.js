@@ -2303,13 +2303,17 @@
     // hit after coming in), healCost, koBonus (a sure knockout), bounceK (switching straight back). priKO, laterKO and
     // stopKO: v102's sure-knockout checks (see koStopped and hitsLater); stopKO is off.
     const o = Object.assign({ hpWeight: 0.08, hpLost: true, again: 0.1, chain: 0.08, feedSetup: 0.05, sweep: 0.5, sweepMax: 0.6, tspikes: [0, 0.05, 0.08], koFirst: true,
-      stopKO: false, priKO: true, laterKO: true, swCost: 0.03, sacK: 0.35, seqK: 0.8, healCost: 0.02, statCost: 0.04, koBonus: 0.03, bounceK: 0.25, doomSwap: true, koReorder: false, megaAware: false }, opts || {});
+      stopKO: false, priKO: true, laterKO: true, swCost: 0.03, sacK: 0.35, seqK: 0.8, healCost: 0.02, statCost: 0.04, koBonus: 0.03, bounceK: 0.25, doomSwap: true, koReorder: false, megaAware: false, keepAnswer: 0 }, opts || {});
     // koFirst: false turns off v92/v95's "a knockout that goes first beats a switch", so a test can compare the scoring
     // under it (hpLost and the rest) on its own. (v103) koReorder: v92's "a sure knockout always goes above a switch",
     // off: where it overruled the cost (0.3% of positions on 25 boss fights) the switch did better, 14 positions to 5
     // played out (NOTES, v103); the sure knockout keeps its bonus (koBonus) and the check still plays it out.
-    // doomSwap: see bestIn. megaAware (off): see evaluate.
-    const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : 1);
+    // doomSwap: see bestIn. megaAware (off): see evaluate. keepAnswer (v104, off): see answerBonus.
+    // (v104, option keepAnswer) keep: what each of my Pokemon is worth on top of 1 as my only answer to one of their
+    // Pokemon still to come (answerBonus), set for each evaluation; it weighs the risk to that Pokemon and its HP
+    let keep = null;
+    const keepOf = m => (keep && keep.get(m.side + ':' + m.key)) || 0;
+    const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : 1) * (1 + keepOf(m));
     // (v101) learned: true for the learned chooser (CHOOSER), or a table of its own ({ names, w }) for testing
     const learned = o.learned === true ? CHOOSER : o.learned || null;
     // what a line costs in HP: what this Pokemon loses from where it is now. (Counting the HP it ends with instead
@@ -2318,7 +2322,7 @@
     const lost = o.hpLost === true ? 1 : +o.hpLost || 0;
     // it came in by a switch you chose last turn and hasn't moved yet: switching again hands the boss another free turn
     const justSwitched = (st, side, m) => !!(m.firstTurn && st.switchedTurn && st.switchedTurn[side] === m.enteredTurn);
-    const hpCost = (m, endPct) => o.hpWeight * (lost * 100 * m.hp / m.maxHp + (1 - lost) * 100 - endPct) / 100;
+    const hpCost = (m, endPct) => (1 + keepOf(m)) * o.hpWeight * (lost * 100 * m.hp / m.maxHp + (1 - lost) * 100 - endPct) / 100;
     // Toxic Spikes (`layers` of them) on my side: what the bench Pokemon they'd poison pay for it when they come in
     // later (o.tspikes: per Pokemon, for poison and for bad poison), counting no more of them than they have Pokemon left
     const tspikesCost = (st, side, layers, except) => {
@@ -2501,7 +2505,36 @@
      *  so reads a good switch-in against the faster Mega as lost (NOTES). */
     function evaluate(st, side) {
       const ahead = o.megaAware ? megaAhead(st, other(side)) : null;
-      return ahead ? evaluateNow(ahead, side, st) : evaluateNow(st, side, st);
+      const was = keep;
+      keep = o.keepAnswer > 0 ? answerBonus(st, side) : null;
+      try { return ahead ? evaluateNow(ahead, side, st) : evaluateNow(st, side, st); } finally { keep = was; }
+    }
+    /** (v104, option keepAnswer, off) My only answer to one of their Pokemon still to come (not the one out now): one on
+     *  one, coming in after a knockout against that one as it is now, its risk under 0.9 and every other of mine at least
+     *  0.3 higher. Its value goes up by keepAnswer times that gap, so the planner risks it, and its HP, less on the way
+     *  there (run 15: Sneasler, the only one faster than Giovanni's Garchomp, was switched into Garganacl's Salt Cure
+     *  early; Garchomp then swept). Returns a Map of side:key to the bonus. The planner alone on the 29-fight set,
+     *  keepAnswer 1: +0.008 +/- 0.005 a battle (NOTES, v104); off until the check confirms it. */
+    const answerMemo = new Map();
+    function answerBonus(st, side) {
+      const mine = st[side].team.filter(m => !m.fainted), foe = act(st, other(side));
+      const later = st[other(side)].team.filter(f => !f.fainted && f !== foe);
+      const key = side + (st.weather || '') + JSON.stringify(st[side].hazards) + '|'
+        + mine.map(m => `${m.key}.${m.name}:${Math.round(10 * m.hp / m.maxHp)}:${m.status || ''}`).join(',') + '|'
+        + later.map(f => `${f.key}.${f.name}:${Math.round(10 * f.hp / f.maxHp)}:${f.status || ''}:${STATS5.map(k => f.boosts[k]).join('')}`).join(',');
+      if (answerMemo.has(key)) return answerMemo.get(key);
+      const out = new Map();
+      if (mine.length >= 2) {
+        for (const f of later) {
+          const fs = Object.assign(specNow(f), { entry: false });
+          const rs = mine.map(b => ({ b, r: E.matchup(enteringSpec(st, side, b).spec, fs, Object.assign({ weather: st.weather, entry: true }, muField(st, side))).risk })).sort((x, y) => x.r - y.r);
+          const gap = rs[1].r - rs[0].r, k = rs[0].b.side + ':' + rs[0].b.key;
+          if (rs[0].r < 0.9 && gap >= 0.3) out.set(k, Math.max(out.get(k) || 0, o.keepAnswer * gap));
+        }
+      }
+      if (answerMemo.size > 2000) answerMemo.clear();
+      answerMemo.set(key, out);
+      return out;
     }
     function evaluateNow(st, side, aiSt) {
       const me = act(st, side), foe = act(st, other(side));

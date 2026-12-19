@@ -86,6 +86,33 @@ test('planner (option megaAware, off by default): a foe holding its Mega Stone i
   } finally { E.setMode('hardcore', false); }
 });
 
+test('planner (option keepAnswer, off by default): my only answer to one of their Pokemon still to come is spent less', () => {
+  // run 15 at Giovanni: against Garganacl, the planner switched to Sneasler (into Salt Cure), the only one of the team that
+  // handles the Garchomp behind it (every other one risks all against its Earthquake); Garchomp then swept. With the
+  // option, Sneasler is worth more, so a switch to Venusaur comes first; with it off, nothing changes
+  E.setMode('normal', false);
+  try {
+    const mine = [mon('Mr. Rime', 57, { moves: ['Psychic', 'Freeze-Dry', 'Hypnosis', 'Fake Tears'] }),
+      mon('Sneasler', 57, { ability: 'Unburden', item: 'Air Balloon', nature: 'Jolly', moves: ['Low Kick', 'Dual Chop', 'Screech', 'Hone Claws'] }),
+      mon('Crabominable', 57, { moves: ['Ice Hammer', 'Close Combat', 'Gigaton Hammer', 'Ice Shard'] }),
+      mon('Snorlax', 57, { item: 'Leftovers', moves: ['Giga Impact', 'Ice Punch', 'High Horsepower', 'Belly Drum'] }),
+      mon('Venusaur', 56, { moves: ['Petal Dance', 'Sleep Powder', 'Synthesis', 'Growth'] })];
+    const foes = [mon('Garganacl', 57, { ability: 'Purifying Salt', item: 'Leftovers', nature: 'Impish', moves: ['Protect', 'Body Press', 'Salt Cure', 'Recover'] }),
+      mon('Garchomp', 57, { ability: 'Sand Veil', item: 'Yache Berry', nature: 'Jolly', moves: ['Swords Dance', 'Earthquake', 'Rock Slide', 'Scale Shot'] })];
+    const st = SIM.newBattle(mine, foes, { lead: 0 });
+    st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
+    SIM.begin(st, SIM.expectedDice());
+    st.turn = 1;
+    const off = SIM.plannerPolicy().evaluate(st, 'p'), on = SIM.plannerPolicy({ keepAnswer: 1 }).evaluate(st, 'p');
+    const show = opts => opts.map(o => o.label + ' ' + o.cost.toFixed(3)).join(', ');
+    const cost = (opts, label) => opts.find(o => o.label === label).cost;
+    assert(off[0].label === 'Switch to Sneasler', 'off: Sneasler first, as in the run: ' + show(off));
+    assert(on[0].label === 'Switch to Venusaur' && cost(on, 'Switch to Sneasler') > cost(off, 'Switch to Sneasler'), 'on: Sneasler costs more, Venusaur first: ' + show(on));
+    assert(Math.abs(cost(on, 'Switch to Venusaur') - cost(off, 'Switch to Venusaur')) < 1e-9, 'a switch that risks nothing of Sneasler costs the same');
+    assert(JSON.stringify(SIM.plannerPolicy({ keepAnswer: 0 }).evaluate(st, 'p').map(o => o.cost)) === JSON.stringify(off.map(o => o.cost)), 'off is the default');
+  } finally { E.setMode('hardcore', false); }
+});
+
 test('planner (v103): a sure knockout no longer jumps above a switch the cost prefers; the check still plays both out', () => {
   // Golem leading into Archer's Glimmet: Magnitude and Bulldoze are sure knockouts, and the cost puts a switch to
   // Starmie first. v92 moved the knockout above it (option koReorder); over 25 boss fights, where that changed the
