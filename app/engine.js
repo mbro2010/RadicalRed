@@ -823,10 +823,8 @@
     // Dream Eater only on a sleeping target, Poltergeist only on one holding an item, Steel Roller and Belch never here;
     // Burn Up and Double Shock count only when one use is enough (once).
     const theirRace = theirHits.filter(h => raceable(h, me, myHits.some(x => x.max > 0 && x.priority > 0 && !CONDITIONAL.has(x.move.f)), myHits.some(x => x.max > 0), true));
-    const threat = theirRace.slice().sort((a, b) => (b.max - a.max))[0] || null;
-    const myRace = myHits.filter(h => raceable(h, them, !!(threat && threat.priority > 0), !!threat, false));
+    const byMax = theirRace.slice().sort((a, b) => (b.max - a.max));
     const myHP = maxHP(me) * (me.hpPct != null ? me.hpPct / 100 : 1);
-    const theirMax = threat ? threat.max : 0;
     // what a status takes at the end of each turn of the race: rest[k] is the total after k turns (poison 1/8, bad
     // poison 1/16 more each turn from where its count is, burn and frostbite 1/16; none with Magic Guard or Poison Heal)
     // (Black Sludge on a Pokemon that isn't Poison type takes an eighth each turn too)
@@ -889,78 +887,95 @@
       }
       return Infinity;
     };
-    let toKOme = theirMax > 0 ? hitsFor(theirMax, myHP, myRest, myHeal) : Infinity;
-    const hpInt = Math.max(1, Math.round(myHP));
-    let dist = null;
-    // turns lost to sleep. Asleep now: the turns it still sleeps through (a battle's spec says sleepLeft: the game's
-    // counter less one; else two). Drowsy from Yawn (yawn 1: it falls asleep at the end of this turn unless it leaves):
-    // turns 2 and 3 (the sleep it gets lasts one to three turns, two on average).
-    const sleepNow = x => (x.status === 'slp' ? (x.sleepLeft != null ? Math.max(0, x.sleepLeft) : 2) : 0);
-    const drowsy = x => (!x.status && x.yawn === 1 && !SLEEPLESS.has(x.ab));
-    const sleptTurns = (x, upTo) => {   // how many of turns 1..upTo x sleeps through
-      if (!(upTo > 0)) return 0;
-      if (x.status === 'slp') return Math.min(upTo, sleepNow(x));
-      return drowsy(x) ? Math.max(0, Math.min(upTo, 3) - 1) : 0;
-    };
-    // the turns x needs to land `hits` attacks, sleeping through what it must
-    const turnsFor = (x, hits) => {
-      if (!isFinite(hits)) return Infinity;
-      if (x.status === 'slp') return hits + sleepNow(x);
-      return drowsy(x) && hits > 1 ? hits + 2 : hits;
-    };
-    // turns my move spends not hitting, each one a free attack for them: a recharge after every hit but the last (Hyper
-    // Beam; the last one's recharge goes to whoever comes in next), a charge turn before every hit (Solar Beam and Solar
-    // Blade outside the sun, Electro Shot outside the rain, Sky Attack, Razor Wind, Meteor Beam; Power Herb skips one)
-    const idleTurns = (h, hits) => {
-      const e = h.move.e;
-      if (e === 80) return Math.max(0, hits - 1);
-      if (![151, 145, 75, 39].includes(e)) return 0;
-      if ((e === 151 && /Sun/.test(weather || '')) || (h.move.f === 'Electro Shot' && /Rain/.test(weather || ''))) return 0;
-      return Math.max(0, hits - (itemName(me.it) === 'Power Herb' ? 1 : 0));
-    };
-    // each of my attacks played out: how many hits it needs, who moves first (priority, then Speed), and the chance of
-    // losing my Pokemon before it wins (their best move every turn they're awake, all rolls, hit counts, crits, my
-    // accuracy, the turns I sleep through, and what a status takes from either of us at the end of each turn)
-    const outcome = h => {
-      let toKO = h.min > 0 ? hitsFor(h.min, h.cur, theirRest, theirHeal) : Infinity;
-      if (ONCE_ONLY.has(h.move.f) && toKO > 1) toKO = Infinity;   // Burn Up, Double Shock: the second use fails
-      if (h.seq && h.min > 0) {   // Rollout and friends: add up the growing hits (after five, Rollout starts over)
-        let sum = 0, k = 0;
-        // a move that changes a stat each use (Fire Lash, Overheat): its fifth use stands for the ones after
-        while (sum + restAt(theirRest, k - 1) < h.cur && k < 20) { sum += h.seq[h.seqHold ? Math.min(k, h.seq.length - 1) : k % h.seq.length]; k++; }
-        toKO = h.seqHold ? (sum + restAt(theirRest, k - 1) >= h.cur ? k : Infinity) : Math.min(toKO, k);
-      }
-      if (h.sashed && toKO === 1) toKO = 2;
-      const first = threat ? (h.priority > threat.priority || (h.priority === threat.priority && mySpeed > theirSpeed)) : mySpeed > theirSpeed;
-      const turns = turnsFor(me, toKO) + (isFinite(toKO) ? idleTurns(h, toKO) : 0);
-      // their attacks before my last hit: one each turn they're awake, none on that turn if I move first
-      const theirTurns = n => Math.max(0, n - sleptTurns(them, n));
-      const taken = !isFinite(turns) ? Infinity : theirTurns(first ? turns - 1 : turns);
-      // my HP less what my status takes by the end of a turn (the turn I knock them out ends too, so it counts)
-      // (Dec 14) a draining move (Drain Kiss, Giga Drain, Drain Punch...) gives back part of each hit before their next
-      // attack: the HP it'd have for their hits goes up by that much (the first heal only as far as full HP when it
-      // moves first; later ones come after a hit, so there's room)
-      const dr = drainOf(h.move);
-      const healPer = dr > 0 && h.min > 0 ? Math.floor(Math.min(h.min, h.cur) * dr) : 0;
-      const nHeals = isFinite(turns) ? Math.max(0, Math.min(toKO - 1, first ? taken : taken - 1)) : 0;
-      const drained = healPer && nHeals ? (first ? Math.min(healPer, Math.max(0, maxHP(me) - hpInt)) + healPer * (nHeals - 1) : healPer * nHeals) : 0;
-      const hpBy = t => Math.max(0, hpInt - restAt(myRest, t)) + (hpInt - restAt(myRest, t) > 0 ? drained : 0);
-      let r = 1;
-      if (isFinite(turns) && threat) {
-        if (!dist) dist = damageDist(them, me, threat.move.i, weather, (myHealing ? Math.max(hpInt, myHeal.max) : hpInt) + (drainAny ? maxHP(me) : 0));
-        const faint = (hp, n) => (myHealing ? faintChanceHeal(dist, hp, n, myHeal) : faintChance(dist, hp, n));
-        r = hpBy(turns) <= 0 ? 1 : faint(hpBy(turns), taken);
-        const myAcc = h.acc === 0 ? 1 : Math.min(1, h.acc / 100);
-        if (myAcc < 1) {                                  // one miss gives them one more attack (and my status one more turn)
-          const pMiss = 1 - Math.pow(myAcc, toKO);
-          r = r + pMiss * ((hpBy(turns + 1) <= 0 ? 1 : faint(hpBy(turns + 1), theirTurns(first ? turns : turns + 1))) - r);
+    // (v104) the race against one of their moves, used every turn: my best attack (least risk) and what it risks
+    const raceAgainst = threat => {
+      const myRace = myHits.filter(h => raceable(h, them, !!(threat && threat.priority > 0), !!threat, false));
+      const theirMax = threat ? threat.max : 0;
+      let toKOme = theirMax > 0 ? hitsFor(theirMax, myHP, myRest, myHeal) : Infinity;
+      const hpInt = Math.max(1, Math.round(myHP));
+      let dist = null;
+      // turns lost to sleep. Asleep now: the turns it still sleeps through (a battle's spec says sleepLeft: the game's
+      // counter less one; else two). Drowsy from Yawn (yawn 1: it falls asleep at the end of this turn unless it leaves):
+      // turns 2 and 3 (the sleep it gets lasts one to three turns, two on average).
+      const sleepNow = x => (x.status === 'slp' ? (x.sleepLeft != null ? Math.max(0, x.sleepLeft) : 2) : 0);
+      const drowsy = x => (!x.status && x.yawn === 1 && !SLEEPLESS.has(x.ab));
+      const sleptTurns = (x, upTo) => {   // how many of turns 1..upTo x sleeps through
+        if (!(upTo > 0)) return 0;
+        if (x.status === 'slp') return Math.min(upTo, sleepNow(x));
+        return drowsy(x) ? Math.max(0, Math.min(upTo, 3) - 1) : 0;
+      };
+      // the turns x needs to land `hits` attacks, sleeping through what it must
+      const turnsFor = (x, hits) => {
+        if (!isFinite(hits)) return Infinity;
+        if (x.status === 'slp') return hits + sleepNow(x);
+        return drowsy(x) && hits > 1 ? hits + 2 : hits;
+      };
+      // turns my move spends not hitting, each one a free attack for them: a recharge after every hit but the last (Hyper
+      // Beam; the last one's recharge goes to whoever comes in next), a charge turn before every hit (Solar Beam and Solar
+      // Blade outside the sun, Electro Shot outside the rain, Sky Attack, Razor Wind, Meteor Beam; Power Herb skips one)
+      const idleTurns = (h, hits) => {
+        const e = h.move.e;
+        if (e === 80) return Math.max(0, hits - 1);
+        if (![151, 145, 75, 39].includes(e)) return 0;
+        if ((e === 151 && /Sun/.test(weather || '')) || (h.move.f === 'Electro Shot' && /Rain/.test(weather || ''))) return 0;
+        return Math.max(0, hits - (itemName(me.it) === 'Power Herb' ? 1 : 0));
+      };
+      // each of my attacks played out: how many hits it needs, who moves first (priority, then Speed), and the chance of
+      // losing my Pokemon before it wins (their best move every turn they're awake, all rolls, hit counts, crits, my
+      // accuracy, the turns I sleep through, and what a status takes from either of us at the end of each turn)
+      const outcome = h => {
+        let toKO = h.min > 0 ? hitsFor(h.min, h.cur, theirRest, theirHeal) : Infinity;
+        if (ONCE_ONLY.has(h.move.f) && toKO > 1) toKO = Infinity;   // Burn Up, Double Shock: the second use fails
+        if (h.seq && h.min > 0) {   // Rollout and friends: add up the growing hits (after five, Rollout starts over)
+          let sum = 0, k = 0;
+          // a move that changes a stat each use (Fire Lash, Overheat): its fifth use stands for the ones after
+          while (sum + restAt(theirRest, k - 1) < h.cur && k < 20) { sum += h.seq[h.seqHold ? Math.min(k, h.seq.length - 1) : k % h.seq.length]; k++; }
+          toKO = h.seqHold ? (sum + restAt(theirRest, k - 1) >= h.cur ? k : Infinity) : Math.min(toKO, k);
         }
-      } else if (isFinite(turns) && !threat) r = hpBy(turns) <= 0 ? 1 : 0;
-      return { h, toKO, turns, first, taken, r, drained };
+        if (h.sashed && toKO === 1) toKO = 2;
+        const first = threat ? (h.priority > threat.priority || (h.priority === threat.priority && mySpeed > theirSpeed)) : mySpeed > theirSpeed;
+        const turns = turnsFor(me, toKO) + (isFinite(toKO) ? idleTurns(h, toKO) : 0);
+        // their attacks before my last hit: one each turn they're awake, none on that turn if I move first
+        const theirTurns = n => Math.max(0, n - sleptTurns(them, n));
+        const taken = !isFinite(turns) ? Infinity : theirTurns(first ? turns - 1 : turns);
+        // my HP less what my status takes by the end of a turn (the turn I knock them out ends too, so it counts)
+        // (Dec 14) a draining move (Drain Kiss, Giga Drain, Drain Punch...) gives back part of each hit before their next
+        // attack: the HP it'd have for their hits goes up by that much (the first heal only as far as full HP when it
+        // moves first; later ones come after a hit, so there's room)
+        const dr = drainOf(h.move);
+        const healPer = dr > 0 && h.min > 0 ? Math.floor(Math.min(h.min, h.cur) * dr) : 0;
+        const nHeals = isFinite(turns) ? Math.max(0, Math.min(toKO - 1, first ? taken : taken - 1)) : 0;
+        const drained = healPer && nHeals ? (first ? Math.min(healPer, Math.max(0, maxHP(me) - hpInt)) + healPer * (nHeals - 1) : healPer * nHeals) : 0;
+        const hpBy = t => Math.max(0, hpInt - restAt(myRest, t)) + (hpInt - restAt(myRest, t) > 0 ? drained : 0);
+        let r = 1;
+        if (isFinite(turns) && threat) {
+          if (!dist) dist = damageDist(them, me, threat.move.i, weather, (myHealing ? Math.max(hpInt, myHeal.max) : hpInt) + (drainAny ? maxHP(me) : 0));
+          const faint = (hp, n) => (myHealing ? faintChanceHeal(dist, hp, n, myHeal) : faintChance(dist, hp, n));
+          r = hpBy(turns) <= 0 ? 1 : faint(hpBy(turns), taken);
+          const myAcc = h.acc === 0 ? 1 : Math.min(1, h.acc / 100);
+          if (myAcc < 1) {                                  // one miss gives them one more attack (and my status one more turn)
+            const pMiss = 1 - Math.pow(myAcc, toKO);
+            r = r + pMiss * ((hpBy(turns + 1) <= 0 ? 1 : faint(hpBy(turns + 1), theirTurns(first ? turns : turns + 1))) - r);
+          }
+        } else if (isFinite(turns) && !threat) r = hpBy(turns) <= 0 ? 1 : 0;
+        return { h, toKO, turns, first, taken, r, drained };
+      };
+      // the attack a player would pick here: least risk, then fewest hits, then most damage (a weaker priority move can win
+      // a matchup the strongest move loses)
+      const pick = myRace.map(outcome).sort((a, b) => (a.r - b.r) || (a.toKO - b.toKO) || (b.h.min - a.h.min) || (b.h.acc - a.h.acc))[0] || null;
+      return { threat, myRace, theirMax, toKOme, pick };
     };
-    // the attack a player would pick here: least risk, then fewest hits, then most damage (a weaker priority move can win
-    // a matchup the strongest move loses)
-    const pick = myRace.map(outcome).sort((a, b) => (a.r - b.r) || (a.toKO - b.toKO) || (b.h.min - a.h.min) || (b.h.acc - a.h.acc))[0] || null;
+    // (v104) their threat is the move that leaves my best attack most at risk, not the one with the biggest top roll: a
+    // multi-hit move's top counts every hit landing (Scale Shot at five hits), so it beat a sure-knockout Earthquake
+    // and the risk came out at a third. Ties keep the biggest top roll.
+    let race = raceAgainst(byMax[0] || null);
+    const riskOf = x => (x.pick ? x.pick.r : 1);
+    for (const t of byMax.slice(1)) {
+      if (!(t.max > 0) || riskOf(race) >= 1) break;
+      const x = raceAgainst(t);
+      if (riskOf(x) > riskOf(race) + 1e-9) race = x;
+    }
+    const { threat, theirMax, toKOme, pick } = race;
     const best = pick ? pick.h : null;
     const toKOthem = pick ? pick.toKO : Infinity;
     const meFirst = pick ? pick.first : mySpeed > theirSpeed;

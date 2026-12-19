@@ -34,6 +34,33 @@ test('engine: a one-on-one matchup is played with the attack that wins it, not j
   assert(m.risk <= onlyJet.risk + 1e-9, `adding moves never makes a matchup worse (${m.risk} vs ${onlyJet.risk})`);
   assert(m.best && m.best.moveName === 'Aqua Jet' && m.meFirst, 'picks Aqua Jet and moves first: ' + (m.best && m.best.moveName));
 });
+test('engine (v104): their threat is the move that leaves my best attack most at risk, not the one with the biggest top roll', () => {
+  // a multi-hit move's top roll counts every hit landing: +2 Garchomp's Scale Shot (two to five hits) topped a sure-knockout
+  // Earthquake, so Crabominable's risk came out at a third and the Coach said stay in; Earthquake knocked it out
+  const crab = Object.assign(mon('Crabominable', 57, { ability: 'Hyper Cutter', moves: ['Ice Hammer', 'Ice Shard'] }), { hpPct: 88 });
+  const chomp = Object.assign(mon('Garchomp', 57, { nature: 'Jolly', ability: 'Sand Veil', item: 'Yache Berry', moves: ['Swords Dance', 'Earthquake', 'Rock Slide', 'Scale Shot'] }), { hpPct: 53, boosts: { atk: 2 } });
+  const all = E.matchup(crab, chomp, { weather: 'Sand', entry: false });
+  const eq = E.matchup(crab, Object.assign({}, chomp, { mv: [mid('Earthquake')] }), { weather: 'Sand', entry: false });
+  assert(all.threat && all.threat.moveName === 'Earthquake', 'the threat is Earthquake: ' + (all.threat && all.threat.moveName));
+  assert(all.risk > 0.95 && Math.abs(all.risk - eq.risk) < 1e-9, `the risk is Earthquake's: ${all.risk} (Earthquake alone ${eq.risk})`);
+  // another move for them never makes it safer: over some boss Pokemon against a few of mine, the risk with all their
+  // moves is at least the risk with each one alone
+  const mine = [crab, mon('Snorlax', 57, { moves: ['Body Slam', 'Ice Punch', 'High Horsepower', 'Crunch'] }), mon('Gyarados', 50, { moves: ['Waterfall', 'Bounce', 'Ice Fang', 'Crunch'] })];
+  let pairs = 0;
+  for (const id of ['giovanni', 'morty', 'erika']) {
+    const bi = D.bosses.findIndex(b => b.n.toLowerCase() === id);
+    if (bi < 0) continue;
+    for (const foe of E.bossTeam(bi, D.bosses[bi].cap).slice(0, 4)) for (const me of mine) {
+      const both = E.matchup(Object.assign({}, me, { lv: foe.lv }), foe, { weather: null });
+      for (const m of foe.mv) {
+        const one = E.matchup(Object.assign({}, me, { lv: foe.lv }), Object.assign({}, foe, { mv: [m] }), { weather: null });
+        assert(both.risk >= one.risk - 1e-9 || !one.threat, `${E.sp(me.s).n} against ${E.sp(foe.s).n}: all moves ${both.risk}, ${E.mv(m).f} alone ${one.risk}`);
+      }
+      pairs++;
+    }
+  }
+  assert(pairs >= 12, 'pairs checked: ' + pairs);
+});
 test('engine: a turn spent recharging (Hyper Beam) or charging (Solar Beam outside the sun) is a free hit for them', () => {
   const me = mon('Venusaur', 50, { moves: ['Solar Beam'] }), foe = mon('Snorlax', 50, { moves: ['Body Slam'] });
   const sun = E.matchup(me, foe, { weather: 'Sun' }), clear = E.matchup(me, foe, { weather: null });

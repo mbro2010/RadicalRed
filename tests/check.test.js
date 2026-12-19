@@ -77,7 +77,10 @@ test('planner (option megaAware, off by default): a foe holding its Mega Stone i
     const off = SIM.plannerPolicy().evaluate(st, 'p'), on = SIM.plannerPolicy({ megaAware: true }).evaluate(st, 'p'), mega = SIM.plannerPolicy().evaluate(ready, 'p');
     const show = opts => opts.map(o => o.label + ' ' + (100 * o.risk).toFixed(1)).join(', ');
     assert(eq(off).risk > 0.99, 'off: Levitate, so Earthquake does nothing to it: ' + show(off));
-    assert(Math.abs(eq(on).risk - eq(mega).risk) < 1e-9 && eq(on).risk < 0.95, 'on: scored as the Mega: ' + show(on) + ' / ' + show(mega));
+    // (v104: Focus Blast, the threat now, knocks Kangaskhan out either way, so the risks match at 100%: what differs is
+    // that Earthquake lands on the Mega and can knock it out, and not on the Gengar with Levitate)
+    assert(Math.abs(eq(on).risk - eq(mega).risk) < 1e-9 && isFinite(eq(on).mu.toKOthem) && !isFinite(eq(off).mu.toKOthem),
+      'on: scored as the Mega: ' + show(on) + ' / ' + show(mega) + `; Earthquake's hits to knock it out ${eq(on).mu.toKOthem}, off ${eq(off).mu.toKOthem}`);
     assert(!mega.some(o => o.type === 'switch') && on.filter(o => o.type === 'switch').length === 3, 'Shadow Tag traps only once it has Mega Evolved: ' + show(on));
     assert(SIM.act(st, 'a').name === 'Gengar' && !st.a.megaUsed && st.log.length === 0, 'the battle itself is left as it was');
   } finally { E.setMode('hardcore', false); }
