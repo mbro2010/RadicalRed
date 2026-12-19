@@ -666,6 +666,17 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
+**v123 (2026-12-19, not live until the player says so): a fight you've passed by is planned at the cap you're on.**
+The player: "I decided to do Giovanni first and it says some pokemon are gone that arent." Beating Giovanni (a
+milestone) raised the cap from 47 to 56. Morty's plan was then made and set up: "Set up my party" levelled its six to
+the cap you're on (`capNow`, 56: `setupLvlWho`), but the plan used Morty's own cap (`planCap` = `b.cap`, 47), so
+`underCap` left all six out, and the plan check said "Emboar left (fainted, over the cap or gone)" for Mightyena,
+Flareon, Pangoro, Emboar, Solrock and Cryogonal. Now `fightCap(b)`: an unbeaten fight's cap is its own or the cap you're
+on, whichever is higher (a beaten one keeps its own; a route trainer, as before, the cap you're on). Morty's team has
+fixed levels (44), so only your side changes; a plan made at 47 says the cap is 56 now and asks to be made again.
+Not changed: the advice's own per-fight levels (`advice.js` `fightScore`, the catch and nature advice) still use each
+fight's own cap. Checked: the full suite (281) and `tests/v123.test.js`.
+
 **v122 (2026-12-19, live at the player's word: version `1797718531-9b20`, from 4e259e3, 7 files over v121; v121 `1797703059-cd05` is the version to go back to): a Plan press while another plan runs, the send-in in a
 double, and Pancham.** The player on v121: "The planning feature isn't working right now. And when pokemon faint during
 doubles it doesn't tell me who to send in so I have to guess."

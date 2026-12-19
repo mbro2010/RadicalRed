@@ -143,7 +143,7 @@
     const roster = alive();
     let html = `<section class="section">
       <div class="field"><label for="plan-boss">Fight</label><select id="plan-boss" class="inline">${bossOptions(bi)}</select></div>
-      <div class="row small"><span class="pill cap">Cap ${b.cap}</span>${b.ms ? `<span class="pill">Win: cap rises to ${b.capAfter}</span>` : ''}${b.dbl ? '<span class="pill warn">Double battle</span>' : ''}${b.wx ? `<span class="pill warn">${esc(WX_PILL[b.wx] || b.wx)} all battle</span>` : ''}
+      <div class="row small"><span class="pill cap">Cap ${fightCap(b)}</span>${b.ms ? `<span class="pill">Win: cap rises to ${b.capAfter}</span>` : ''}${b.dbl ? '<span class="pill warn">Double battle</span>' : ''}${b.wx ? `<span class="pill warn">${esc(WX_PILL[b.wx] || b.wx)} all battle</span>` : ''}
         <span class="grow"></span><button class="btn small" id="plan-beaten" ${S.example ? 'disabled' : ''}>${S.run.beaten.includes(b.i) ? 'Mark as not beaten' : 'Mark as beaten'}</button></div>
       ${weatherHTML(bi)}
       <p class="note" style="margin:0">Plan ahead for any fight here. For the next fight on your run, the run page has all of this in one place.</p>
@@ -174,7 +174,15 @@
    *  highest level you have (it stays put when you set your party up the plan's way). */
   function planTop() { return Math.max(1, ...underCap().map(m => m.lv)); }
   /** (Dec 13) The level cap for the fight you're planning. */
-  function planCap() { const b = D.bosses[S.planBoss]; return (b && b.cap) || capNow(); }
+  function planCap() { return fightCap(D.bosses[S.planBoss]); }
+  /** (v123) A fight's level cap: its own, or the cap you're on when you've passed it by (Giovanni beaten before Morty:
+   *  the cap rose to 56, Rare Candies took the plan's six there, and a cap of 47 then left them all out of Morty's plan as
+   *  "over the cap"). A beaten fight keeps its own, as it was fought. */
+  function fightCap(b) {
+    if (!b) return capNow();
+    if (b.route || (S.run.beaten || []).includes(b.i)) return b.cap || capNow();
+    return Math.max(b.cap || 0, capNow());
+  }
   /** (Dec 13) Who the plan can use: your Pokémon at or under that cap (one caught above it, going ahead for encounters,
    *  can't battle there). Everyone, if none is under it. */
   function underCap() { const cap = planCap(), all = alive(), ok = all.filter(m => m.lv <= cap); return ok.length ? ok : all; }
@@ -1293,7 +1301,7 @@
     const roster = alive();
     const lines = [];
     lines.push(`You are coaching a hardcore nuzlocke of Pokémon Radical Red 4.1 in ${modeNow() === 'normal' ? 'Normal Mode with Minimal Grinding' : 'Hardcore Mode'}. Rules: a fainted Pokémon is gone for good; no items in battle; set mode (no free switch after a KO); level caps. The boss AI leads with its first Pokémon and, after each KO, sends whichever of its Pokémon it judges best.`);
-    lines.push(`\nBoss: ${b.n} (${b.cls})${b.dbl ? ', double battle (the numbers below treat it as singles)' : ''}. Level cap ${b.cap}.`);
+    lines.push(`\nBoss: ${b.n} (${b.cls})${b.dbl ? ', double battle (the numbers below treat it as singles)' : ''}. Level cap ${fightCap(b)}.`);
     lines.push('Their team in order:');
     P.team.forEach((t, j) => lines.push(`${j + 1}. ${setLine(t)}`));
     lines.push('\nThe player\'s available Pokémon:');
