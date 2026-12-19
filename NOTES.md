@@ -666,7 +666,7 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
-**v123 (2026-12-19, not live until the player says so): a fight you've passed by is planned at the cap you're on.**
+**v123 (2026-12-19, live at the player's word: version `1797720994-754f`, from 554cc3c, 3 files over v122; v122 `1797718531-9b20` is the version to go back to): a fight you've passed by is planned at the cap you're on.**
 The player: "I decided to do Giovanni first and it says some pokemon are gone that arent." Beating Giovanni (a
 milestone) raised the cap from 47 to 56. Morty's plan was then made and set up: "Set up my party" levelled its six to
 the cap you're on (`capNow`, 56: `setupLvlWho`), but the plan used Morty's own cap (`planCap` = `b.cap`, 47), so
