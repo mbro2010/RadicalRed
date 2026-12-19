@@ -609,7 +609,7 @@ things, each checked against the game's own code in the emulator:
   battle logs, 300 battles each: the six as brought won 65%, 3.5 lost (v108's model: 52%, 4.0; the real fight lost 5);
   the planned six won every one, 1.43 lost.
 
-**v117 (2026-12-19, not live yet): the boss's move read, two gaps.** In one run the card read 24 of 36 trainer moves
+**v117 (2026-12-19, live since 2026-12-19 at the player's word, version `1797690037-0823`): the boss's move read, two gaps.** In one run the card read 24 of 36 trainer moves
 right, where an earlier run had 82%. Replaying both runs' logs with v102 and with v116 gives the same predictions, so
 nothing changed in v103-v116: the miss rate came from what those fights held. On the 36 positions in the game's own AI
 (tools/game_ai.py), the misses were coin-flip ties the card already showed as "or", a random bonus, and two things
@@ -902,12 +902,13 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v116 is live since 2026-12-19 at the player's word
-  ("wait for everything", then one version): version `1797666708-95bf`, from 96b1165, 17 files over v102,
-  `1797611981-9ea7`, the version to go back to; every served file matches the repo's `app/`, except `emu/hands.js`,
-  which the page doesn't load and was never sent. It holds v103 to v116 (v107 and v111 not used); off in it: fix 2,
-  keepAnswer, the stay-in rule, landed hits. v102 was `1797611981-9ea7`, from f3860b3, 27 files over Duet's v97,
-  `1797519393-6be6`. nuzlocke-coach was not moved for v102 or v116: it is at 3ab5540. v54 was `1797085030-b1ab`, from 6165f7b:
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v117 is live since 2026-12-19 at the player's word:
+  version `1797690037-0823`, from 646c468, 5 files over v116 (`ai.js`, `sim.js`, `coach/live.js`, `play.js`,
+  `emu/play-worker.js`); v116, `1797666708-95bf`, is the version to go back to. Every served file matches the repo's
+  `app/`, except `emu/hands.js`, which the page doesn't load and was never sent. v116 was `1797666708-95bf`, from
+  96b1165, 17 files over v102 ("wait for everything", then one version). It holds v103 to v116 (v107 and v111 not used);
+  off in it: fix 2, keepAnswer, the stay-in rule, landed hits. v102 was `1797611981-9ea7`, from f3860b3, 27 files over Duet's v97,
+  `1797519393-6be6`. nuzlocke-coach was not moved for v102, v116 or v117: it is at 3ab5540. v54 was `1797085030-b1ab`, from 6165f7b:
   the catch fix and the box and keys above (`coach/evolve.js`, `coach/follow.js`, `next/next.css`, `next/panel.js`, `play.js`,
   `emu/play-worker.js`). v53 was `1797077467-7160`, from 132a9eb:
   End run / New run and the clean reset above (`coach/core.js`, `coach/extras.js`, `coach/runs.js`, `next/*`, `play.js`,
