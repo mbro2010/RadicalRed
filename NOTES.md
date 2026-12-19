@@ -372,7 +372,20 @@ The old patches (item 4). Rules added after a run went wrong, judged now that th
   after a real faint (`sendInFate`) without it in the play-outs: the same 48 battles as without any swap (it never
   fired there). So the swap costs the check only inside its play-outs: they play the planner without it now
   (`checkPlayer`, `sim.js`), and the plans' battles and the planner alone keep it. The page still swaps after a real
-  faint, as since v83. v103 as committed, inside the check on the four: being measured (192 battles against v102).
+  faint, as since v83. v103 as committed, inside the check on the four, with the page's own check (its rounds, picks
+  and send-ins as the page plays them), 48 battles each, the same dice:
+
+  | Boss (48 battles) | v102: won / lost | v103: won / lost | v103 with the switch rule: won / lost |
+  |---|---|---|---|
+  | Giovanni | 0.958 / 1.94 | 0.938 / 1.90 | 0.812 / 2.33 |
+  | Morty | 0.979 / 0.71 | 0.979 / 0.71 | 0.958 / 0.73 |
+  | Caitlin | 0.771 / 2.90 | 0.771 / 3.00 | 0.771 / 3.00 |
+  | Terry | 0.979 / 0.69 | 1.000 / 0.65 | 0.958 / 0.71 |
+  | All four | 0.922 / 1.56 | 0.922 / 1.56 | 0.875 / 1.69 |
+
+  v103 plays the four as v102 does (won +0.000 ± 0.013, lost +0.01 ± 0.06). The switch rule (veto a stay-in the
+  check expects to lose a Pokémon to; it fired 87 times) costs wins: −0.047 ± 0.015, Giovanni −0.125 ± 0.048. It
+  stays off.
 
 Think harder (item 5). The plan search with twice the battles for each choice and a third pass (24/48/400 and 3 passes
 against the 12/24/300 and 2 of a phone with three or more helper threads), on the saved plans (27 fights; the same
