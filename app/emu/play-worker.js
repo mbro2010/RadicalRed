@@ -9,12 +9,16 @@ self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v119';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v120';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
 let audioPort = null, audioOn = true;
 let keys = 0, running = false, speed = 1, maxSpeed = false, saving = false;
+// (v120) when the page last said which buttons are held (it says so again every 150 ms while one is), and how long a
+// held button lasts without that (play.js keysBeat): a page too busy to pass on a lifted finger no longer keeps you walking
+let keysAt = 0;
+const KEY_HOLD = 700;
 let due = 0, loopId = 0;
 let framesThisSecond = 0, secondStart = 0, slowTicks = 0, emuMs = 0;
 let audioChunks = [], audioLen = 0;
@@ -74,6 +78,7 @@ function flushAudio(rate) {
 
 function runOne() {
   const t = performance.now();
+  if (keys && t - keysAt > KEY_HOLD) keys = 0;   // (v120) the page stopped confirming the held buttons: let go
   if (rec && !pilot) recFrame(keys);   // (v89) your presses, for the cheat codes typed again later
   core.frame((pilot ? keys | pilotKeys() : keys) | (bootFrames ? bootKeys() : 0));
   const s = core.audio();
@@ -911,7 +916,7 @@ function tmCaseKeys(p, s, L, press, move, skip) {
   const k = L.rows.indexOf(s.item);
   if (k < 0) { skip('notm'); return press(K.B, 30); }
   if (L.at !== k) return move(L.at < k ? K.DOWN : K.UP);
-  p.tmPick = s.item; p.tmA = 0; p.tmSettle = 0; p.tmForget = null; p.tmParty = false;
+  p.tmPick = s.item; p.tmA = 0; p.tmSettle = 0; p.tmForget = null; p.tmParty = false; p.pk = null;
   return press(K.A, 30);
 }
 function setupKeys(p, g, press) {
@@ -970,6 +975,14 @@ function setupKeys(p, g, press) {
   if (cb2 === RL.CB2) return relearnKeys(p, s, press, move, end, why => noLearn(s, why));
   if (CA.CB2_SUMMARY.includes(cb2) && p.pk && !p.pk.chosen && s.op === 'relearn' && s.pid === p.rlPid && p.rlForget != null) {
     return summaryPick(p.pk, p.rlForget, press, (why, more) => end(false, why, more));   // the move to forget, for the relearner
+  }
+  // (v120) a TM's "Delete a move?" can be answered (A, Yes is first) before the Coach saw its question: the summary
+  // screen then opened with no move picked, and the last relearn's finished pick made it wait and stop ('pickodd', seen
+  // in a run). The move it replaces is worked out here then, with a pick of its own
+  if (CA.CB2_SUMMARY.includes(cb2) && s.op === 'tm' && !p.done && p.tmPick === s.item && p.tmForget == null) {
+    const sl = partySlotOf(s.pid), mv = sl >= 0 ? partyMoves(sl) : null, f = mv ? relearnForget(s, mv) : -1;
+    if (f < 0) { noLearn(s, 'nofit'); return press(K.B, 30); }
+    p.tmForget = f; p.pk = { moves: 0, after: 0 };
   }
   if (CA.CB2_SUMMARY.includes(cb2) && p.pk && !p.pk.chosen && s.op === 'tm' && p.tmForget != null) {
     return summaryPick(p.pk, p.tmForget, press, (why, more) => end(false, why, more));   // (v119) the move a TM replaces
@@ -1142,7 +1155,7 @@ self.onmessage = async ev => {
         if (live) liveSample(true);
         break;
       }
-      case 'keys': keys = m.keys | 0; if (keys && pilot) pilotEnd(false, 'you'); break;
+      case 'keys': keys = m.keys | 0; keysAt = performance.now(); if (keys && pilot && !m.beat) pilotEnd(false, 'you'); break;
       case 'pilot':
         if (pilot) pilotEnd(false, 'replaced');
         if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0, locked: 0, si: 0, stepsDone: 0, idle: 0, gone: 0, pages: 0, boxes: 0, pcMenuMoves: 0, pcArmed: null, rlOdd: 0, rlSince: 0, rlSt: -1, rlTries: 0 };

@@ -15,7 +15,7 @@
   'use strict';
   const K = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
   const GBA_FPS = 59.7275;
-  const APP_VERSION = 'v119';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
+  const APP_VERSION = 'v120';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
   const LOCAL_ONLY = 'Saved in this browser only, not your Claude account. Browsers can clear that (Safari on iPhone may when it closes).';
 
   // ---------------- this browser's storage (IndexedDB), with an in-memory stand-in where it's blocked ----------------
@@ -529,6 +529,23 @@
         sentKeys = k; worker.postMessage({ type: 'keys', keys: k });
         if (k && env.onKeys) { try { env.onKeys(k); } catch (e) { /* the Coach's own business */ } }   // you pressed something: the Coach stops battling for you
       }
+      keysBeat(k);
+    }
+    // (v120) While a button is held, the page says so again every 150 ms, and the game's thread lets go of any button the
+    // page hasn't confirmed for 700 ms (emu/play-worker.js KEY_HOLD). Before, a button was held until the page said it
+    // was let go: when the page was busy (a plan worked out on the page), the finger's lift waited behind it and the
+    // player kept walking one way until it was over. Now the walk stops, and a finger still down presses again as soon
+    // as the page answers.
+    let beat = 0;
+    function keysBeat(k) {
+      if (k && !beat) beat = setInterval(() => { if (!sentKeys || !worker) { clearInterval(beat); beat = 0; return; } worker.postMessage({ type: 'keys', keys: sentKeys, beat: true }); }, 150);
+      else if (!k && beat) { clearInterval(beat); beat = 0; }
+    }
+    /** (v120) Every finger and key let go (the page lost focus, or went to the background): nothing stays held. */
+    function releaseAll() {
+      fingers.clear(); padKeys = 0; kbKeys = 0; gpKeys = 0;
+      if (zones) { for (const z of zones.list) z.el.classList.remove('on'); if (zones.dpad) ['up', 'down', 'left', 'right'].forEach(n => zones.dpad.el.classList.remove('on-' + n)); }
+      sendKeys();
     }
     /** The speed the game runs at: the one you picked, or 2x while fast-forward is held. Always a fixed 2x or 3x, never
      *  "as fast as it goes" (that changes with what else the phone is doing). */
@@ -818,8 +835,9 @@
     root.addEventListener('gamepadconnected', () => { if (running) pollPads(); });
 
     // ---------------- page lifecycle ----------------
+    root.addEventListener('blur', () => releaseAll());
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') { if (playing) { setRunning(false); snapshot(); } }
+      if (document.visibilityState === 'hidden') { releaseAll(); if (playing) { setRunning(false); snapshot(); } }
       else if (visible && playing && !panelPauses()) setRunning(true);
     });
     root.addEventListener('pagehide', () => { if (playing) snapshot(); });

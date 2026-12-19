@@ -525,12 +525,12 @@
     RLOG.dirty.clear();
   }
   /** A Pokémon as the run log names it: "Snorlax (Lv 41)". */
-  const logMon = m => `${(m && (m.nick || (D && D.species[m.s] ? D.species[m.s].n : '?'))) || '?'}`;
+  const logMon = m => `${(m && (m.nick || (E && E.sp(m.s) ? E.sp(m.s).n : '?'))) || '?'}`;   // (v120) by species id (D.species is a list)
   /** What changed on one of your Pokémon, as words: "Lv 40 → 41", "learned Bite, forgot Splash", "item Sitrus Berry →
    *  Leftovers", "nature Modest → Bold", "evolved into Gyarados", "to the box". */
   function monDiff(a, b) {
     const out = [], mvN = id => ((E && E.mv(id)) || {}).f || '?', itN = id => (id ? (E && E.itemName(id)) || '?' : 'nothing'), natN = n => (D.natures[n] || {}).n || '?';
-    if (a.s !== b.s) out.push(`evolved into ${(D.species[b.s] || {}).n || '?'}`);
+    if (a.s !== b.s) out.push(`evolved into ${(E.sp(b.s) || {}).n || '?'}`);   // (v120) it said "evolved into Porygon2" for Donphan: D.species is a list, not by id
     if (a.lv !== b.lv) out.push(`Lv ${a.lv} → ${b.lv}`);
     const am = a.mv || [], bm = b.mv || [], add = bm.filter(x => !am.includes(x)), gone = am.filter(x => !bm.includes(x));
     if (add.length || gone.length) out.push([add.length ? 'learned ' + add.map(mvN).join(', ') : '', gone.length ? 'forgot ' + gone.map(mvN).join(', ') : ''].filter(Boolean).join(', '));

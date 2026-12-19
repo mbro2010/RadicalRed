@@ -134,7 +134,9 @@
         case 'lock': return `Plan locked on ${e.f}${e.from ? ' (was ' + e.from + ')' : ''}`;
         case 'unlock': return `Plan lock on ${e.f} let go: ${e.why}`;
         case 'card': return `Card: ${e.says}`;
-        case 'setup': return `Party set-up${e.f ? ' for ' + e.f : ''}${e.retry ? ' (second try)' : ''}: ${e.why === 'done' ? 'done' : 'stopped (' + ((typeof SETUP_WHY !== 'undefined' && SETUP_WHY[e.why]) || e.why) + ')'} after ${e.done} of ${e.of} changes${e.ops ? ' [' + e.ops + ']' : ''}${e.missed ? ' · ' + e.missed + ' item' + (e.missed === 1 ? '' : 's') + ' not in the bag' : ''}${e.nolearn ? ' · moves not taught (' + e.nolearn.split(',').map(w => ({ locked: 'no Move Relearn yet', nolist: 'not in its list', nofit: 'nothing to replace' })[w] || w).join(', ') + ')' : ''}`;
+        case 'setup': return `Party set-up${e.f ? ' for ' + e.f : ''}${e.retry ? ' (second try)' : ''}: ${e.why === 'done' ? 'done' : 'stopped (' + ((typeof SETUP_WHY !== 'undefined' && SETUP_WHY[e.why]) || e.why) + ')'} after ${e.done} of ${e.of} changes${e.ops ? ' [' + e.ops + ']' : ''}${e.missed ? ' · ' + e.missed + ' item' + (e.missed === 1 ? '' : 's') + ' not in the bag' : ''}${e.nolearn ? ' · moves not taught (' + e.nolearn.split(',').map(w => ({ locked: 'no Move Relearn yet', nolist: 'not in its list', nofit: 'nothing to replace', notm: 'TM not in the case', tmodd: 'the TM Case went another way' })[w] || w).join(', ') + ')' : ''}`;
+        case 'setupLvl': return e.why ? `Rare Candies for the plan: ${e.why === 'done' ? 'done' : 'stopped (' + e.why + ')'}, ${e.levelled} levelled with ${e.used} Rare Cand${e.used === 1 ? 'y' : 'ies'}` : `Rare Candies for the plan: ${e.n} to level to ${e.to}`;
+        case 'worker': return e.broken ? `The planner's background thread failed twice: ${e.jobs} job${e.jobs === 1 ? '' : 's'} ran on the page` : `The planner's background thread went quiet and was started again (${e.jobs} job${e.jobs === 1 ? '' : 's'} sent again)`;
         default: return `${e.k}: ${JSON.stringify(e)}`;
       }
     };

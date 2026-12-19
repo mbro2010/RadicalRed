@@ -666,6 +666,30 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
+**v120 (2026-12-19, not live until the player says so; v119 `1797696974-4e28` is the version to go back to): the
+freezes while planning and a pad direction that stuck.** The player, on an Android phone with v119: "it's freezing much
+more during planning", and a d-pad direction sometimes stayed held after he let go.
+- **Plans ran on the page.** A job (a plan, a move's or a nature's advice, a check) that heard nothing of its own for
+  25 seconds declared the planner's worker broken for the rest of the session (`workerFailed`, `coach/plan.js`), and
+  from then on every job ran on the page: a whole plan (a minute on his phone) froze the page, touch included. A job
+  queued behind a long plan could trip it. Now the worker counts as stuck only after a minute in which it said nothing at
+  all with work out (`WORKER`, `workerWatch`); a stuck or crashed worker is started again with its jobs sent again, and
+  only a second failure within ten minutes falls back to the page. Both go in the run log (`worker`).
+- **Held buttons.** The game's thread held a button until the page said it was let go, so a lifted finger waited behind
+  whatever the page was doing. The page now says which buttons are held every 150 ms while one is (`keysBeat`,
+  `play.js`), and the game's thread lets go of a button not confirmed for 700 ms (`KEY_HOLD`, `emu/play-worker.js`);
+  leaving the page (blur, hidden) lets every button go (`releaseAll`).
+- **Cores.** The planner's helper threads leave one more core free: `min(4, cores - 4)` (8 cores: 4 helpers, was 5).
+- **Also:** the TM Case's forget-a-move screen, reached when Yes was pressed before the Coach saw the question, waited
+  on the last relearn's finished pick and stopped (`pickodd`, seen in a run): it now gets its own pick. The run log
+  named evolutions by list position (`D.species[s]`: "Donphan: evolved into Porygon2"); species ids now (`E.sp`).
+- Measured on the run's own team (21 Pokémon), one thread in Node: the Nugget Bridge Grunt's plan takes 60 s on v119
+  and 103 s on v118, so v119's planning itself wasn't heavier.
+
+Checked: the full suite (273 pass, ROM tests skipped) and `tests/v120.test.js` (the worker kept through a long plan,
+restarted after a minute's silence, the page after a second failure; a held button let go; the helper count; the TM's
+own pick; the run log's evolution name).
+
 **v119 (2026-12-19, built in a Claude Duet thread after the coach session hit its weekly limit; live since 2026-12-19
 at the player's word, version `1797696974-4e28`, from 68b09ee, 11 files over v118; v118 `1797691776-717f` is the
 version to go back to): four fixes the player asked for.**

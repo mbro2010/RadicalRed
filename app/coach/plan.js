@@ -320,7 +320,7 @@
     if (!res || !res.before) return 'no plan';
     if (!planFits(res)) {
       const live = new Set(alive().map(m => m.key));
-      const gone = res.lineup.map(i => res.roster[i]).filter(r => r && !live.has(r.key)).map(r => r.nick || (D.species[r.s] || {}).n || '?');
+      const gone = res.lineup.map(i => res.roster[i]).filter(r => r && !live.has(r.key)).map(r => r.nick || (E.sp(r.s) || {}).n || '?');
       return `${listAnd(gone)} ${gone.length === 1 ? 'isn’t' : 'aren’t'} on your team any more`;
     }
     return planDiffs(res).join('; ') || 'fits';
@@ -446,7 +446,7 @@
     const out = [];
     if (JSON.stringify(a[2]) !== JSON.stringify(b[2])) out.push('their levels changed');
     const A = new Map((a[3] || []).map(x => [x[0], x])), B = new Map((b[3] || []).map(x => [x[0], x]));
-    const nm = x => { const r = S.roster.find(m => m.key === x[0]); return r ? monShort(r) : (D.species[x[1]] || {}).n || '?'; };
+    const nm = x => { const r = S.roster.find(m => m.key === x[0]); return r ? monShort(r) : (E.sp(x[1]) || {}).n || '?'; };
     for (const [k, x] of B) {
       const y = A.get(k);
       if (!y) { out.push(`${nm(x)} joined`); continue; }
@@ -892,48 +892,76 @@
   }
   // ---------------- planning in a background worker (falls back to the page if workers are blocked) ----------------
   let planWorker = null, workerBroken = false, workerSeq = 0;
-  const workerJobs = new Map();   // job id -> { onMessage(m), onFail() }
+  const workerJobs = new Map();   // job id -> { msg, onMessage(m), onFail(), sent }
+  // (v120) When the worker last said anything (any job's progress or answer), and its restarts. Before, a job that heard
+  // nothing of its own for 25 seconds declared the worker broken for the rest of the session and every job, plans
+  // included, ran on the page from then on: a job queued behind a long plan on a phone could do that, and then each
+  // plan froze the whole page (the pad's buttons too, so a direction stayed held until it was over). Now only a worker
+  // that has said nothing at all for a minute while it has work counts as stuck, and it's started afresh with its jobs
+  // sent again; only a second failure within ten minutes falls back to the page.
+  const WORKER = { heard: 0, silence: 60000, fails: [], tick: 0 };
   /** The background worker, started on first use (null when workers are blocked or it broke). One worker runs every
    *  job (fight plans, route odds); messages go to the job by id. */
   function theWorker() {
     if (workerBroken || typeof Worker === 'undefined') return null;
     if (!planWorker) {
       try { planWorker = new Worker('worker.js'); } catch (e) { workerBroken = true; return null; }
-      planWorker.onmessage = ev => { const m = ev.data, j = m && workerJobs.get(m.id); if (j) j.onMessage(m); };
+      WORKER.heard = Date.now();
+      planWorker.onmessage = ev => { WORKER.heard = Date.now(); const m = ev.data, j = m && workerJobs.get(m.id); if (j) j.onMessage(m); };
       planWorker.onerror = () => workerFailed();
     }
     return planWorker;
   }
-  /** The worker crashed or never answered: every job still out runs on the page instead. */
+  /** (v120) Every few seconds while jobs are out: a worker silent for a minute is stuck. */
+  function workerWatch() {
+    if (WORKER.tick) return;
+    WORKER.tick = setInterval(() => {
+      if (!workerJobs.size) { clearInterval(WORKER.tick); WORKER.tick = 0; return; }
+      const since = Math.min(...[...workerJobs.values()].map(j => j.sent || Date.now()));
+      if (Date.now() - Math.max(WORKER.heard, since) > WORKER.silence) workerFailed();
+    }, 5000);
+  }
+  /** The worker crashed or went silent: started afresh with every job still out (v120); a second failure within ten
+   *  minutes, or no worker to be had, runs them on the page instead. */
   function workerFailed() {
-    workerBroken = true;
     try { if (planWorker) planWorker.terminate(); } catch (e) { /* already gone */ }
     planWorker = null;
-    const list = [...workerJobs.values()]; workerJobs.clear();
+    const now = Date.now();
+    WORKER.fails = WORKER.fails.filter(t => now - t < 600000).concat([now]);
+    const list = [...workerJobs.values()];
+    if (WORKER.fails.length < 2) {
+      const w = theWorker();
+      if (w) {
+        for (const j of list) { j.sent = now; try { w.postMessage(j.msg); } catch (e) { workerJobs.delete(j.id); j.onFail(); } }
+        if (typeof runLog === 'function') runLog('worker', { restart: true, jobs: list.length });
+        return;
+      }
+    }
+    workerBroken = true;
+    if (typeof runLog === 'function') runLog('worker', { broken: true, jobs: list.length });
+    workerJobs.clear();
     for (const j of list) j.onFail();
   }
-  /** One job in the background worker (msg: what to do), with progress; onPage(): the same work on the page, used when
-   *  the worker can't. ctl.cancel(), when given, gives up on it (the promise rejects with 'stopped'). */
   function inWorker(msg, onProgress, onPage, ctl) {
     const w = theWorker();
     if (!w) return Promise.resolve().then(onPage);
     return new Promise((resolve, reject) => {
       const id = ++workerSeq;
-      let started = false;
-      const timer = setTimeout(() => { if (!started) workerFailed(); }, 25000);
-      const end = () => { clearTimeout(timer); workerJobs.delete(id); };
+      const end = () => { workerJobs.delete(id); };
       const onPageNow = () => Promise.resolve().then(onPage).then(resolve, reject);
+      const full = Object.assign({ id }, msg);
       workerJobs.set(id, {
+        id, msg: full, sent: Date.now(),
         onMessage(m) {
-          started = true;
           if (m.result) { end(); resolve(m.result); }
           else if (m.error) { end(); if (m.error === 'stopped') reject(new Error('stopped')); else onPageNow(); }
           else if (onProgress) onProgress(m.progress, m.text, m.partial);   // (v99) partial: a live check's answer so far
         },
         onFail() { end(); onPageNow(); },
       });
-      if (ctl) ctl.cancel = () => { if (!workerJobs.has(id)) return; end(); try { w.postMessage({ cancel: id }); } catch (e) { /* gone */ } reject(new Error('stopped')); };
-      w.postMessage(Object.assign({ id }, msg));
+      workerWatch();
+      if (ctl) ctl.cancel = () => { if (!workerJobs.has(id)) return; end(); try { if (planWorker) planWorker.postMessage({ cancel: id }); } catch (e) { /* gone */ } reject(new Error('stopped')); };
+      w.postMessage(full);
     });
   }
   function planInBackground(specs, team, opts) {

@@ -20,7 +20,9 @@ let mode = null, cleared = false;
 const POOL = { made: false, helpers: [], queue: [], local: false };
 function helperCount() {
   const hc = (self.navigator && self.navigator.hardwareConcurrency) || 1;
-  return Math.max(0, Math.min(5, hc - 3));   // the page and the game's own thread keep a core each
+  // (v120) the page, the game's own thread and this one keep a core each, and one more is left free: with every other
+  // core playing battles a phone's game and buttons stuttered while a plan ran
+  return Math.max(0, Math.min(4, hc - 4));
 }
 function poolStart() {
   if (POOL.made) return;
