@@ -199,3 +199,29 @@ test('next: the play screen (v51): planning tabs in the panel with the game runn
   assert(!/opacity:\s*0[;\s}]|visibility:\s*hidden|display:\s*none/.test(left), 'the left pad is never hidden:\n' + left);
   assert(!/nx-touch|nx-hint/.test(css + shell), 'no show-on-touch classes are left');
 });
+
+test('next (v108): the tower Marowak is a fight to plan: in your way on the tower until beaten, at Lv 58 with +1 in every stat', async () => {
+  const { run } = nextPage();
+  const mw = JSON.parse(run(`JSON.stringify(D.bosses.find(b => b.id === 'tower-marowak') || null)`));
+  assert(mw && mw.route && mw.way && mw.areas.join() === 'Pokémon Tower' && mw.scripted && mw.i === run('D.bosses.length') - 1, 'in the fight list, after the trainers: ' + JSON.stringify(mw));
+  assert(mw.i > run('D.routeStart') && run(`D.bosses.filter(b => b.id === 'tower-marowak').length`) === 1, 'once, among the route fights');
+  // their team as the game has it, at any cap: Lv 58, its moves and item, +1 in every stat (so the matchups see it)
+  const t = JSON.parse(run(`JSON.stringify(E.bossTeam(${mw.i}, 50))`));
+  assert(t.length === 1 && t[0].s === 1039 && t[0].lv === 58 && t[0].ab === 'Bone Zone' && run(`E.itemName(${t[0].it})`) === 'Thick Club', 'Marowak-Alola Lv 58 with a Thick Club: ' + JSON.stringify(t[0]));
+  assert(t[0].mv.map(id => run(`E.mv(${id}).f`)).join() === 'Bonemerang,Shadow Bone,Fire Punch,Thunder Punch' && run(`E.maxHP(${JSON.stringify(t[0])})`) === 192, 'its moves and 192 HP');
+  assert(['atk', 'def', 'spa', 'spd', 'spe'].every(k => t[0].boosts[k] === 1), 'boosted: ' + JSON.stringify(t[0].boosts));
+  // in your way on the tower at the cap you meet it (56), not before you could be there, gone once beaten
+  run(`capNow = () => 56; S.run.tr = {}`);
+  const ids = cap => JSON.parse(run(`capNow = () => ${cap}; JSON.stringify(wayIn('Pokémon Tower').map(b => b.id))`));
+  assert(ids(56).includes('tower-marowak'), 'in the way at cap 56: ' + ids(56));
+  assert(!ids(40).includes('tower-marowak'), 'not at cap 40');
+  run(`S.run.tr = { 'tower-marowak': 'won' }`);
+  assert(!ids(56).includes('tower-marowak'), 'gone once beaten');
+  // the battle starts with it boosted, and the plan plays it out
+  const { SIM, mon } = require('./lib');
+  const st = SIM.newBattle([mon('Gyarados', 56)], t, { record: true });
+  assert(['atk', 'def', 'spa', 'spd', 'spe'].every(k => st.a.team[0].boosts[k] === 1) && st.p.team[0].boosts.atk === 0, 'boosted from the first turn, yours not');
+  const mine = [mon('Gyarados', 56, { moves: ['Waterfall', 'Crunch', 'Dragon Dance', 'Earthquake'] }), mon('Snorlax', 56, { moves: ['Body Slam', 'Crunch', 'Earthquake', 'Rest'] })];
+  const r = await SIM.planFight(mine, t, { screenRuns: 4, leadRuns: 6, finalRuns: 20 });
+  assert(r.odds.runs === 20 && r.lineup.length === 2 && r.script && r.script.turns.length, 'planned: ' + JSON.stringify(r.odds && r.odds.pWin));
+});

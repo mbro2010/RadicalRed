@@ -1026,7 +1026,7 @@
       // harsh sun): the battle starts with it, matchups assume it
       fieldWx: b.wx || null,
       ai: 7,   // every trainer battle runs AI flags 7 (the game's GetAIFlags ignores the trainer table's flags: ai.js)
-    }));
+    }, m.startBoosts ? { boosts: Object.assign({}, m.startBoosts) } : {}));   // (v108) one that starts boosted (the tower Marowak): matchups see it
   }
 
   const VERDICT_SCORE = { safe: 3, ok: 2, risky: 1, lose: 0 };

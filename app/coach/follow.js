@@ -389,6 +389,8 @@
         if (!S.example && !B.trial) addAiCheck({ turn: B.prompt.turn, boss: (B.t && B.t.b && B.t.b.n) || B.scripted || '', mon: did.mon, predicted: adv.predName, actual: did.move, ok, at: Date.now() }, ok);
         // (v87) and the Coach remembers it for your next try at this trainer
         if (!S.example && !ok && !B.trial && B.t && B.t.b) noteHabit(B.mode || modeNow(), B.t.b.id, did.mon, did.move);
+        // (v108) the tower Marowak's too, under the name its plan knows it by (the battle text calls it plain "Marowak")
+        else if (!S.example && !ok && B.scripted) noteHabit(B.mode || modeNow(), TOWER_MAROWAK, adv.predMon || did.mon, did.move);
       }
     } else if (adv && adv.preds && adv.preds.length && B.kind !== 'wild') {
       // (v96) a double battle: each of theirs it expected a move from, against the move it used
@@ -432,7 +434,7 @@
     const result = st.phase === 'title' ? null : st.result;   // a reset ends a battle with no result
     GL.last = { kind: B.kind, result, t: B.t, foeS: B.foeS, at: Date.now(), checks: B.checks };
     if (!result || !following()) return;
-    if (B.scripted && result === 'won' && !(S.run.tr || {})['tower-marowak']) { setTrainer('tower-marowak', 'won'); store.saveRun(); }
+    if (B.scripted && result === 'won' && !(S.run.tr || {})[TOWER_MAROWAK]) { setTrainer(TOWER_MAROWAK, 'won'); store.saveRun(); }
     if (B.kind === 'wild' && result === 'caught') candyAfterCatch(B);   // Rare Candies to the cap (coach/candy.js)
     if (B.kind === 'trainer' && B.t) saveGameFight(B, result);
     else if (B.kind !== 'trainer' && wildWorthLog(B, result)) saveGameFight(B, result);
@@ -925,8 +927,10 @@
   }
   function saveGameFight(B, result) {
     if (S.example || !B.turns.length) return;
-    // (v83) wild and scripted battles get a log too (the tower Marowak's wasn't saved): no boss, so no bi or tid
-    const now = Date.now(), b = B.t ? B.t.b : { n: B.scripted ? 'Marowak (Pokémon Tower)' : `Wild ${B.foeS != null ? spName(B.foeS) : 'Pokémon'}`, cls: B.scripted ? 'Scripted' : 'Wild', i: null, id: null, route: false };
+    // (v83) wild and scripted battles get a log too (the tower Marowak's wasn't saved): no boss, so no bi or tid.
+    // (v108) The tower Marowak is a fight you can plan now: its log goes with that fight (bi, tid)
+    const tm = B.scripted ? D.bosses.find(x => x.id === TOWER_MAROWAK) : null;
+    const now = Date.now(), b = B.t ? B.t.b : { n: B.scripted ? 'Marowak (Pokémon Tower)' : `Wild ${B.foeS != null ? spName(B.foeS) : 'Pokémon'}`, cls: B.scripted ? 'Scripted' : 'Wild', i: tm ? tm.i : null, id: tm ? tm.id : null, route: false };
     const team = list => list.map(g => ({ name: gameName(g), sp: spName(g.s), lv: g.lv, nat: (D.natures[g.nat] || {}).n || null, ab: g.ab || null,
       it: g.it ? E.itemName(g.it) || null : null, mv: g.mv.map(mvName), hp: g.maxHp, iv: g.iv.slice(), ev: g.ev.slice(), exact: true }));
     const doc = { key: B.started + '-g' + (S.run.no || 0), v: 1, run: S.run.no || null, mode: B.mode || modeNow(), fight: b.n, cls: b.cls || null, bi: b.i, tid: b.id,

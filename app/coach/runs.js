@@ -361,6 +361,22 @@
       if (!party.length) continue;
       D.bosses.push({ i: D.bosses.length, id: +tid, n: t.n, cls: t.cls, cat: 'trainer', dbl: t.dbl, cap: null, party, route: true, areas: t.a, ai: t.ai, wx: t.wx, way: t.way || 0 });
     }
+    const mw = towerMarowak(); if (mw) D.bosses.push(Object.assign({ i: D.bosses.length }, mw));
+  }
+  /** (v108, fix 9) The Pokémon Tower's Marowak: the scripted battle at the top (no running, no Poké Balls), as the game had
+   *  it in two runs' battle logs at cap 56: Marowak-Alola Lv 58, Jolly, Bone Zone, Thick Club, all IVs 31, 252 HP EVs,
+   *  and +1 in every stat from the first turn (startBoosts). Planned like a trainer you can't walk past on the tower; done
+   *  once beaten (S.run.tr['tower-marowak'], which the live battle sets). null if the data lacks any of it. */
+  const TOWER_MAROWAK = 'tower-marowak';
+  function towerMarowak() {
+    const byName = (list, n) => { const x = list.find(m => m && (m.f === n || m.n === n)); return x ? (x.i != null ? x.i : list.indexOf(x)) : null; };
+    const mv = ['Bonemerang', 'Shadow Bone', 'Fire Punch', 'Thunder Punch'].map(n => byName(D.moves || [], n));
+    const it = +Object.keys(D.items || {}).find(k => D.items[k].n === 'Thick Club') || null, nat = (D.natures || []).findIndex(x => x.n === 'Jolly');
+    const sp = E.sp(1039);
+    if (!sp || sp.n !== 'Marowak-Alola' || mv.some(id => id == null || !E.mv(id)) || !it || nat < 0 || !D.areas.some(a => a.n === 'Pokémon Tower')) return null;
+    return { id: TOWER_MAROWAK, n: 'Marowak', cls: 'Ghost', cat: 'trainer', dbl: 0, cap: null, route: true, scripted: true, areas: ['Pokémon Tower'], ai: 7, wx: null, way: 1,
+      party: [{ s: 1039, lv: 58, rel: null, iv: [31, 31, 31, 31, 31, 31], ev: [252, 0, 0, 0, 0, 0], nat, ab: 'Bone Zone', it, mv,
+        startBoosts: { atk: 1, def: 1, spa: 1, spd: 1, spe: 1 } }] };
   }
 
   /** (Dec 13, v62, from in-game battle logs) Viridian Forest's boss is Lass Anne, not Bug Catcher Sammy. The data

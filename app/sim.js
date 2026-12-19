@@ -137,7 +137,8 @@
     return {
       side, idx, key: spec.key || (side + idx), spec: base, name: spec.label || (s ? s.n : '?'), types: s ? s.t.slice() : ['Normal'],
       habit: spec.habit || null,   // (v96) what this trainer's Pokémon kept doing in earlier runs (plans count it too now)
-      hp: maxHp, maxHp, status: st, sleep: st === 'slp' ? 2 : 0, toxic: 0, boosts: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 },
+      // (v108) startBoosts: a Pokémon that starts the battle boosted (the Pokémon Tower's Marowak: +1 in every stat)
+      hp: maxHp, maxHp, status: st, sleep: st === 'slp' ? 2 : 0, toxic: 0, boosts: Object.assign({ atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 }, spec.startBoosts || {}),
       item: spec.it || null, ability: E.canonAbility(spec.ab) || '', fainted: false, lock: null, charging: null, invuln: false, recharge: false, destinyBond: false,
       protect: false, protectStreak: 0, yawn: 0, seeded: false, flinch: false, unburden: false, firstTurn: true, rampage: 0, sub: 0,
       // rampage: forced uses left of a move that locks it in (lockKind says which kind); bound: held by Bind and the like;

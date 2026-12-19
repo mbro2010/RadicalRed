@@ -133,8 +133,9 @@
     if (!a || !GL.inArea || typeof areaTips !== 'function') return '';
     let T = null; try { T = areaTips(a.n); } catch (e) { T = null; }
     // (v83) the tower Marowak: a fight you can't run from, so the card says so before you walk up to it
-    const tower = /Pok[eé]mon Tower/i.test(a.n) && !((S.run && S.run.tr) || {})['tower-marowak']
-      ? `<p class="nx-line small nx-tips">⚠ The Marowak at the top can’t be run from or caught. Heal first: the Coach plans it like a boss once it’s out.</p>` : '';
+    // (v108) it starts with +1 in every stat, and it's a fight you can plan like a trainer's (coach/runs.js towerMarowak)
+    const tower = /Pok[eé]mon Tower/i.test(a.n) && !((S.run && S.run.tr) || {})[TOWER_MAROWAK]
+      ? `<p class="nx-line small nx-tips">⚠ The Marowak at the top can’t be run from or caught, and it starts with +1 in every stat. Heal first, and plan it before you go up.</p>` : '';
     return tower + (T ? `<p class="nx-line small nx-tips">${esc(T.line)}</p>` : '');
   }
   /** Out in the world: the one next thing to do, then the run at a glance. */
