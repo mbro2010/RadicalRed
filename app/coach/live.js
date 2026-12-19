@@ -1108,7 +1108,32 @@
       bits.push(`${nm} faints whatever you pick${pick.type === 'move' ? ', and switching only loses a second one' : ''}${adv.lost.save ? `. Keep ${adv.lost.save} for after: it does best against this one` : ''}`);
       if (allLose) bits.push('From here every line likely loses the battle: hit as hard as you can, or reset');
     }
+    if (!bits.length) { const sac = sacrificeLine(B, pick); if (sac) bits.push(sac); }
     return bits.join('. ');
+  }
+  /** (v110) A planned loss, said as one: the pick likely costs a Pokémon (staying in at 50% or more, or a switch-in the
+   *  planner marked a sacrifice), and what the other way would cost: the best switch's hit coming in and its chance to
+   *  faint, or staying in's, and the played-out battles' odds for both once the check has them. '' otherwise. */
+  function sacrificeLine(B, pick) {
+    const adv = B.adv, opts = (adv && adv.opts) || [];
+    if (!pick || !opts.length) return '';
+    const nm = (adv.me && adv.me.name) || 'Yours', pc = p => `${Math.round(100 * p)}%`;
+    const po = opts.find(o => o.key === actKey(pick)) || null;
+    const done = checkState(B) === 'done' && B.check.res && B.check.res.list ? B.check.res.list : null;
+    const won = o => { const r = done && o ? done.find(x => x.key === o.key) : null; return r && r.n ? r.pWin : null; };
+    const odds = (a, la, b, lb) => (won(a) != null && won(b) != null ? ` Played out: ${la} wins ${pc(won(a))}, ${lb} ${pc(won(b))}.` : '');
+    const who = o => shortName(o.label.replace(/^Switch to /, ''));
+    if (pick.type === 'move' && po && po.risk >= 0.5) {
+      const sw = opts.find(o => o.type === 'switch');
+      if (!sw) return '';
+      const hit = [sw.entryPct >= 1 ? `takes about ${Math.round(sw.entryPct)}% coming in` : '', sw.risk >= 0.05 ? `faints ${pc(sw.risk)}` : ''].filter(Boolean).join(', ') || 'costs more';
+      return `Planned loss: ${nm} likely faints (${pc(po.risk)}), the cheapest choice. Switching to ${who(sw)}: ${hit}.${odds(po, 'staying', sw, 'switching')}`;
+    }
+    if (pick.type === 'switch' && po && po.sac) {
+      const stay = opts.find(o => o.type === 'move');
+      return `Planned loss: ${who(po)} likely faints coming in (${pc(po.risk)}), the cheapest choice.${stay ? ` Staying in: ${nm} faints ${pc(stay.risk)}.` : ''}${odds(po, 'switching', stay, 'staying')}`;
+    }
+    return '';
   }
   /** The played-out check's pick when it overrules the planner's (null otherwise): its answer once done, its leader so far
    *  while it runs. (v99) The check decides: no more vetoes over it (v83 a pick that likely faints, v92 away from a sure

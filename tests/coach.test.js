@@ -410,3 +410,18 @@ test('coach (v109): near-ties are called even, on the plan and on the battle car
   const clear = card([top, { key: 'b', label: 'Use Ice Shard', n: 64, pWin: 0.5, expLosses: 1.8, vs: { mean: -0.12, se: 0.03, n: 64 } }, sw]);
   assert(!/About even/.test(clear) && /Others: Ice Shard 50% · Switch to Lapras 30%/.test(clear), 'a clear gap is not: ' + clear);
 });
+test('coach (v110): a planned loss is said as one, with what the other way would cost', () => {
+  const run = coachScope();
+  run('D = __D; E = __E');
+  const B = (opts, pickKey, check) => `({ adv: { sig: 's1', me: { name: 'Ariados' }, opts: ${JSON.stringify(opts)} }, check: ${check ? JSON.stringify(check) : 'null'} })`;
+  const stay = { type: 'move', id: 1, key: 'm:1', label: 'Use Megahorn', risk: 0.8 }, sw = { type: 'switch', to: 2, key: 's:2', label: 'Switch to Gyarados', risk: 0.3, entryPct: 45 };
+  const line = (b, pick) => run(`hardTurnLine(${b}, ${JSON.stringify(pick)})`);
+  const a = line(B([stay, sw]), { type: 'move', id: 1 });
+  assert(a === 'Planned loss: Ariados likely faints (80%), the cheapest choice. Switching to Gyarados: takes about 45% coming in, faints 30%.', 'staying in: ' + a);
+  const done = { sig: 's1', state: 'done', res: { list: [{ key: 'm:1', n: 64, pWin: 0.62 }, { key: 's:2', n: 64, pWin: 0.48 }] } };
+  assert(/ Played out: staying wins 62%, switching 48%\.$/.test(line(B([stay, sw], null, done), { type: 'move', id: 1 })), 'with the played-out odds');
+  const sac = Object.assign({}, sw, { sac: true, risk: 0.7 });
+  assert(line(B([sac, stay]), { type: 'switch', to: 2 }) === 'Planned loss: Gyarados likely faints coming in (70%), the cheapest choice. Staying in: Ariados faints 80%.', 'a sacrifice switch-in');
+  assert(line(B([Object.assign({}, stay, { risk: 0.3 }), sw]), { type: 'move', id: 1 }) === '', 'not a planned loss under 50%');
+  assert(line(B([stay]), { type: 'move', id: 1 }) === '', 'nothing to switch to: no label');
+});
