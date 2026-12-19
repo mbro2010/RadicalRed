@@ -666,8 +666,9 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
-**v119 (2026-12-19, built in a Claude Duet thread after the coach session hit its weekly limit; not live until the
-player says so, v118 `1797691776-717f` is the version to go back to): four fixes the player asked for.**
+**v119 (2026-12-19, built in a Claude Duet thread after the coach session hit its weekly limit; live since 2026-12-19
+at the player's word, version `1797696974-4e28`, from 68b09ee, 11 files over v118; v118 `1797691776-717f` is the
+version to go back to): four fixes the player asked for.**
 - **Natures.** Radical Red's Nature Change man offers 21 natures: the 20 that raise one stat and lower another, and
   Bashful as his one neutral nature (the coach session read his list in the ROM: his script at `0x0904C417`, its labels
   at `0x091207BB`). The Coach asked for Hardy (for a Nidoqueen), which he doesn't have. Now (`advice.js`:
