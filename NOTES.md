@@ -498,8 +498,11 @@ they stood. Now, before the search, each Pokémon gets its best moves, item and 
 picked six goes back to your Pokémon as they are and the moves, items and natures are worked out for it as before
 (`ready`, on). The page sees no 'ready' option: they aren't plans you could follow as they stand.
 - Two set-ups of the same box (other moves, Leftovers moved) now plan the same six and lead (a test in `sim.test.js`).
-- Being measured: 14 boss fights from the logs, each planned with `ready` off and on from the box as the player had
-  it, each plan judged on fresh battles.
+- 14 boss fights from the logs, each planned with `ready` off and on from the box as the player had it, each plan
+  judged on fresh battles: +0.060 ± 0.031 utility a battle (by fight); won 92.4% → 94.0%, Pokémon lost 0.96 → 0.72 a
+  fight. The four that lost most gain most: Erika +0.23 (lost 1.66 → 0.73), Morty +0.34 (won 88% → 100%), a Giovanni
+  +0.16, Terry +0.17; the easy ones lose a little (−0.01 to −0.03: a Rocket grunt, Edmond, Caitlin), and the hardest
+  Giovanni −0.03 ± 0.04. Plan again kept the same six and lead on 10 of 14 (9 before); 18% slower.
 
 **v106 (2026-12-19, on the branch, not live): Plan again keeps the plan unless something it was made from changed
 (fix 6).** A plan records what it was worked out from (`planBasis`, `plan.js`): your Pokémon under the cap as the plan
