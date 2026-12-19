@@ -666,7 +666,7 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
-**v122 (2026-12-19, not live until the player says so): a Plan press while another plan runs, the send-in in a
+**v122 (2026-12-19, live at the player's word: version `1797718531-9b20`, from 4e259e3, 7 files over v121; v121 `1797703059-cd05` is the version to go back to): a Plan press while another plan runs, the send-in in a
 double, and Pancham.** The player on v121: "The planning feature isn't working right now. And when pokemon faint during
 doubles it doesn't tell me who to send in so I have to guess."
 - **Planning.** The run log: Plan for Morty (locked 21:45:55), then Plan for the Grunt on its plan page 1.5 minutes
