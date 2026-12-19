@@ -151,7 +151,7 @@ test('data: evolutions you make happen: stones and items (Radical Red turns ever
   assert(ways('Haunter').join() === 'Gengar:Use a Link Cable', 'Haunter: the Link Cable, not a trade: ' + ways('Haunter'));
   assert(E.evoWays(id('Kirlia')).some(w => w.auto && w.lv === 30 && nm(w.to) === 'Gardevoir') && ways('Kirlia').includes('Gallade:Use a Dawn Stone'), 'Kirlia: Lv 30 or a Dawn Stone');
   assert(ways('Eevee').length === 8 && ways('Eevee').includes('Glaceon:Use an Ice Stone') && ways('Eevee').includes('Sylveon:Level up knowing a Fairy-type move'), 'Eevee: eight ways');
-  assert(E.evoWays(id('Pancham'))[0].lv === 17, 'Pancham: Lv 17 with a Dark type in the party');
+  assert(E.evoWays(id('Pancham'))[0].lv === 32 && E.evoWays(id('Pancham'))[0].how === 'Level 32 with a Dark-type Pokémon in the party', 'Pancham: Lv 32 with a Dark type in the party: ' + JSON.stringify(E.evoWays(id('Pancham'))[0]));
   const trades = Object.keys(D.evo).flatMap(k => E.evoWays(+k).filter(w => /^Trade/.test(w.how)).map(w => nm(+k) + '→' + nm(w.to)));
   assert(!trades.length, 'evolutions that would still need a trade: ' + trades);
   // where the stones are: Celadon's department store sells them all

@@ -666,6 +666,16 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
+**v122 (2026-12-19, not live until the player says so): Pancham evolves at 32, not 17.** The player: "Why is my
+pancham not evolving? The coach said lvl 17", then "It evolved at 32". Radical Red's (CFRU's) evolution for a type in
+the party (method 18) keeps the level in `param` and the type in the last field; `tools/extract_world.py` swapped them,
+so `rrdata.json` reads "Level 17 with a 32-type Pokemon in the party" (17 is Dark), and `evoWays` (`engine.js`) took
+its level from that line. Now the level is the param (32, which the data already had right) and the line says "Level 32
+with a Dark-type Pokémon in the party"; the extractor is fixed for the next build. Every other level in the table (418
+of 419 lines naming one) matches its param, and method 18 has only Pancham. Plans and Rare Candies weren't touched by it
+(method 18 isn't a plain level evolution, and `candyEvos` reads the param). `tests/data.test.js` had the wrong 17 and
+now checks 32 and the line.
+
 **v121 (2026-12-19, live at the player's word with v120's changes: version `1797703059-cd05`, from d1c66e8, 8 files over v119; v119 `1797696974-4e28` is the version to go back to): the Rare Candy levelling.** The player, after
 "Level up Pokémon?" to 34 on v119: "It does so well then it just goes crazy", it closed and opened the bag for every
 Pokémon, and it said Yes to a move it didn't want and then backed out of the forget screen. Its log (`lvlLog`): 10

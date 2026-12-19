@@ -1204,7 +1204,7 @@
     for (const [to, method, param, how] of rows) {
       if (TRADE_EVO.has(method) && rows.some(([t2, m2]) => t2 === to && m2 === ITEM_EVO)) continue;
       const w = { to, method, item: method === ITEM_EVO ? param : null, auto: LEVEL_EVO.has(method), how: evoHow(method, param, how, to) };
-      const lv = LEVEL_EVO.has(method) || [16, 28].includes(method) ? param : method === 18 ? +((/Level (\d+)/.exec(how) || [])[1] || 0) || null : null;
+      const lv = LEVEL_EVO.has(method) || [16, 18, 28].includes(method) ? param : null;   // (v122) 18: the level is the param (Pancham 32)
       if (lv) w.lv = lv;
       if (!out.some(x => x.to === to && x.how === w.how)) out.push(w);
     }
@@ -1220,7 +1220,9 @@
     if (method === 3) return 'Level up with high friendship, at night';
     if (method === 17) return 'Level up knowing a ' + how.replace(/^knows an? /, '');
     if (method === 26) return 'Level up knowing ' + ((mv(param) || {}).f || how.replace(/^knows move: /, ''));
-    if (method === 18) return how.replace(/a \d+-type Pokemon/, 'a Dark-type Pokémon');
+    // (v122) a type in the party: the data's line has the two numbers swapped ("Level 17 with a 32-type ..."): the level is
+    // the param and the 17 is the type (Dark); Pancham is Level 32 with a Dark type in the party, as in the games
+    if (method === 18) { const t = +((/Level (\d+)/.exec(how) || [])[1]); return `Level ${param} with ${a(t === 17 ? 'Dark' : `type ${t}`)}-type Pokémon in the party`; }
     if (TRADE_EVO.has(method)) return how.replace(/^trade/, 'Trade');
     return how.charAt(0).toUpperCase() + how.slice(1);
   }

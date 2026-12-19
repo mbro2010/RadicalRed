@@ -55,7 +55,7 @@ def describe(method, param, unk):
     if method == 17:
         return f'knows a {TYPES[param] if param < len(TYPES) else param}-type move'
     if method == 18:
-        return f'Level {unk} with a {TYPES[param] if param < len(TYPES) else param}-type Pokemon in the party'
+        return f'Level {param} with a {TYPES[unk] if unk < len(TYPES) else unk}-type Pokemon in the party'   # param: the level, unk: the type
     if method == 27:
         return f'level up with {species.get(param, {}).get("name", param)} in the party'
     if method == 0xFE:
