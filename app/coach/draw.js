@@ -256,7 +256,7 @@ ${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t 
   function followHTML() {
     const on = followPref();
     const now = !on ? 'off' : GL.decided === 'follow' ? (store.ready ? 'logging this game into your run' : 'waiting for your saved run to load') : GL.decided === 'no' ? 'only advising (not logging this game)' : GL.decided === 'asking' ? 'waiting for your answer above' : 'waiting for your team to show up';
-    const list = GL.notes.slice(0, 6).map(n => `<li><span>${n.html}</span>${n.undo ? `<button class="btn small ghost" data-pc="undo" data-id="${n.id}">Undo</button>` : ''}</li>`).join('');
+    const list = GL.notes.slice(0, 6).map(n => `<li><span>${n.html}${n.more ? `<br><small>${n.more.join('<br>')}</small>` : ''}</span>${n.undo ? `<button class="btn small ghost" data-pc="undo" data-id="${n.id}">Undo</button>` : ''}</li>`).join('');
     return `<section class="lc-sec"><h4>Following your game</h4>
       <label class="lc-check small"><input type="checkbox" data-pc="follow"${on ? ' checked' : ''}> Log what happens into your run: team, encounters, faints, wins and badges</label>
       <p class="small muted">Now: ${now}.</p>${list ? `<ul class="lc-log">${list}</ul>` : ''}</section>`;

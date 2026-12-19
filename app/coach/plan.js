@@ -181,11 +181,13 @@
   /** (Dec 14, v67) The player levels every catch to the cap with Rare Candies, so a Pokémon in your box under the cap is planned
    *  as it will be once you do: at the cap, evolved by level on the way (unless you stopped it evolving), knowing the
    *  moves the game teaches on the way while it has room (four known: it keeps its four, and the plan may teach the new
-   *  ones, marked `up`). Your party is planned as it is. Returns m itself when nothing changes. */
+   *  ones, marked `up`). (v119) Your party too: "Set up my party like this" levels the plan's Pokémon to the cap with
+   *  Rare Candies (coach/setup.js), so a plan is made, named and scored for what they'll be then (a Phanpy under the cap
+   *  that reaches Donphan's level is planned as Donphan). Returns m itself when nothing changes. */
   const CAPFORM = new Map();
   function capForm(m, cap) {
     cap = cap || planCap();
-    if (!m || m.box === 'party' || m.box === 'dead' || !(m.lv < cap)) return m;
+    if (!m || m.box === 'dead' || !(m.lv < cap)) return m;
     const k = JSON.stringify([m.key, m.s, m.lv, m.mv, m.ab, !!m.noEvo, cap]);
     if (CAPFORM.has(k)) return CAPFORM.get(k);
     const f = Object.assign({}, fightForm(m, cap));
@@ -205,11 +207,26 @@
     CAPFORM.set(k, f);
     return f;
   }
+  /** (v119) A Pokémon's name as the plan has it: the form it's planned as (what it evolves into on the way to the cap),
+   *  else its own; a nickname stays. res: the plan, whose levelled forms (res.capped) are the ones it was made with. */
+  function planShort(m, res) {
+    if (!m) return '?';
+    if (m.nick) return m.nick;
+    const c = res && res.capped && res.capped[m.key];
+    const s = c ? (m.lv < c.lv && (m.s === c.from.s || evolvedBy(c.from.s, m.lv) === m.s) ? c.s : m.s) : res ? m.s : capForm(m).s;
+    return (E.sp(s) || E.sp(m.s) || {}).n || '?';
+  }
+  /** (v119) planShort with the species after a nickname, as monName has it. */
+  function planName(m, res) {
+    if (!m) return '?';
+    const n = planShort(Object.assign({}, m, { nick: '' }), res);
+    return m.nick ? `${m.nick} (${n})` : n;
+  }
   /** (v67) The line under a box Pokémon the plan levelled: "Planned at Lv 34 as Venusaur: level it to the cap first". */
   function capFormNote(m, cap) {
     const f = capForm(m, cap);
     if (f === m) return '';
-    return `Planned at Lv ${f.lv}${f.s !== m.s ? ' as ' + E.sp(f.s).n : ''}: level it to the cap first`;
+    return `Planned at Lv ${f.lv}${f.s !== m.s ? ' as ' + E.sp(f.s).n + ` (${E.sp(m.s).n} now)` : ''}: “Set up my party” levels it to the cap with Rare Candies`;
   }
   /** (Dec 13) The line that says who the plan left out for being over the cap ('' when nobody). */
   function overCapNote() {
@@ -235,7 +252,7 @@
     const roster = underCap().filter(m => !breaksRule(rule, capForm(m)));
     const top = planTop();
     const team = planTeam(S.planBoss);   // (v96) with their habits from earlier runs
-    return { roster, specs: roster.map(r => specOf(capForm(r), { label: monName(r), keepItem: keepsItem(r) || undefined })), team, top };
+    return { roster, specs: roster.map(r => specOf(capForm(r), { label: planName(r), keepItem: keepsItem(r) || undefined })), team, top };
   }
   /** The moves each Pokemon can have for the fight you're planning: what it knows, the level-up moves it has passed
    *  (from the Move Relearner, once you've won it in Cerulean), the TMs you have or can get right now (v66: none
@@ -284,7 +301,7 @@
     const moving = new Set();   // items any of the six had or get: one of them may be carrying it across
     for (const k of keys) { const was = res.before[k] || {}, x = (res.setupBy || {})[k] || {}; if (was.it) moving.add(was.it); if (x.it) moving.add(x.it); }
     for (const k of keys) {
-      const m = live.get(k), was = res.before[k] || {}, x = (res.setupBy || {})[k] || was, name = monShort(m);
+      const m = live.get(k), was = res.before[k] || {}, x = (res.setupBy || {})[k] || was, name = planShort(m, res);
       const goal = x.mv || was.mv, c = capWay(res, k, m);
       if (goal) {
         const ok = new Set([].concat(was.mv || [], goal, c ? c.mv.concat(c.up) : []));
@@ -292,7 +309,7 @@
         if (extra.length) out.push(`${name} learned ${mvList(extra)}; the plan has ${mvList(goal)}`);
         else if (lost.length) out.push(`${name} forgot ${mvList(lost)}, which the plan uses`);
       }
-      if (!(m.nat === was.nat || m.nat === x.nat)) out.push(`${name} is ${(D.natures[m.nat] || {}).n || '?'}; the plan has ${(D.natures[x.nat != null ? x.nat : was.nat] || {}).n || '?'}`);
+      if (!(ADV.natSame(m.nat, was.nat) || ADV.natSame(m.nat, x.nat))) out.push(`${name} is ${(D.natures[m.nat] || {}).n || '?'}; the plan has ${(D.natures[x.nat != null ? x.nat : was.nat] || {}).n || '?'}`);
       const it = m.it || null, healOK = it != null && (x.heal || x.wasHeal) && ADV.healRank(it, m.s) >= 0;
       if (!(it === null || it === (was.it || null) || it === (x.it || null) || moving.has(it) || healOK)) out.push(`${name} holds ${E.itemName(it) || '?'}; the plan has ${x.it ? E.itemName(x.it) : 'nothing'}`);
     }
@@ -320,12 +337,12 @@
       const t = c ? Object.assign({}, capForm(Object.assign({}, m, { s: c.from.s, lv: c.from.lv, ab: c.from.ab, mv: c.from.mv.slice(), box: 'box' }), c.lv), { nat: m.nat, it: m.it }) : Object.assign({}, m);
       const ok = new Set([].concat(was.mv || [], x && x.mv || [], c ? c.mv.concat(c.up) : []));
       if (x) {
-        if (m.nat === was.nat && x.nat != null) t.nat = x.nat;
+        if (ADV.natSame(m.nat, was.nat) && x.nat != null) t.nat = x.nat;
         if ((m.it || null) === (was.it || null) || m.it == null) t.it = x.it || null;
         if (x.mv && (m.mv || []).every(id => ok.has(id))) t.mv = x.mv.slice();
       }
       if (c && !(x && x.mv) && !(m.mv || []).every(id => ok.has(id))) t.mv = (m.mv || []).slice();
-      return specOf(c ? t : capForm(t), { label: monName(m), keepItem: keepsItem(m) || undefined });
+      return specOf(c ? t : capForm(t), { label: planName(m, res), keepItem: keepsItem(m) || undefined });
     });
   }
   /** (v97) The cap form a plan levelled this one to, while it's still on its way there (between the level it had then
@@ -529,7 +546,7 @@
     const o = res && res.odds;
     if (!o || !(o.pWin > 0.01 && o.pNoLoss < 0.99)) return '';
     const keyOf = i => (res.roster && res.roster[i] ? res.roster[i].key : null);
-    const nameOf = i => { const m = S.roster.find(r => r.key === keyOf(i)); return m ? monShort(m) : '?'; };
+    const nameOf = i => { const m = S.roster.find(r => r.key === keyOf(i)); return m ? planShort(m, res) : '?'; };
     const names = l => listAnd([].concat(l).map(nameOf));
     const out = [], close = res.close || [];
     const lead = close.find(c => c.kind === 'lead' && c.lead != null), six = close.find(c => c.kind === 'six' && Array.isArray(c.lineup));
@@ -567,10 +584,10 @@
       for (const i of res.lineup) {
         const k = res.roster[i].key, m = live.get(k), x = (res.setupBy || {})[k], was = res.before[k] || {};
         if (!m || !x) continue;
-        const name = monShort(m);
+        const name = planShort(m, res);
         const steps = [];
         if (x.mv && mvSort(x.mv) !== mvSort(was.mv)) for (const id of x.mv.filter(id => !(was.mv || []).includes(id))) steps.push(['mv' + id, `${name}: learn ${(E.mv(id) || {}).f || '?'}`, (m.mv || []).includes(id)]);
-        if (x.nat != null && x.nat !== was.nat) steps.push(['nat', `${name}: ${(D.natures[x.nat] || {}).n || '?'} nature`, m.nat === x.nat]);
+        if (x.nat != null && !ADV.natSame(x.nat, was.nat)) steps.push(['nat', `${name}: ${(D.natures[x.nat] || {}).n || '?'} nature`, ADV.natSame(m.nat, x.nat)]);
         if ((x.it || null) && x.it !== (was.it || null)) steps.push(['it', `${name}: hold ${E.itemName(x.it) || '?'}`, (m.it || null) === x.it]);
         for (const [f, words, ok] of steps) { all++; if (ok) { done++; const id = k + ':' + f; if (!PWATCH.done.has(id)) { PWATCH.done.add(id); fresh.push(words); } } }
       }
@@ -583,8 +600,19 @@
    *  hands out what you really carry: an item it picked that isn't there (a care package spot you haven't walked over yet)
    *  gives way to one you have, and the lineup says where the better one is. With none to spare, it says so plainly and
    *  names the next one. Done again whenever the bag changes. */
+  /** (v119) A plan's natures as the Nature Change man has them: a neutral one is his Bashful, and a Pokémon that's
+   *  neutral already keeps its own (plans made before v119 could ask for Hardy, which he doesn't offer). */
+  function natFix(res) {
+    for (const x of Object.values(res.setupBy || {})) {
+      if (!x || x.nat == null) continue;
+      if (x.natFrom != null && ADV.natSame(x.nat, x.natFrom)) x.nat = x.natFrom;
+      else x.nat = ADV.natAsk(x.nat);
+    }
+    return res;
+  }
   function healFill(res) {
     if (!res || !res.lineup || !res.roster) return res;
+    natFix(res);
     const sig = healSig();
     if (res.heal === sig) return res;
     res.heal = sig;
@@ -714,7 +742,7 @@
     const order = planOrder(res), p = party(), set = res.setupBy || {};
     if (p.length !== order.length || p.some((m, j) => m.key !== order[j])) return false;
     const mvKey = l => (l || []).slice().sort((a, b) => a - b).join('.');
-    return p.every(m => { const x = set[m.key]; return !x || (m.nat === x.nat && (m.it || null) === (x.it || null) && (!x.mv || mvKey(m.mv) === mvKey(x.mv))); });
+    return p.every(m => { const x = set[m.key]; return !x || (ADV.natSame(m.nat, x.nat) && (m.it || null) === (x.it || null) && (!x.mv || mvKey(m.mv) === mvKey(x.mv))); });
   }
   function riskBadge(r) { return verdictBadge({ verdict: r <= 1e-9 ? 'safe' : r <= 0.05 ? 'ok' : r <= 0.35 ? 'risky' : 'lose', risk: r }); }
   const listAnd = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
@@ -725,7 +753,7 @@
     const live = new Map(S.roster.map(m => [m.key, m]));
     // (v109, fix 8) a lead the battles couldn't tell from this one: said on the lead's row
     const evenLead = (res.odds && res.odds.pWin > 0.01 && res.odds.pNoLoss < 0.99 && (res.close || []).find(c => c.kind === 'lead' && c.lead != null)) || null;
-    const evenNames = evenLead ? listAnd([].concat(evenLead.lead).map(i => { const r = res.roster[i], m = r && live.get(r.key); return m ? monShort(m) : '?'; })) : '';
+    const evenNames = evenLead ? listAnd([].concat(evenLead.lead).map(i => { const r = res.roster[i], m = r && live.get(r.key); return m ? planShort(m, res) : '?'; })) : '';
     const cap = capNow(), src = res.sources || {}, gives = res.gives || {};
     const rows = order.map((k, j) => {
       const m = live.get(k); if (!m) return '';
@@ -747,8 +775,8 @@
       else if (x.it) item = `<span>Hold: <b>${esc(E.itemName(x.it))}</b> <span class="muted">(${esc(src[k] || 'from your bag')}${now ? `; instead of ${esc(E.itemName(now))}` : ''})</span>${healWhy}</span><button class="btn small" data-bpgive="${esc(k)}" data-v="${x.it}">Give it</button>`;
       else item = `<span>Hold: nothing <span class="muted">(its ${esc(E.itemName(now))} ${gives[k] && live.get(gives[k]) ? 'goes to ' + esc(monShort(live.get(gives[k]))) : 'comes off'})</span></span><button class="btn small" data-bpgive="${esc(k)}" data-v="0">Took it</button>`;
       let nat;
-      if (x.nat === x.natFrom) nat = `<span>Nature: keep <b>${esc(D.natures[m.nat].n)}</b></span>`;
-      else if (m.nat === x.nat) nat = `<span>Nature: <b>${esc(D.natures[x.nat].n)}</b> <span class="done">✓</span></span>`;
+      if (ADV.natSame(x.nat, x.natFrom)) nat = `<span>Nature: keep <b>${esc(D.natures[m.nat].n)}</b></span>`;
+      else if (ADV.natSame(m.nat, x.nat)) nat = `<span>Nature: <b>${esc(D.natures[x.nat].n)}</b> <span class="done">✓</span></span>`;
       else nat = `<span>Nature: <b>${esc(D.natures[x.nat].n)}</b> <span class="muted">(${esc(natureText(x.nat).replace(/^\S+ \((.*)\)$/, '$1'))}; now ${esc(D.natures[m.nat].n)})</span></span><button class="btn small" data-bpnat="${esc(k)}" data-v="${x.nat}">Changed it</button>`;
       let moves = '';
       const tch = (x.teach || []).filter(t => !(m.mv || []).includes(t.id) || (t.forget != null && (m.mv || []).includes(t.forget)));
@@ -761,7 +789,7 @@
         + (m.box === 'party' ? '' : '<span class="tag">in your box</span>') + (m.lv < cap ? `<span class="tag warn">under the cap (${cap})</span>` : '');
       const capLine = capFormNote(m, planCap());
       return `<li class="lu-row${isLead ? ' lead' : ''}" data-lu="${esc(k)}"><span class="lu-n" aria-hidden="true">${j + 1}</span>${icon(m.s)}<div class="lu-body">
-        <div class="lu-top"><b>${esc(monName(m))}</b><span class="small muted">Lv ${m.lv}</span>${tags}</div>
+        <div class="lu-top"><b>${esc(planName(m, res))}</b><span class="small muted">Lv ${m.lv}</span>${tags}</div>
         <div class="small">${job}</div>${capLine ? `<div class="lu-line small">${esc(capLine)}</div>` : ''}${moves ? `<div class="lu-line small">${moves}</div>` : ''}<div class="lu-line small">${item}</div><div class="lu-line small">${nat}</div></div></li>`;
     }).join('');
     const done = partyMatches(res);
@@ -776,7 +804,7 @@
     const o = res.odds, b0 = res.baseOdds, pc = v => Math.round(100 * v) + '%';
     const odds = x => `${pc(x.pNoLoss)} win with no losses, ${pc(x.pWin)} win`;
     const keyOf = i => (res.roster && res.roster[i] ? res.roster[i].key : null);
-    const nameOf = i => { const m = S.roster.find(r => r.key === keyOf(i)); return m ? monShort(m) : '?'; };
+    const nameOf = i => { const m = S.roster.find(r => r.key === keyOf(i)); return m ? planShort(m, res) : '?'; };
     const names = l => listAnd([].concat(l).map(nameOf));
     const sameL = (a, b) => [].concat(a).join(',') === [].concat(b).join(',');
     const swapTxt = l => { const inn = l.filter(i => !res.lineup.includes(i)), out = res.lineup.filter(i => !l.includes(i)); return inn.length ? `bringing ${names(inn)} instead of ${names(out)}` : ''; };
@@ -804,7 +832,7 @@
     return out.map(t => `<p class="small" style="margin:0">${t}</p>`).join('');
   }
   /** "Gyarados: Aqua Fang for Splash; Oddish: Modest nature" */
-  function changeSummary(info) {
+  function changeSummary(info, res) {
     const out = [];
     for (const x of info || []) {
       const m = S.roster.find(r => r.key === x.key); if (!m) continue;
@@ -812,8 +840,8 @@
       const added = to.filter(id => !from.includes(id)), gone = from.filter(id => !to.includes(id));
       added.forEach((id, j) => bits.push(`${(E.mv(id) || {}).f || '?'}${gone[j] != null ? ' for ' + ((E.mv(gone[j]) || {}).f || '?') : ''}`));
       if ((x.it || null) !== (x.itFrom || null)) bits.push(x.it ? E.itemName(x.it) : 'no held item');
-      if (x.nat !== x.natFrom && D.natures[x.nat]) bits.push(D.natures[x.nat].n + ' nature');
-      if (bits.length) out.push(`${monShort(m)}: ${bits.join(', ')}`);
+      if (!ADV.natSame(x.nat, x.natFrom) && D.natures[x.nat]) bits.push(D.natures[x.nat].n + ' nature');
+      if (bits.length) out.push(`${planShort(m, res)}: ${bits.join(', ')}`);
     }
     return out.join('; ');
   }
@@ -1141,9 +1169,9 @@
       if (!quiet) S.autoWatch = key;
       // (v94) the run log: the plan as made, its six and every change it asks for
       try {
-        const o = res.odds || {}, nm = i => { const r = res.roster[i]; const m = r && S.roster.find(x => x.key === r.key); return m ? monShort(m) : '?'; };
+        const o = res.odds || {}, nm = i => { const r = res.roster[i]; const m = r && S.roster.find(x => x.key === r.key); return m ? planShort(m, res) : '?'; };
         runLog('plan', { f: (D.bosses[pbi] || {}).n || null, win: Math.round(100 * (o.pWin || 0)), clean: Math.round(100 * (o.pNoLoss || 0)), harder: !!harder,
-          six: res.lineup.map(nm), lead: [].concat(res.lead != null ? res.lead : []).map(nm), changes: changeSummary(res.setup || []) || 'none', quiet: !!quiet });
+          six: res.lineup.map(nm), lead: [].concat(res.lead != null ? res.lead : []).map(nm), changes: changeSummary(res.setup || [], res) || 'none', quiet: !!quiet });
         PWATCH.bi = null; planWatch();
       } catch (e) { /* the log never stops a plan */ }
     } catch (e) {

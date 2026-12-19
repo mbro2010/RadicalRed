@@ -9,7 +9,7 @@ self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v118';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v119';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -858,13 +858,71 @@ function relearnKeys(p, s, press, move, end, skip) {
     default: return RL.TEXT.includes(L.state) ? press(K.A, 24) : 0;   // a message: on; anything else (a fade): wait
   }
 }
+// ---------------- (v119) a TM taught from the TM Case ----------------
+// { op: 'tm', pid, move, item, forget, keep }: from the map, Start -> Bag -> Key Items -> TM Case -> its first entry
+// (Use), then in the TM Case the TM's row -> A, and A (never another key) through its menu's first entry (Use) and any
+// message or Yes until the party menu opens to use that TM (the party menu's action 3 with the item read back as this
+// TM: anything else is backed out of with B), the Pokémon -> A, then the party menu's own move prompts as for a Rare
+// Candy ("Delete a move to make room?" Yes, the summary screen's pick of `forget`, or the first move not in `keep`).
+// After it, the game goes back to the TM Case: the next TM step there, else B out. The TM Case's list is a ListMenu
+// (the same list task as the Move Relearner's, RL.T_LIST: items +0, count +12, scroll +24, row +26) whose rows are the
+// places in the bag's TM Case pocket (the fourth) and a last row Close (-2); it's only worked while it reads exactly
+// so (a row for each TM in the pocket, each once), so another screen is never taken for it. Skipped and reported in
+// nolearn: 'notm' (not in the TM Case), 'tmodd' (the TM Case went a way the Coach didn't expect), 'nofit'.
+const TC = { CASE: 364, POCKET: 3, CLOSE: 0xFFFFFFFE, SETTLE: 14, PRESSES: 6, TRIES: 3, PARTY_USE: 3 };
+/** The item ids in a bag pocket, slot by slot (up to the first empty one), or null while the table isn't in RAM. */
+function pocketIds(pocket) {
+  const ptr = rd32(CA.POCKETS + 8 * pocket), size = rd16(CA.POCKETS + 8 * pocket + 4);
+  if (ptr < 0x02000000 || !size || size > 1000 || ptr + 4 * size > 0x02040000) return null;
+  const b = rd(ptr, 4 * size), out = [];
+  for (let i = 0; i < size; i++) { const it = b[4 * i] | b[4 * i + 1] << 8; if (!it) break; out.push(it); }
+  return out;
+}
+/** The TM Case's list as the game has it: { at (the cursor's row), rows: [TM item id per row; 0 the last, Close] },
+ *  or null while it isn't up or doesn't read exactly as the TM Case's. */
+function tmList() {
+  const b = rd(CA.TASKS, 16 * 40);
+  let T = 0;
+  for (let i = 0; i < 16; i++) if (b[40 * i + 4] && rd32(CA.TASKS + 40 * i) === RL.T_LIST) { T = CA.TASKS + 40 * i; break; }
+  if (!T) return null;
+  const d = rd(T + 8, 28), u16 = o => d[o] | d[o + 1] << 8;
+  const items = (d[0] | d[1] << 8 | d[2] << 16 | d[3] << 24) >>> 0, total = u16(12);
+  const pocket = pocketIds(TC.POCKET);
+  if (!pocket || !pocket.length || total !== pocket.length + 1 || items < 0x02000000 || items + 8 * total > 0x02040000) return null;
+  const raw = rd(items, 8 * total), id = k => (raw[8 * k + 4] | raw[8 * k + 5] << 8 | raw[8 * k + 6] << 16 | raw[8 * k + 7] << 24) >>> 0;
+  const rows = [], seen = new Set();
+  for (let k = 0; k < total - 1; k++) { const j = id(k); if (j >= pocket.length || seen.has(j)) return null; seen.add(j); rows.push(pocket[j]); }
+  if (id(total - 1) !== TC.CLOSE) return null;
+  rows.push(0);
+  const at = u16(24) + u16(26);
+  return at < total ? { at, rows } : null;
+}
+/** The keys in the TM Case for the step at hand (another step, or none left: out with B, teaching nothing). */
+function tmCaseKeys(p, s, L, press, move, skip) {
+  const K = PA.K, mine = !p.done && s.op === 'tm';
+  if (!mine) return press(K.B, 30);   // Close: back to the bag
+  if (p.tmPick === s.item) {
+    if (L.at !== L.rows.indexOf(s.item)) { p.tmPick = null; return 0; }   // the list moved after all: pick it again
+    if (++p.tmSettle < TC.SETTLE) return 0;   // its menu (or a message) drawing
+    if (++p.tmA > TC.PRESSES) { skip('tmodd'); return press(K.B, 30); }
+    p.tmSettle = 0;
+    return press(K.A, 30);   // Use (the menu's first entry), a message on, Yes: A only, never a cursor key
+  }
+  const k = L.rows.indexOf(s.item);
+  if (k < 0) { skip('notm'); return press(K.B, 30); }
+  if (L.at !== k) return move(L.at < k ? K.DOWN : K.UP);
+  p.tmPick = s.item; p.tmA = 0; p.tmSettle = 0; p.tmForget = null; p.tmParty = false;
+  return press(K.A, 30);
+}
 function setupKeys(p, g, press) {
   const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f);
   const end = (ok, why, more) => { pilotEnd(ok, why, Object.assign({ done: p.stepsDone, nolearn: p.nolearn || [] }, more)); return 0; };
   const move = k => { if (++p.moves > 60) return end(false, 'stuck'); return press(k, 10); };
   if (cb2 === PA.CB2_BATTLE) return end(false, 'battle');
   /** (v98) a relearn not done: noted (nolearn) and on to the next step */
-  const noLearn = (s, why) => { (p.nolearn = p.nolearn || []).push({ pid: s.pid, move: s.move, why }); p.si++; p.moves = 0; p.rlTries = 0; p.rlPicked = null; };
+  const noLearn = (s, why) => { (p.nolearn = p.nolearn || []).push({ pid: s.pid, move: s.move, why, tm: s.op === 'tm' || undefined }); p.si++; p.moves = 0; p.rlTries = 0; p.rlPicked = null; tmReset(); };
+  /** (v119) a TM step's own state, cleared when the step is done or skipped */
+  const tmReset = () => { p.tmLeft = 0; p.tmPick = null; p.tmA = 0; p.tmSettle = 0; p.tmForget = null; p.tmParty = false; p.tmTries = 0; p.tmPA = 0; };
   // the step at hand: what's already so in the game is done
   while (!p.done) {
     const s = g.steps[p.si];
@@ -891,6 +949,14 @@ function setupKeys(p, g, press) {
       p.si++; p.stepsDone++; p.moves = 0; p.rlTries = 0; p.rlPicked = null;
       continue;
     }
+    if (s.op === 'tm') {   // (v119) taught once the party has the move; skipped when the TM isn't in the case
+      const mv = partyMoves(a);
+      if (!mv) { p.done = true; p.why = 'odd'; break; }
+      if (mv.includes(s.move)) { p.si++; p.stepsDone++; p.moves = 0; tmReset(); continue; }
+      const pk = pocketIds(TC.POCKET), keyItems = pocketIds(1);
+      if ((pk && !pk.includes(s.item)) || (keyItems && !keyItems.includes(TC.CASE))) { noLearn(s, 'notm'); continue; }
+      break;
+    }
     if (s.op === 'swap' && !p.sw) p.sw = { a, b };
     const so = s.op === 'swap' ? a === p.sw.b && b === p.sw.a : heldItem(a) === (s.op === 'take' ? 0 : s.item);
     if (!so) break;
@@ -905,11 +971,45 @@ function setupKeys(p, g, press) {
   if (CA.CB2_SUMMARY.includes(cb2) && p.pk && !p.pk.chosen && s.op === 'relearn' && s.pid === p.rlPid && p.rlForget != null) {
     return summaryPick(p.pk, p.rlForget, press, (why, more) => end(false, why, more));   // the move to forget, for the relearner
   }
+  if (CA.CB2_SUMMARY.includes(cb2) && p.pk && !p.pk.chosen && s.op === 'tm' && p.tmForget != null) {
+    return summaryPick(p.pk, p.tmForget, press, (why, more) => end(false, why, more));   // (v119) the move a TM replaces
+  }
   if (CA.CB2_SUMMARY.includes(cb2) && p.pk && p.pk.chosen) {   // picked: it closes (one that stays up said no: an HM)
     if (++p.pk.after > 120) return end(false, 'pickodd', { again: true });
     return 0;
   }
   if (cb2 === PA.CB2_PARTY) {
+    // (v119) a TM from the TM Case: the party menu opened to use it, then its move prompts
+    const tmMine = !p.done && s.op === 'tm' && p.tmPick === s.item;
+    if (tmMine && CA.T_PROMPT.some(has)) {
+      if (has(PM.T_YESNO)) {
+        if (rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP);
+        if (p.tmForget == null) {   // "Delete a move to make room for ...?": Yes with the move it replaces, else No
+          const sl = partySlotOf(s.pid), mv = sl >= 0 ? partyMoves(sl) : null, f = mv ? relearnForget(s, mv) : -1;
+          if (f < 0) { noLearn(s, 'nofit'); return press(K.B, 24); }   // No: "Stop trying to teach ...?" is answered Yes below
+          p.tmForget = f; p.pk = { moves: 0, after: 0 };
+        }
+      }
+      return press(K.A, 24);
+    }
+    if (tmMine && !has(PM.T_CTX) && !has(PM.T_SWAP)) {
+      const act = rd(CA.PARTY_ACTION, 1)[0];
+      if (has(CA.T_PICK) && !p.tmParty) {
+        if (act !== TC.PARTY_USE || rd16(CA.ITEM) !== s.item) { noLearn(s, 'tmodd'); return press(K.B, 20); }   // not this TM: out
+        const at = rd(PA.PARTY_SLOT, 1)[0], want = partySlotOf(s.pid);
+        if (at !== want) return move(at > 5 ? K.UP : gridKey(at, want));
+        p.tmParty = true; p.tmPA = 0;
+        return press(K.A, 30);
+      }
+      if (p.tmParty) { if (++p.tmPA > 40) { noLearn(s, 'tmodd'); return press(K.B, 20); } return press(K.A, 24); }   // "... learned ...!": on
+    }
+    // (v119) a TM's party menu once its step is done or skipped ("... learned ...!", "Stop trying to teach ...?" Yes,
+    // "... did not learn ..."): Yes and A on, B from its Pokémon list, back to the TM Case
+    if (!tmMine && rd(CA.PARTY_ACTION, 1)[0] === TC.PARTY_USE && !has(PM.T_CTX)) {
+      if (has(PM.T_YESNO)) { if (rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP); return press(K.A, 24); }
+      if ((p.tmLeft = (p.tmLeft || 0) + 1) > 60) return end(false, 'tmodd');
+      return press(has(CA.T_PICK) ? K.B : K.A, 24);
+    }
     if (has(PM.T_YESNO)) { if (rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP); return press(K.A, 24); }   // "switch the two items?": Yes
     if (PM.T_MSG.some(has)) return press(K.A, 24);
     if (has(PM.T_SWAP)) return 0;
@@ -937,6 +1037,7 @@ function setupKeys(p, g, press) {
       if (at2 !== to) return move(at2 > 5 ? K.UP : gridKey(at2, to));
       return press(K.A, 30);
     }
+    if (act === TC.PARTY_USE && s.op !== 'give') return press(K.B, 20);   // (v119) a TM's party menu left from a step done: back to the TM Case
     if (act !== 0) return end(false, 'party');
     if (p.done || inPc) return press(K.B, 20);
     if (s.op === 'give' && !itemWhere(s.item)) { skip(); return 0; }
@@ -944,8 +1045,26 @@ function setupKeys(p, g, press) {
     if (at !== want) return move(at > 5 ? K.UP : gridKey(at, want));
     return press(K.A, 30);
   }
-  if (cb2 === CA.CB2_BAG) {   // Give: the item, or the Berry Pouch for a berry
-    if (has(CA.T_BAG_BUSY) || !has(CA.T_BAG)) return 0;
+  if (cb2 === CA.CB2_BAG) {   // Give: the item, or the Berry Pouch for a berry; (v119) a TM: the TM Case
+    if (has(CA.T_BAG_BUSY)) return 0;
+    const tmStep = !p.done && s.op === 'tm' && p.tmFor === p.si;
+    if (has(CA.T_ITEM_MENU)) {   // the TM Case's menu in the bag: its first entry opens it
+      if (!tmStep) return press(K.B, 16);
+      if (rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP);
+      return press(K.A, 30);
+    }
+    if (!has(CA.T_BAG)) return 0;
+    if (!p.done && s.op === 'tm') {
+      const c = bagFind(1, TC.CASE), pocket = rd16(CA.BAG_POCKET);
+      if (c.at < 0) { noLearn(s, 'notm'); return 0; }
+      if (pocket !== 1) return move(pocket < 1 ? K.RIGHT : K.LEFT);
+      const at = rd16(CA.BAG_ROW + 2 * pocket) + rd16(CA.BAG_TOP + 2 * pocket);
+      if (at !== c.at) return move(at < c.at ? K.DOWN : K.UP);
+      if (p.tmFor !== p.si) { p.tmFor = p.si; p.tmTries = 0; }
+      if (++p.tmTries > TC.TRIES) { noLearn(s, 'tmodd'); return 0; }   // opened over and over without the TM Case showing
+      p.tmPick = null;
+      return press(K.A, 30);
+    }
     if (p.done || s.op !== 'give' || p.giveFor !== p.si) return press(K.B, 40);
     const w = itemWhere(s.item), pouch = w && w.pocket === 4 ? bagFind(1, PM.BERRY_POUCH).at : -1;
     if (!w || (w.pocket === 4 && pouch < 0)) { skip(); return press(K.B, 40); }
@@ -965,7 +1084,11 @@ function setupKeys(p, g, press) {
     return press(K.A, 40);
   }
   if (CA.CB2_SUMMARY.includes(cb2)) return press(K.B, 30);   // not ours: out
-  if (cb2 === CA.CB2_FIELD) return fieldKeys(p, inPc ? PC.ENTRY : 1, has, press, move, end);
+  if (cb2 === CA.CB2_FIELD) return fieldKeys(p, inPc ? PC.ENTRY : s.op === 'tm' && !p.done ? 2 : 1, has, press, move, end);
+  if (cb2 !== CA.CB2_EVO) {   // (v119) the TM Case (it has no main callback the Coach knows: it's known by its list)
+    const L = tmList();
+    if (L) return tmCaseKeys(p, s, L, press, move, why => noLearn(s, why));
+  }
   return 0;   // a screen fading in or out: wait
 }
 

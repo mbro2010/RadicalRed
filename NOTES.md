@@ -666,6 +666,47 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
+**v119 (2026-12-19, built in a Claude Duet thread after the coach session hit its weekly limit; not live until the
+player says so, v118 `1797691776-717f` is the version to go back to): four fixes the player asked for.**
+- **Natures.** Radical Red's Nature Change man offers 21 natures: the 20 that raise one stat and lower another, and
+  Bashful as his one neutral nature (the coach session read his list in the ROM: his script at `0x0904C417`, its labels
+  at `0x091207BB`). The Coach asked for Hardy (for a Nidoqueen), which he doesn't have. Now (`advice.js`:
+  `NATURE_CHANGE`, `natSame`, `natAsk`) only Bashful is weighed as neutral, a Pokémon that's neutral already keeps its
+  own (all neutral natures battle alike: `natSame`), a stored plan that asked for Hardy asks for Bashful
+  (`natFix`, `coach/plan.js`), and the checklist ticks a neutral nature off for any neutral one.
+- **The set-up's note** (his screenshot: "Party set up in the game (9 changes). Out of the PC: ... Still to do: ..." as
+  one paragraph that pushed the plan out of sight, sideways most of all). `addNote(html, undo, more)` takes the
+  details as lines. The panel shows a note's summary on two lines at most, with Details (n) when it has lines and More
+  when it's long; open, its lines are a short list that scrolls on its own (`min(9em, 26vh)`, sideways
+  `min(6.5em, 22vh)`), and an open note stays until it's closed (`nxNoteNow`, `nxNoteHTML`, `next/panel.js`). The
+  set-up's note is now "Party set up in the game: N changes. M things left for you (ticked off on the plan's
+  checklist as you do them)." with one line for each part.
+- **TMs from the TM Case.** The set-up's last steps teach each TM the plan teaches that's in the TM Case
+  (`{ op: 'tm', pid, move, item, forget, keep }`, `setupSteps`): from the map, Start -> Bag -> Key Items -> TM Case ->
+  its first entry, then in the case the TM's row -> A, and only A after that (its menu's Use, any message, Yes) until
+  the party menu opens to use that TM (action 3, the item read back as this TM: anything else is backed out of with B
+  and the step skipped as `tmodd`), the Pokémon -> A, then the party menu's own move prompts as for a Rare Candy
+  ("Delete a move?" Yes, the summary screen's pick of the move the plan drops), then the next TM, else B out. The TM
+  Case has no main callback the Coach knows, so it's known by its list (`tmList`, `emu/play-worker.js`): the same
+  ListMenu task as the Move Relearner's (items +0, count +12, scroll +24, row +26), whose rows are places in the TM
+  Case pocket and a last Close (-2), and it's only worked when it reads exactly so (a row for each TM in the pocket,
+  each once). **Not played in the game yet** (no ROM in the Duet thread): the TM Case's own menus are FireRed's as
+  far as known, and every place it could go another way ends in B and a skipped TM, named in the note.
+- **Levels and evolutions.** A plan kept calling a Donphan "Phanpy". The cause: the Cerulean trial lends a
+  Phanpy, and while its flags were up the Coach took every Phanpy in the party for the loaner (by species), so the run's
+  own Phanpy wasn't followed: its Rare Candies and its evolution never reached its record. `ownMon` (`coach/follow.js`)
+  keeps your own out of that: a record with its personality that wasn't logged as a gift, or your trainer ID. And the
+  player's rule is a catch goes to the cap at once, so `capForm` now plans the party's Pokémon under the cap at the
+  cap too (it did only the box's): evolved on the way, named by that form (`planShort`, `planName`), with a checklist
+  step "Level Phanpy to 27 (Phanpy evolves into Donphan)". "Set up my party like this" then gives them Rare Candies
+  after its own steps (`setupLvlStart` .. `setupLvlEnd`, `coach/setup.js`; the moves offered on the way are the plan's
+  call: one the plan has is learned over one it drops, any other is skipped, `setupLvlPick`) and runs once more for the
+  moves, with one note for both rounds.
+
+Checked: the full suite (no ROM here, so the ROM tests are skipped), and `tests/v119.test.js` (natures, the note and
+its panel and styles, TM steps, the TM Case's list read from made-up memory and its keys, the party menu's check of
+the TM, levels and names at the cap, the set-up's Rare Candies and second round, and the trial's lent Phanpy).
+
 **v58 to v97 were made in Claude Duet, straight on the published artifact, then brought into the repo (2026-12-17).**
 Duet's v97 was live until v102 (version `1797519393-6be6`); the repo has it (commit 85234d0, comments made anonymous: no player name or run numbers
 in the repo) plus the fixes below and v98 to v102 (above), all live since v102. What each version changed is in

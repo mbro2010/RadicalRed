@@ -219,6 +219,14 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-note { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 10px; background: var(--ok-soft); border: 1px solid var(--line); font-size: 12.5px; line-height: 1.35; }
 .nx-note > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .nx-note .btn { flex: none; min-height: 30px; padding: 3px 10px; }
+/* (v119) a note is two lines at most, so the coach box keeps its room; its details open on a tap, one per line, in a
+   short list that scrolls on its own */
+.nx-note { flex-wrap: wrap; flex: none; }
+.nx-note-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.nx-note-list { flex-basis: 100%; margin: 2px 0 0; padding: 0 0 0 18px; max-height: min(9em, 26vh); overflow-y: auto; overscroll-behavior: contain; }
+.nx-note-list li { margin: 2px 0; }
+.nx-note.nx-open .nx-note-t { display: block; max-height: min(9em, 26vh); overflow-y: auto; }
+@media (orientation: landscape) { .nx-note-list { max-height: min(6.5em, 22vh); } .nx-note { font-size: 12px; } }
 .nx-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
 .nx-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .nx-acts:empty { visibility: hidden; }

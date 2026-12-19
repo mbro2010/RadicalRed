@@ -264,7 +264,7 @@
   function natureTip(g) {
     const a = natureEntry(g).res;
     if (!a) return undefined;
-    if (a.err || !a.best || a.best.nat === g.nat || !D.natures[a.best.nat]) return null;
+    if (a.err || !a.best || ADV.natSame(a.best.nat, g.nat) || !D.natures[a.best.nat]) return null;
     return { nat: a.best.nat, why: a.changes && a.changes.length ? a.changes.slice(0, 2).join('; ') : a.reason, changes: a.changes || [], bosses: a.bosses || [] };
   }
   /** The nature to pick at the Nature Change: the plan's for the next fight when it changes one, else the best for the
@@ -272,7 +272,7 @@
   function natureForChange(g) {
     const r = S.roster.find(x => x.pid === g.pid), res = nextPlan();
     const x = res && r && (res.setupBy || {})[r.key];
-    if (x && x.nat !== x.natFrom) return x.nat === g.nat ? null : { nat: x.nat, why: `the plan for ${res.boss}` };
+    if (x && !ADV.natSame(x.nat, x.natFrom)) return ADV.natSame(x.nat, g.nat) ? null : { nat: ADV.natAsk(x.nat), why: `the plan for ${res.boss}` };
     // (v93) one of the plan's six that the plan keeps as it is: keep it (a tip for later fights would fight the plan)
     if (res && r && res.lineup && res.roster && res.lineup.some(i => res.roster[i] && res.roster[i].key === r.key)) return null;
     const t = natureTip(g);
@@ -430,7 +430,7 @@
     const byKey = new Map(S.roster.map(m => [m.key, m]));
     const six = order.map(k => byKey.get(k)).filter(Boolean);
     const inGame = m => (m && m.pid ? GL.party.find(g => g && g.pid === m.pid) || null : null);
-    const items = [], nm = m => esc(monShort(m));
+    const items = [], nm = m => esc(planShort(m, res));   // (v119) by the form the plan has (Donphan, not the Phanpy it is now)
     const out = six.filter(m => !inGame(m));
     // (Dec 13) the PC swap names who: each one to take out and its box, and who in your party goes in to make room
     if (out.length) {
@@ -450,7 +450,7 @@
     for (const m of six) {
       const x = set[m.key], g = inGame(m); if (!x) continue;
       if ((x.it || null) !== (x.itFrom || null)) items.push({ ok: !!g && (g.it || null) === (x.it || null), txt: x.it ? `${nm(m)} holds <b>${esc(E.itemName(x.it) || '?')}</b>${src[m.key] ? ` <small>(${esc(src[m.key])})</small>` : ''}` : `${nm(m)} holds nothing <small>(its item goes to another)</small>` });
-      if (x.nat != null && x.nat !== x.natFrom) items.push({ ok: !!g && g.nat === x.nat, txt: `${nm(m)}: <b>${esc(D.natures[x.nat].n)}</b> nature <small>(${esc(natureText(x.nat).replace(/^\S+ \((.*)\)$/, '$1'))}; free at the Nature Change)</small>` });
+      if (x.nat != null && !ADV.natSame(x.nat, x.natFrom)) items.push({ ok: !!g && ADV.natSame(g.nat, x.nat), txt: `${nm(m)}: <b>${esc(D.natures[x.nat].n)}</b> nature <small>(${esc(natureText(x.nat).replace(/^\S+ \((.*)\)$/, '$1'))}; free at the Nature Change)</small>` });
       if (x.mv && x.mvFrom && mvKey(x.mv) !== mvKey(x.mvFrom)) {
         // (v95) one line for each move to teach, each ticked on its own: teaching one of two is progress, not a new team
         const gm = g ? g.mv || [] : [];
@@ -459,8 +459,17 @@
           short: `${nm(m)} learns ${esc(mvName(t.id))}` });
       }
     }
-    const cap = capNow(), under = six.filter(m => (inGame(m) || m).lv < cap);
-    if (under.length) items.push({ info: true, txt: `Under the level cap (${cap}): ${under.map(m => `${nm(m)} Lv ${(inGame(m) || m).lv}`).join(', ')}` });
+    // (v119) the ones the plan levelled to the cap: a step of their own ("Set up my party" gives the Rare Candies), with
+    // what each evolves into on the way; the rest under the cap, as before, only said
+    const cap = capNow(), lvOf = m => (inGame(m) || m).lv, capped = res.capped || {};
+    const lvlUp = six.filter(m => capped[m.key]);
+    for (const m of lvlUp) {
+      const c = capped[m.key], now = (E.sp((inGame(m) || m).s) || {}).n || '?', to = Math.min(c.lv, cap);
+      items.push({ ok: lvOf(m) >= to, txt: `Level <b>${esc(monShort(m))}</b> to ${to}${c.s !== (inGame(m) || m).s ? ` <small>(${esc(now)} evolves into ${esc((E.sp(c.s) || {}).n || '?')})</small>` : ''} <small>(Rare Candies)</small>`,
+        short: `level ${esc(monShort(m))} to ${to}` });
+    }
+    const under = six.filter(m => lvOf(m) < cap && !lvlUp.includes(m));
+    if (under.length) items.push({ info: true, txt: `Under the level cap (${cap}): ${under.map(m => `${nm(m)} Lv ${lvOf(m)}`).join(', ')}` });
     return items;
   }
 

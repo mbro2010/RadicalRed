@@ -595,12 +595,24 @@
   /** A Pokémon in the game a trial lent you: its set is one a trial lends, or, while the game's trial flags are up on
    *  the trial's map, it is one of that trial's species (a level gained in its battle doesn't hide it). Once seen it
    *  stays known for this visit. */
+  /** (v119) One of yours for sure: a record in your run with its personality (not one logged as a gift, which a lent
+   *  Pokémon could have been), or met under your own trainer ID (the one your starter and catches have). */
+  function ownMon(g) {
+    if (S.roster.some(r => r.pid === g.pid && !/ \(gift\)$/.test(r.met || '') && r.met !== 'From your game')) return true;
+    const b = LIVE && LIVE.bornOf ? LIVE.bornOf(g) : null;
+    if (!b) return false;
+    const mine = S.roster.filter(r => r.born && r.met && !/ \(gift\)$/.test(r.met) && r.met !== 'From your game').map(r => r.born[0] >>> 0);
+    return mine.length > 0 && mine.includes(b[0] >>> 0);
+  }
   function isLoaner(g) {
     if (!g || !g.pid) return false;
     if (GL.loanPids.has(g.pid)) return true;
     const L = loanInfo(), st = GL.st, f = st && st.trial;
     let hit = lentSet(g);
-    if (!hit && f && (f.pick || f.view || f.rent)) {
+    // (v119) by species only for a Pokémon that isn't already yours: the Cerulean trial lends a Phanpy, and a run's own
+    // Phanpy in the party there was taken for the loaner, so its level-ups and its evolution into Donphan were never
+    // logged and the plan kept calling it Phanpy
+    if (!hit && f && (f.pick || f.view || f.rent) && !ownMon(g)) {
       const t = L.byMap.get(mapKey(st));
       hit = !!t && (t.kind === 'rental' ? f.rent : f.pick || f.view) && t.rentals.some(x => x.s === g.s);
     }
@@ -884,8 +896,10 @@
     }
   }
   /** A change the Coach made for you, with an Undo (undo: what reverts it, or null for news). */
-  function addNote(html, undo) {
-    GL.notes.unshift({ id: uid(), html, undo, at: Date.now() });
+  /** A note from following the game, for a few seconds (with its Undo). (v119) `more`: its details, one line each, shown
+   *  only when the note is tapped open (the summary stays one or two lines, so the plan stays in view). */
+  function addNote(html, undo, more) {
+    GL.notes.unshift({ id: uid(), html, undo, at: Date.now(), more: more && more.length ? more : null });
     GL.notes = GL.notes.slice(0, 12);
     clearTimeout(GL.noteTimer); GL.noteTimer = setTimeout(() => paintSoon(true), 12500);
     paintSoon(true);

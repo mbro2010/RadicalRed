@@ -218,6 +218,11 @@
     const what = b.dataset.nx;
     if (what === 'fold') nxFold(!NXP.hidden);
     else if (what === 'tab') { if (NXP.hidden) nxFold(false); if (b.dataset.t === 'end') { S.screen = 'coach'; nxTab('end'); } else go(b.dataset.t); }
+    else if (what === 'note') {   // (v119) a note's details open and close; closing starts its 12 seconds again
+      const n = GL.notes.find(x => x.id === b.dataset.id); if (!n) return;
+      n.open = !n.open; if (!n.open) n.at = Date.now();
+      clearTimeout(NXP.noteT); NXP.noteT = 0; paintSoon(true);
+    }
     else if (what === 'end-ask') { NXE.ask = b.dataset.k; nxTab('end'); }
     else if (what === 'end-res') { NXE.res = b.dataset.k; nxTab('end'); }
     else if (what === 'end-no') { NXE.ask = null; nxTab('end'); }
@@ -303,9 +308,12 @@
     nxSet('sub', v.sub || ''); nxSet('pred', v.pred || ''); nxSet('body', v.body || '');
     nxSet('acts', v.act || '');
     // a note from following the game (logged a catch, a faint…) with its Undo, for a few seconds
-    const note = !GL.ask && GL.notes[0] && Date.now() - GL.notes[0].at < 12000 ? GL.notes[0] : null;
-    nxSet('note', note ? `<span>${note.html}</span>${note.undo ? `<button class="btn small ghost" data-pc="undo" data-id="${note.id}">Undo</button>` : ''}` : '');
-    if (note && !NXP.noteT) NXP.noteT = setTimeout(() => { NXP.noteT = 0; paintSoon(true); }, 12100 - (Date.now() - note.at));
+    // (v119) a note stays one or two lines: its details (one per line) open on a tap, and an open note stays until it's
+    // closed (then fades 12 seconds later); the coach box keeps its room, so the plan is never covered
+    const note = nxNoteNow();
+    nxSet('note', note ? nxNoteHTML(note) : '');
+    if (NXP.parts.note) NXP.parts.note.classList.toggle('nx-open', !!(note && note.open));
+    if (note && !note.open && !NXP.noteT) NXP.noteT = setTimeout(() => { NXP.noteT = 0; paintSoon(true); }, 12100 - (Date.now() - note.at));
     const kind = nxPopKind(NXP.key ? { key: NXP.key, danger: NXP.danger } : null, sig, bigChanged);
     if (kind) nxPop(kind);
     // a fight, a wild Pokémon, a question or danger brings Now back over a planning tab
@@ -322,6 +330,24 @@
     nxMarkMove(v);
     // the Coach battling for you reads the same context the old panel gave it (its next step and what to press)
     if (GL.pilot) { try { pilotStep(coachContext()); } catch (e) { pilotStop(`The Coach stopped battling for you (${esc(e && e.message || e)}).`); } }
+  }
+  /** (v119) The note to show: the newest, for 12 seconds, or for as long as its details are open. */
+  function nxNoteNow() {
+    const n = !GL.ask && GL.notes[0];
+    if (!n) return null;
+    if (n.open) return n;
+    return Date.now() - n.at < 12000 ? n : null;
+  }
+  /** (v119) A note: its summary (two lines at most), a Details / Hide key when it has more, its Undo, and when open its
+   *  lines in a short list that scrolls on its own. */
+  function nxNoteHTML(n) {
+    const more = n.more && n.more.length ? n.more : null;
+    // a long note with no list (more than two lines' worth) opens to its whole text the same way
+    const long = !more && String(n.html).replace(/<[^>]*>/g, '').length > 110;
+    const key = more || long ? `<button class="btn small ghost nx-note-more" data-nx="note" data-id="${n.id}" aria-expanded="${!!n.open}">${n.open ? 'Hide' : more ? `Details (${more.length})` : 'More'}</button>` : '';
+    const undo = n.undo ? `<button class="btn small ghost" data-pc="undo" data-id="${n.id}">Undo</button>` : '';
+    const list = more && n.open ? `<ul class="nx-note-list">${more.map(x => `<li>${x}</li>`).join('')}</ul>` : '';
+    return `<span class="nx-note-t">${n.html}</span>${key}${undo}${list}`;
   }
   /** How the panel shows a new signal, given the last one (null at the start): 'pop' (the box comes in and the cursor
    *  bobs) for a new subject that matters (not a step down to walking) or danger appearing; 'bob' (the cursor only) for a

@@ -75,7 +75,7 @@
     const to = capNow();
     if (g.lv >= to) { addNote(`${esc(gameName(g))} is already at the level cap (${to}).`, null); return; }
     GL.candy = { pid, name: gameName(g), from: g.lv, s0: g.s, to, auto: !!auto, busy: null, paused: null, used: 0, speed: PLAY.speed, at: Date.now(),
-      moves: !!opts.moves, lvl: !!opts.lvl, manual: false, picked: 0 };
+      moves: !!opts.moves, lvl: !!opts.lvl, setup: !!opts.setup, manual: false, picked: 0 };
     if (PLAY.speed < 3) PLAY.setSpeed(3);
     if (!GL.candyTimer) GL.candyTimer = setInterval(() => { if (GL.candy) candyStep(); else { clearInterval(GL.candyTimer); GL.candyTimer = 0; } }, 500);
     candyGo();
@@ -131,6 +131,7 @@
     GL.candy = null;
     if (C.busy && PLAY) PLAY.pilot(null);
     if (C.lvl) { lvlAfterCandy(C, why); paintSoon(true); return; }   // (v79) "Level up Pokémon?" says how it all went
+    if (C.setup) { setupLvlAfter(C, why); paintSoon(true); return; }   // (v119) the party set-up's: it says how it all went
     if (PLAY && PLAY.speed !== C.speed) PLAY.setSpeed(C.speed);
     const g = candyMon(C.pid), lv = g ? g.lv : C.from, nm = esc(C.name), n = C.used;
     const used = n ? ` (${n} Rare Cand${n === 1 ? 'y' : 'ies'})` : '';
@@ -189,7 +190,10 @@
       }
       C.sSeen = g.s;
       if (id == null) return candyManual(C, null, 'the Coach couldn’t tell which move the game is offering');
-      let adv = L && L.adv && !L.adv.err ? L.adv : null;
+      // (v119) levelled for a plan (the party set-up): the plan's moves decide. A move the plan has is learned over the
+      // first it doesn't keep; any other is skipped (the set-up's second round teaches the rest from the Move Relearner)
+      let adv = C.setup ? setupLvlPick(g, id) : null;
+      if (!adv) adv = L && L.adv && !L.adv.err ? L.adv : null;
       if (!adv) { try { adv = await adviceJob('learn', { spec: liveSpec(g), id, from: nextBoss(), opts: { relearner: hasRelearner() } }); } catch (e) { adv = null; } }
       if (GL.candy !== C || C.paused !== 'choose') return;
       if (!adv || adv.err) return candyManual(C, id, 'the Coach’s advice didn’t come');
@@ -236,7 +240,7 @@
     if (P.L && !P.L.done && GL.learn === P.L) { P.L.forgot = P.forget; P.L.auto = true; endLearn(P.L, did); }
     else {
       logMoveChoice(P.s, P.lv, P.id, P.mvBefore, P.adv, did, P.forget);
-      addNote(P.slot < MOVE_KEEP ? `The Coach’s pick: ${nm} learned ${mn} and forgot ${esc(mvName(P.forget))}.` : `The Coach’s pick: ${nm} kept its four moves (not ${mn}).`, null);
+      if (!C.setup) addNote(P.slot < MOVE_KEEP ? `The Coach’s pick: ${nm} learned ${mn} and forgot ${esc(mvName(P.forget))}.` : `The Coach’s pick: ${nm} kept its four moves (not ${mn}).`, null);
     }
     C.pick = null; C.paused = null;
     candyGo();
@@ -289,7 +293,7 @@
   }
   /** After each repaint: the question, once for each level cap, when someone is under it and you're on the map. */
   function lvlAsk() {
-    if (GL.ask || GL.lvl || GL.candy || GL.setup || GL.battle || !PLAY || !PLAY.inGame || !following() || !GL.st || GL.st.phase !== 'overworld' || !GL.pc) return;
+    if (GL.ask || GL.lvl || GL.candy || GL.setup || GL.setupLvl || GL.battle || !PLAY || !PLAY.inGame || !following() || !GL.st || GL.st.phase !== 'overworld' || !GL.pc) return;
     if ((GL.learn && !GL.learn.done) || S.example || (GL.lvlAskHold && Date.now() < GL.lvlAskHold)) return;
     const to = capNow(); if (S.run.lvlAsked === to) return;
     const who = lvlWho(to), n = who.party.length + who.pc.length;

@@ -9,7 +9,18 @@
   const VS = { safe: 3, ok: 2, risky: 1, lose: 0 };
   const OPT = { tutors: false };   // count move tutor moves as available (you still have to reach the tutor)
   function setOptions(o) { Object.assign(OPT, o || {}); }
-  const CANDIDATE_NATURES = ['Adamant', 'Jolly', 'Modest', 'Timid', 'Bold', 'Impish', 'Calm', 'Careful', 'Brave', 'Quiet', 'Hasty', 'Naive', 'Hardy']
+  // (v119) Radical Red's Nature Change man (his script at 0x0904C417, its list's labels at 0x091207BB) offers 21
+  // natures: the 20 that raise one stat and lower another, and Bashful as the one neutral nature ("Neutral"). Hardy,
+  // Docile, Serious and Quirky aren't on his list, so the Coach never asks for them: a neutral nature is Bashful, and
+  // one that's neutral already is left as it is.
+  const NATURE_CHANGE = ['Adamant', 'Modest', 'Timid', 'Jolly', 'Hasty', 'Naive', 'Mild', 'Naughty', 'Rash', 'Lonely', 'Brave',
+    'Quiet', 'Calm', 'Impish', 'Sassy', 'Careful', 'Relaxed', 'Bold', 'Bashful', 'Lax', 'Gentle'].map(n => D.natures.findIndex(x => x.n === n));
+  const NEUTRAL = NATURE_CHANGE[18];
+  /** Same stats: the same nature, or two neutral ones (all neutral natures battle alike). */
+  const natSame = (a, b) => a === b || (a != null && b != null && !!D.natures[a] && !!D.natures[b] && !D.natures[a].u && !D.natures[b].u);
+  /** The nature to ask the Nature Change man for: a neutral one is his Bashful. */
+  const natAsk = n => (n != null && D.natures[n] && !D.natures[n].u ? NEUTRAL : n);
+  const CANDIDATE_NATURES = ['Adamant', 'Jolly', 'Modest', 'Timid', 'Bold', 'Impish', 'Calm', 'Careful', 'Brave', 'Quiet', 'Hasty', 'Naive', 'Bashful']
     .map(n => D.natures.findIndex(x => x.n === n)).filter(i => i >= 0);
 
   // the fights in the order the run takes them (flow.js: the story's order, or the run's own), one entry per fight:
@@ -297,7 +308,8 @@
   /** Rank natures for this Pokemon against the next big fights. */
   function natureAdvice(spec, fromBoss, ownedTMs, count) {
     const bosses = upcomingMajor(fromBoss, count || 3);
-    const tried = Array.from(new Set(CANDIDATE_NATURES.concat(spec.nat != null ? [spec.nat] : [])));
+    // (v119) one neutral nature is enough: the one it has, else Bashful
+    const tried = Array.from(new Set(CANDIDATE_NATURES.filter(n => !(spec.nat !== n && natSame(n, spec.nat))).concat(spec.nat != null ? [spec.nat] : [])));
     const results = tried.map(nat => {
       const s = Object.assign({}, spec, { nat });
       let total = 0;
@@ -306,6 +318,7 @@
     }).sort((a, b) => b.total - a.total);
     const current = results.find(r => r.nat === spec.nat);
     let best = results[0];
+    if (current && natSame(best.nat, current.nat)) best = current;   // (v119) a neutral nature stays as it is
     // (v84) moves first, then the nature: a nature that lowers the attacking stat its planned moves use (Bold or Impish on a
     // physical attacker) only wins by a clear margin (1 point: a whole matchup); otherwise the best nature that doesn't
     const usedSide = r => { const ids = r.fights.flatMap(f => f.set).map(x => x.id);
@@ -1304,7 +1317,7 @@
         const b2 = !best || (Math.abs(r.v - best.v) > 0.005 ? r.v > best.v : slow !== best.slow ? slow < best.slow : Math.abs(r.c - best.c) > 0.002 ? r.c > best.c : order < best.order);
         if (b2) best = { n, v: r.v, c: r.c, slow, order };
       });
-      if (best && best.n !== sp.nat && (o.bestNature || best.v - base >= o.natGain)) { info[k].nat = best.n; info[k].gNat = best.v - base; }
+      if (best && !natSame(best.n, sp.nat) && (o.bestNature || best.v - base >= o.natGain)) { info[k].nat = best.n; info[k].gNat = best.v - base; }
     });
     const changed = info.some(x => x.nat !== x.natFrom || x.it !== x.itFrom || x.mv.join('.') !== x.mvFrom.join('.'));
     // (v100) the other sets of four, with what teaching each takes; and how many of each held item there are, so the
@@ -1380,5 +1393,5 @@
     team.forEach(t => (t.mv || []).forEach(id => { const m = E.mv(id); const k = m && FIELD_MOVES[m.n]; if (k) field.push({ kind: k, move: m.n, who: E.sp(t.s).n }); }));
     return { foes, worst, types: types.slice(0, 2), field };
   }
-  return { natureAdvice, movePlan, runMoves, learnAdvice, available, bestSet, fourFor, filler, upcomingMajor, setOrder, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue, deadMove, weighable, healRank, bestHeal, HEAL_ITEMS, atFight, horizon, movesValue, fightValue, roleOf, setupOf, hitCost, setupFx, setupFits, setupSide, sweepOf, antiSetup, threatCheck, teamFit };
+  return { NATURE_CHANGE, natSame, natAsk, natureAdvice, movePlan, runMoves, learnAdvice, available, bestSet, fourFor, filler, upcomingMajor, setOrder, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue, deadMove, weighable, healRank, bestHeal, HEAL_ITEMS, atFight, horizon, movesValue, fightValue, roleOf, setupOf, hitCost, setupFx, setupFits, setupSide, sweepOf, antiSetup, threatCheck, teamFit };
 });

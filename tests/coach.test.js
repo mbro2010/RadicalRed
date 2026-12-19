@@ -249,7 +249,7 @@ test('coach: the party set-up teaches the plan\'s Move Relearner moves in the ga
   assert(JSON.stringify(JSON.parse(run('JSON.stringify(__goals[0])')).steps) === JSON.stringify(want), 'the goal carries them');
   run(`GL.party[0].mv = [33, 73, 22, 14]; onSetup({ id: 1, ok: true, why: 'done', done: 1, missed: [], nolearn: [{ pid: 1, move: 79, why: 'nolist' }] })`);
   run(`__t.filter(([f, ms]) => ms === 1500).forEach(([f]) => f())`);
-  const note = run('GL.notes[0].html'), nm = id => run(`mvName(${id})`);
+  const note = run(`GL.notes[0].html + ' ' + (GL.notes[0].more || []).join(' ')`), nm = id => run(`mvName(${id})`);   // (v119) the details are its lines
   assert(new RegExp(`Taught at the Move Relearner: .*${nm(73)}`).test(note) && new RegExp(`Not taught: .*${nm(79)} \\(it isn’t in the Move Relearner’s list\\)`).test(note), 'the note says which: ' + note);
   assert(run(`setupSteps(${res}).length`) === 0, 'not tried again: one taught, the other not in the list');
   const log = JSON.parse(run('JSON.stringify(__log)'));
