@@ -141,7 +141,7 @@
   /** Out in the world: the one next thing to do, then the run at a glance. */
   function nxWalkView(s) {
     const a = s.a, cap = capNow(), p = nxParty();
-    const head = a ? `${GL.inArea ? '' : 'Near '}${esc(a.n)}` : 'Exploring';
+    const head = a ? `${GL.inArea ? '' : 'Near '}${esc(a.n)}${nxFloor(a)}` : 'Exploring';
     const hurt = nxHurt();
     const v = { ico: nxIco(nxLead()), head, body: nxTips(a) + nxTracker(), act: '' };
     const fight = planBoss() || D.bosses[nextBoss()];
@@ -170,14 +170,21 @@
     v.act = `<button class="btn primary nx-act" data-pc="plan" data-bi="${fight.i}"${S.planning ? ' disabled' : ''}>Plan it</button><button class="btn nx-act" data-pc="fullplan" data-bi="${fight.i}">Full plan</button>` + swap;
     return Object.assign(v, { big: `Ready to plan for ${fname}?`, sub: at ? `${esc(at)} · your team as it is now` : 'Your team as it is now' });
   }
+  /** (v118) " · B1F": the floor you're on, in an area with several that each have their own wild Pokémon ('' elsewhere). */
+  function nxFloor(a) { const p = partHere(a); return p ? ` · ${esc(partName(a, p))}` : ''; }
   /** A new area with your first encounter open: what you can meet, and the call. */
   function nxRouteView(s) {
     const a = s.a;
     let C = null; try { C = catchFor(a); } catch (e) { C = null; }
     const o = C && (C.wait || C.pick);
-    const list = o && o.ranked ? o.ranked.slice(0, 8) : areaSpecies(a).slice(0, 8).map(sid => ({ sid, pct: null }));
-    const mons = list.map(r => `<span class="nx-enc${r.dupe ? ' dupe' : ''}" title="${esc(spName(r.sid))}">${icon(r.sid)}<small><span class="nx-enc-n">${esc(spName(r.sid))} </span>${r.fossil ? '' : r.pct != null ? `${Math.round(r.pct)}%` : ''}${r.dupe ? ' · dupe' : ''}</small></span>`).join('');
-    const hope = o && o.ranked ? o.ranked.filter(r => r.gain > 0.05).slice(0, 2).map(r => esc(spName(r.sid))) : [];
+    // (v118) on one floor of a cave: that floor's Pokémon and chances first, then the rest with the floors they're on
+    const fl = C && !C.wait && !C.fossil ? partHere(a) : null;
+    const all = o && o.ranked ? onThisFloor(a, o, fl) : null;
+    const list = all ? all.slice(0, 8) : areaSpecies(a).slice(0, 8).map(sid => ({ sid, pct: null }));
+    const mons = list.map(r => `<span class="nx-enc${r.dupe || r.away ? ' dupe' : ''}" title="${esc(spName(r.sid))}">${icon(r.sid)}<small><span class="nx-enc-n">${esc(spName(r.sid))} </span>${r.fossil ? '' : r.away ? (r.away.length ? esc(r.away.join(', ')) : 'other floors') : r.pct != null ? `${Math.round(r.pct)}%` : ''}${r.dupe ? ' · dupe' : ''}</small></span>`).join('');
+    const floor = fl ? `<p class="nx-line small">${floorLine(a, fl, true)}</p>` : '';
+    // (v118) one hoped for that isn't on this floor says where it is
+    const hope = o && o.ranked ? o.ranked.filter(r => r.gain > 0.05).slice(0, 2).map(r => { const w = fl ? all.find(x => x.sid === r.sid) : null; return esc(spName(r.sid)) + (w && w.away && w.away.length ? ` (${esc(w.away.join(', '))})` : ''); }) : [];
     // (Dec 13, v61) a fossil trade here: the pick is yours to make, so say which one and why
     if (C && C.fossil) {
       const best = o.ranked.find(r => !r.dupe);
@@ -193,8 +200,8 @@
     const time = C && C.timed && C.time !== 'any' ? `<p class="nx-line small">${C.time === 'day' ? 'Go by day (4 AM–5 PM)' : 'Go at night (5 PM–4 AM)'}${C.timeWhy ? `: ${esc(C.timeWhy)}${C.timeClear ? '' : ', a small edge'}` : ''}</p>` : '';
     // (Dec 14, v65) the encounter card hid "Heal your team": a run walked a 2% Camerupt into Route 9's Caitlin
     const hurt = nxHurt(), heal = hurt.length ? `Heal first: ${nxHurtLine(hurt[0])}${hurt.length > 1 ? ` and ${hurt.length - 1} more` : ''}` : '';
-    return { ico: nxIco(list.length ? list[0].sid : null), head: `${esc(a.n)} · first encounter`, big, sub, tone: 'go', warn: heal,
-      body: `${time}${way}${mons ? `<div class="nx-encs">${mons}</div>` : ''}${nxTips(a)}`,
+    return { ico: nxIco(list.length ? list[0].sid : null), head: `${esc(a.n)}${nxFloor(a)} · first encounter`, big, sub, tone: 'go', warn: heal,
+      body: `${time}${way}${floor}${mons ? `<div class="nx-encs">${mons}</div>` : ''}${nxTips(a)}`,
       act: `<button class="btn nx-act ghost" data-pc="enc" data-v="miss" data-area="${esc(a.n)}">I missed it</button><button class="btn nx-act ghost" data-pc="enc" data-v="skip" data-area="${esc(a.n)}">No encounter</button>` };
   }
   /** A boss (or a trainer you can't walk past) right here: the checklist, the win chance, set-up and the full plan. */

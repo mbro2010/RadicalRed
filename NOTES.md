@@ -638,6 +638,34 @@ attack with a 50% chance to lower Attack, not a status move: with the same type 
 on hand, and the card listed that damage beside it. It was the right attack; the fight was long because of the foe's
 Wish, Protect and Yawn. Nothing changed there.
 
+**v118 (2026-12-19, not live yet): the floor you're on.** A cave is several maps, each with its own wild table
+(Mt. Moon's 1F, B1F and B2F), and the game's sign says only "Mt. Moon" on all of them: every map of an area has the
+area's map section, and every map header's floor number (+0x1A) is 0. So the ROM doesn't name the floors. Radical Red
+keeps FireRed's map numbering, and the ROM's warps check each name. Mt. Moon:
+- 1.1 is 1F: you walk in from Route 4; 7 trainers.
+- 1.2 is B1F: the small tunnels with the way out to Route 4's east side; no trainers.
+- 1.3 is B2F: only ladders up; Archer's floor.
+
+The same layout as FireRed's; the tables are Radical Red's own. `FLOORS` in `tools/build_app_data.js` names every map
+of the 14 areas that have more than one (`f` on each part in `rrdata.json`; the build stops on a map without one). The
+maps Radical Red adds are named by how you reach them:
+- Viridian Forest's west side.
+- Rock Tunnel's side cave, with its own Route 10 door.
+- The Pokémon Tower past 7F.
+- The Safari Zone's hidden area off the West.
+- The Mansion's secret wing.
+
+Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (Lv 75-85). The game's map (`GL.st.g`,
+`GL.st.n`) says which floor you're on (`partHere`, `coach/routes.js`):
+- The card's top line names it ("Mt. Moon · B1F · first encounter"), on the old layout's line too.
+- While your encounter there is open, it lists that floor's own Pokémon first, with that floor's chances, then the
+  rest, dimmed, with the floors they're on.
+- A Pokémon hoped for on another floor says which ("Hoping for Solrock (B2F)").
+- The area's card names its floors in place of "Part 1 of 3" and marks the one you're on.
+
+The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
+table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
+
 **v58 to v97 were made in Claude Duet, straight on the published artifact, then brought into the repo (2026-12-17).**
 Duet's v97 was live until v102 (version `1797519393-6be6`); the repo has it (commit 85234d0, comments made anonymous: no player name or run numbers
 in the repo) plus the fixes below and v98 to v102 (above), all live since v102. What each version changed is in

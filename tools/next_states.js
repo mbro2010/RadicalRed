@@ -32,6 +32,8 @@
     walk() { reset('Pallet Town'); return show(); },
     heal() { reset('Viridian City'); GL.party[0].hp = 9; S.run.enc['Viridian City'] = S.run.enc['Viridian City'] || { r: 'skipped' }; return show(); },
     route() { reset('Route 1'); return show(); },
+    // v118: on one floor of a cave, its own wild Pokémon first and the others with their floors
+    cave() { reset('Mt. Moon'); GL.st.g = 1; GL.st.n = 2; return show(); },
     boss() { reset('Route 22'); return show(); },
     battle() { reset('Pewter City', 'battle'); trainer(0.08, 'Tackle'); return show(); },
     danger() { reset('Pewter City', 'battle'); trainer(0.52, 'Rock Tomb'); return show(); },

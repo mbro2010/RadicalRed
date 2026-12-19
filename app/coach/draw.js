@@ -79,7 +79,8 @@
     const a = GL.area ? D.areas.find(x => x.n === GL.area) : null;
     const cap = capNow(), party = GL.party.filter(Boolean), top = Math.max(0, ...party.map(g => g.lv));
     const here = a ? bossesHere(a.n) : [];
-    let l1 = a ? `${GL.inArea ? '' : 'Near '}<b>${esc(a.n)}</b>` : '<b>Exploring</b>';
+    const fl = partHere(a);   // (v118) the floor you're on, where the area has several with their own wild Pokémon
+    let l1 = a ? `${GL.inArea ? '' : 'Near '}<b>${esc(a.n)}</b>${fl ? ' ' + esc(partName(a, fl)) : ''}` : '<b>Exploring</b>';
     const enc = a ? encStatus(a) : '';
     if (enc) l1 += ` · ${enc}`;
     const bits = [];
@@ -157,8 +158,8 @@
   function overworldSheet(a) {
     let h = '';
     if (a && areaSpecies(a).length && !a.fo) {
-      const e = (S.run.enc || {})[a.n];
-      h += `<section class="lc-sec"><h4>${esc(a.n)}: your encounter</h4>`;
+      const e = (S.run.enc || {})[a.n], fl = partHere(a);
+      h += `<section class="lc-sec"><h4>${esc(a.n)}${fl ? ' ' + esc(partName(a, fl)) : ''}: your encounter</h4>`;
       const fix = (v, label) => `<button class="btn small ghost" data-pc="enc" data-v="${v}" data-area="${esc(a.n)}">${label}</button>`;
       if (e) h += `<p class="small">${e.r === 'caught' ? `You caught ${esc(e.s != null ? spName(e.s) : 'one')} here.` : e.r === 'failed' ? `You missed ${e.s != null ? esc(spName(e.s)) : 'it'} here.` : 'You skipped this area.'}</p><div class="lc-btns">${fix('undo', 'Undo this encounter')}</div>`;
       else {
@@ -167,7 +168,10 @@
         if (C) {
           h += `<p class="small">${catchLine(C)}</p>`;
           const o = C.wait || C.pick;
-          if (o && o.ranked) h += `<div class="lc-list">${o.ranked.slice(0, 8).map(r => `<span class="lc-mon${r.dupe ? ' dupe' : ''}">${icon(r.sid)}<span>${esc(spName(r.sid))} <small>${r.fossil ? (r === o.ranked.find(x => !x.dupe) ? 'take this' : 'fossil') : Math.round(r.pct) + '%'}${r.dupe ? ' · dupe' : ''}</small></span></span>`).join('')}</div>`;
+          // (v118) on a floor: its own Pokémon and chances first, then the others with the floors they're on
+          if (o && o.ranked && fl && !C.wait) h += `<p class="small">${floorLine(a, fl)}</p>`;
+          const rk = o && !C.wait ? onThisFloor(a, o, fl) : o ? o.ranked : null;
+          if (rk) h += `<div class="lc-list">${rk.slice(0, 8).map(r => `<span class="lc-mon${r.dupe || r.away ? ' dupe' : ''}">${icon(r.sid)}<span>${esc(spName(r.sid))} <small>${r.fossil ? (r === o.ranked.find(x => !x.dupe) ? 'take this' : 'fossil') : r.away ? (r.away.length ? esc(r.away.join(', ')) : 'other floors') : Math.round(r.pct) + '%'}${r.dupe ? ' · dupe' : ''}</small></span></span>`).join('')}</div>`;
         }
         h += `<div class="lc-btns">${fix('miss', 'I missed it here')}${fix('skip', 'No encounter here')}</div>`;
       }

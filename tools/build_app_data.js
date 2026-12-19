@@ -286,6 +286,34 @@ function merge(info, kind) {
   }
   return [...rows.values()].sort((a, b) => (a[4] || '').localeCompare(b[4] || '') || b[3] - a[3]);
 }
+// (v118) The floor or side of each map of an area that has more than one, by map (group.number). The game never names
+// them: every map of a cave has its area's map section, and every map header's floor number (+0x1A) is 0, so the
+// sign only ever says the area's name. These are FireRed's map names (Radical Red keeps FireRed's map numbering), each
+// checked against the ROM's warps: Mt. Moon's 1F is the floor you walk in on from Route 4, B1F the small tunnels with
+// the way out to Route 4's east side, B2F the floor below it with only ladders up (Archer's). Seafoam's 1F has the
+// two Route 20 doors and each floor below leads to the next; the Safari Zone's Center has Fuchsia's gate and its
+// north, west and east edges lead to North, West and East. The maps Radical Red adds are named by how you reach them:
+// Viridian Forest's second map joins the first on its west edge; Rock Tunnel's side cave has its own door on Route 10's
+// west edge (Lv 83-85); the Pokémon Tower's two (Lv 83-85) are past 7F; the Safari Zone's hidden area is off the West;
+// the Mansion's secret wing is through a door on 3F.
+const FLOORS = {
+  '1.0': 'Main forest', '1.127': 'West side',
+  '1.1': '1F', '1.2': 'B1F', '1.3': 'B2F',
+  '1.36': 'Route 2 entrance', '1.37': 'Main tunnel',
+  '1.81': '1F', '1.82': 'B1F', '1.123': 'Side cave (after the League)',
+  '1.90': '3F', '1.91': '4F', '1.92': '5F', '1.93': '6F', '1.94': '7F', '1.125': '8F (after the League)', '1.126': 'Past 8F (after the League)',
+  '1.63': 'Center', '1.64': 'East', '1.65': 'North', '1.66': 'West', '2.64': 'Hidden area (West)',
+  '1.83': '1F', '1.84': 'B1F', '1.85': 'B2F', '1.86': 'B3F', '1.87': 'B4F',
+  '1.59': '1F', '1.60': '2F', '1.61': '3F', '1.62': 'B1F', '2.62': 'Secret wing', '2.63': 'Secret wing, back',
+  '3.39': 'North', '3.40': 'South',
+  '1.97': 'Outside', '1.98': 'Summit path 1F', '1.99': 'Summit path 2F', '1.100': 'Summit path 3F', '1.103': 'Ruby path 1F',
+  '1.104': 'Ruby path B1F', '1.105': 'Ruby path B2F', '1.106': 'Ruby path B3F', '1.107': 'Ruby path stairs (lower)',
+  '1.108': 'Ruby path stairs (upper)',
+  '1.39': '1F', '1.40': '2F', '1.41': '3F',
+  '1.110': 'Entrance', '1.111': '1F', '1.112': 'B1F', '1.113': 'Back cave',
+  '1.72': '1F', '1.73': '2F', '1.74': 'B1F'
+};
+for (let i = 0; i < 14; i++) FLOORS['2.' + (13 + i)] = 'Room ' + (i + 1);   // Lost Cave: the entrance is 2.12, then its 14 rooms
 const outAreas = [];
 for (const [name, maps] of Object.entries(encounters)) {
   if (name === "Oak's Lab") continue;   // a renamed Tanoby chamber slot (Unown only), not a place you can reach
@@ -295,7 +323,9 @@ for (const [name, maps] of Object.entries(encounters)) {
       k[kind] = {};
       for (const [when, info] of Object.entries(t)) if (info) k[kind][when] = merge(info, kind);
     }
-    return { g: m.group, m: m.num, k };
+    const f = maps.length > 1 ? FLOORS[m.group + '.' + m.num] : null;
+    if (maps.length > 1 && !f) throw new Error(`${name}: map ${m.group}.${m.num} has no floor name (FLOORS)`);
+    return f ? { g: m.group, m: m.num, f, k } : { g: m.group, m: m.num, k };
   });
   let minLv = 100;
   for (const p of parts) for (const t of Object.values(p.k)) for (const rows of Object.values(t)) for (const r of rows) minLv = Math.min(minLv, r[1]);

@@ -10,6 +10,48 @@
     for (const part of a.parts) for (const t of Object.values(part.k)) for (const rows of Object.values(t)) for (const r of rows) out.add(r[0]);
     return [...out];
   }
+  // (v118) Floors. A cave is several maps with a wild table each (Mt. Moon's 1F, B1F and B2F), and the game's sign only
+  // ever says the area's name. The data names each map's floor (rrdata.json `f`, tools/build_app_data.js FLOORS), and the
+  // game's map says which one you're on.
+  /** The part of an area a map (group, number) is, or null. */
+  function partAt(a, g, n) { return a && g != null ? a.parts.find(p => p.g === g && p.m === n) || null : null; }
+  /** A part's name: its floor, else its place in the list. */
+  function partName(a, p) { return p.f || `Part ${a.parts.indexOf(p) + 1} of ${a.parts.length}`; }
+  /** The part of this area you're standing on now, by the game's map, when the area has more than one (else null). */
+  function partHere(a) {
+    if (!a || a.parts.length < 2 || typeof GL === 'undefined' || !GL.st || !GL.inArea || GL.area !== a.n) return null;
+    return partAt(a, GL.st.g, GL.st.n);
+  }
+  /** One part's chance of each species for one of catchAdvice's ways of meeting them (its time of day and method): sid -> %. */
+  function partChances(p, o) {
+    const P = runProgress(), out = new Map();
+    let total = 0;
+    for (const [kind, t] of Object.entries(p.k)) {
+      const rows = t.any || (o.time === 'any' ? null : t[o.time]) || t.day || t.night || [];
+      for (const r of rows) if (methodOpen(kind, kind === 'fish' ? r[4] : null, P).label === o.label) { out.set(r[0], (out.get(r[0]) || 0) + r[3]); total += r[3]; }
+    }
+    for (const [sid, v] of out) out.set(sid, total ? v / total * 100 : 0);
+    return out;
+  }
+  /** The ranked species of a way of meeting them, as you'd meet them on the part you're on: that part's own species
+   *  first with its own chances, then the rest marked with the floors they're on (`away`). Unchanged off a known part. */
+  function onThisFloor(a, o, here) {
+    if (!here || !o || !o.ranked) return o && o.ranked ? o.ranked : [];
+    const mine = partChances(here, o), at = a.parts.filter(p => p !== here).map(p => [p, partChances(p, o)]);
+    const on = o.ranked.filter(r => mine.has(r.sid)).map(r => Object.assign({}, r, { pct: mine.get(r.sid) }));
+    const off = o.ranked.filter(r => !mine.has(r.sid)).map(r => Object.assign({}, r, { away: at.filter(([, c]) => c.has(r.sid)).map(([p]) => partName(a, p)) }));
+    return on.concat(off);
+  }
+  /** "You're on B1F (of 1F, B1F, B2F). Each floor has its own wild Pokémon: …": what the list under it shows (short: the
+   *  panel's one line, its top line already naming the floor). */
+  /** What an area's parts are called: floors (all named 1F, B1F...) or parts. */
+  function partWord(a) { return a.parts.every(p => /^B?\d+F$/.test(p.f || '')) ? 'floor' : 'part'; }
+  function floorLine(a, here, short) {
+    const word = partWord(a);
+    if (short) return `Each ${word} has its own Pokémon: these are ${esc(partName(a, here))}’s.`;   // the panel's one line
+    const all = a.parts.length <= 5 ? ` (of ${a.parts.map(p => esc(partName(a, p))).join(', ')})` : '';
+    return `You’re on <b>${esc(partName(a, here))}</b>${all}. Each ${word} has its own wild Pokémon: the chances are this ${word}’s, and the others say where they are.`;
+  }
   /** (Dec 13, v61) Fossil Pokémon an area hands out as a choice (Vermilion City's shard trade: Omanyte, Kabuto, Lileep and
    *  the rest at Lv 25, from rrdata.json's gifts there). The player takes one as that area's encounter. [] where there's no choice. */
   const FOSSIL_NAMES = new Set(['Omanyte', 'Kabuto', 'Aerodactyl', 'Lileep', 'Anorith', 'Cranidos', 'Shieldon', 'Tirtouga', 'Archen', 'Tyrunt', 'Amaura', 'Dracozolt', 'Arctozolt', 'Dracovish', 'Arctovish']);
@@ -36,8 +78,9 @@
     const open = !!pin || S.openArea === a.n;
     let body = '';
     if (open) {
-      a.parts.forEach((part, k) => {
-        const label = a.parts.length > 1 ? `<div class="lbl">Part ${k + 1} of ${a.parts.length}</div>` : '';
+      const here = partHere(a);   // (v118) each floor by name, and the one you're on
+      a.parts.forEach(part => {
+        const label = a.parts.length > 1 ? `<div class="lbl">${esc(partName(a, part))}${part === here ? ' · <b>you’re here</b>' : ''}</div>` : '';
         let inner = '';
         for (const [kind, t] of Object.entries(part.k)) {
           const rows = mergedRows(t);
@@ -301,6 +344,8 @@
         if (k != null) time = sd[k] > sn[k] ? 'day' : 'night';
       }
       if (time !== 'any') timeWhy = timeReason(now.filter(o => o.time === time).sort(byExpect)[0], now.filter(o => o.time !== time).sort(byExpect)[0], time);
+      // (v118) its chances are the whole area's: a cave's floor shows its own beside it
+      if (timeWhy && a.parts.length > 1 && /%/.test(timeWhy)) timeWhy += ` over all its ${partWord(a)}s`;
     }
     const pick = bestNow ? (time === 'any' ? bestNow : now.find(o => o.time === time) || bestNow) : null;
     // Waiting means fighting the next bosses without this Pokémon. With a small team a body now is worth a lot, and the

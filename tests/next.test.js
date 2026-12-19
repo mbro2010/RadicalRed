@@ -301,3 +301,56 @@ test('next (v114): sideways on a touch screen the panel is about 40% of the widt
   // the game takes what's left: no wider than the height allows, never under the panel
   assert(/--gw: min\(calc\(var\(--gh\) \* 1\.5\), calc\(100vw - var\(--pl\) - var\(--pr\) - 10px - var\(--col\)\)\)/.test(side), 'the game gives up the room');
 });
+
+test('next (v118): in a cave the card names the floor you are on, and shows that floor’s own wild Pokémon first', () => {
+  const { run } = nextPage();
+  const D = JSON.parse(read('rrdata.json'));
+  // every area of several maps names each one, no two alike; Mt. Moon's are FireRed's 1F, B1F and B2F (maps 1.1, 1.2, 1.3)
+  for (const a of D.areas.filter(x => x.parts.length > 1)) {
+    assert(a.parts.every(p => p.f), `${a.n}: every part has a name`);
+    assert(new Set(a.parts.map(p => p.f)).size === a.parts.length, `${a.n}: no two parts share a name`);
+  }
+  const moon = D.areas.find(a => a.n === 'Mt. Moon');
+  assert(JSON.stringify(moon.parts.map(p => [p.g, p.m, p.f])) === '[[1,1,"1F"],[1,2,"B1F"],[1,3,"B2F"]]', 'Mt. Moon: ' + JSON.stringify(moon.parts.map(p => [p.g, p.m, p.f])));
+  assert(D.areas.filter(x => x.parts.length === 1).every(a => !a.parts[0].f), 'an area of one map has no floor name');
+  const txt = h => String(h || '').replace(/<[^>]+>/g, '').replace(/&[a-z#0-9]+;/g, ' ');
+  run(`GL.party = [{ pid: 1, s: D.species.find(x => x.n === 'Squirtle').i, lv: 12, hp: 30, maxHp: 30, status: '', nat: 'Hardy', ab: 0, it: null,
+      mv: [D.moves.findIndex(m => m && m.f === 'Tackle')], iv: [31, 31, 31, 31, 31, 31], ev: [0, 0, 0, 0, 0, 0] }];
+    GL.area = 'Mt. Moon'; GL.inArea = true; GL.battle = null; GL.ask = null; GL.learn = null; GL.natureTalk = null;`);
+  const at = n => run(`(() => {
+    GL.st = { phase: 'overworld', balls: 5, g: 1, n: ${n} };
+    const s = nxSignal(), v = nxView(s), a = nxArea(), C = catchFor(a), o = C.wait || C.pick;
+    const mine = partChances(a.parts.find(p => p.m === ${n}), o);
+    return { mode: s.mode, head: v.head, body: v.body, sub: v.sub, mine: [...mine.keys()], top: Math.round(Math.max(...mine.values())),
+      names: Object.fromEntries([...new Set(a.parts.flatMap(p => [...partChances(p, o).keys()]))].map(sid => [sid, spName(sid)])) };
+  })()`);
+  const b1 = at(2);
+  assert(b1.mode === 'route', 'your first encounter in Mt. Moon is open: ' + b1.mode);
+  assert(txt(b1.head) === 'Mt. Moon · B1F · first encounter', 'the card names the floor: ' + txt(b1.head));
+  assert(/Each floor has its own Pokémon: these are B1F’s\./.test(b1.body), 'and says each floor has its own: ' + b1.body);
+  // the chips: B1F's own species first, with B1F's chances; then the others, each with the floors it's on
+  const chips = [...b1.body.matchAll(/<span class="nx-enc( dupe)?"[^>]*>.*?<small><span class="nx-enc-n">([^<]+) <\/span>([^<]*)<\/small><\/span>/g)].map(m => ({ dim: !!m[1], name: m[2], tail: m[3] }));
+  assert(chips.length >= 4, 'the encounter chips: ' + chips.length);
+  const onB1 = new Set(b1.mine.map(s => b1.names[s]));
+  const firstAway = chips.findIndex(c => !onB1.has(c.name));
+  assert(chips.slice(0, firstAway < 0 ? chips.length : firstAway).every(c => onB1.has(c.name) && /^\d+%/.test(c.tail)), 'B1F’s own come first, with a chance: ' + JSON.stringify(chips));
+  assert(chips.slice(0, firstAway < 0 ? chips.length : firstAway).some(c => +c.tail.match(/^\d+/)[0] === b1.top), 'with B1F’s own chances (its top is ' + b1.top + '%): ' + JSON.stringify(chips));
+  if (firstAway >= 0) assert(chips.slice(firstAway).every(c => c.dim && /^(1F|B2F)(, (1F|B2F))?/.test(c.tail)), 'the others are dimmed and say their floors: ' + JSON.stringify(chips.slice(firstAway)));
+  // another floor, another list; the walk card names the floor too once the encounter is done
+  const b2 = at(3);
+  assert(txt(b2.head) === 'Mt. Moon · B2F · first encounter' && /these are B2F’s/.test(b2.body), 'down the ladder: ' + txt(b2.head));
+  run(`S.run.enc['Mt. Moon'] = { s: D.species.find(x => x.n === 'Zubat').i, r: 'caught' };`);
+  const walk = at(1);
+  assert(walk.mode !== 'route' && /^Mt\. Moon · 1F$/.test(txt(walk.head)), 'walking on 1F after the encounter: ' + txt(walk.head));
+  // the old layout's line, its sheet and the area's own card: the floor too, and which one you're on
+  run(`delete S.run.enc['Mt. Moon']; GL.st = { phase: 'overworld', balls: 5, g: 1, n: 2 };`);
+  const old = run(`(() => { const a = nxArea(); return { l1: overworldContext().l1, sheet: overworldSheet(a), card: areaCard(a, '', true) }; })()`);
+  assert(/<b>Mt\. Moon<\/b> B1F/.test(old.l1), 'the old line: ' + old.l1);
+  assert(/<h4>Mt\. Moon B1F: your encounter<\/h4>/.test(old.sheet) && /You’re on <b>B1F<\/b>/.test(old.sheet), 'the old sheet: ' + old.sheet.slice(0, 300));
+  assert(/<div class="lbl">1F<\/div>/.test(old.card) && /<div class="lbl">B1F · <b>you’re here<\/b><\/div>/.test(old.card) && /<div class="lbl">B2F<\/div>/.test(old.card) && !/Part \d of/.test(old.card), 'the area card names its floors: ' + (old.card.match(/<div class="lbl">[^<]*(<b>[^<]*<\/b>)?<\/div>/g) || []).join(' '));
+  // a map of the area the data has no table for (learned from a battle there), or outside the area: no floor named
+  run(`GL.st = { phase: 'overworld', balls: 5, g: 1, n: 99 };`);
+  assert(txt(run('nxView(nxSignal()).head')) === 'Mt. Moon · first encounter', 'an unknown map of the area names no floor');
+  run(`GL.area = 'Route 1'; GL.st = { phase: 'overworld', balls: 5, g: 3, n: 19 };`);
+  assert(!/ · (1F|B1F|B2F)/.test(txt(run('nxView(nxSignal()).head'))), 'a route of one map names no floor');
+});
