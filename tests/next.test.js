@@ -254,3 +254,12 @@ test('next (v113): in a battle the tab row goes while the battle card shows; a p
   assert(/classList\.toggle\('nx-tabbed', tabbed\)/.test((panel.match(/function nxTab\(scr\) \{[\s\S]*?\n {2}\}\n/) || [''])[0]), 'nxTab marks a planning tab');
   assert(/\.nx-fight:not\(\.nx-tabbed\) \.nx-tabs \{ display: none; \}/.test(css) && /\.nx-fight:not\(\.nx-tabbed\) \.nx-box \{ grid-row: 1 \/ 3; \}/.test(css), 'no tabs over the battle card, which takes their room');
 });
+
+test('next (v114): sideways on a touch screen the panel is about 40% of the width', () => {
+  const css = read('next/next.css');
+  const side = css.slice(css.indexOf('@media (orientation: landscape) and (pointer: coarse)'));
+  const col = (side.match(/--col: clamp\((\d+)px, (\d+)vw, (\d+)px\)/) || []).slice(1).map(Number);
+  assert(col.length === 3 && col[1] === 40 && col[0] <= 240 && col[2] >= 480, 'the panel column: ' + col);
+  // the game takes what's left: no wider than the height allows, never under the panel
+  assert(/--gw: min\(calc\(var\(--gh\) \* 1\.5\), calc\(100vw - var\(--pl\) - var\(--pr\) - 10px - var\(--col\)\)\)/.test(side), 'the game gives up the room');
+});

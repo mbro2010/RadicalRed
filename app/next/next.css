@@ -283,7 +283,8 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 
 /* ---------------- sideways on a touch screen: the game at full height on the left ---------------- */
 @media (orientation: landscape) and (pointer: coarse) {
-  .play.ingame { --col: clamp(232px, 30vw, 380px); --gh: calc(var(--vh) - var(--pt) - var(--pb)); --gw: min(calc(var(--gh) * 1.5), calc(100vw - var(--pl) - var(--pr) - 10px - var(--col))); --padh: 0px; }
+  /* (v114) the panel about 40% of the width (it was 30%): the game gives up the rest */
+  .play.ingame { --col: clamp(232px, 40vw, 500px); --gh: calc(var(--vh) - var(--pt) - var(--pb)); --gw: min(calc(var(--gh) * 1.5), calc(100vw - var(--pl) - var(--pr) - 10px - var(--col))); --padh: 0px; }
   .play.ingame .play-game { grid-template-columns: var(--gw) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "screen coach" "screen right"; gap: 6px 10px; }
   .play.ingame.nx-folded .play-game { grid-template-rows: minmax(0, 1fr) auto; }
   .play.ingame .play-screen, .play.ingame.nx-folded .play-screen { width: 100%; min-width: 0; }
