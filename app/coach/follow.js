@@ -82,7 +82,7 @@
       }
     }
     if (st.phase === 'battle') {   // how long the battle has shown the same thing (the Coach's autopilot waits on it)
-      const seen = `${st.ctl}|${st.cb2}|${GL.textNow}`;
+      const seen = `${st.ctl}|${st.ctl2 || 0}|${st.cb2}|${GL.textNow}`;
       if (seen !== GL.seenKey) { GL.seenKey = seen; GL.seenAt = Date.now(); }
     }
     if (m.ftext) {

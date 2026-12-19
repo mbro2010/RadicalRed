@@ -308,6 +308,7 @@ function liveSample(force) {
       sides: [rd16(LA.SIDES), rd16(LA.SIDES + 2)], badges: sb1Ok ? rd(sb1 + 0xEE0 + 0x104, 1)[0] : 0,
       st3: battle ? [0, 1, 2, 3].map(k => rd32(LA.STATUS3 + 4 * k)) : [0, 0, 0, 0], balls: ballIds(), bag: bagItems(), tmc: tmCaseIds(), xf: rd16(LA.TRIAL_FLAGS),
       ctl: battle ? rd32(PA.CTRL) : 0,   // what your side's battle controller is doing: the action menu, the move menu, a message
+      ctl2: battle ? rd32(PA.CTRL + 8) : 0,   // (v122) the same for your second battler in a double (battler 2): its send-in after a faint
     };
     const key = JSON.stringify(st);
     if (key !== L.sent.st) { L.sent.st = key; out.st = st; }

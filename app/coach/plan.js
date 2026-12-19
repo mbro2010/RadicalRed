@@ -853,7 +853,7 @@
     if (!res) {
       h += `<div class="card">${stored ? `<p class="small" style="margin:0"><b>${esc(planMiss(stored))}.</b> Plan again to check the fight without them.</p>` : ''}
         <p class="small" style="margin:0">The Coach picks your six from your party and box and the order to send them in, then the moves, held item and nature for each from what you have (old moves from the Move Relearner, your TMs and the ones on your way). It plays the fight hundreds of times against the boss's exact team and AI, every option on the same dice so luck can't pick the winner: close calls get more battles, and a change is kept only if it beats your Pokémon as they are. Then it writes the turn-by-turn plan: what to click, when to switch, and any sacrifice the plan needs. Takes about 10–40 seconds on a phone.</p>
-        ${running ? `<div class="progress"><span style="width:${Math.round(100 * S.planning.frac)}%"></span></div><div class="note" id="bp-status">${esc(S.planning.text || 'Starting…')}</div>` : '<div class="row"><button class="btn primary" id="bp-go">Plan this fight</button></div>'}</div></section>`;
+        ${running ? `<div class="progress"><span style="width:${Math.round(100 * S.planning.frac)}%"></span></div><div class="note" id="bp-status">${esc(S.planning.text || 'Starting…')}</div>` : `<div class="row"><button class="btn primary" id="bp-go">Plan this fight</button></div>${S.planning ? `<p class="small muted" style="margin:6px 0 0">The Coach is planning ${esc(S.planning.f || 'another fight')} now. Planning this one stops that.</p>` : ''}`}</div></section>`;
       return h;
     }
     const o = res.odds, b0 = res.baseOdds;
@@ -964,10 +964,10 @@
       w.postMessage(full);
     });
   }
-  function planInBackground(specs, team, opts) {
+  function planInBackground(specs, team, opts, ctl) {
     const { onProgress, ...rest } = opts || {};
     const onPage = () => SIM.planFight(specs, team, Object.assign({}, opts, { setup: opts && (opts.pool || opts.moves) ? (six, more) => ADV.planSetup(six, team, opts.pool || [], Object.assign({ moves: opts.moves || null, doubles: !!opts.doubles }, more)) : null }));
-    return inWorker({ specs, team, opts: Object.assign({}, rest, { mode: modeNow(), cleared: !!S.run.postgame }) }, onProgress, onPage);
+    return inWorker({ specs, team, opts: Object.assign({}, rest, { mode: modeNow(), cleared: !!S.run.postgame }) }, onProgress, onPage, ctl);
   }
   function wireBattlePlan() {
     const key = planKey();
@@ -1144,7 +1144,18 @@
    *  old (v106): the plan you have (planAgain): it races the new pick on the same battles and stays unless that's clearly
    *  better; either way the plan says what changed since it was made. */
   async function runPlan(key, quiet, harder, old) {
-    if (S.planning) return;
+    // (v122) a plan for another fight already running: the newest ask wins (the plan now locked on is this one). Before,
+    // the ask was dropped without a word, and the fight you asked for sat at "no plan yet" while the other one finished
+    if (S.planning) {
+      if (S.planning.key === key) return;
+      const was = S.planning, ask = S.planBoss;   // the fight asked for (the buttons put S.planBoss back after this call)
+      was.superseded = true;
+      if (was.ctl && was.ctl.cancel) was.ctl.cancel();
+      if (was.done) await was.done;
+      if (S.planning) return;
+      const k0 = S.planBoss; S.planBoss = ask;
+      try { return runPlan(key, quiet, harder, old); } finally { S.planBoss = k0; }   // reads the fight before its first wait
+    }
     const pbi = S.planBoss;   // (v94) the fight being planned (the Play screen's buttons put S.planBoss back meanwhile)
     const { roster, specs, team } = planInputs();
     // (v106) the plan you have, in this roster, its changes counted as made (plannedSpecs)
@@ -1163,14 +1174,17 @@
     // the Lv 22 Gyarados it became, set off a check after every Rare Candy and a "plan again")
     const capped = {};
     for (const r of roster) { const f = capForm(r); if (f !== r) capped[r.key] = { s: f.s, lv: f.lv, mv: (f.mv || []).slice(), up: (f.capUp || []).map(x => x.id), from: { s: r.s, lv: r.lv, ab: r.ab, mv: (r.mv || []).slice() } }; }
-    S.planning = { key, frac: 0, text: harder ? 'Thinking harder…' : 'Starting…', harder: !!harder };
+    const ctl = {};
+    let doneNow; const done = new Promise(r => { doneNow = r; });
+    S.planning = { key, frac: 0, text: harder ? 'Thinking harder…' : 'Starting…', harder: !!harder, ctl, done, f: (D.bosses[pbi] || {}).n || null };
     if (!quiet) render();
     try {
       const res = await planInBackground(specs, team, { doubles: !!D.bosses[S.planBoss].dbl, pool: setupPool(), moves: movePools(roster), harder: !!harder, keep, onProgress: (frac, text) => {
+        if (!S.planning || S.planning.ctl !== ctl) return;
         S.planning.frac = frac; S.planning.text = (harder ? 'Thinking harder: ' : '') + text;
         const bar = document.querySelector('#bp .progress span'); if (bar) bar.style.width = Math.round(100 * frac) + '%';
         const st = $('#bp-status'); if (st) st.textContent = S.planning.text;
-      } });
+      } }, ctl);
       const why = basisWas ? basisDiff(basisWas, basis) : '';
       if (res.kept && old) {
         // (v106) the plan you have still does best: it stays, with its odds and most likely run on today's battles
@@ -1203,12 +1217,15 @@
         PWATCH.bi = null; planWatch();
       } catch (e) { /* the log never stops a plan */ }
     } catch (e) {
-      if (typeof runLog === 'function') runLog('planFail', { f: (D.bosses[pbi] || {}).n || null, err: String(e && e.message ? e.message : e).slice(0, 200) });
+      const stopped = S.planning && S.planning.ctl === ctl && S.planning.superseded;
+      if (typeof runLog === 'function') runLog(stopped ? 'planStopped' : 'planFail', { f: (D.bosses[pbi] || {}).n || null, err: stopped ? 'another fight asked for' : String(e && e.message ? e.message : e).slice(0, 200) });
       if (old && !S.plans[key]) S.plans[key] = old;   // (v106) a failed or stopped Plan again leaves the plan you had
-      if (!quiet) flash('Planning failed: ' + (e && e.message ? e.message : e));
+      if (stopped) { /* (v122) stopped for the fight asked for after it: no message */ }
+      else if (!quiet) flash('Planning failed: ' + (e && e.message ? e.message : e));
       else if (typeof console !== 'undefined') console.warn('planning failed', e);
     } finally {
-      S.planning = null;
+      if (S.planning && S.planning.ctl === ctl) S.planning = null;
+      doneNow();
       if (S.screen === 'run' || S.screen === 'fight') render();
     }
   }

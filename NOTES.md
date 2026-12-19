@@ -666,7 +666,21 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
-**v122 (2026-12-19, not live until the player says so): Pancham evolves at 32, not 17.** The player: "Why is my
+**v122 (2026-12-19, not live until the player says so): a Plan press while another plan runs, the send-in in a
+double, and Pancham.** The player on v121: "The planning feature isn't working right now. And when pokemon faint during
+doubles it doesn't tell me who to send in so I have to guess."
+- **Planning.** The run log: Plan for Morty (locked 21:45:55), then Plan for the Grunt on its plan page 1.5 minutes
+  later (locked, "from Morty"); Morty's plan came at 21:48:08 and the Grunt sat at "no plan yet". `runPlan` returned at
+  once while any plan ran, after the page's button had already moved the lock. Now the newest ask wins: the running plan
+  is stopped (`ctl.cancel`, the worker's own stop; `planStopped` in the run log, no message), and the one asked for
+  starts with its own fight. The plan page says when another fight is being planned and that this stops it. Plans
+  themselves ran (11 since v121, 2 s to about 3 minutes each on his phone) and the worker never restarted.
+- **Doubles.** Your two battlers have their own controllers (`gBattlerControllerFuncs` at 0x03004FE0: battler 0, and
+  battler 2 at +8); the send-in for the right-hand one waits in battler 2's, which wasn't read, so `sendInPick` saw no
+  pick screen (his Tentacruel on the right, turn 4 against the hideout Grunt). The game thread now sends `ctl2`, and the
+  pick is for the slot being filled (`replace(..., k)`, the right one 1).
+
+**Pancham evolves at 32, not 17** (also in v122). The player: "Why is my
 pancham not evolving? The coach said lvl 17", then "It evolved at 32". Radical Red's (CFRU's) evolution for a type in
 the party (method 18) keeps the level in `param` and the type in the last field; `tools/extract_world.py` swapped them,
 so `rrdata.json` reads "Level 17 with a 32-type Pokemon in the party" (17 is Dark), and `evoWays` (`engine.js`) took

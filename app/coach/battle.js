@@ -127,6 +127,7 @@
         case 'died': return `Died: ${e.mon}${e.before ? ' at ' + e.before : ''}${e.cause ? ' (' + e.cause + ')' : ''}`;
         case 'plan': return `Planned ${e.f}${e.quiet ? ' (from the card)' : ''}: ${e.win}% win, ${e.clean}% no losses · bring ${(e.six || []).join(', ')}${(e.lead || []).length ? ' · lead ' + e.lead.join(', ') : ''} · changes: ${e.changes}`;
         case 'planFail': return `Planning ${e.f} failed: ${e.err}`;
+        case 'planStopped': return `Planning ${e.f} stopped: ${e.err || 'another fight asked for'}`;   // (v122)
         case 'planAgain': return `You pressed Plan again for ${e.f} (${e.where})`;
         case 'planState': return `Plan for ${e.f}: ${e.says}${e.why ? ' (' + e.why + ')' : ''}`;
         case 'planCheck': return `Plan for ${e.f} checked again: win ${e.win}% (plan had ${e.was}%), clean ${e.clean}%${e.drop ? ', dropped: asks to plan again' : ', still holds'}${e.why ? ' after ' + e.why : ''}`;

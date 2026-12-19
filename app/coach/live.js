@@ -995,16 +995,22 @@
   }
   function sendInPick(B) {
     const st = GL.st, dbl = !!B.double;
-    if (!st || st.cb2 !== LIVE.CB2.PARTY || st.ctl !== LIVE.CTL.PARTY) return null;
-    const mine = (dbl ? [GL.mons[0], GL.mons[2]] : [GL.mons[0]]).filter(m => m && m.s);
+    // (v122) in a double the send-in for your right-hand battler is asked by its own controller (battler 2): before, only
+    // the left one's was read, so a faint on the right got no pick ("it doesn't tell me who to send in")
+    const right = dbl && st && st.ctl2 === LIVE.CTL.PARTY && st.ctl !== LIVE.CTL.PARTY;
+    if (!st || st.cb2 !== LIVE.CB2.PARTY || (st.ctl !== LIVE.CTL.PARTY && !right)) return null;
+    const both = dbl ? [GL.mons[0], GL.mons[2]] : [GL.mons[0]];
+    const mine = both.filter(m => m && m.s);
     if (!mine.length) return null;
     const down = mine.some(m => m.hp <= 0);
+    // the battle slot being filled: the right one when its controller asks, else the first of yours that's down
+    const k = right ? 1 : Math.max(0, both.findIndex(m => m && m.s && m.hp <= 0));
     // yours is still up: a pick only when the turn is under way (the switch menu at the start of a turn is your own choice)
     const L = B.locked, planned = !dbl && L && L.turn === B.turn && L.pick && L.pick.type === 'move' && L.pick.then ? L.pick : null;
     const mid = down ? null : midTurnSwitch(B);
     if (!down && !mid && !planned) return null;
     const pivot = !down;
-    const key = `${pivot ? 'pivot|' : ''}${dbl ? 'd|' : ''}${B.turn}|${(B.turnLines || []).length}|${GL.party.map(g => (g ? `${g.pid}:${g.hp}` : '-')).join(',')}|${GL.enemy.map(g => g.hp).join(',')}`;
+    const key = `${pivot ? 'pivot|' : ''}${dbl ? `d${k}|` : ''}${B.turn}|${(B.turnLines || []).length}|${GL.party.map(g => (g ? `${g.pid}:${g.hp}` : '-')).join(',')}|${GL.enemy.map(g => g.hp).join(',')}`;
     if (B.sendIn && B.sendIn.key === key) return B.sendIn.pick;
     let pick = null;
     try {
@@ -1015,7 +1021,7 @@
       let g = ok(fromPlan) ? fromPlan : null;
       if (!g) {
         const sim = gameBattle();
-        const to = sim ? sim.policies.p.replace(sim, 'p', SIM.mulberry32(1), pivot ? 'pivot' : 'faint', 0) : null;
+        const to = sim ? sim.policies.p.replace(sim, 'p', SIM.mulberry32(1), pivot ? 'pivot' : 'faint', dbl ? Math.min(k, sim.p.slots.length - 1) : 0) : null;
         g = to != null && ok(party[to]) ? party[to] : null;
         // the planner had none (or named one that's out): the healthiest one on the bench
         if (!g) g = party.filter(ok).sort((x, y) => y.hp / (y.maxHp || 1) - x.hp / (x.maxHp || 1))[0] || null;
