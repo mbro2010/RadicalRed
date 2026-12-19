@@ -302,7 +302,10 @@
         }
         const rr = rollsOf(from, to, id, z, rec);
         if (rr && rr.defOut != null && !rr.immune && rr.eff !== 0) rec = { def: rr.defOut, spd: rr.spdOut };
-        const d = valueOf(rr), dc = Math.min(d, to.hp);
+        // (v116) capped one short of the target's HP when Sturdy or a Focus Sash would hold against it (full HP, one hit):
+        // against a Sturdy Skarmory the game rates the tower Marowak's two-hit Bonemerang above a stronger Fire Punch
+        const holds = to.hp === to.maxHp && !mm.multihit && mm.eff !== 44 && ((to.ability === 'Sturdy' && !MOLD.has(from.ability)) || itemName(to) === 'Focus Sash');
+        const d = valueOf(rr), dc = Math.min(d, holds ? to.hp - 1 : to.hp);
         let keep = true;
         if (dc > hd) { best = id; hd = dc; bestAcc = 0; }
         else if (dc === hd && best && mm.eff !== 89 && mm.eff !== 144 && mm.eff !== 148 && !pursuitWorks(st, from, to, best)) {
@@ -347,7 +350,9 @@
       if (n <= 0 || mm.eff === 148) return false;
       const d = dmg(from, to, id);
       if (!d) return false;
-      if (n === 1 && to.hp === to.maxHp && !mm.multihit && ((to.ability === 'Sturdy' && !mold) || itemName(to) === 'Focus Sash')) return false;
+      // (v116) a two-hit move (effect 44) breaks Sturdy and a Focus Sash too: the game's AI counts the tower Marowak's
+      // Bonemerang as a knockout on a full-HP Sturdy Skarmory (tools/game_ai.py)
+      if (n === 1 && to.hp === to.maxHp && !mm.multihit && mm.eff !== 44 && ((to.ability === 'Sturdy' && !mold) || itemName(to) === 'Focus Sash')) return false;
       return d * n >= to.hp;
     }
     const moves = m => (m === me || m === foe ? usable(m, st) : m.moves);
@@ -904,8 +909,10 @@
     const { st, me, foe } = c, mm = meta(id), n = mm.name, e = mm.eff;
     const mold = MOLD.has(me.ability);
     // Radical Red rules out a Ground-type move, status ones included, against a Flying-type foe (score 0); against
-    // Levitate it's the usual no-effect cut below. Found by running the game's AI in an emulator (tools/game_ai.py)
-    if (mm.type === 'Ground' && hasType(foe, 'Flying') && n !== 'Thousand Arrows' && !st.gravity && itemName(foe) !== 'Iron Ball' && !foe.smackedDown && !foe.roosted) return -100;
+    // Levitate it's the usual no-effect cut below. Found by running the game's AI in an emulator (tools/game_ai.py).
+    // (v116) Not a bone move with Bone Zone, which hits a Flying type (the game scores the tower Marowak's Bonemerang
+    // against Skarmory as any other attack)
+    if (mm.type === 'Ground' && hasType(foe, 'Flying') && n !== 'Thousand Arrows' && !(me.ability === 'Bone Zone' && BONE_MOVES.has(n)) && !st.gravity && itemName(foe) !== 'Iron Ball' && !foe.smackedDown && !foe.roosted) return -100;
     if (mm.cat !== 'X') {
       if (e === 148 && futurePending(st, foe)) return -10;   // a future attack is already coming there
       if (e === 168 && !bench(st, me.side).length) return -10;   // Final Gambit, the Memento effect: no one to come in after
@@ -1404,14 +1411,15 @@
   function scoreMoves(c, explain) {
     const { me, st } = c;
     const list = usable(me, st);
+    const basic = basicAI(me);
     return list.map(id => {
       const why = explain ? [] : null;
       let v = 100 + negatives(c, id);
       if (why && v !== 100) why.push(`${v - 100} ${v <= 80 ? 'absorbed or immune' : 'would fail or backfire'}`);
-      v = positives(c, id, v, why);
+      v = basic ? tryToKill(c, id, v, why) : positives(c, id, v, why);
       // (v86) Salt Cure on a foe that isn't salt cured yet: Radical Red's AI goes for it over a stronger hit (Giovanni's
       // Garganacl used it on each new Pokémon in a run, twice on a Water type, while the Coach kept saying Body Press)
-      if (meta(id).name === 'Salt Cure' && c.foe && !c.foe.saltCure && !c.foe.fainted) {
+      if (!basic && meta(id).name === 'Salt Cure' && c.foe && !c.foe.saltCure && !c.foe.fainted) {
         const b = hasType(c.foe, 'Water') || hasType(c.foe, 'Steel') ? 9 : statusBonus(c, 3);
         if (b) { v += b; if (why) why.push(`+${b} salt cures it`); }
       }
@@ -1426,6 +1434,23 @@
   // GetAIFlags (0x090C77B0) returns 7 for any battle with BATTLE_TYPE_TRAINER before it would read the trainer table's
   // aiFlags, so the table's 1s (Reli, Bugsy's second team, Ethan, the trial trainers...) never apply. Checked by running
   // the game's own AI in an emulator (tools/game_ai.py).
+  /** (v116) AI flags 1, the basic AI: a scripted wild battle (BATTLE_TYPE_WILD_SCRIPTED, the tower Marowak's) gets 1
+   *  from GetAIFlags, and its script turns the AI on for the wild Pokémon (flag 0x90C). Its spec says ai: 1. */
+  const basicAI = m => !!(m && m.spec && m.spec.ai === 1);
+  const BONE_MOVES = new Set(['Bone Club', 'Bonemerang', 'Bone Rush', 'Shadow Bone']);
+  /** AI flags 1 (AIScript_Negatives, AI_TRY_TO_KILL_RATE 50): on about half of the turns a damaging move that knocks the
+   *  foe out going first, with the best accuracy, gets +7, else its strongest move +2; on the others every move that
+   *  isn't bad scores the same and it picks one at random. The expected dice take the knockout turn. Checked in the game
+   *  (tools/game_ai.py with the scripted battle's type): the tower Marowak against Skarmory, Aggron with an Air
+   *  Balloon, Bronzong, Snorlax and Gyarados at full and 40% HP gets these scores on three seeds in six and 100 for
+   *  every move on the rest. A lone wild Pokémon never switches, so the switch checks stay the smart AI's. */
+  function tryToKill(c, id, v, why) {
+    if (c.killTurn === undefined) c.killTurn = c.rng.expected ? true : c.rng() < 0.5;
+    if (!c.killTurn || meta(id).cat === 'X' || !(meta(id).power > 0)) return v;
+    if (koBestAccuracy(c, id, true)) { if (why) why.push('+7 knocks out first (about half the turns)'); return v + 7; }
+    if (id === c.myStrongest) { if (why) why.push('+2 strongest move (about half the turns)'); return v + 2; }
+    return v;
+  }
 
   // ---------------- switching ----------------
   /** CalcMostSuitableMonToSwitchInto: score every Pokemon that could come in against the current foe. */

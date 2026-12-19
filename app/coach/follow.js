@@ -934,7 +934,7 @@
     const team = list => list.map(g => ({ name: gameName(g), sp: spName(g.s), lv: g.lv, nat: (D.natures[g.nat] || {}).n || null, ab: g.ab || null,
       it: g.it ? E.itemName(g.it) || null : null, mv: g.mv.map(mvName), hp: g.maxHp, iv: g.iv.slice(), ev: g.ev.slice(), exact: true }));
     const doc = { key: B.started + '-g' + (S.run.no || 0), v: 1, run: S.run.no || null, mode: B.mode || modeNow(), fight: b.n, cls: b.cls || null, bi: b.i, tid: b.id,
-      route: !!b.route, cap: capNow(), doubles: !!B.double, wx: (GL.st && GL.st.wx) || null, ai: 7, started: B.started, from: 'game',
+      route: !!b.route, cap: capNow(), doubles: !!B.double, wx: (GL.st && GL.st.wx) || null, ai: B.scripted ? 1 : 7, started: B.started, from: 'game',
       you: team(B.partyEnd || GL.party.filter(Boolean)), foe: team(B.foeEnd && B.foeEnd.length ? B.foeEnd : GL.enemy), turns: B.turns,
       result: result === 'won' ? 'won' : result === 'lost' ? 'lost' : 'ended', updated: now, ended: now,
       faints: faintsOf(B),

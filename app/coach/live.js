@@ -623,7 +623,8 @@
       mv: g.mv.filter(id => E.mv(id)), iv: g.iv.slice(), ev: g.ev.slice(), label: gameName(g), exact: true };
     if (side === 'a') {
       const t = GL.battle && GL.battle.t;
-      o.ai = 7; o.fieldWx = t ? t.b.wx || null : null;
+      // (v116) a scripted battle (the tower Marowak's) runs the basic AI: the game's GetAIFlags gives it 1
+      o.ai = GL.battle && GL.battle.scripted ? 1 : 7; o.fieldWx = t ? t.b.wx || null : null;
       if (t && t.b.with && g.pi != null) o.tr = g.pi < 3 ? 0 : 1;   // (v64) two trainers: slots 0-2 the first's, 3-5 the partner's
       // Return and Frustration: trainers' Pokémon have the friendship their move wants
       o.fr = o.mv.some(id => mvName(id) === 'Frustration') ? 0 : 255;

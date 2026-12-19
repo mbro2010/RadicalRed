@@ -439,8 +439,11 @@
     if (move.f === 'Flying Press') {
       for (const dt of seen) { const e = eff1('Flying', dt); if (e === 2) steps.push(20); else if (e === 0.5) steps.push(5); else if (e === 0) steps.push(0); total *= e; }
     }
-    // a Ground move misses a target in the air (Levitate, Air Balloon), unless it's grounded some other way
-    if (ground && move.f !== 'Thousand Arrows' && heOf(def.it) !== HE.IRON_BALL && !def.grounded && (def.ab === 'Levitate' || heOf(def.it) === HE.AIR_BALLOON || def.floating)) total = 0;
+    // a Ground move misses a target in the air (Levitate, Air Balloon), unless it's grounded some other way. (v116) A
+    // bone move with Bone Zone hits it too: the tower Marowak's Bonemerang popped an Air Balloon and knocked its holder
+    // out, and the game's own damage code (tools/game_damage.py) gives the same rolls as on the ground, Levitate too
+    const bone = att.ab === 'Bone Zone' && has('bone', move.i);
+    if (ground && !bone && move.f !== 'Thousand Arrows' && heOf(def.it) !== HE.IRON_BALL && !def.grounded && (def.ab === 'Levitate' || heOf(def.it) === HE.AIR_BALLOON || def.floating)) total = 0;
     return { total, steps };
   }
 

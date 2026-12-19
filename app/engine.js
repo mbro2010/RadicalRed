@@ -608,7 +608,9 @@
     if (min >= cur) text = 'guaranteed OHKO';
     else if (koAll > 0) text = `${(100 * koAll).toFixed(1)}% chance to OHKO`;
     else if (n > 0) text = `guaranteed ${n}HKO`;
-    const sashed = cur === hp && (itemName(defSpec.it) === 'Focus Sash' || defSpec.ab === 'Sturdy') && max >= cur;
+    // (v116) not against a move that hits more than once: the first hit leaves 1 HP and the next knocks it out (the tower
+    // Marowak's Bonemerang through Sturdy)
+    const sashed = cur === hp && (itemName(defSpec.it) === 'Focus Sash' || defSpec.ab === 'Sturdy') && max >= cur && !(r.hits > 1);
     // a move that grows in power: the least damage of each of its first five uses in a row
     const powers = rampPowers(m, attSpec);
     const steps = powers ? null : stepSeq(m, attSpec, defSpec, { weather, terrain, defSide, hits });
@@ -1090,7 +1092,9 @@
       // the weather of the map it's fought on, all battle long (Bugsy's Route 25 rains, Blaine's Cinnabar Island is in
       // harsh sun): the battle starts with it, matchups assume it
       fieldWx: b.wx || null,
-      ai: 7,   // every trainer battle runs AI flags 7 (the game's GetAIFlags ignores the trainer table's flags: ai.js)
+      // every trainer battle runs AI flags 7 (the game's GetAIFlags ignores the trainer table's flags: ai.js); (v116) a
+      // scripted battle has its own (the tower Marowak's: 1)
+      ai: b.scripted && b.ai ? b.ai : 7,
     }, m.startBoosts ? { boosts: Object.assign({}, m.startBoosts) } : {}));   // (v108) one that starts boosted (the tower Marowak): matchups see it
   }
 

@@ -2118,7 +2118,8 @@
         const rc = E.rawRolls(sf, stg, id, Object.assign({ hits, crit: true }, fo));
         if (rc && rc.rolls.length) ko = (1 - pc) * ko + pc * rc.rolls.filter(x => x >= to.hp).length / rc.rolls.length;
       }
-      if (to.hp === to.maxHp && (to.ability === 'Sturdy' || itemName(to) === 'Focus Sash') && !mm.multihit) ko = 0;
+      // (v116) a two-hit move (Bonemerang, Double Kick: effect 44) gets through too, as a two-to-five-hit one does
+      if (to.hp === to.maxHp && (to.ability === 'Sturdy' || itemName(to) === 'Focus Sash') && !mm.multihit && mm.eff !== 44) ko = 0;
       if (to.sub && !mm.sound) ko = 0;
       out.push({ id, mean, frac: mean / to.maxHp, ko: ko * acc, acc, pri: priorityOf(st, from, id), eff: rr.eff });
     }

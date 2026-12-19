@@ -226,6 +226,41 @@ test('next (v108): the tower Marowak is a fight to plan: in your way on the towe
   assert(r.odds.runs === 20 && r.lineup.length === 2 && r.script && r.script.turns.length, 'planned: ' + JSON.stringify(r.odds && r.odds.pWin));
 });
 
+test('next (v116): the tower Marowak runs the game\'s basic AI, and its Bonemerang gets through an Air Balloon, Levitate, a Flying type and Sturdy', () => {
+  const { run } = nextPage();
+  const mw = JSON.parse(run(`JSON.stringify(D.bosses.find(b => b.id === 'tower-marowak') || null)`));
+  const t = JSON.parse(run(`JSON.stringify(E.bossTeam(${mw.i}, 56))`));
+  assert(mw.ai === 1 && t[0].ai === 1, 'AI flags 1, as the game gives a scripted wild battle: ' + mw.ai + ', ' + t[0].ai);
+  const { SIM, E, mon, mid } = require('./lib');
+  // Bone Zone: the game's own damage code (tools/game_damage.py) gives these rolls a hit, both hits here
+  const plain = Object.assign({}, t[0]);
+  delete plain.boosts; delete plain.startBoosts;
+  const bone = (def, lo, hi) => { const r = E.rawRolls(plain, def, mid('Bonemerang'), {}).rolls; return r[0] === 2 * lo && r[r.length - 1] === 2 * hi; };
+  assert(bone(mon('Aggron', 56, { ability: 'Sturdy', item: 'Air Balloon' }), 91, 108), 'through an Air Balloon');
+  assert(bone(mon('Bronzong', 56, { ability: 'Levitate' }), 66, 78), 'through Levitate');
+  assert(bone(mon('Skarmory', 56, { ability: 'Sturdy' }), 57, 68), 'into a Flying type, super effective on its Steel');
+  const race = E.matchup(mon('Aggron', 56, { ability: 'Sturdy', item: 'Air Balloon', moves: ['Iron Head', 'Head Smash'] }), t[0], { weather: null });
+  assert(race.threat && race.threat.moveName === 'Bonemerang' && race.risk > 0.99, 'the race against it: ' + (race.threat && race.threat.moveName) + ' ' + race.risk);
+  // its move scores, as the game's AI gives them (tools/game_ai.py with the battle's type, 0x20000): on about half the
+  // turns +7 for each knockout move (two hits get through Sturdy), else +2 for its strongest; on the others all 100
+  const scores = (foe, hpf, rng, ai) => {
+    const st = SIM.newBattle([foe], [Object.assign({}, t[0], ai ? { ai } : {})], {});
+    st.p.team[0].hp = Math.max(1, Math.round(st.p.team[0].maxHp * hpf));
+    st.turn = 2;
+    return SIM.bossPolicy({ noSwitch: true }).choose(st, 'a', rng, true, true).scores.map(s => s.score).join();
+  };
+  const skarm = () => mon('Skarmory', 56, { ability: 'Sturdy', moves: ['Brave Bird', 'Iron Head', 'Roost', 'Spikes'] });
+  const kill = SIM.expectedDice(), calm = () => 0.9;
+  assert(scores(skarm(), 1, kill) === '107,100,100,100', 'Skarmory: ' + scores(skarm(), 1, kill));
+  assert(scores(skarm(), 1, calm) === '100,100,100,100', 'the other turns: ' + scores(skarm(), 1, calm));
+  assert(scores(mon('Aggron', 56, { ability: 'Sturdy', item: 'Air Balloon', moves: ['Iron Head', 'Head Smash', 'Earthquake', 'Rock Polish'] }), 1, kill) === '107,100,100,100', 'Aggron');
+  assert(scores(mon('Bronzong', 56, { ability: 'Levitate', moves: ['Gyro Ball', 'Earthquake', 'Trick Room', 'Stealth Rock'] }), 1, kill) === '107,107,107,100', 'Bronzong');
+  assert(scores(mon('Snorlax', 56, { moves: ['Body Slam', 'Crunch', 'Earthquake', 'Curse'] }), 1, kill) === '100,102,100,100', 'Snorlax: Shadow Bone strongest');
+  assert(scores(mon('Snorlax', 56, { moves: ['Body Slam', 'Crunch', 'Earthquake', 'Curse'] }), 0.4, kill) === '107,107,107,107', 'Snorlax at 40%');
+  // a trainer's smart AI on the same: +9 for the knockout, nothing for Fire Punch (one short of Sturdy, it isn't the strongest)
+  assert(scores(skarm(), 1, kill, 7) === '109,100,100,100', 'smart AI: ' + scores(skarm(), 1, kill, 7));
+});
+
 test('next (v112): upright, a drag bar over the panel sets its size, kept on the device; none sideways or on a big screen', () => {
   const panel = read('next/panel.js'), css = read('next/next.css');
   // the size's bounds: 0.6 unless set, 0.3 to 0.75, anything else the usual size
