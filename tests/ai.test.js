@@ -124,6 +124,23 @@ test('ai: no second Wish while one is coming; Future Sight not while one is on i
   const after = scores();
   assert(after('Wish') === 90 && after('Future Sight') === before('Future Sight') - 10, 'both lose 10: Wish ' + after('Wish') + ', Future Sight ' + before('Future Sight') + ' -> ' + after('Future Sight'));
 });
+test('ai (v117): a Wish read from the battle text keeps the live read off a second Wish until the first comes true', () => {
+  // the game's read has no Wish: the battle's text gives it. The turn it is made and the next one, a second is never the read
+  const T = [['The opposing Clefable used Wish!', 'Machamp used Bulk Up!'],
+    ['The opposing Clefable used Yawn!', 'The opposing Clefable made Machamp drowsy!', 'The opposing Clefable’s Wish came true!', 'The opposing Clefable regained health!']];
+  const w1 = SIM.fieldTimers(T.slice(0, 1)).wish, w2 = SIM.fieldTimers(T).wish;
+  assert(w1.a && w1.a.left === 1 && w1.a.name === 'Clefable' && !w1.p, 'one coming for them at the end of the next turn: ' + JSON.stringify(w1));
+  assert(!w2.a && !w2.p, 'gone once it came true: ' + JSON.stringify(w2));
+  assert(!SIM.fieldTimers([['Togekiss used Wish!', 'But it failed!']]).wish.p, 'a failed Wish is no Wish');
+  assert(SIM.fieldTimers([['Togekiss used Wish!']]).wish.p, 'yours counts too');
+  const st = battle([mon('Machamp', 30, { moves: ['Bulk Up', 'Cross Chop'] })], [mon('Clefable', 30, { moves: ['Wish', 'Yawn', 'Swagger', 'Protect'] }), mon('Snorlax', 30)]);
+  SIM.begin(st, SIM.expectedDice());
+  const foe = SIM.act(st, 'a'); foe.hp = Math.round(foe.maxHp * 0.55);
+  const pick = () => E.mv(st.policies.a.choose(st, 'a', SIM.expectedDice(), true, true).id).f;
+  const before = pick();
+  st.a.wish = { [foe.slot]: { left: w1.a.left, hp: Math.floor(foe.maxHp / 2), name: foe.name } };   // as the live battle sets it
+  assert(before === 'Wish' && pick() !== 'Wish', 'Wish, then not while one is coming: ' + before + ' -> ' + pick());
+});
 // Two logged positions, under the smart AI that every trainer runs (the game ignores the trainer table's AI flags)
 function normalMon(bossId, name, lv) {
   const b = D.bosses.find(x => x.id === bossId);

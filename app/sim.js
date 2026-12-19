@@ -227,18 +227,21 @@
   /** (v87) Trick Room, Tailwind and screens, with the turns they have left, from the battle's text turn by turn (the
    *  game's read gives screens as on or off and has no Trick Room or Tailwind). turns: [[line, ...], ...], oldest first,
    *  the turn being played last. A move counts from "X used Trick Room!" unless the next line says it failed.
-   *  Returns { trickRoom, tailwind: {p, a}, reflect: {p, a}, light: {p, a}, veil: {p, a} }: turns left at the next turn. */
+   *  Returns { trickRoom, tailwind: {p, a}, reflect: {p, a}, light: {p, a}, veil: {p, a} }: turns left at the next turn.
+   *  (v117) And wish: {p, a}, a Wish not yet come true ({name, left}; left 1 = it comes true at the end of the next turn),
+   *  or null. The game's read doesn't have it, and without it the boss AI's "one Wish at a time" never applied live. */
   function fieldTimers(turns) {
-    const out = { trickRoom: 0, tailwind: { p: 0, a: 0 }, reflect: { p: 0, a: 0 }, light: { p: 0, a: 0 }, veil: { p: 0, a: 0 } };
+    const out = { trickRoom: 0, tailwind: { p: 0, a: 0 }, reflect: { p: 0, a: 0 }, light: { p: 0, a: 0 }, veil: { p: 0, a: 0 }, wish: { p: null, a: null } };
     const LEN = { 'Trick Room': 5, 'Tailwind': 4, 'Reflect': 5, 'Light Screen': 5, 'Aurora Veil': 5 };
     const KEY = { 'Tailwind': 'tailwind', 'Reflect': 'reflect', 'Light Screen': 'light', 'Aurora Veil': 'veil' };
     for (const lines of turns || []) {
       const L = lines || [];
       L.forEach((l, k) => {
         const u = /^(The (?:opposing|wild) )?(.+?) used (.+?)!$/.exec(l); if (!u) return;
-        const mv = u[3]; if (!LEN[mv]) return;
+        const mv = u[3]; if (!LEN[mv] && mv !== 'Wish') return;
         if (/^But it failed/.test(L[k + 1] || '')) return;
         const side = u[1] ? 'a' : 'p';
+        if (mv === 'Wish') { out.wish[side] = { name: u[2], left: 2 }; return; }
         if (mv === 'Trick Room') out.trickRoom = out.trickRoom ? 0 : LEN[mv];
         else out[KEY[mv]][side] = LEN[mv];
       });
@@ -250,8 +253,11 @@
           if (w) out[KEY[w[2].replace('tailwind', 'Tailwind')]][/^Your/.test(w[1]) ? 'p' : 'a'] = 1;
         }
       }
+      // "The opposing Audino's Wish came true!": the heal is done
+      for (const l of L) { const w = /^(The (?:opposing|wild) )?.+?(?:’s|'s) [Ww]ish came true!?$/.exec(l); if (w) out.wish[w[1] ? 'a' : 'p'] = null; }
       if (out.trickRoom) out.trickRoom--;
       for (const k of ['tailwind', 'reflect', 'light', 'veil']) for (const sd of ['p', 'a']) if (out[k][sd]) out[k][sd]--;
+      for (const sd of ['p', 'a']) { const w = out.wish[sd]; if (w) out.wish[sd] = w.left > 1 ? { name: w.name, left: w.left - 1 } : null; }
     }
     return out;
   }

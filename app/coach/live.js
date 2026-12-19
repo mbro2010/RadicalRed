@@ -569,6 +569,15 @@
         if (tm.tailwind[side]) sim[side].tailwind = tm.tailwind[side];
         if (tm.veil[side]) sim[side].screens.veil = tm.veil[side];
         for (const k of ['reflect', 'light']) if (sim[side].screens[k] && tm[k][side]) sim[side].screens[k] = tm[k][side];
+        // (v117) a Wish not yet come true: it heals whoever is in the wisher's spot, half the wisher's HP
+        const w = tm.wish[side];
+        if (w) {
+          // the text cuts a name to 10 letters; not found (a nickname): the one out now made it
+          const key = String(w.name).toLowerCase().slice(0, 10), named = x => x && String(x.name || '').toLowerCase().slice(0, 10) === key;
+          const at = Math.max(0, sim[side].slots.findIndex(i => named(sim[side].team[i])));
+          const by = sim[side].team.find(named) || SIM.act(sim, side, at);
+          if (by) sim[side].wish = { [at]: { left: w.left, hp: Math.max(1, Math.floor(by.maxHp / 2)), name: by.name } };
+        }
       }
       // (v87) with what each did in your earlier runs against this trainer
       const tid = B.t && B.t.b ? B.t.b.id : null, md = B.mode || modeNow();

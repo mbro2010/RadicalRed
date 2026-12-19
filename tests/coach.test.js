@@ -257,6 +257,22 @@ test('coach: the party set-up teaches the plan\'s Move Relearner moves in the ga
   assert(/moves not taught \(not in its list\)/.test(run(`runLogText(__log.map(e => Object.assign({ at: 0 }, e)), 1)`)), 'and in its words');
 });
 
+test('coach (v117): the live battle has the Wish the text shows, keyed to the wisher\'s spot, until it comes true', () => {
+  const run = coachScope(), lib = require('./lib');
+  run('(x => { LIVE = x; })')(require(path.join(APP, 'live.js'))(lib.D, require(path.join(APP, 'save.js'))(lib.D)));   // the game read's helpers
+  run(`D = __D; E = __E; SIM = __SIM; S.example = false; S.run = { postgame: false }; paintSoon = () => {};
+    __g = (s, lv, mv, pid) => ({ pid, s, lv, nat: 0, ab: E.sp(s).a[0], it: null, mv: mv.map(n => D.moves.find(m => m.f === n).i), iv: [31, 31, 31, 31, 31, 31], ev: [0, 0, 0, 0, 0, 0], hp: 60, maxHp: 100, status: '' });
+    __bm = g => ({ s: g.s, pid: g.pid, hp: g.hp, maxHp: g.maxHp, status: '', boosts: {}, item: null, status2: 0, mv: g.mv.slice(), pp: [] });
+    GL.party = [__g(68, 30, ['Bulk Up', 'Cross Chop'], 1)]; GL.enemy = [__g(36, 30, ['Wish', 'Yawn', 'Swagger', 'Protect'], 2)];
+    GL.mons = [__bm(GL.party[0]), __bm(GL.enemy[0])]; GL.st = { phase: 'battle', idx: [0, 0, 0, 0], nb: 2 };
+    __B = GL.battle = { kind: 'trainer', turn: 2, turns: [{ lines: ['The opposing Clefable used Wish!', 'Machamp used Bulk Up!'] }], turnLines: [], prompt: { at: Date.now() } };`);
+  const wish = () => JSON.parse(run('JSON.stringify((gameBattle() || {}).a && gameBattle().a.wish || null)'));
+  const w = wish();
+  assert(w && w[0] && w[0].left === 1 && w[0].name === 'Clefable' && w[0].hp === Math.floor(run('gameBattle().a.team[0].maxHp') / 2), 'coming for them at the end of this turn, half its HP: ' + JSON.stringify(w));
+  run(`__B.turn = 3; __B.turns.push({ lines: ['The opposing Clefable used Yawn!', 'The opposing Clefable’s Wish came true!', 'The opposing Clefable regained health!'] })`);
+  assert(!wish(), 'gone once it came true: ' + JSON.stringify(wish()));
+});
+
 test('coach: the played-out check decides each turn (v99): sure knockouts checked too, its leader shown as rounds finish, no vetoes, kept once done', async () => {
   const run = coachScope();
   run(`D = __D; E = __E; SIM = __SIM; S.example = false; S.run = { postgame: false }; paintSoon = () => {};

@@ -34,6 +34,31 @@ function scores(player, foes, o = {}) {
 function normal(fn) { E.setMode('normal', false); try { fn(); } finally { E.setMode('hardcore'); } }
 const WHITNEY = 49, BRENDAN = 50, TERRY = 432, MORTY = 52, ARCHER = 53, ETHAN = 144, LUCA = 285, GIOVANNI = 348;
 
+test('ai (game, v117): a stat-lowering status move gets its bonus only when the drop can matter; a binding move +7 while the foe could switch', () => normal(() => {
+  // Whitney's Togekiss with Air Slash, a status move and Thunder Wave, Mystical Fire; every number is the game's
+  const kiss = second => team(WHITNEY, 36, 'Togekiss', { mv: moveIds(second === 'Leer2' ? ['Drill Peck', 'Leer', 'Thunder Wave', 'Mystical Fire'] : ['Air Slash', second, 'Thunder Wave', 'Mystical Fire']) });   // Leer2: with a physical attack
+  const champ = (moves, o) => mon('Machamp', 36, Object.assign({ moves: moves || ['Cross Chop', 'Bulk Up', 'Rock Slide', 'Knock Off'] }, o));
+  const jolt = () => mon('Jolteon', 36, { moves: ['Pin Missile', 'Double Kick', 'Thunderbolt', 'Agility'] });
+  const of = (player, second, move, o) => scores(player, kiss(second), o).of(move).score;
+  // Growl: Attack only matters to a foe with a physical move that uses it, and only down to -2
+  assert(of([mon('Alakazam', 36, { moves: ['Psychic', 'Shadow Ball', 'Recover', 'Calm Mind'] }), mon('Onix', 36)], 'Growl', 'Growl') === 90, 'no physical move: 90');
+  assert(of([champ(), mon('Onix', 36)], 'Growl', 'Growl') === 105, 'a physical attacker: 105');
+  assert(of([champ(), mon('Onix', 36)], 'Growl', 'Growl', { pBoosts: { atk: -2 } }) === 100, 'already -2: 100');
+  assert(of([champ(['Body Press', 'Bulk Up', 'Psychic', 'Ice Beam']), mon('Onix', 36)], 'Growl', 'Growl') === 100, 'only Body Press: 100');
+  assert(of([mon('Kingler', 36, { ability: 'Hyper Cutter', moves: ['Crabhammer', 'Stomp', 'Harden', 'Rest'] }), mon('Onix', 36)], 'Growl', 'Growl') === 90, 'Hyper Cutter: 90');
+  assert(of([mon('Exploud', 36, { ability: 'Soundproof', moves: ['Crunch', 'Stomp', 'Bulk Up', 'Rest'] }), mon('Onix', 36)], 'Growl', 'Growl') === 95, 'Soundproof: 10 off, bonus kept, 95');
+  // a knockout it gets first keeps the bonus; one it gets moving second doesn't
+  assert(of([champ(), mon('Onix', 36)], 'Growl', 'Growl', { pHp: 0.08 }) === 105, 'knocks out first: 105');
+  assert(of([jolt(), mon('Onix', 36)], 'Growl', 'Growl', { pHp: 0.08 }) === 100 && of([jolt(), mon('Onix', 36)], 'Growl', 'Growl') === 105, 'knocks out second: 100 (105 without the knockout)');
+  // Leer: only with a physical attack of its own; String Shot only on a foe at least as fast
+  assert(of([champ(), mon('Onix', 36)], 'Leer', 'Leer') === 100 && of([champ(), mon('Onix', 36)], 'Leer2', 'Leer') === 105, 'Leer 100 with special attacks, 105 with Drill Peck');
+  assert(of([mon('Snorlax', 36, { moves: ['Body Slam', 'Rest', 'Curse', 'Crunch'] }), mon('Onix', 36)], 'String Shot', 'String Shot') === 100 && of([jolt(), mon('Onix', 36)], 'String Shot', 'String Shot') === 106, 'String Shot 100 on a slower Snorlax, 106 on a faster Jolteon');
+  // Fire Spin: +7 while the foe has someone to switch to and isn't a Ghost
+  assert(of([champ(), mon('Onix', 36)], 'Fire Spin', 'Fire Spin') === 107, 'Fire Spin with a bench: 107');
+  assert(of([champ()], 'Fire Spin', 'Fire Spin') === 100, 'the last one: 100');
+  assert(of([mon('Haunter', 36, { moves: ['Shadow Ball', 'Sludge Bomb', 'Hypnosis', 'Dream Eater'] }), mon('Onix', 36)], 'Fire Spin', 'Fire Spin') === 100, 'a Ghost: 100');
+}));
+
 test('ai (game): Roost loses 10 at full HP and 9 from 90%, and gains 7 when healing would outlast the foe (ShouldRecover)', () => normal(() => {
   // Whitney's Togekiss (Roost, Air Slash, Thunder Wave, Mystical Fire) against a Golem
   const golem = () => [mon('Golem', 36), mon('Onix', 36)];

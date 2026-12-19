@@ -818,6 +818,27 @@
    *  Body Press; not Mirror Coat). */
   const realPhysical = (st, m) => usable(m, st).some(id => { const x = meta(id); return x.cat === 'P' && x.power > 0 && x.eff !== 89 && !['Fake Out', 'Foul Play', 'Body Press'].includes(x.name); });
   const special = (st, m) => usable(m, st).some(id => { const x = meta(id); return x.cat === 'S' && x.power > 0 && x.eff !== 144; });
+  /** (v117) When the game gives a status move that lowers a stat its bonus (found by running the game's AI): Attack and
+   *  Sp. Atk above -2 on a foe with an attack of that kind (Body Press and Foul Play don't count: they don't use its
+   *  Attack); Defense and Sp. Def above -2 with an attack of mine of that kind; Speed when the foe is at least as fast;
+   *  accuracy always; evasion never. */
+  function dropWorthIt(c, k, id) {
+    const { st, me, foe } = c, at = foe.boosts[k] || 0;
+    // nothing when it can knock the foe out but moves second, or when a bad-move check took 10 off (Clear Body and the like)
+    if ((c.iCanKO && !c.hitsFirst(id)) || dropBlocked(foe, k)) return false;
+    switch (k) {
+      case 'atk': return at > -2 && realPhysical(st, foe);
+      case 'spa': return at > -2 && special(st, foe);
+      case 'def': return at > -2 && realPhysical(st, me);
+      case 'spd': return at > -2 && special(st, me);
+      case 'spe': return at > -6 && c.meSpe <= c.foeSpe;
+      case 'acc': return true;
+      default: return false;
+    }
+  }
+  /** A foe a stat drop can't touch: Clear Body and the like, Clear Amulet; Hyper Cutter keeps its Attack. */
+  const dropBlocked = (foe, k) => ['Clear Body', 'White Smoke', 'Full Metal Body', 'Mirror Armor'].includes(foe.ability) || itemName(foe) === 'Clear Amulet'
+    || (k === 'atk' && foe.ability === 'Hyper Cutter');
   /** The game's check for a damager whose attacking stat has been cut to -3 or lower (OFFENSIVE_STAT_MIN_NUM). With
    *  both kinds of attack the game compares a constant instead of the Attack stage, so only Sp. Atk counts there. */
   function attackStatsBad(st, m) {
@@ -979,8 +1000,17 @@
     }
     if (H.EFFECT_DROP[e]) {
       const k = Object.keys(H.EFFECT_DROP[e])[0];
-      if ((foe.boosts[k] || 0) <= -6 || ['Clear Body', 'White Smoke', 'Full Metal Body', 'Mirror Armor'].includes(foe.ability) || itemName(foe) === 'Clear Amulet') return -10;
+      // (v117) an accuracy drop never loses 10 for the stage (Kinesis at -6 still 105 in the game)
+      if ((k !== 'acc' && (foe.boosts[k] || 0) <= -6) || dropBlocked(foe, k)) return -10;
       if (['Contrary', 'Defiant', 'Competitive'].includes(foe.ability)) return -10;
+      // (v117) found by running the game's AI (tools/game_ai.py): Growl, Charm (and Sand Attack and Smokescreen, which lower
+      // Attack in Radical Red) lose 10 on a foe with no physical move at all, Confide and Eerie Impulse on one with no
+      // special move; Cotton Spore on a Grass type, Overcoat or Safety Goggles (powder)
+      if (k === 'atk' && !usable(foe, st).some(x => meta(x).cat === 'P')) return -10;
+      if (k === 'spa' && !usable(foe, st).some(x => meta(x).cat === 'S')) return -10;
+      if (n === 'Cotton Spore' && (hasType(foe, 'Grass') || foe.ability === 'Overcoat' || itemName(foe) === 'Safety Goggles')) return -10;
+      // Growl or Screech against Soundproof: 10 off, and the game still adds the bonus below (95)
+      if (mm.sound && foe.ability === 'Soundproof') return -10;
       return 0;
     }
     if (e === 179) return wishPending(st, me) ? -10 : 0;   // Wish: one at a time
@@ -1196,7 +1226,11 @@
     } else if ([136, 137, 115, 164].includes(e)) {
       add(statusBonus(c, 1), 'weather');
     } else if (H.EFFECT_DROP[e]) {
-      add(statusBonus(c, e === 20 || e === 60 ? 2 : 1), 'lower a stat');
+      if (dropWorthIt(c, Object.keys(H.EFFECT_DROP[e])[0], id)) add(statusBonus(c, e === 20 || e === 60 ? 2 : 1), 'lower a stat');
+    } else if (e === 42 && mm.cat !== 'X' && n !== 'Salt Cure') {
+      // (v117) Fire Spin, Whirlpool, Wrap and the like: +7 while it keeps a foe in that could switch (a Ghost, a foe with
+      // Rapid Spin or one already bound gets out; the last one has nowhere to go). Found by running the game's AI
+      if (!foe.bound && !hasType(foe, 'Ghost') && !foe.moves.some(x => meta(x).name === 'Rapid Spin') && bench(st, foe.side).length) add(7, 'trap it');
     } else if (e === 7 && mm.cat !== 'X') {
       // EFFECT_EXPLOSION: worth it only when it's the only knockout left, or the AI goes down anyway
       if (c.predicted && meta(c.predicted).eff !== 111) {

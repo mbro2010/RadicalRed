@@ -609,6 +609,35 @@ things, each checked against the game's own code in the emulator:
   battle logs, 300 battles each: the six as brought won 65%, 3.5 lost (v108's model: 52%, 4.0; the real fight lost 5);
   the planned six won every one, 1.43 lost.
 
+**v117 (2026-12-19, not live yet): the boss's move read, two gaps.** In one run the card read 24 of 36 trainer moves
+right, where an earlier run had 82%. Replaying both runs' logs with v102 and with v116 gives the same predictions, so
+nothing changed in v103-v116: the miss rate came from what those fights held. On the 36 positions in the game's own AI
+(tools/game_ai.py), the misses were coin-flip ties the card already showed as "or", a random bonus, and two things
+the Coach had wrong:
+- **A Wish not yet come true wasn't known live.** The game's read doesn't have it, so the boss AI's "one Wish at a
+  time" (-10) never applied and the card read Wish again on the turns in between: four misses in one fight against a
+  Pokémon that alternated Wish with Yawn, Swagger and Protect. `fieldTimers` (`sim.js`) now reads it from the battle's
+  text ("X used Wish!", then "X's Wish came true!", a turn later) and `live.js` puts it in the live battle, keyed to the
+  wisher's spot. All four of those turns now read right. Tests in `ai.test.js` and `coach.test.js`.
+- **Stat-lowering status moves and binding moves scored as the game doesn't.** Found by running the game's AI on
+  variations of logged positions, then checked on new ones (`aigame.test.js`). The game gives the status bonus only
+  when the drop can matter: Attack or Sp. Atk above -2 on a foe with an attack of that kind (Body Press and Foul Play
+  don't count), Defense or Sp. Def above -2 with an attack of its own of that kind, Speed on a foe at least as fast,
+  accuracy always, evasion never, and nothing when it knocks the foe out moving second. Growl, Charm (and Sand Attack and
+  Smokescreen, which lower Attack in Radical Red) lose 10 on a foe with no physical move, Confide and Eerie Impulse on
+  one with no special move, Cotton Spore on a Grass type; Hyper Cutter blocks an Attack drop; a sound move against
+  Soundproof loses 10 and keeps the bonus. An accuracy drop never loses 10 for the stage. Fire Spin, Whirlpool, Wrap and
+  the other binding moves (not Salt Cure) get +7 while the foe has someone to switch to and isn't a Ghost or holding
+  Rapid Spin. On 1,200 random boss positions (three sets): every score the same in 885 (867 before), the top move in
+  1,141 (1,138), the switch call unchanged. On the 36 logged positions, the move used is among the top-scored ones in
+  30 (26 before), 34 with the Wish.
+- Replays: 438 logs unchanged (the AI's first pick 180/259); the run above 14/21 (13).
+
+On the same fight, the card said Flash for many turns in a row. In Radical Red Flash is a 60-power Electric special
+attack with a 50% chance to lower Attack, not a status move: with the same type it hit harder than the other attack
+on hand, and the card listed that damage beside it. It was the right attack; the fight was long because of the foe's
+Wish, Protect and Yawn. Nothing changed there.
+
 **v58 to v97 were made in Claude Duet, straight on the published artifact, then brought into the repo (2026-12-17).**
 Duet's v97 was live until v102 (version `1797519393-6be6`); the repo has it (commit 85234d0, comments made anonymous: no player name or run numbers
 in the repo) plus the fixes below and v98 to v102 (above), all live since v102. What each version changed is in
