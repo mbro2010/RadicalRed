@@ -225,3 +225,21 @@ test('next (v108): the tower Marowak is a fight to plan: in your way on the towe
   const r = await SIM.planFight(mine, t, { screenRuns: 4, leadRuns: 6, finalRuns: 20 });
   assert(r.odds.runs === 20 && r.lineup.length === 2 && r.script && r.script.turns.length, 'planned: ' + JSON.stringify(r.odds && r.odds.pWin));
 });
+
+test('next (v112): upright, a drag bar over the panel sets its size, kept on the device; none sideways or on a big screen', () => {
+  const panel = read('next/panel.js'), css = read('next/next.css');
+  // the size's bounds: 0.6 unless set, 0.3 to 0.75, anything else the usual size
+  const NX_SIZE = eval('(' + (panel.match(/const NX_SIZE = (\{[^}]*\});/) || [])[1] + ')');
+  const nxSizeOf = eval((panel.match(/const nxSizeOf = (v => \{[^\n]*\});/) || [])[1]);
+  assert(NX_SIZE && NX_SIZE.def === 0.6 && NX_SIZE.min === 0.3 && NX_SIZE.max === 0.75, 'bounds ' + JSON.stringify(NX_SIZE));
+  assert(nxSizeOf(null) === 0.6 && nxSizeOf('junk') === 0.6 && nxSizeOf('0.65') === 0.65 && nxSizeOf(2) === 0.75 && nxSizeOf(0.1) === 0.3, 'nxSizeOf clamps');
+  // the bar is made with the panel, a separator people can move with the keys; the size is kept under its own key
+  assert(/<button class="nx-grip" role="separator" aria-orientation="horizontal"/.test(panel), 'the bar is in the panel');
+  assert(/localStorage\.setItem\(NX_SIZE_KEY/.test(panel) && /NX_SIZE_KEY = 'rrcoach:next-panel'/.test(panel), 'the size is kept on the device');
+  assert(/ArrowUp/.test(panel) && /setPointerCapture/.test(panel), 'keys and a drag move it');
+  // upright the game's width gives the panel its share; folded away the old 190 px; sideways and on a big screen no bar
+  assert(/\.play\.ingame \.play-screen \{ width: min\(100%, calc\(\(var\(--av\) - max\(190px, var\(--av\) \* var\(--coach\)\)\) \* 1\.5\)\)/.test(css), 'upright the panel takes its share');
+  assert(/\.nx-folded \.nx-grip \{ display: none; \}/.test(css), 'no bar while folded');
+  const side = css.slice(css.indexOf('@media (orientation: landscape) and (pointer: coarse)')), big = css.slice(css.indexOf('@media (pointer: fine) and (min-width: 760px)'));
+  assert(/\.nx-grip \{ display: none; \}/.test(side.slice(0, side.indexOf('\n}'))) && /\.nx-grip \{ display: none; \}/.test(big.slice(0, big.indexOf('\n}'))), 'no bar sideways or on a big screen');
+});

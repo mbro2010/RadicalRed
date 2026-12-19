@@ -20,6 +20,7 @@
 //                              shoots it; checks the game runs on and the left pad stays shown, also after a press
 //   ENDRUN=1                   (not old) Run tab, New run, Yes: the run closes and the game resets to the title screen
 //   STATES=1                   (not old) shoots the panel in each game state, from made-up states (tools/next_states.js)
+//   GRIP=1                     (not old, upright) drags the bar over the panel up, then down, and shoots each
 //   DARK=1                     the phone in dark mode
 //   FONTS=DIR                  the real fonts (Pixelify Sans, Inter), saved once into DIR with tools/get_fonts.sh DIR
 //   SERVED=1                   serve index.html inside the shell the artifact server puts around it (its own doctype,
@@ -247,6 +248,20 @@ const srv = http.createServer((req, res) => {
         await page.waitForTimeout(6000);
         console.log(name, 'after 6 s of the new game:', await state());
         await shot('new-game');
+      }
+      if (NEXT && process.env.GRIP && name === 'portrait') {
+        // (v112) the drag bar over the panel: up 150 px, then down 300; the game and the panel's sizes, and what's kept
+        const sizes = () => page.evaluate(() => { const r = q => Math.round(document.querySelector(q).getBoundingClientRect().height), w = Math.round(document.querySelector('.play-screen').getBoundingClientRect().width);
+          return `game ${w}x${r('.play-screen')}, panel ${r('.play-coach')}, kept ${localStorage.getItem('rrcoach:next-panel')}, bar says ${document.querySelector('.nx-grip').getAttribute('aria-valuenow')}%`; });
+        console.log(name, 'grip start:', await sizes());
+        for (const dy of [-150, 300]) {
+          const b = await (await page.$('.nx-grip')).boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+          await page.mouse.move(x, y); await page.mouse.down();
+          for (let i = 1; i <= 6; i++) await page.mouse.move(x, y + dy * i / 6);
+          await page.mouse.up(); await page.waitForTimeout(400);
+          console.log(name, `grip ${dy > 0 ? 'down' : 'up'} ${Math.abs(dy)}:`, await sizes());
+          await shot('grip-' + (dy > 0 ? 'down' : 'up'));
+        }
       }
       if (NEXT && process.env.STATES) {
         await page.addScriptTag({ path: path.join(__dirname, 'next_states.js') });

@@ -94,9 +94,20 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .play.ingame .play-stage { grid-area: screen; align-content: center; }
 .play.ingame .play-msg { position: absolute; z-index: 3; left: 6px; right: 6px; top: 6px; padding: 5px 6px 5px 10px; font-size: 12.5px; line-height: 1.3; }
 .play.ingame .play-msg .btn { flex: none; min-height: 36px; }
-/* upright: the game as wide as the screen, unless the panel (at least 190 px with its bar) and the pad need the height */
-.play.ingame .play-screen { width: min(100%, calc((var(--vh) - var(--pt) - var(--pb) - var(--padh) - 190px) * 1.5)); min-width: 240px; }
-.play.ingame .play-coach { grid-area: coach; min-height: 0; min-width: 0; display: grid; }
+/* upright: the game as wide as the screen, unless the panel and the pad need the height. (v112) The panel takes its share
+   (--coach, of the height left for the game and the panel; 0.6 unless the drag bar set another) and never less than
+   190 px with its bar; folded away it takes only the 190 px, as before */
+.play.ingame { --coach: .6; --av: calc(var(--vh) - var(--pt) - var(--pb) - var(--padh) - 26px); }
+.play.ingame .play-screen { width: min(100%, calc((var(--av) - max(190px, var(--av) * var(--coach))) * 1.5)); min-width: 240px; }
+.play.ingame.nx-folded .play-screen { width: min(100%, calc((var(--vh) - var(--pt) - var(--pb) - var(--padh) - 190px) * 1.5)); }
+.play.ingame .play-coach { grid-area: coach; min-height: 0; min-width: 0; display: grid; position: relative; margin-top: 10px; }
+/* (v112) the drag bar between the game and the panel: drag up for a bigger panel (a smaller game), down for a bigger game */
+.nx-grip { position: absolute; z-index: 4; left: 50%; top: -19px; transform: translateX(-50%); width: 120px; height: 22px; padding: 0; border: 0; background: none;
+  display: grid; place-items: center; touch-action: none; cursor: ns-resize; -webkit-tap-highlight-color: transparent; }
+.nx-grip::after { content: ""; width: 44px; height: 5px; border-radius: 3px; background: var(--box-edge); box-shadow: 0 0 0 1px var(--box-inner); }
+.nx-grip:focus-visible { outline: 3px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+.nx-grip.nx-on::after { background: var(--accent); width: 56px; }
+.nx-folded .nx-grip { display: none; }
 /* folded away: the game stays on top with the Coach's one line under it; the pad keeps to the bottom */
 .play.ingame.nx-folded .play-game { grid-template-rows: auto auto minmax(0, 1fr); }
 
@@ -271,7 +282,9 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
   .play.ingame { --col: clamp(232px, 30vw, 380px); --gh: calc(var(--vh) - var(--pt) - var(--pb)); --gw: min(calc(var(--gh) * 1.5), calc(100vw - var(--pl) - var(--pr) - 10px - var(--col))); --padh: 0px; }
   .play.ingame .play-game { grid-template-columns: var(--gw) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "screen coach" "screen right"; gap: 6px 10px; }
   .play.ingame.nx-folded .play-game { grid-template-rows: minmax(0, 1fr) auto; }
-  .play.ingame .play-screen { width: 100%; min-width: 0; }
+  .play.ingame .play-screen, .play.ingame.nx-folded .play-screen { width: 100%; min-width: 0; }
+  .play.ingame .play-coach { margin-top: 0; }
+  .nx-grip { display: none; }
   .nx-big { font-size: 19px; }
   .nx-sub { font-size: 13.5px; }
   .nx-act, .nx-auto { padding-inline: 7px; font-size: 13px; }
@@ -307,7 +320,9 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
   .play.ingame .play-game { grid-template-columns: minmax(0, 1fr) clamp(300px, 30vw, 400px); grid-template-rows: minmax(0, 1fr); grid-template-areas: "screen coach"; gap: 14px; }
   .play.ingame.nx-folded .play-game { grid-template-rows: minmax(0, 1fr); }
   .play.ingame .play-stage { container-type: size; align-content: center; }
-  .play.ingame .play-screen { width: min(100cqw, 150cqh); }
+  .play.ingame .play-screen, .play.ingame.nx-folded .play-screen { width: min(100cqw, 150cqh); }
+  .play.ingame .play-coach { margin-top: 0; }
+  .nx-grip { display: none; }
 }
 
 /* ---------------- the ☰ menu and the screens it opens (over the paused game) ---------------- */

@@ -8,6 +8,11 @@
   const NXP = { el: null, box: null, parts: {}, key: '', big: '', danger: false, hidden: false, popT: 0, wired: false };
   const NX_HIDE_KEY = 'rrcoach:next-hide';
   try { NXP.hidden = localStorage.getItem(NX_HIDE_KEY) === '1'; } catch (e) { NXP.hidden = false; }
+  /** (v112) Upright, the panel's share of the height the game and the panel have (next.css --coach): set with the drag bar
+   *  over the panel, kept on this device. 0.6 unless set; from 0.3 (the panel never under 190 px) to 0.75. */
+  const NX_SIZE_KEY = 'rrcoach:next-panel';
+  const NX_SIZE = { def: 0.6, min: 0.3, max: 0.75 };
+  const nxSizeOf = v => { const x = +v; return isFinite(x) && x > 0 ? Math.min(NX_SIZE.max, Math.max(NX_SIZE.min, x)) : NX_SIZE.def; };
   /** Planning on the play screen (v51): the tabs over the panel. Now is the panel; the rest draw the Coach's own screens
    *  (the run's next step, the boss planner, the route catches, the party and the cap) into the panel, with the game
    *  running. #main moves in while one shows, and back to the ☰ screens' page (#nx-page) after. */
@@ -125,7 +130,8 @@
     if (NXP.el) return NXP;
     if (!ensurePlay()) return null;
     const el = PLAY.coachEl; if (!el) return null;
-    el.innerHTML = `<div class="nx-panel">
+    el.innerHTML = `<button class="nx-grip" role="separator" aria-orientation="horizontal" aria-label="Drag to size the Coach's panel" aria-valuemin="${100 * NX_SIZE.min}" aria-valuemax="${100 * NX_SIZE.max}" title="Drag to make the Coach's panel bigger or smaller"></button>
+    <div class="nx-panel">
       <div class="nx-tabs" role="tablist" aria-label="The Coach">${NX_TABS.map(([k, t]) => `<button class="nx-tab" role="tab" data-nx="tab" data-t="${k}" aria-selected="${k === 'coach'}">${t}</button>`).join('')}</div>
       <div class="nx-box" aria-live="polite">
         <button class="nx-head" data-nx="fold" aria-expanded="true" title="Swipe or tap to fold the Coach away">
@@ -162,8 +168,48 @@
     el.addEventListener('click', nxPanelClick);
     el.addEventListener('change', onCoachChange);
     nxBindSwipe(NXP.box);
+    nxBindGrip(el.querySelector('.nx-grip'));
     nxFold(NXP.hidden, true);
     return NXP;
+  }
+  /** (v112) The panel's size (upright): set it on the page (next.css --coach) and, unless quiet, keep it on this device. */
+  function nxSize(v, quiet) {
+    const x = nxSizeOf(v), h = document.getElementById('play');
+    NXP.size = x;
+    if (h) h.style.setProperty('--coach', x.toFixed(3));
+    const g = NXP.el && NXP.el.querySelector('.nx-grip');
+    if (g) { g.setAttribute('aria-valuenow', String(Math.round(100 * x))); g.setAttribute('aria-valuetext', `Coach's panel ${Math.round(100 * x)}% of the height`); }
+    if (!quiet) { try { localStorage.setItem(NX_SIZE_KEY, x.toFixed(3)); } catch (e) { /* this device only */ } }
+  }
+  /** (v112) The drag bar over the panel: the panel's top moves with the finger from where it went down (up: a bigger panel,
+   *  a smaller game); the size is kept when the finger lifts. Arrow keys move it by a twentieth; a double tap goes back to the usual size. */
+  function nxBindGrip(g) {
+    if (!g) return;
+    let saved = null;
+    try { saved = localStorage.getItem(NX_SIZE_KEY); } catch (e) { /* this device only */ }
+    nxSize(saved, true);
+    let d = null;
+    const done = () => { if (!d) return; d = null; g.classList.remove('nx-on'); nxSize(NXP.size); window.dispatchEvent(new Event('resize')); };
+    g.addEventListener('pointerdown', e => {
+      const coach = g.parentNode, game = coach && coach.closest('.play-game');
+      if (!game || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      // the height the game and the panel share: from the game's top to the panel's bottom, less the gap between them
+      const top = game.getBoundingClientRect().top, bottom = coach.getBoundingClientRect().bottom;
+      d = { id: e.pointerId, y: e.clientY, from: NXP.size || NX_SIZE.def, room: Math.max(1, bottom - top - 18) };
+      g.classList.add('nx-on');
+      try { g.setPointerCapture(e.pointerId); } catch (err) { /* not captured: moves still come while over it */ }
+      e.preventDefault();
+    });
+    g.addEventListener('pointermove', e => { if (d && e.pointerId === d.id) nxSize(d.from + (d.y - e.clientY) / d.room, true); });
+    g.addEventListener('pointerup', done);
+    g.addEventListener('pointercancel', done);
+    g.addEventListener('lostpointercapture', done);
+    g.addEventListener('keydown', e => {
+      const step = e.key === 'ArrowUp' ? 0.05 : e.key === 'ArrowDown' ? -0.05 : 0;
+      if (!step) return;
+      e.preventDefault(); nxSize((NXP.size || NX_SIZE.def) + step); window.dispatchEvent(new Event('resize'));
+    });
+    g.addEventListener('dblclick', () => { nxSize(NX_SIZE.def); window.dispatchEvent(new Event('resize')); });
   }
   function nxPanelClick(e) {
     const b = e.target.closest('[data-pc],[data-nx]'); if (!b) return;
