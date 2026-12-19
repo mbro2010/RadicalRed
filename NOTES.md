@@ -638,7 +638,7 @@ attack with a 50% chance to lower Attack, not a status move: with the same type 
 on hand, and the card listed that damage beside it. It was the right attack; the fight was long because of the foe's
 Wish, Protect and Yawn. Nothing changed there.
 
-**v118 (2026-12-19, not live yet): the floor you're on.** A cave is several maps, each with its own wild table
+**v118 (2026-12-19, live since 2026-12-19 at the player's word, version `1797691776-717f`): the floor you're on.** A cave is several maps, each with its own wild table
 (Mt. Moon's 1F, B1F and B2F), and the game's sign says only "Mt. Moon" on all of them: every map of an area has the
 area's map section, and every map header's floor number (+0x1A) is 0. So the ROM doesn't name the floors. Radical Red
 keeps FireRed's map numbering, and the ROM's warps check each name. Mt. Moon:
@@ -930,13 +930,15 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v117 is live since 2026-12-19 at the player's word:
-  version `1797690037-0823`, from 646c468, 5 files over v116 (`ai.js`, `sim.js`, `coach/live.js`, `play.js`,
-  `emu/play-worker.js`); v116, `1797666708-95bf`, is the version to go back to. Every served file matches the repo's
-  `app/`, except `emu/hands.js`, which the page doesn't load and was never sent. v116 was `1797666708-95bf`, from
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v118 is live since 2026-12-19 at the player's word:
+  version `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
+  `next/signal.js`, `play.js`, `emu/play-worker.js`); v117, `1797690037-0823`, is the version to go back to. Every served
+  file matches the repo's `app/`, except `emu/hands.js`, which the page doesn't load and was never sent. v117 was
+  `1797690037-0823`, from 646c468, 5 files over v116 (`ai.js`, `sim.js`, `coach/live.js`, `play.js`,
+  `emu/play-worker.js`). v116 was `1797666708-95bf`, from
   96b1165, 17 files over v102 ("wait for everything", then one version). It holds v103 to v116 (v107 and v111 not used);
   off in it: fix 2, keepAnswer, the stay-in rule, landed hits. v102 was `1797611981-9ea7`, from f3860b3, 27 files over Duet's v97,
-  `1797519393-6be6`. nuzlocke-coach was not moved for v102, v116 or v117: it is at 3ab5540. v54 was `1797085030-b1ab`, from 6165f7b:
+  `1797519393-6be6`. nuzlocke-coach was not moved for v102, v116, v117 or v118: it is at 3ab5540. v54 was `1797085030-b1ab`, from 6165f7b:
   the catch fix and the box and keys above (`coach/evolve.js`, `coach/follow.js`, `next/next.css`, `next/panel.js`, `play.js`,
   `emu/play-worker.js`). v53 was `1797077467-7160`, from 132a9eb:
   End run / New run and the clean reset above (`coach/core.js`, `coach/extras.js`, `coach/runs.js`, `next/*`, `play.js`,
