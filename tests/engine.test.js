@@ -34,6 +34,18 @@ test('engine: a one-on-one matchup is played with the attack that wins it, not j
   assert(m.risk <= onlyJet.risk + 1e-9, `adding moves never makes a matchup worse (${m.risk} vs ${onlyJet.risk})`);
   assert(m.best && m.best.moveName === 'Aqua Jet' && m.meFirst, 'picks Aqua Jet and moves first: ' + (m.best && m.best.moveName));
 });
+test('engine (v115): the race counts the chance my attack knocks them out sooner than its lowest roll', () => {
+  // Body Slam's lowest roll leaves an 80% Alakazam standing, but most rolls knock it out: the slower Snorlax at 60% then
+  // takes one Focus Blast, not two. The risk was the lowest roll's (two Focus Blasts landing, about 49%)
+  const me = Object.assign(mon('Snorlax', 50, { moves: ['Body Slam'] }), { hpPct: 60 });
+  const foe = hp => Object.assign(mon('Alakazam', 50, { moves: ['Focus Blast'] }), { hpPct: hp });
+  const race = hp => E.matchup(me, foe(hp), { weather: null, entry: false });
+  const full = race(95), most = race(80), some = race(85), none = race(60);
+  assert(!full.meFirst && full.toKOthem === 2 && most.toKOthem === 2, 'two hits at the lowest roll, and Alakazam moves first');
+  assert(Math.abs(full.risk - 0.49) < 0.01, 'no knockout in one hit: two Focus Blasts landing, ' + full.risk);
+  assert(most.risk > 0 && most.risk < 0.6 * full.risk, 'most rolls knock out in one hit: ' + most.risk + ' (was ' + full.risk + ')');
+  assert(none.risk < most.risk && most.risk < some.risk && some.risk < full.risk, 'the less HP they have, the less the risk: ' + [none.risk, most.risk, some.risk, full.risk].join(' '));
+});
 test('engine (v104): their threat is the move that leaves my best attack most at risk, not the one with the biggest top roll', () => {
   // a multi-hit move's top roll counts every hit landing: +2 Garchomp's Scale Shot (two to five hits) topped a sure-knockout
   // Earthquake, so Crabominable's risk came out at a third and the Coach said stay in; Earthquake knocked it out
@@ -121,8 +133,9 @@ test('advice: the plan\'s setup hands out held items by biggest gain, as many as
   const { ADV } = require('./lib');
   const item = n => +Object.keys(D.items).find(k => D.items[k].n === n);
   const team = bossSpecs(414);   // Brock
-  // (at 14 Mystic Water turns some of its matchups; with the game's exact rolls a level-16 Wartortle wins the same ones without it)
-  const wart = mon('Wartortle', 14, { moves: ['Water Gun', 'Bite', 'Rapid Spin', 'Withdraw'] });
+  // (at 13 Mystic Water turns some of its matchups; with the game's exact rolls a level-16 Wartortle wins the same ones
+  // without it, and (v115) with the race counting a knockout's chance a level-14 one does)
+  const wart = mon('Wartortle', 13, { moves: ['Water Gun', 'Bite', 'Rapid Spin', 'Withdraw'] });
   const mankey = (key, o) => mon('Mankey', 16, Object.assign({ key, moves: ['Karate Chop', 'Low Kick', 'Fury Swipes'] }, o));
   // one Mystic Water and one Black Belt: each goes where it wins matchups
   let r = ADV.planSetup([wart, mankey('M1')], team, [[item('Mystic Water'), 1], [item('Black Belt'), 1]]);

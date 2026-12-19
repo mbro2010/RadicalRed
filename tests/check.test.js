@@ -57,10 +57,10 @@ test('planner (v103): after a faint it does not send in one that goes down befor
   assert(name(SIM.plannerPolicy().replace(st, 'p', null, 'pivot')) === 'Slowpoke', 'a pivot is unchanged');
 });
 
-test('planner (option megaAware, off by default): a foe holding its Mega Stone is scored as the Mega; you can still switch out', () => {
+test('planner (option megaAware, on since v115): a foe holding its Mega Stone is scored as the Mega; you can still switch out', () => {
   // A Gengar with its Gengarite Mega Evolves as it attacks, before any move, so this turn's hits are the Mega's: no more
   // Levitate (Earthquake lands), more Sp. Atk and Speed, and Shadow Tag. Switching out happens before it Mega Evolves,
-  // so switches stay on the list. Off by default: level on whole battles, planner alone (NOTES: three faints on v102)
+  // so switches stay on the list. On since v115, with the race counting a knockout's chance (NOTES)
   E.setMode('normal', false);
   try {
     const gen = { moves: ['Shadow Ball', 'Sludge Wave', 'Focus Blast'], nature: 'Timid' };
@@ -74,7 +74,7 @@ test('planner (option megaAware, off by default): a foe holding its Mega Stone i
     const st = battle(mon('Gengar', 45, Object.assign({ item: 'Gengarite' }, gen)));
     const ready = battle(mon('Gengar-Mega', 45, Object.assign({ ability: 'Shadow Tag' }, gen)));
     const eq = opts => opts.find(o => o.label === 'Use Earthquake');
-    const off = SIM.plannerPolicy().evaluate(st, 'p'), on = SIM.plannerPolicy({ megaAware: true }).evaluate(st, 'p'), mega = SIM.plannerPolicy().evaluate(ready, 'p');
+    const off = SIM.plannerPolicy({ megaAware: false }).evaluate(st, 'p'), on = SIM.plannerPolicy().evaluate(st, 'p'), mega = SIM.plannerPolicy().evaluate(ready, 'p');
     const show = opts => opts.map(o => o.label + ' ' + (100 * o.risk).toFixed(1)).join(', ');
     assert(eq(off).risk > 0.99, 'off: Levitate, so Earthquake does nothing to it: ' + show(off));
     // (v104: Focus Blast, the threat now, knocks Kangaskhan out either way, so the risks match at 100%: what differs is
@@ -117,11 +117,12 @@ test('planner (v103): a sure knockout no longer jumps above a switch the cost pr
   // Golem leading into Archer's Glimmet: Magnitude and Bulldoze are sure knockouts, and the cost puts a switch to
   // Starmie first. v92 moved the knockout above it (option koReorder); over 25 boss fights, where that changed the
   // planner's pick the switch did better more often (14 positions to 5), so the cost decides now. Here the knockout is
-  // right, and the check, which plays every candidate out, takes one: it drops the switch after 16 battles as clearly
+  // right, and the check, which plays every candidate out, takes one: it drops the switch after 8 battles as clearly
   // behind, and (v103) a dropped pick the best is ahead of doesn't come back as the pick (before, the wider bar of its
-  // fewer battles kept it).
+  // fewer battles kept it). (v115) Without Haunter: with it, and the race counting a knockout's chance, the switch is
+  // level with Bulldoze over 600 battles each; here Bulldoze is 0.11 ahead.
   const bi = D.bosses.findIndex(b => b.id === 46), lv = D.bosses[bi].cap;
-  const st = SIM.newBattle(['Golem', 'Starmie', 'Haunter', 'Snorlax'].map(n => mon(n, lv)), bossSpecs(46), { lead: 0 });
+  const st = SIM.newBattle(['Golem', 'Starmie', 'Snorlax'].map(n => mon(n, lv)), bossSpecs(46), { lead: 0 });
   st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
   SIM.begin(st, SIM.expectedDice());
   assert(SIM.act(st, 'a').name === 'Glimmet', 'Glimmet leads: ' + SIM.act(st, 'a').name);
@@ -131,7 +132,9 @@ test('planner (v103): a sure knockout no longer jumps above a switch the cost pr
   assert(old[0].sureKO, 'with koReorder the sure knockout goes first: ' + old.slice(0, 3).map(label).join(', '));
   const cands = SIM.candidateActions(st, 'p', { options: now, sure: true });
   assert(cands.some(c => c.type === 'move' && now.find(o => o.sureKO && o.id === c.id)), 'a sure knockout is among the candidates');
-  const r = SIM.checkActionsSync(st, cands, { rounds: [8, 8, 16], seed: 101 });
+  const r = SIM.checkActionsSync(st, cands, { rounds: [8, 8, 16], seed: 103 });
+  const sw = r.list.find(x => x.label === now[0].label);
+  assert(sw && sw.n < r.n, 'the switch is dropped: ' + r.list.map(x => x.label + ' n' + x.n).join(', '));
   assert(r.pick && r.pick.type === 'move', 'the check takes a knockout over the switch: ' + r.list.map(x => x.label + ' ' + x.u.toFixed(2)).join(', '));
 });
 

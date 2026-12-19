@@ -8,11 +8,12 @@ const race = (a, b, extra) => E.matchup(Object.assign({}, a, { entry: false }, e
 test('matchup: poison, bad poison and burn tick in the race, from where bad poison\'s count is', () => {
   const pika = mon('Pikachu', 20, { moves: ['Thunder Shock', 'Quick Attack'] }), pidg = mon('Pidgeotto', 20, { moves: ['Gust', 'Wing Attack'] });
   const fine = race(pika, pidg, { hpPct: 45 }), psn = race(pika, pidg, { hpPct: 45, status: 'psn' });
-  assert(fine.risk < 0.5 && psn.risk === 1, `at 45%: ${fine.risk.toFixed(3)} healthy, ${psn.risk.toFixed(3)} poisoned`);
+  // (v115) poisoned, not quite sure to lose: a high roll or a crit can knock Pidgeotto out before the poison does
+  assert(fine.risk < 0.5 && psn.risk > 0.95, `at 45%: ${fine.risk.toFixed(3)} healthy, ${psn.risk.toFixed(3)} poisoned`);
   const full = race(pika, pidg), fullPsn = race(pika, pidg, { status: 'psn' }), fullBrn = race(pika, pidg, { status: 'brn' });
   assert(fullPsn.hpLeftPct < fullBrn.hpLeftPct && fullBrn.hpLeftPct < full.hpLeftPct, `HP left: ${full.hpLeftPct.toFixed(0)} / burned ${fullBrn.hpLeftPct.toFixed(0)} / poisoned ${fullPsn.hpLeftPct.toFixed(0)}`);
   const tox0 = race(pika, pidg, { status: 'tox', toxic: 0 }), tox5 = race(pika, pidg, { status: 'tox', toxic: 5 });
-  assert(tox0.risk < 0.05 && tox5.risk === 1, `bad poison from zero ${tox0.risk.toFixed(3)}, five turns in ${tox5.risk.toFixed(3)}`);
+  assert(tox0.risk < 0.05 && tox5.risk > 0.95, `bad poison from zero ${tox0.risk.toFixed(3)}, five turns in ${tox5.risk.toFixed(3)}`);
   const guard = race(Object.assign({}, pika, { ab: 'Magic Guard' }), pidg, { hpPct: 45, status: 'psn' });
   assert(Math.abs(guard.risk - fine.risk) < 1e-9, 'Magic Guard takes nothing');
   // their poison counts too: it takes fewer hits to knock them out

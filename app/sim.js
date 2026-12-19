@@ -2304,12 +2304,12 @@
     // hit after coming in), healCost, koBonus (a sure knockout), bounceK (switching straight back). priKO, laterKO and
     // stopKO: v102's sure-knockout checks (see koStopped and hitsLater); stopKO is off.
     const o = Object.assign({ hpWeight: 0.08, hpLost: true, again: 0.1, chain: 0.08, feedSetup: 0.05, sweep: 0.5, sweepMax: 0.6, tspikes: [0, 0.05, 0.08], koFirst: true,
-      stopKO: false, priKO: true, laterKO: true, swCost: 0.03, sacK: 0.35, seqK: 0.8, healCost: 0.02, statCost: 0.04, koBonus: 0.03, bounceK: 0.25, doomSwap: true, koReorder: false, megaAware: false, keepAnswer: 0 }, opts || {});
+      stopKO: false, priKO: true, laterKO: true, swCost: 0.03, sacK: 0.35, seqK: 0.8, healCost: 0.02, statCost: 0.04, koBonus: 0.03, bounceK: 0.25, doomSwap: true, koReorder: false, megaAware: true, keepAnswer: 0 }, opts || {});
     // koFirst: false turns off v92/v95's "a knockout that goes first beats a switch", so a test can compare the scoring
     // under it (hpLost and the rest) on its own. (v103) koReorder: v92's "a sure knockout always goes above a switch",
     // off: where it overruled the cost (0.3% of positions on 25 boss fights) the switch did better, 14 positions to 5
     // played out (NOTES, v103); the sure knockout keeps its bonus (koBonus) and the check still plays it out.
-    // doomSwap: see bestIn. megaAware (off): see evaluate. keepAnswer (v104, off): see answerBonus.
+    // doomSwap: see bestIn. megaAware (v115, on): see evaluate. keepAnswer (v104, off): see answerBonus.
     // (v104, option keepAnswer) keep: what each of my Pokemon is worth on top of 1 as my only answer to one of their
     // Pokemon still to come (answerBonus), set for each evaluation; it weighs the risk to that Pokemon and its HP
     let keep = null;
@@ -2498,12 +2498,13 @@
       const cost = risk * (value(me) + cleanup(st, side, foe, foeAfter, me)) + hpCost(me, rest ? Math.min(meAfter, rest.hpLeftPct) : meAfter) - 0.0005 + debrisCost(st, side, foe, id);
       return { type: 'move', id, cost, risk, mu: rest, label: `Use ${n}` };
     }
-    /** (v103, off) A foe that still holds its Mega Stone Mega Evolves as it attacks this turn, before any move (megaEvolve in
-     *  playTurn): every hit this turn is the Mega's, with its stats, types and ability (Mega Gengar's Shadow Tag traps
-     *  whoever comes in). So the options are scored against the Mega (option megaAware); the boss still picks its move
-     *  in the form it has now, as it does in the game. (A switch-in scored 4% against a Gengar took 71% from the Mega and
-     *  couldn't get out.) Off: level on whole battles, because the race (E.matchup) counts hits from the lowest roll and
-     *  so reads a good switch-in against the faster Mega as lost (NOTES). */
+    /** (v103; on since v115) A foe that still holds its Mega Stone Mega Evolves as it attacks this turn, before any move
+     *  (megaEvolve in playTurn): every hit this turn is the Mega's, with its stats, types and ability (Mega Gengar's
+     *  Shadow Tag traps whoever comes in). So the options are scored against the Mega (option megaAware); the boss still
+     *  picks its move in the form it has now, as it does in the game. (A switch-in scored 4% against a Gengar took 71%
+     *  from the Mega and couldn't get out.) Off until v115: it was level on whole battles while the race (E.matchup)
+     *  counted my hits from the lowest roll, which read a good switch-in against the faster Mega as lost; with the race
+     *  counting a knockout's chance (v115) it is better on the fights with a boss Mega Stone (NOTES). */
     function evaluate(st, side) {
       const ahead = o.megaAware ? megaAhead(st, other(side)) : null;
       const was = keep;
@@ -4275,6 +4276,9 @@
     }
     let gain = null, tried = null;
     const base = pick.use === 'none' ? null : plain;
+    // (v115) your Pokémon as they are on as many battles as the pick: it can have more from the rounds before (a
+    // lead raced there), and the two odds side by side are meant to be on the same battles
+    if (base && base.res.runs < pick.res.runs) { spanMax += pick.res.runs - base.res.runs; await extendAll([base], pick.res.runs); }
     if (base) gain = paired(pick.res.u, base.res.u, Math.min(pick.res.runs, base.res.runs));
     else {
       // no changes in the plan: say what was tried and how it did on the same battles

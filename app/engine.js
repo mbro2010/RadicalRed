@@ -676,6 +676,33 @@
     dist[0] += 1 - acc;
     return dist;
   }
+  /** (v115) The damage one use of a move does when it hits, as chances over amounts (capped at cap): hit counts, all 16
+   *  rolls and crits, with the field's terrain and the target side's screens. No misses: the race counts those apart. */
+  function koDist(att, def, moveId, weather, terrain, defSide, cap) {
+    return memo(['KD', specKey(att, true), specKey(def, true), moveId, weather || '', terrain || '', sideKey(defSide), cap].join('|'), () => {
+      const m = mv(moveId), dist = new Float64Array(cap + 1);
+      if (!m || m.k === 'X') { dist[0] = 1; return dist; }
+      const base = m.c ? gen.moves.get(toID(m.c)) : null;
+      let hitsDist = { 0: 1 };
+      if (base && Array.isArray(base.multihit)) {
+        const [lo, hi] = base.multihit;
+        if (att.ab === 'Skill Link') hitsDist = { [hi]: 1 };
+        else if (itemName(att.it) === 'Loaded Dice') hitsDist = { 4: 0.5, 5: 0.5 };
+        else if (lo === 2 && hi === 5) hitsDist = HIT_DIST;
+        else hitsDist = { [hi]: 1 };
+      }
+      const pc = critChanceOf(att, def, m);
+      for (const [h, ph] of Object.entries(hitsDist)) {
+        for (const crit of [false, true]) {
+          const p = ph * (crit ? pc : 1 - pc);
+          if (p <= 0) continue;
+          const rolls = rawRolls(att, def, moveId, { weather, terrain, defSide, crit, hits: +h || 0 }).rolls;
+          for (const r of rolls) dist[Math.min(cap, r)] += p / rolls.length;
+        }
+      }
+      return dist;
+    });
+  }
   /** Chance that n attacks drawn from dist add up to at least hp (dist is sparse: few non-zero entries). */
   function faintChance(dist, hp, n) {
     if (n <= 0) return 0;
@@ -887,6 +914,29 @@
       }
       return Infinity;
     };
+    // (v115) the chance my attack knocks them out in fewer hits than its lowest roll needs (higher rolls, crits, more
+    // hits from a multi-hit move): [[k, the chance the knockout comes on hit k], ...] for k under toKO, or null. Their
+    // status damage counted up front, their healing as hitsFor counts it; not for Rollout and the like, Metronome, or
+    // races of more than five hits (worked out once per attack: it doesn't depend on their move).
+    const koMemo = new Map();
+    const koSoon = (h, toKO) => {
+      if (toKO < 2 || toKO > 5 || h.seq || h.metronome || !(h.min > 0) || !(h.cur > 0)) return null;
+      if (koMemo.has(h)) return koMemo.get(h);
+      let out = null, prev = 0;
+      const cap = Math.ceil(h.cur);
+      const kd = koDist(me, them, h.move.i, weather, terrain, theirSide, cap);
+      let top = 0;
+      for (let d = cap; d > 0; d--) if (kd[d] > 1e-12) { top = d; break; }
+      const healing = theirHeal.regen > 0 || !!theirHeal.berry;
+      for (let k = h.sashed ? 2 : 1; k < toKO && prev < 1 - 1e-9; k++) {
+        const need = h.cur - restAt(theirRest, k - 1);
+        if (need > 0 && k * top < need) continue;
+        const f = need <= 0 ? 1 : healing ? faintChanceHeal(kd, need, k, theirHeal) : faintChance(kd, need, k);
+        if (f > prev + 1e-9) { (out = out || []).push([k, f - prev]); prev = f; }
+      }
+      koMemo.set(h, out);
+      return out;
+    };
     // (v104) the race against one of their moves, used every turn: my best attack (least risk) and what it risks
     const raceAgainst = threat => {
       const myRace = myHits.filter(h => raceable(h, them, !!(threat && threat.priority > 0), !!threat, false));
@@ -934,31 +984,46 @@
         }
         if (h.sashed && toKO === 1) toKO = 2;
         const first = threat ? (h.priority > threat.priority || (h.priority === threat.priority && mySpeed > theirSpeed)) : mySpeed > theirSpeed;
-        const turns = turnsFor(me, toKO) + (isFinite(toKO) ? idleTurns(h, toKO) : 0);
         // their attacks before my last hit: one each turn they're awake, none on that turn if I move first
         const theirTurns = n => Math.max(0, n - sleptTurns(them, n));
-        const taken = !isFinite(turns) ? Infinity : theirTurns(first ? turns - 1 : turns);
-        // my HP less what my status takes by the end of a turn (the turn I knock them out ends too, so it counts)
         // (Dec 14) a draining move (Drain Kiss, Giga Drain, Drain Punch...) gives back part of each hit before their next
         // attack: the HP it'd have for their hits goes up by that much (the first heal only as far as full HP when it
         // moves first; later ones come after a hit, so there's room)
         const dr = drainOf(h.move);
         const healPer = dr > 0 && h.min > 0 ? Math.floor(Math.min(h.min, h.cur) * dr) : 0;
-        const nHeals = isFinite(turns) ? Math.max(0, Math.min(toKO - 1, first ? taken : taken - 1)) : 0;
-        const drained = healPer && nHeals ? (first ? Math.min(healPer, Math.max(0, maxHP(me) - hpInt)) + healPer * (nHeals - 1) : healPer * nHeals) : 0;
-        const hpBy = t => Math.max(0, hpInt - restAt(myRest, t)) + (hpInt - restAt(myRest, t) > 0 ? drained : 0);
-        let r = 1;
-        if (isFinite(turns) && threat) {
-          if (!dist) dist = damageDist(them, me, threat.move.i, weather, (myHealing ? Math.max(hpInt, myHeal.max) : hpInt) + (drainAny ? maxHP(me) : 0));
-          const faint = (hp, n) => (myHealing ? faintChanceHeal(dist, hp, n, myHeal) : faintChance(dist, hp, n));
-          r = hpBy(turns) <= 0 ? 1 : faint(hpBy(turns), taken);
-          const myAcc = h.acc === 0 ? 1 : Math.min(1, h.acc / 100);
-          if (myAcc < 1) {                                  // one miss gives them one more attack (and my status one more turn)
-            const pMiss = 1 - Math.pow(myAcc, toKO);
-            r = r + pMiss * ((hpBy(turns + 1) <= 0 ? 1 : faint(hpBy(turns + 1), theirTurns(first ? turns : turns + 1))) - r);
-          }
-        } else if (isFinite(turns) && !threat) r = hpBy(turns) <= 0 ? 1 : 0;
-        return { h, toKO, turns, first, taken, r, drained };
+        // the race when my k-th hit is the knockout
+        const at = k => {
+          const turns = turnsFor(me, k) + (isFinite(k) ? idleTurns(h, k) : 0);
+          const taken = !isFinite(turns) ? Infinity : theirTurns(first ? turns - 1 : turns);
+          const nHeals = isFinite(turns) ? Math.max(0, Math.min(k - 1, first ? taken : taken - 1)) : 0;
+          const drained = healPer && nHeals ? (first ? Math.min(healPer, Math.max(0, maxHP(me) - hpInt)) + healPer * (nHeals - 1) : healPer * nHeals) : 0;
+          // my HP less what my status takes by the end of a turn (the turn I knock them out ends too, so it counts)
+          const hpBy = t => Math.max(0, hpInt - restAt(myRest, t)) + (hpInt - restAt(myRest, t) > 0 ? drained : 0);
+          let r = 1;
+          if (isFinite(turns) && threat) {
+            if (!dist) dist = damageDist(them, me, threat.move.i, weather, (myHealing ? Math.max(hpInt, myHeal.max) : hpInt) + (drainAny ? maxHP(me) : 0));
+            const faint = (hp, n) => (myHealing ? faintChanceHeal(dist, hp, n, myHeal) : faintChance(dist, hp, n));
+            r = hpBy(turns) <= 0 ? 1 : faint(hpBy(turns), taken);
+            const myAcc = h.acc === 0 ? 1 : Math.min(1, h.acc / 100);
+            if (myAcc < 1) {                                  // one miss gives them one more attack (and my status one more turn)
+              const pMiss = 1 - Math.pow(myAcc, k);
+              r = r + pMiss * ((hpBy(turns + 1) <= 0 ? 1 : faint(hpBy(turns + 1), theirTurns(first ? turns : turns + 1))) - r);
+            }
+          } else if (isFinite(turns) && !threat) r = hpBy(turns) <= 0 ? 1 : 0;
+          return { turns, taken, r, drained };
+        };
+        const w = at(toKO);
+        // (v115) the knockout can come sooner than the lowest roll says (a 75% one-hit knockout is one hit three times in
+        // four): the risk is each hit count's, weighed by its chance. The turns and hits taken stay the lowest roll's.
+        let r = w.r;
+        const soon = isFinite(toKO) && r > 0 ? koSoon(h, toKO) : null;
+        if (soon) {
+          let left = 1;
+          r = 0;
+          for (const [k, p] of soon) { r += p * at(k).r; left -= p; }
+          r += Math.max(0, left) * w.r;
+        }
+        return { h, toKO, turns: w.turns, first, taken: w.taken, r, drained: w.drained };
       };
       // the attack a player would pick here: least risk, then fewest hits, then most damage (a weaker priority move can win
       // a matchup the strongest move loses)
