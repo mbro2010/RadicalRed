@@ -483,8 +483,19 @@ being measured), the tower Marowak v108 and near-ties v109.
   wins (−0.047 ± 0.015; v103's entry, the last column of its second table): off.
 
 Inside the page's check (its rounds, picks and send-ins), on the four bosses, the same 48 battles a boss as v103's
-table, v103 against v104 with fix 1 alone: being measured (Giovanni won 0.938 → 0.958, lost 1.90 → 1.56; Terry won
-1.000 → 0.938, lost 0.65 → 1.02; Morty and Caitlin still running).
+table, v103 against v104 with fix 1 alone:
+
+| Boss (48 battles) | v103: won / lost | v104, fix 1: won / lost |
+|---|---|---|
+| Giovanni | 0.938 / 1.90 | 0.958 / 1.56 |
+| Morty | 0.979 / 0.71 | 0.938 / 0.77 |
+| Caitlin | 0.771 / 3.00 | the same 48 battles |
+| Terry | 1.000 / 0.65 | 0.938 / 1.02 |
+| All four | 0.922 / 1.56 | 0.901 / 1.59 |
+
+Won −0.021 ± 0.016, lost +0.03 ± 0.09: level to a little worse inside the page's check, where the planner alone gained
+(as with v102 and v103, the check's play-outs wash out what the planner gains, and Terry moves most). Kept: the card's
+risk on the logged turn is right with it, and v115 changes the race again (measured there).
 
 Checked: the full suite (245 pass), new tests (`engine.test.js`: the threat, and more moves never safer;
 `check.test.js`: keepAnswer; `moves.test.js`: Teleport; `coach.test.js`: the ten-letter name), and the replay gate
