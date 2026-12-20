@@ -134,6 +134,38 @@
     if (!TM_ITEMS) { TM_ITEMS = new Map(); for (const id of Object.keys(D.items)) { const k = tmOfItem(+id); if (k != null && !TM_ITEMS.has(k)) TM_ITEMS.set(k, +id); } }
     return TM_ITEMS.has(t) ? TM_ITEMS.get(t) : null;
   }
+  // ---------------- (v126) a nature, changed in the game itself ----------------
+  const NAT_WHY = { gone: 'the game isn’t up', busy: 'the Coach is pressing the game’s buttons right now', map: 'the game has to be on the map, with no menu open',
+    saving: 'the game is saving', nomon: 'the Coach couldn’t find it in your party or PC', kind: 'it’s stored in a way the Coach doesn’t change',
+    unown: 'Unown’s letter comes from the same number as its nature', stats: 'its stats in the game didn’t match what the Coach worked out, so it changed nothing',
+    odd: 'something about it didn’t add up, so it changed nothing' };
+  /** Whether a Pokémon of yours can have its nature changed in the game from here: the game up and followed, and it in
+   *  your party or PC. */
+  const natInGameOk = m => !!(m && m.pid && (m.box === 'party' || m.box === 'box') && setupInGame() && PLAY.nature);
+  /** Its nature changed in the game (a new personality, as the Nature Change man gives it; play-worker.js natureSet),
+   *  then in your run: the new personality, so the Coach still knows it, and the nature. Says why when it can't. */
+  async function natInGame(m, nat, quiet) {
+    if (!natInGameOk(m)) return false;
+    const r = await PLAY.nature(m.pid, nat, E.sp(m.s).s);
+    if (!r || !r.ok) { if (!quiet) flash(`The Coach couldn’t change ${monShort(m)}’s nature: ${NAT_WHY[(r && r.why) || 'odd'] || NAT_WHY.odd}.`); return false; }
+    const old = m.pid;
+    if (r.pid && r.pid !== old) {
+      m.pid = r.pid;
+      for (const g of (GL.party || []).concat(GL.pc || [])) if (g && g.pid === old) { g.pid = r.pid; g.nat = nat; }
+      for (const U of [GL.setup, GL.setupLvl, GL.lvl]) if (U && U.census && U.census.has(old)) { U.census.delete(old); U.census.add(r.pid); }
+    }
+    m.nat = nat;
+    if (m.statsAt) m.statsAt = Object.assign({}, m.statsAt, { st: null });
+    await store.saveMon(m);
+    runLog('nature', { mon: monShort(m), nat: D.natures[nat].n });
+    if (!quiet) flash(`${monShort(m)} is ${D.natures[nat].n} now, in your game too.`);
+    return true;
+  }
+  /** The plan's natures for its Pokémon in your party or PC that don't have them yet: [[record, nature]]. */
+  function setupNats(res) {
+    const set = res.setupBy || {}, byKey = new Map(S.roster.map(m => [m.key, m]));
+    return planOrder(res).map(k => [byKey.get(k), set[k]]).filter(([m, x]) => m && x && x.nat != null && m.nat !== x.nat && natInGameOk(m)).map(([m, x]) => [m, x.nat]);
+  }
   /** The game is up, followed and on the map: the set-up can be pressed in it. */
   const setupInGame = () => !!(PLAY && PLAY.inGame && following());
   /** The button: in the game when it's up (the PC, order, items, relearned moves and (v119) TMs from your TM Case;
@@ -145,6 +177,16 @@
     if (GL.candy || GL.setup || GL.setupLvl || GL.lvl) { flash('One thing at a time: the Coach is already pressing the game’s buttons.'); return Promise.resolve(); }
     // (v74) a PC move needs your PC read first (every few seconds while the game runs)
     if (!setupPc() && prepItems(res).some(x => !x.ok && x.short && /out of your PC/.test(x.short))) { flash('The Coach is still reading your PC: try again in a few seconds.'); return Promise.resolve(); }
+    // (v126) the plan's natures first, written in the game's memory (no buttons pressed); then the steps, from the game
+    // as the new natures left it
+    const nats = opt && opt.natDone ? [] : setupNats(res);
+    if (nats.length) return (async () => {
+      const done = [];
+      for (const [m, n] of nats) if (await natInGame(m, n, true)) done.push(`${monShort(m)} ${D.natures[n].n}`);
+      if (done.length) flash(`Natures changed in your game: ${done.join(', ')}.`);
+      if (done.length < nats.length) flash('The Coach couldn’t change every nature: they change on the map, with no menu open. The rest stay on the checklist.');
+      return setupParty(res, bi, Object.assign({}, opt || {}, { natDone: true }));
+    })();
     const steps = setupSteps(res);
     if (!steps.length) {
       GL.setupLast = null;

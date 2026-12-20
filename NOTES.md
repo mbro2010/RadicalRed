@@ -666,6 +666,20 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
+**v126 (2026-12-20, not live yet; v125 `1797799717-16f6` is the version to go back to): a nature button.** The player:
+"Add a nature button" (after asking whether the Move Relearner's screen could change natures; patching the game's own
+menu was ruled out as slow and risky to his save). Radical Red's nature is the personality mod 25, and its Nature
+Change man gives a new personality (the Coach already relinks a Pokémon after one: `LIVE.sameAsBefore`,
+`rerolledFrom`). Now the game thread does the same in memory (`natureSet`, message `nature`): a new personality with
+the nature asked for that keeps the low byte (gender; its lowest bit the ability slot) and shininess, never for Unown;
+Radical Red's unencrypted kind only (no checksum), on the map only, with nothing else pressing buttons. In the party
+the five stats are written again for the new nature, after the old ones are checked against the game's (a formula that
+didn't fit writes nothing); the formula matched the game's numbers for all 32 of his Pokémon whose stats the Coach had
+read. The page (`natInGame`, coach/setup.js) takes the new personality into the run, the PC and party lists and any
+set-up's census. The summary's Nature line has a Change button (all 25), its "I changed it to" button changes it in the
+game when the game is up, and "Set up my party like this" does the plan's natures first. Checked: the full suite (289),
+`tests/v126.test.js` and the page test in `tests/coach.test.js`. Not yet tried in the real game.
+
 **v125 (2026-12-20, live at the player's word: version `1797799717-16f6`, from d9d3c31, 3 files over v124; v124 `1797728013-29c1` is the version to go back to): the party set-up finishes.**
 The player before Terry: the set-up stopped with steps left, twice. Its run log: 25 steps (moves from the Move
 Relearner, items, order, three TMs) ended `slow` with 21 done; the retry took Mantine's Air Balloon off and stopped when

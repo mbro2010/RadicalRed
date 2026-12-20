@@ -9,7 +9,7 @@ self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v125';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v126';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -689,6 +689,75 @@ function fieldKeys(p, entry, has, press, move, end) {
   return press(K.START, 40);
 }
 
+// ---------------- (v126) a nature, changed in the game's memory ----------------
+// Radical Red's nature is the personality mod 25, and its Nature Change gives the Pokémon a new personality. This does
+// the same: a new personality with the nature asked for that keeps all the rest of it the same: the low byte (gender,
+// and its lowest bit the ability slot; the hidden ability is a flag of its own), shiny or not (trainer ID xor
+// personality under 8), and no Unown (its letter comes from the personality). Radical Red keeps a Pokémon unencrypted
+// with no checksum, so the personality is written as it is; one with a checksum (the vanilla, encrypted kind) is left
+// alone. In the party the five stats it has worked out are written again for the new nature, after the old ones were
+// checked against the game's own (so a formula that didn't fit writes nothing). On the map only, with nothing else
+// pressing the game's buttons. { pid, nat, base: [hp, atk, def, spa, spd, spe] } -> { ok, pid, why }.
+const NATURE = { UNOWN: 201 };
+/** A personality with nature `nat` that keeps the low byte and shininess of `pid` (trainer `otid`), or null. */
+function pidForNature(pid, otid, nat) {
+  pid >>>= 0; otid >>>= 0;
+  const tv = (otid >>> 16) ^ (otid & 0xFFFF), shiny = v => ((tv ^ (v >>> 16) ^ (v & 0xFFFF)) >>> 0) < 8, was = shiny(pid);
+  const b0 = pid & 0xFF, b1 = (pid >>> 8) & 0xFF, hi0 = pid >>> 16;
+  for (let j = 0; j < 256; j++) {
+    const lo = (((b1 + j) & 0xFF) << 8) | b0;
+    for (let k = 1; k <= 0x10000; k++) {
+      const v = ((((hi0 + k) & 0xFFFF) << 16) | lo) >>> 0;
+      if (v !== pid && v % 25 === nat && shiny(v) === was) return v;
+    }
+  }
+  return null;
+}
+/** A Gen 3 stat (not HP) for base b, IV, EV and level, with the nature's raise (1), cut (-1) or neither (0). */
+function statFor(b, iv, ev, lv, up) {
+  const raw = Math.floor((2 * b + iv + Math.floor(ev / 4)) * lv / 100) + 5;
+  return up > 0 ? Math.floor(raw * 110 / 100) : up < 0 ? Math.floor(raw * 90 / 100) : raw;
+}
+/** The five stats a party Pokémon at `a` has with nature `nat` (the game's order: Atk, Def, Spe, SpA, SpD), from its
+ *  level, IVs, EVs and the species' base stats [hp, atk, def, spa, spd, spe]. */
+function partyStatsFor(a, nat, base) {
+  const lv = rd(a + 84, 1)[0], ivw = rd32(a + 72), e = rd(a + 56, 6);
+  const iv = [ivw >>> 5 & 31, ivw >>> 10 & 31, ivw >>> 15 & 31, ivw >>> 20 & 31, ivw >>> 25 & 31];   // atk def spe spa spd
+  const ev = [e[1], e[2], e[3], e[4], e[5]];
+  const b = [base[1], base[2], base[5], base[3], base[4]];
+  const up = Math.floor(nat / 5), down = nat % 5;
+  return b.map((x, i) => statFor(x, iv[i], ev[i], lv, up === down ? 0 : i === up ? 1 : i === down ? -1 : 0));
+}
+function wrBytes(a, bytes) { core.ewram().set(bytes, a - 0x02000000); }
+const u32b = v => [v & 0xFF, v >>> 8 & 0xFF, v >>> 16 & 0xFF, v >>> 24 & 0xFF];
+function natureSet(m) {
+  const nat = m.nat | 0, base = m.base;
+  if (!core) return { ok: false, why: 'gone' };
+  if (nat < 0 || nat > 24 || !Array.isArray(base) || base.length !== 6) return { ok: false, why: 'odd' };
+  if (pilot) return { ok: false, why: 'busy' };
+  if (rd32(LA.CB2) !== CA.CB2_FIELD) return { ok: false, why: 'map' };
+  if (core.saveBusy && core.saveBusy()) return { ok: false, why: 'saving' };
+  let a = -1, party = false;
+  for (let s = 0; s < 6; s++) if (rd32(LA.PARTY + 100 * s) === m.pid >>> 0) { a = LA.PARTY + 100 * s; party = true; break; }
+  if (a < 0) { const w = boxOf(m.pid); if (w) a = self.RRPC.LAYOUT.box[w.b] + self.RRPC.MON * w.s; }
+  if (a < 0) return { ok: false, why: 'nomon' };
+  const pid = rd32(a), otid = rd32(a + 4);
+  if (pid % 25 === nat) return { ok: true, pid, same: true };
+  if (party && rd16(a + 28)) return { ok: false, why: 'kind' };   // a checksum: the encrypted kind, left alone
+  if (rd16(party ? a + 32 : a + 0x1C) === NATURE.UNOWN) return { ok: false, why: 'unown' };
+  const v = pidForNature(pid, otid, nat);
+  if (v == null) return { ok: false, why: 'odd' };
+  let st = null;
+  if (party) {
+    const now = [90, 92, 94, 96, 98].map(o => rd16(a + o));
+    if (partyStatsFor(a, pid % 25, base).join() !== now.join()) return { ok: false, why: 'stats' };
+    st = partyStatsFor(a, nat, base);
+  }
+  wrBytes(a, u32b(v));
+  if (st) st.forEach((x, i) => wrBytes(a + 90 + 2 * i, [x & 0xFF, x >>> 8 & 0xFF]));
+  return { ok: rd32(a) === v, pid: v, was: pid, party };
+}
+
 // ---------------- the party's order and held items, anywhere out of battle (v56) ----------------
 // The goal { kind: 'party', steps: [{ op: 'take', pid } | { op: 'give', pid, item } | { op: 'swap', pid, with }] }: from
 // the map, Start -> Pokémon, then each step in the party menu: the Pokémon -> Item -> Take; -> Item -> Give -> the item
@@ -1221,6 +1290,7 @@ self.onmessage = async ev => {
         break;
       }
       case 'reset': if (core) { core.reset(); bootFrames = skipOn ? BOOT_FRAMES : 0; pcDue = !!pcLayout; present(); if (live) liveSample(true); } break;
+      case 'nature': post(Object.assign({ type: 'natured', id: m.id }, natureSet(m))); break;   // (v126)
       case 'pcRestore': {
         // Pokémon from a backup whose PC is good, after a repair (play.js: onPc); the game is where pcCheck left it
         let placed = null;

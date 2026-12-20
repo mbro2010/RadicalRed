@@ -214,7 +214,7 @@
     const mine = () => sheet._owner === owner && !sheet.hidden;
     const close = () => { sheet._owner = null; sheet.hidden = true; sheet.innerHTML = ''; document.body.style.overflow = ''; render(); };
     const nb = D.bosses[nextBoss()];
-    let natureHTML = null, itemHTML = null, evoHTML = null, busy = false, editing = false, itemsOpen = false, statNote = '', typed = null;
+    let natureHTML = null, itemHTML = null, evoHTML = null, busy = false, editing = false, itemsOpen = false, natOpen = false, statNote = '', typed = null;
     let page = S.sumPage || 'info';
     function infoPage(sp) {
       const ab = E.abilityInfo(m.ab), hcAb = m.ab && E.hardcoreAbility(m.ab, m.s) !== m.ab ? ` <span class="tag ban">Hardcore: ${esc(E.hardcoreAbility(m.ab, m.s))}</span>` : '';
@@ -223,7 +223,7 @@
       const holder = id => S.roster.find(x => x !== m && x.it === id && x.box !== 'dead');
       return `<dl class="sum-kv">
           <dt>Ability</dt><dd>${esc(m.ab || '—')}${ab.x ? ' <span class="tag">Radical Red</span>' : ''}${hcAb}</dd>
-          <dt>Nature</dt><dd>${esc(natureText(m.nat))}</dd>
+          <dt>Nature</dt><dd><span class="grow">${esc(natureText(m.nat))}</span>${natInGameOk(m) ? `<button class="btn small${natOpen ? ' primary' : ''}" id="mo-nats" aria-expanded="${natOpen}">Change</button>` : ''}</dd>
           <dt>Item</dt><dd><span class="grow">${m.it ? `<b>${esc(E.itemName(m.it))}</b>` : 'None'}</span><button class="btn small${itemsOpen ? ' primary' : ''}" id="mo-items" aria-expanded="${itemsOpen}">${m.it ? 'Change' : 'Give an item'}</button></dd>
           ${m.met ? `<dt>Caught</dt><dd>${esc(m.met)}</dd>` : ''}
           ${evo.length ? `<dt>Evolves</dt><dd>${evo.map(esc).join('<br>')}${m.noEvo ? '<br><span class="muted">stopped: it won’t evolve</span>' : ''}</dd>` : ''}
@@ -233,6 +233,9 @@
           <div id="mo-item">${itemHTML || '<span class="note">Trying held items against their team…</span>'}</div>
           <div class="lbl">Everything you can give it (${pool.length})</div>
           <div class="chips">${m.it ? `<button class="chipbtn" data-giveit="0">Take it off</button>` : ''}${pool.map(id => `<button class="chipbtn" data-giveit="${id}" aria-pressed="${m.it === id}">${esc(E.itemName(id))}${holder(id) ? ` <span class="small muted">(${esc(holder(id).nick || E.sp(holder(id).s).n)} has it)</span>` : ''}</button>`).join('') || '<span class="note">No items yet: the care package, your bag and what your team holds show up here.</span>'}</div></div>` : ''}
+        ${natOpen && natInGameOk(m) ? `<div class="card"><div class="lbl">Change its nature in your game</div>
+          <p class="small" style="margin:0">Like the Nature Change man: a new nature, with its gender, ability, shininess, IVs and EVs kept. On the map, with no menu open.</p>
+          <div class="chips">${D.natures.map((n, i) => `<button class="chipbtn" data-gamenat="${i}" aria-pressed="${m.nat === i}" ${busy ? 'disabled' : ''}>${esc(natureText(i))}</button>`).join('')}</div></div>` : ''}
         <div class="card"><div class="lbl">Nature</div><div id="mo-nature">${natureHTML || '<span class="note">Working out the best nature for the next big fights…</span>'}</div></div>`;
     }
     function statsPage(sp) {
@@ -311,7 +314,11 @@
       $('#mo-box').onclick = async () => { if (m.box !== 'party' && party().length >= 6) { flash('Your party is full.'); return; } m.box = m.box === 'party' ? 'box' : 'party'; draw(); await store.saveMon(m); };
       const lead = $('#mo-lead'); if (lead) lead.onclick = async () => { m.ord = Math.min(...S.roster.map(x => x.ord || 0)) - 1; S.roster.sort((a, b) => (a.ord || 0) - (b.ord || 0)); draw(); flash(`${m.nick || E.sp(m.s).n} leads your party.`); await store.saveMon(m); };
       const items = $('#mo-items'); if (items) items.onclick = () => { itemsOpen = !itemsOpen; draw(); };
-      sheet.querySelectorAll('[data-setnat]').forEach(b => b.onclick = async () => { m.nat = +b.dataset.setnat; natureHTML = null; if (m.statsAt) m.statsAt = Object.assign({}, m.statsAt, { st: null }); draw(); compute(); await store.saveMon(m); flash(`Nature set to ${D.natures[m.nat].n}.`); });   // IVs stay: a nature only changes the multiplier
+      const nb2 = $('#mo-nats'); if (nb2) nb2.onclick = () => { natOpen = !natOpen; draw(); };
+      // (v126) in the game itself: a new personality with that nature, then the Coach's record
+      const gameNat = async n => { busy = true; draw(); const ok = await natInGame(m, n); busy = false; if (ok) { natOpen = false; natureHTML = null; compute(); } draw(); return ok; };
+      sheet.querySelectorAll('[data-gamenat]').forEach(b => b.onclick = () => gameNat(+b.dataset.gamenat));
+      sheet.querySelectorAll('[data-setnat]').forEach(b => b.onclick = async () => { if (natInGameOk(m)) { await gameNat(+b.dataset.setnat); return; } m.nat = +b.dataset.setnat; natureHTML = null; if (m.statsAt) m.statsAt = Object.assign({}, m.statsAt, { st: null }); draw(); compute(); await store.saveMon(m); flash(`Nature set to ${D.natures[m.nat].n}.`); });   // IVs stay: a nature only changes the multiplier
       sheet.querySelectorAll('[data-giveit]').forEach(b => b.onclick = async () => { m.it = +b.dataset.giveit || null; itemHTML = null; itemsOpen = false; draw(); compute(); await store.saveMon(m); flash(`${m.nick || E.sp(m.s).n} now holds ${E.itemName(m.it) || 'nothing'}.`); });
       // stats: match the game's numbers
       const se = $('#mo-stedit'); if (se) se.onclick = () => { editing = true; statNote = ''; typed = null; draw(); const f = sheet.querySelector('[data-st="0"]'); if (f) f.focus(); };
@@ -339,7 +346,7 @@
         natureHTML = best.nat === m.nat
           ? `<p class="small" style="margin:0"><b>${esc(D.natures[m.nat].n)} is already the best</b> for ${esc(na.bosses.map(i => D.bosses[i].n).join(', '))}.</p>`
           : `<p class="small" style="margin:0"><b>Coach: ${esc(natureText(best.nat))}.</b> ${esc(na.reason)}${na.changes.length ? ' ' + esc(na.changes.slice(0, 3).join('; ')) + '.' : ''}</p>
-             <div class="row"><button class="btn small primary" data-setnat="${best.nat}">I changed it to ${esc(D.natures[best.nat].n)}</button><span class="note">Radical Red's Nature Changer does it in-game.</span></div>`;
+             <div class="row"><button class="btn small primary" data-setnat="${best.nat}">${natInGameOk(m) ? `Change it to ${esc(D.natures[best.nat].n)}` : `I changed it to ${esc(D.natures[best.nat].n)}`}</button><span class="note">${natInGameOk(m) ? 'The Coach changes it in your game.' : 'Radical Red’s Nature Changer does it in-game.'}</span></div>`;
         const team = E.bossTeam(nextBoss(), Math.max(f.lv, topLevel()));
         const base = itemScore(f, m.it || null, team);
         const tried = [...itemPool().keys()].filter(id => id !== m.it).map(id => ({ id, g: itemScore(f, id, team) - base })).filter(x => x.g > 0.15).sort((a, b) => b.g - a.g).slice(0, 3);

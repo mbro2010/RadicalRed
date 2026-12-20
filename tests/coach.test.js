@@ -376,6 +376,28 @@ test('v125 set-up: an item on a Pokémon in your box (Leftovers on a boxed Snorl
   assert(JSON.stringify(s2.slice(0, 4)) === JSON.stringify(want2), 'room: g out, its item, g back, a gets it: ' + JSON.stringify(s2));
 });
 
+test('v126 nature: the summary\'s nature change and the set-up write it in the game, and the Coach keeps knowing the Pokémon', async () => {
+  const run = coachScope();
+  run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
+    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {}; following = () => true;
+    S.roster = 'abc'.split('').map((key, i) => ({ key, pid: 100 + i, s: 226, lv: 50, nat: 0, box: i < 2 ? 'party' : 'box' }));
+    GL.party = [100, 101].map(pid => ({ pid, s: 226, nat: 0 })); GL.pc = [{ pid: 102, s: 226, it: 0, boxNo: 1, slot: 0 }];
+    var __asked = []; PLAY = { inGame: true, speed: 3, setSpeed() {}, pilot: () => 0, nature: async (pid, nat, base) => { __asked.push([pid, nat, base.length]); return { ok: true, pid: pid + 1000 }; } };`);
+  assert(run('natInGameOk(S.roster[0]) && natInGameOk(S.roster[2])'), 'party and PC: yes');
+  assert(!run(`natInGameOk({ pid: 5, box: 'dead' })`), 'a fainted one: no');
+  run(`GL.setup = { census: new Set([100, 101, 102]) }`);
+  assert(await run('natInGame(S.roster[0], 5, true)'), 'done');
+  assert(run('S.roster[0].pid === 1100 && S.roster[0].nat === 5 && GL.party[0].pid === 1100 && GL.setup.census.has(1100) && !GL.setup.census.has(100)'), 'its new personality kept everywhere the Coach looks');
+  run('GL.setup = null');
+  // the plan wants c (in the PC) Bold: the set-up's natures
+  const res = `({ lineup: [0, 1], roster: [{ key: 'b' }, { key: 'c' }], lead: 0, setupBy: { b: { nat: 0, natFrom: 0 }, c: { nat: 5, natFrom: 0 } } })`;
+  const nats = JSON.parse(run(`JSON.stringify(setupNats(${res}).map(([m, n]) => [m.key, n]))`));
+  assert(JSON.stringify(nats) === '[["c",5]]', 'only c, to Bold: ' + JSON.stringify(nats));
+  // a game that says no: the Coach's record stays as it was
+  run(`PLAY.nature = async () => ({ ok: false, why: 'map' })`);
+  assert(!(await run('natInGame(S.roster[1], 5, true)')) && run('S.roster[1].nat === 0 && S.roster[1].pid === 101'), 'no: nothing changed');
+});
+
 test('coach: the faint log knows a Pokémon by the game\'s ten-letter spelling of its name (v104: a cut name counted a faint twice)', () => {
   const run = coachScope();
   run('D = __D; E = __E');
