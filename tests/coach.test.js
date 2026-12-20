@@ -353,6 +353,29 @@ test('coach: "Set up my party like this" brings the plan\'s Pokémon out of the 
   assert(!JSON.parse(run(`JSON.stringify(setupSteps(${res}))`)).some(x => x.op === 'withdraw'), 'not in the PC: no withdrawal');
 });
 
+test('v125 set-up: an item on a Pokémon in your box (Leftovers on a boxed Snorlax) is fetched: out of the PC, taken, back in', () => {
+  const run = coachScope();
+  run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
+    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {};
+    S.roster = 'abcdefg'.split('').map((key, i) => ({ key, pid: i + 1, s: 1 + i, lv: 10, box: i < 6 ? 'party' : 'box' }));
+    GL.party = [1, 2, 3, 4, 5, 6].map(pid => ({ pid, s: pid, it: pid === 6 ? 99 : null }));
+    GL.pc = [{ pid: 7, s: 7, it: 234, boxNo: 3, slot: 2 }];`);
+  // the plan brings a-f as they are; a gets g's Leftovers (g stays in the box)
+  const res = `({ lineup: [0, 1, 2, 3, 4, 5], roster: 'abcdef'.split('').map(key => ({ key })), lead: 0, script: null, grid: [[], [], [], [], [], []],
+    setupBy: { a: { it: 234, itFrom: null } }, gives: { g: 'a' }, before: { g: { it: 234 } } })`;
+  const steps = JSON.parse(run(`JSON.stringify(setupSteps(${res}))`));
+  const want = [{ op: 'deposit', pid: 6 }, { op: 'withdraw', pid: 7 }, { op: 'take', pid: 7 }, { op: 'deposit', pid: 7 }, { op: 'withdraw', pid: 6 }, { op: 'give', pid: 1, item: 234 }];
+  assert(JSON.stringify(steps.slice(0, 6)) === JSON.stringify(want), 'full party: the last steps aside, g out, its item, g back, the last out, a gets it: ' + JSON.stringify(steps));
+  assert(!steps.some(x => x.op === 'take' && x.pid === 6), 'the one that stepped aside keeps its own item');
+  // with room in the party, nobody steps aside
+  run(`GL.party = GL.party.slice(0, 5); S.roster[5].box = 'box'`);
+  const res2 = `({ lineup: [0, 1, 2, 3, 4], roster: 'abcde'.split('').map(key => ({ key })), lead: 0, script: null, grid: [[], [], [], [], []],
+    setupBy: { a: { it: 234, itFrom: null } }, gives: { g: 'a' }, before: { g: { it: 234 } } })`;
+  const s2 = JSON.parse(run(`JSON.stringify(setupSteps(${res2}))`));
+  const want2 = [{ op: 'withdraw', pid: 7 }, { op: 'take', pid: 7 }, { op: 'deposit', pid: 7 }, { op: 'give', pid: 1, item: 234 }];
+  assert(JSON.stringify(s2.slice(0, 4)) === JSON.stringify(want2), 'room: g out, its item, g back, a gets it: ' + JSON.stringify(s2));
+});
+
 test('coach: the faint log knows a Pokémon by the game\'s ten-letter spelling of its name (v104: a cut name counted a faint twice)', () => {
   const run = coachScope();
   run('D = __D; E = __E');

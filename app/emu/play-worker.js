@@ -9,7 +9,7 @@ self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v124';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v125';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -395,6 +395,10 @@ function pilotKeys() {
   if (g.kind === 'replay') return replayKeys(p, g);
   if (p.hold > 0) { p.hold--; return p.key; }
   if (p.gap > 0) { p.gap--; return 0; }
+  // (v125) the time is counted from the last step done (a set-up's step, a candy's level): a long set-up at fast-forward
+  // (25 steps for Terry, Dec 20) ran past four minutes of game time in all and stopped 'slow' with its TMs not taught
+  const prog = `${p.si || 0}|${p.stepsDone || 0}|${p.lvSeen == null ? '' : p.lvSeen}`;
+  if (prog !== p.progAt) { p.progAt = prog; p.frames = 0; }
   if (p.frames > 60 * (g.kind === 'candy' || g.kind === 'party' || g.kind === 'forget' ? 240 : 30)) { pilotEnd(false, 'slow', { done: p.stepsDone }); return 0; }
   const press = (k, gap) => { p.key = k; p.hold = 2; p.gap = gap || 8; p.presses++; return k; };
   if (g.kind === 'candy') return candyKeys(p, g, press);
@@ -1058,7 +1062,9 @@ function setupKeys(p, g, press) {
     if (has(PM.T_SWAP)) return 0;
     const act = rd(CA.PARTY_ACTION, 1)[0], at = rd(PA.PARTY_SLOT, 1)[0];
     if (has(PM.T_CTX)) {
-      if (p.done || inPc || at !== partySlotOf(s.pid)) return press(K.B, 20);
+      // (v125) a TM step goes through the bag's TM Case, never this menu: with Take picked for it here (Give and Take are
+      // the item steps' choices), a retry took Mantine's Air Balloon twice (Dec 20)
+      if (p.done || inPc || s.op === 'tm' || at !== partySlotOf(s.pid)) return press(K.B, 20);
       const ptr = rd32(PM.INTERNAL), n = rd(ptr + 23, 1)[0], acts = Array.from(rd(ptr + 15, Math.min(8, n)));
       const sub = s.op === 'give' ? PM.A_GIVE : PM.A_TAKE;
       const want = s.op === 'swap' ? PM.A_SWITCH : s.op === 'relearn' ? RL.A_RELEARN : acts.includes(sub) ? sub : PM.A_ITEM;
@@ -1082,7 +1088,7 @@ function setupKeys(p, g, press) {
     }
     if (act === TC.PARTY_USE && s.op !== 'give') return press(K.B, 20);   // (v119) a TM's party menu left from a step done: back to the TM Case
     if (act !== 0) return end(false, 'party');
-    if (p.done || inPc) return press(K.B, 20);
+    if (p.done || inPc || s.op === 'tm') return press(K.B, 20);   // (v125) a TM step: out to the Start menu, then the Bag
     if (s.op === 'give' && !itemWhere(s.item)) { skip(); return 0; }
     const want = partySlotOf(s.pid);
     if (at !== want) return move(at > 5 ? K.UP : gridKey(at, want));

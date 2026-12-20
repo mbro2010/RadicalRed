@@ -666,6 +666,19 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
+**v125 (2026-12-20, not live yet; v124 `1797728013-29c1` is the version to go back to): the party set-up finishes.**
+The player before Terry: the set-up stopped with steps left, twice. Its run log: 25 steps (moves from the Move
+Relearner, items, order, three TMs) ended `slow` with 21 done; the retry took Mantine's Air Balloon off and stopped when
+he pressed a button. Three causes. (1) `pilotKeys` stopped a set-up after four minutes of game time in all, so a long
+one at fast-forward ran out while it was still working: the clock now starts again each time a step is done (`p.progAt`:
+the step, the steps done and the level seen), so only a stuck step stops it. (2) A TM step went through the Pokémon menu
+on its way to the bag, and `setupKeys` answered its context menu as a take (`A_TAKE` for every step but a give), which
+took Mantine's Air Balloon: a TM step now backs out of the Pokémon menu (`T_CTX` and `T_PICK`) to the Start menu and the
+bag. (3) An item on a Pokémon in your box that the plan hands to one of the six (Leftovers on a boxed Snorlax) was never
+taken, so its give was skipped: `setupSteps` now has it come out of the PC, its item taken, and go back in (with a full
+party the last of the six steps into the PC for it and comes back out after). Checked: the full suite (285) and
+`tests/v125.test.js` plus the new box test in `tests/coach.test.js`.
+
 **v124 (2026-12-20, live at the player's word: version `1797728013-29c1`, from 7db00e0, 6 files over v123; v123 `1797720994-754f` is the version to go back to): no more freezes walking into a town or route.** The player on
 v123: "It's still intermittently freezing when entering new towns and routes." The card's "Grab here" line (`areaTips`,
 `routes.js`: the TMs on this map your party would use) needed `tmWants`, which ran `ADV.movePlan` and `ADV.runMoves` for

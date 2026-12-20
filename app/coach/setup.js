@@ -76,6 +76,18 @@
       else { const pid = dep.shift().pid; steps.push({ op: 'deposit', pid }); cur = cur.filter(g => g.pid !== pid); }
     }
     for (const g of cur) if (givers.has(g.pid) && (g.it || fromPc.has(g.pid))) take(g.pid);   // what came out of the PC
+    // (v125) a Pokémon in your box that hands its item over (Leftovers on a boxed Snorlax): out of the PC, its item
+    // taken, back in. With a full party, the last of the party steps into the PC for it and comes back out after.
+    // Before v125 its item was never taken, so the give that needed it was skipped.
+    for (const pid of givers) {
+      if (has(pid) || !boxIt.get(pid)) continue;
+      const tmpG = cur.length < 6 ? null : cur[cur.length - 1], tmp = tmpG ? tmpG.pid : null;
+      if (tmp != null) { steps.push({ op: 'deposit', pid: tmp }); cur = cur.filter(g => g.pid !== tmp); }
+      steps.push({ op: 'withdraw', pid }); cur.push({ pid, it: boxIt.get(pid) });
+      take(pid);
+      steps.push({ op: 'deposit', pid }); cur = cur.filter(g => g.pid !== pid);
+      if (tmp != null) { steps.push({ op: 'withdraw', pid: tmp }); cur.push(tmpG); }
+    }
     for (const k of planOrder(res)) {
       const x = set[k], pid = pidOf(k);
       if (x && x.it && has(pid) && (x.it || null) !== (x.itFrom || null) && (fromPc.has(pid) || itOf(pid) !== x.it)) steps.push({ op: 'give', pid, item: x.it });
