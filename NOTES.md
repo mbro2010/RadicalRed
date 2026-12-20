@@ -666,6 +666,23 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
+**v127 (2026-12-20, not live yet; v126 `1797800550-9c5e` is the version to go back to): the plan's odds are for the six you set up.**
+The player's Terry fight: the plan said 96% wins and 64% no losses; he won and lost four. Replayed 400 times, the six
+as he brought them (Venusaur-variant Terry, normal mode, levels 52-54) won 96% but lost nobody only about 22% of the
+time. Cause, found by running the page's own planning on his roster (a coach scope with his saved Pokémon): after
+`SIM.planFight` scores its pick, `healFill` (v69/v72) handed the healing items out again, the lead first. The advice
+marks a healing item it picks (`heal: true`), and healFill took those for its own hand-outs (`itPlan` null) and moved
+them. On his box today the plan scored Swampert @Leftovers and Gyarados @Sitrus Berry (84%, 88% on fresh battles);
+healFill swapped them and the six as planned loses nobody 42% of the time. Terry's six with Leftovers on Swampert
+scores 58-70% (Leftovers on Cryogonal, as set up: 26%). Now: `planFight` returns `scored` (the six as their odds were
+played), the page keeps it with the plan (`res.scored`, by roster key) and logs it with the plan; healFill takes the
+plan's own item from `scored` and leaves a healing item the plan put there where it is (it still fills an empty slot).
+And `planReal`: once the plan's six are all in your party, the party as it is (natures, items, moves, its order, your
+first one leading) is played again on fresh battles (seed 211, 200 or the plan's count); 7 points fewer wins or 12
+fewer no-loss fights than the plan warns and asks to plan again (`planStanding`), otherwise the card notes the odds;
+run log `planReal`. The nature choice was already raced in battles (speed counts there); not changed. Checked: the full
+suite (290) and the v127 test in `tests/coach.test.js`; on his roster the plan as set up now matches what was scored.
+
 **v126 (2026-12-20, live at the player's word: version `1797800550-9c5e`, from e1ca251, 5 files over v125; v125 `1797799717-16f6` is the version to go back to): a nature button.** The player:
 "Add a nature button" (after asking whether the Move Relearner's screen could change natures; patching the game's own
 menu was ruled out as slow and risky to his save). Radical Red's nature is the personality mod 25, and its Nature

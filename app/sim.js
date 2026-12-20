@@ -4316,6 +4316,9 @@
     return {
       lineup: pick.idxs, lead: pick.lead, doubles, odds: oddsOnly(pick.res), baseOdds: base ? oddsOnly(base.res) : null, baseLineup: base ? base.idxs : null, baseLead: base ? base.lead : null,
       kept: !!kept && pick === kept, keptVs,
+      // (v127) the six exactly as their odds were played (in lineup order): the page keeps them with the plan, so the
+      // six as you set them up in the game can be checked against what was scored
+      scored: pick.specs.map(sp => ({ key: sp.key, s: sp.s, lv: sp.lv, nat: sp.nat, ab: sp.ab, it: sp.it || null, mv: (sp.mv || []).slice() })),
       setup: pick.use === 'none' ? null : keepOnly(pick.info, pick.use), use: pick.use, gain, tried, close, battles: done,
       script: scriptOf(script), grid
     };

@@ -3,6 +3,7 @@
 // name is declared once, and nothing a file runs while it loads needs a later file.
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { test, assert, sid } = require('./lib');
+const lib = require('./lib');
 const APP = path.join(__dirname, '..', 'app');
 
 test('coach: the UI scripts load in order in one shared scope, each name declared once', () => {
@@ -113,7 +114,7 @@ function coachScope() {
   box.window = box; box.self = box; box.globalThis = box;
   const ctx = vm.createContext(box);
   for (const f of files) vm.runInContext(fs.readFileSync(path.join(APP, f), 'utf8'), ctx, { filename: f });
-  const lib = require('./lib'); box.__D = lib.D; box.__E = lib.E; box.__SIM = lib.SIM; box.__mon = lib.mon;
+  const lib = require('./lib'); box.__D = lib.D; box.__E = lib.E; box.__SIM = lib.SIM; box.__mon = lib.mon; box.__ADV = lib.ADV;
   const run = src => vm.runInContext(src, ctx);
   return run;
 }
@@ -396,6 +397,35 @@ test('v126 nature: the summary\'s nature change and the set-up write it in the g
   // a game that says no: the Coach's record stays as it was
   run(`PLAY.nature = async () => ({ ok: false, why: 'map' })`);
   assert(!(await run('natInGame(S.roster[1], 5, true)')) && run('S.roster[1].nat === 0 && S.roster[1].pid === 101'), 'no: nothing changed');
+});
+
+test('v127 plan: the healing items the plan was scored with stay where it put them; the six as set up is played again and a big drop asks to plan again', () => {
+  const run = coachScope();
+  const L = +Object.keys(lib.D.items).find(k => lib.D.items[k].n === 'Leftovers'), Sit = +Object.keys(lib.D.items).find(k => lib.D.items[k].n === 'Sitrus Berry');
+  run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
+    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {}; keepPlan = () => {}; ADV = __ADV; setupSources = () => ({}); planDiffs = () => [];
+    S.roster = [{ key: 'sw', s: ${sid('Swampert')}, lv: 56, nat: 0, it: ${Sit}, mv: [], box: 'party' }, { key: 'cr', s: ${sid('Cryogonal')}, lv: 56, nat: 0, it: null, mv: [], box: 'party' },
+      { key: 'sn', s: ${sid('Snorlax')}, lv: 45, nat: 0, it: ${L}, mv: [], box: 'box' }];
+    setupPool = () => [[${L}, 1], [${Sit}, 1]]; liveBag = () => null;`);
+  // the plan: Cryogonal leads (it would get the best healing item first under the old hand-out), Swampert holds Leftovers
+  const res = `({ lineup: [0, 1], roster: [{ key: 'cr' }, { key: 'sw' }], lead: 0, script: null, grid: [[], []], before: {},
+    setupBy: { sw: { key: 'sw', it: ${L}, itFrom: ${Sit}, heal: true, nat: 0, natFrom: 0, mv: [], mvFrom: [] }, cr: { key: 'cr', it: ${Sit}, itFrom: null, heal: true, nat: 0, natFrom: 0, mv: [], mvFrom: [] } },
+    scored: [{ key: 'cr', it: ${Sit} }, { key: 'sw', it: ${L} }], odds: { pWin: 0.96, pNoLoss: 0.64, runs: 200 } })`;
+  run(`var __R = ${res}; healFill(__R)`);
+  assert(run('__R.setupBy.sw.it') === L && run('__R.setupBy.cr.it') === Sit, 'Leftovers stay on Swampert, the Sitrus Berry on Cryogonal, as scored: ' + run('JSON.stringify(__R.setupBy)'));
+  // the six as set up, played again: well under the plan asks to plan again; close to it says so quietly
+  run(`S.planBoss = 0; planTeam = () => [{ lv: 52 }]; __R.real = { sig: realSig(realSpecs(__R), 0), odds: { pWin: 0.96, pNoLoss: 0.22, runs: 200 }, low: true }`);
+  const st = JSON.parse(run('JSON.stringify(planStanding(__R))'));
+  assert(st.redo && /lose nobody 22% of the time, under the plan’s 96% and 64%/.test(st.warn), 'a drop: ' + st.warn);
+  run(`__R.real.low = false; __R.real.odds.pNoLoss = 0.6`);
+  const st2 = JSON.parse(run('JSON.stringify(planStanding(__R))'));
+  assert(!st2.redo && /played again: you win 96% and lose nobody 60%/.test(st2.note), 'close to the plan: a note: ' + st2.note);
+  // the party changed since: the played-again odds no longer speak for it
+  run(`S.roster[0].it = null`);
+  assert(!run('realNow(__R)'), 'a different six than was played again: no word');
+  // not all of the plan's six in the party: nothing to play again
+  run(`S.roster[1].box = 'box'`);
+  assert(run('realSpecs(__R)') === null, 'one of them in the PC: not yet');
 });
 
 test('coach: the faint log knows a Pokémon by the game\'s ten-letter spelling of its name (v104: a cut name counted a faint twice)', () => {

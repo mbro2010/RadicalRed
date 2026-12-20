@@ -122,7 +122,7 @@
     if (S.planning && S.planning.key === pkey) return { kicker: `Next: ${fname}`, big: `Planning the fight… ${Math.round(100 * (S.planning.frac || 0))}%`, small: 'Your team as it is now, at the level cap.' };
     if (pres && pres.odds) {
       const st = planStanding(pres);
-      const items = prepItems(pres).filter(x => !x.info), todo = items.filter(x => !x.ok), p = st.redo && pres.check ? pres.check.odds.pWin : pres.odds.pWin, win = `you win ${Math.round(100 * p)}%`;
+      const items = prepItems(pres).filter(x => !x.info), todo = items.filter(x => !x.ok), p = st.redo && st.real ? st.real.odds.pWin : st.redo && pres.check ? pres.check.odds.pWin : pres.odds.pWin, win = `you win ${Math.round(100 * p)}%`;
       if (st.redo) return { kicker: `${fname}: plan again`, big: 'Your odds dropped since this plan', tone: 'warn', small: esc(st.warn) };
       if (todo.length) return { kicker: `Get ready for ${fname} · ${items.length - todo.length} of ${items.length} done`, big: `Next: ${todo[0].txt}`, small: `${st.warn ? esc(st.warn) + ' ' : ''}Set up as the plan says, ${win}.${p < 0.6 ? ' Even then it’s risky: open the plan.' : ''} Each step ticks itself off when your game shows it.` };
       if (p < 0.6) {

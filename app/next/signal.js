@@ -157,7 +157,7 @@
     if (P.busy) return Object.assign(v, { big: `${S.planning && S.planning.harder ? 'Thinking harder about' : 'Planning'} ${esc(fight.n)}… ${nxPct(P.frac)}`, sub: 'Your team as it is now' });
     if (P.res) {
       const st = planStanding(P.res);
-      const items = prepItems(P.res).filter(x => !x.info), todo = items.filter(x => !x.ok), w = st.redo && P.res.check ? P.res.check.odds.pWin : P.res.odds.pWin;
+      const items = prepItems(P.res).filter(x => !x.info), todo = items.filter(x => !x.ok), w = st.redo && st.real ? st.real.odds.pWin : st.redo && P.res.check ? P.res.check.odds.pWin : P.res.odds.pWin;
       // (v95) a real drop in the odds is the only thing that asks to plan again; a difference is named, the plan stands
       if (st.redo) { v.act = `<button class="btn primary nx-act" data-pc="replan" data-bi="${fight.i}"${S.planning ? ' disabled' : ''}>Plan again</button>` + v.act; return Object.assign(v, { big: `Plan ${esc(fight.n)} again`, sub: esc(st.warn), tone: 'warn' }); }
       if (st.warn) v.warn = esc(st.warn);
@@ -216,7 +216,7 @@
       const make = `<button class="btn primary nx-act" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan it</button>`;
       return { ico, head, warn: heal, big: `Ready to plan for ${esc(b.n)}?`, sub: `${esc(b.n)} is here · your team as it is now`, body: foes, act: make + full };
     }
-    const res = P.res, st = planStanding(res), w = st.redo && res.check ? res.check.odds.pWin : res.odds.pWin, items = prepItems(res), todo = items.filter(x => !x.ok && !x.info);
+    const res = P.res, st = planStanding(res), w = st.redo && st.real ? st.real.odds.pWin : st.redo && res.check ? res.check.odds.pWin : res.odds.pWin, items = prepItems(res), todo = items.filter(x => !x.ok && !x.info);
     const lead = S.roster.find(r => r.key === planOrder(res)[0]), t = w < 0.6 ? topLoss(res) : null;
     const list = `<ul class="nx-check">${items.map(x => `<li class="${x.info ? 'info' : x.ok ? 'ok' : ''}"><span aria-hidden="true">${x.info ? 'i' : x.ok ? '✓' : ''}</span><span>${x.txt}</span></li>`).join('')}</ul>`;
     const can = setupInGame() ? !GL.battle && setupSteps(res).length > 0 : todo.length > 0;   // in the game: the PC, order, items, relearns

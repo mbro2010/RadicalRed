@@ -125,12 +125,13 @@
         case 'team': return `Team${e.inBattle ? ' (in battle)' : ''}: ${(e.d || []).join(' · ')}`;
         case 'order': return `Party order: ${e.party}`;
         case 'died': return `Died: ${e.mon}${e.before ? ' at ' + e.before : ''}${e.cause ? ' (' + e.cause + ')' : ''}`;
-        case 'plan': return `Planned ${e.f}${e.quiet ? ' (from the card)' : ''}: ${e.win}% win, ${e.clean}% no losses · bring ${(e.six || []).join(', ')}${(e.lead || []).length ? ' · lead ' + e.lead.join(', ') : ''} · changes: ${e.changes}`;
+        case 'plan': return `Planned ${e.f}${e.quiet ? ' (from the card)' : ''}: ${e.win}% win, ${e.clean}% no losses · bring ${(e.six || []).join(', ')}${(e.lead || []).length ? ' · lead ' + e.lead.join(', ') : ''} · changes: ${e.changes}${(e.scored || []).length ? `\n    scored with: ${e.scored.join(' | ')}` : ''}`;
         case 'planFail': return `Planning ${e.f} failed: ${e.err}`;
         case 'nature': return `Nature changed in the game: ${e.mon} is ${e.nat} now`;   // (v126)
         case 'planStopped': return `Planning ${e.f} stopped: ${e.err || 'another fight asked for'}`;   // (v122)
         case 'planAgain': return `You pressed Plan again for ${e.f} (${e.where})`;
         case 'planState': return `Plan for ${e.f}: ${e.says}${e.why ? ' (' + e.why + ')' : ''}`;
+        case 'planReal': return `Plan for ${e.f}, your six as set up (${(e.six || []).join(', ')}) played again: win ${e.win}%, no losses ${e.clean}% (plan had ${e.planWin}% and ${e.planClean}%)${e.low ? ': well under, asks to plan again' : ''}`;   // (v127)
         case 'planCheck': return `Plan for ${e.f} checked again: win ${e.win}% (plan had ${e.was}%), clean ${e.clean}%${e.drop ? ', dropped: asks to plan again' : ', still holds'}${e.why ? ' after ' + e.why : ''}`;
         case 'planStep': return `Plan step done for ${e.f}: ${(e.did || []).join('; ')} (${e.done})`;
         case 'lock': return `Plan locked on ${e.f}${e.from ? ' (was ' + e.from + ')' : ''}`;
