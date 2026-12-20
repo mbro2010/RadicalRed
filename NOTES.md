@@ -666,7 +666,7 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
-**v126 (2026-12-20, not live yet; v125 `1797799717-16f6` is the version to go back to): a nature button.** The player:
+**v126 (2026-12-20, live at the player's word: version `1797800550-9c5e`, from e1ca251, 5 files over v125; v125 `1797799717-16f6` is the version to go back to): a nature button.** The player:
 "Add a nature button" (after asking whether the Move Relearner's screen could change natures; patching the game's own
 menu was ruled out as slow and risky to his save). Radical Red's nature is the personality mod 25, and its Nature
 Change man gives a new personality (the Coach already relinks a Pokémon after one: `LIVE.sameAsBefore`,
