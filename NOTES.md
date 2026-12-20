@@ -666,7 +666,7 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
-**v124 (2026-12-20, not live until the player says so): no more freezes walking into a town or route.** The player on
+**v124 (2026-12-20, live at the player's word: version `1797728013-29c1`, from 7db00e0, 6 files over v123; v123 `1797720994-754f` is the version to go back to): no more freezes walking into a town or route.** The player on
 v123: "It's still intermittently freezing when entering new towns and routes." The card's "Grab here" line (`areaTips`,
 `routes.js`: the TMs on this map your party would use) needed `tmWants`, which ran `ADV.movePlan` and `ADV.runMoves` for
 each of the party over every TM on the page's own thread: in Node with the run's own roster, 2.5 s cold (each page load)
