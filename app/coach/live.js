@@ -46,7 +46,7 @@
     const list = ADV.upcomingMajor(args.from, 999);
     const order = list[0] === args.from ? list : [args.from].concat(list), bosses = {};
     for (const bi of order) { const b = D.bosses[bi]; if (b) bosses[bi] = { cap: b.cap, party: b.party, dbl: !!b.dbl }; }
-    const onPage = () => (fn === 'learn' ? ADV.learnAdvice(args.spec, args.id, args.from, args.opts) : ADV.natureAdvice(args.spec, args.from, args.tms || [], args.count || 3));
+    const onPage = () => (fn === 'learn' ? ADV.learnAdvice(args.spec, args.id, args.from, args.opts) : fn === 'wants' ? ADV.tmWantsFor(args.specs, args.from, args.all) : ADV.natureAdvice(args.spec, args.from, args.tms || [], args.count || 3));
     return inWorker({ kind: 'advice', input: Object.assign({ fn, order, bosses, tutors: !!S.run.tutors }, args), opts: { mode: modeNow(), cleared: !!S.run.postgame } }, null, onPage);
   }
 

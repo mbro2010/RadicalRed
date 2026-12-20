@@ -666,6 +666,17 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
+**v124 (2026-12-20, not live until the player says so): no more freezes walking into a town or route.** The player on
+v123: "It's still intermittently freezing when entering new towns and routes." The card's "Grab here" line (`areaTips`,
+`routes.js`: the TMs on this map your party would use) needed `tmWants`, which ran `ADV.movePlan` and `ADV.runMoves` for
+each of the party over every TM on the page's own thread: in Node with the run's own roster, 2.5 s cold (each page load)
+and about 0.4 s after the party levelled, several times that on a phone, the first time you walked into a map with
+something to pick up after your team changed (a level, a move, a new six). A page-side profile of the card for every
+area (his roster, every timer it set run and timed) found nothing else over a few ms. Now `ADV.tmWantsFor` does it in
+the background worker (`adviceJob('wants')`, the page's own copy only if the worker is down); the page asks once per
+team (`WANTS.job` shared) and fills the line in when it's back. Checked: the full suite (282) and `tests/v124.test.js`
+(no page work, one job per team, the same TMs as the old routine).
+
 **v123 (2026-12-19, live at the player's word: version `1797720994-754f`, from 554cc3c, 3 files over v122; v122 `1797718531-9b20` is the version to go back to): a fight you've passed by is planned at the cap you're on.**
 The player: "I decided to do Giovanni first and it says some pokemon are gone that arent." Beating Giovanni (a
 milestone) raised the cap from 47 to 56. Morty's plan was then made and set up: "Set up my party" levelled its six to

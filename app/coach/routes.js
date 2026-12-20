@@ -431,21 +431,24 @@
   const wantsKey = () => JSON.stringify([modeNow(), nextBoss(), party().map(m => [m.s, m.lv, m.mv, m.nat, m.ab, !!m.noEvo]), S.run.tutors]);
   /** For each of your party: the TMs in its best four for the next big fights and later in the run (any TM, had or not).
    *  Map(TM index -> [{ key, name, boss }]). */
-  function tmWants() {
+  // (v124) worked out in the background worker (adviceJob 'wants'), never on the page: it took seconds on a phone, and
+  // it ran the first time you walked into a town or route with something to pick up after your team had changed
+  function tmWants(then) {
     const key = wantsKey();
-    if (WANTS.key === key && WANTS.map) return WANTS.map;
-    const all = D.tms.map((_, i) => i), from = nextBoss(), out = new Map();
-    for (const m of party()) {
-      const spec = specOf(m);
-      const mp = ADV.movePlan(spec, from, all, 2), rm = ADV.runMoves(spec, from, () => all, 2);
-      for (const st of mp.steps.concat(rm.snaps)) for (const x of st.set) if (x.tm != null) {
-        const l = out.get(x.tm) || [];
-        if (!l.some(y => y.key === m.key)) l.push({ key: m.key, name: monShort(m), boss: D.bosses[st.boss].n });
-        out.set(x.tm, l);
-      }
-    }
-    WANTS = { key, map: out, busy: false };
-    return out;
+    if (WANTS.key === key && WANTS.map) { if (then) then(WANTS.map); return Promise.resolve(WANTS.map); }
+    if (WANTS.job && WANTS.job.key === key) return WANTS.job.p.then(m => { if (then) then(m); return m; });
+    const mons = party(), all = D.tms.map((_, i) => i), from = nextBoss();
+    const p = adviceJob('wants', { specs: mons.map(m => specOf(m)), from, all }).then(rows => {
+      const out = new Map();
+      for (const [tm, who] of rows || []) out.set(tm, who.map(([i, boss]) => ({ key: mons[i].key, name: monShort(mons[i]), boss: (D.bosses[boss] || {}).n || '' })));
+      return out;
+    }, () => new Map()).then(out => {
+      if (WANTS.job && WANTS.job.p === p) WANTS = { key, map: out, busy: false, job: null };
+      if (then) then(out);
+      return out;
+    });
+    WANTS.job = { key, p }; WANTS.busy = true;
+    return p;
   }
   /** "Worth picking up: TM77 Thunder Punch (Gyarados for Misty)", or a placeholder filled in after the page shows. */
   function tmWantsLine(list) {
@@ -467,8 +470,8 @@
     const fresh = WANTS.key === wantsKey() && WANTS.map;
     if (!fresh && party().length && TIPWANT !== wantsKey() && !WANTS.busy) {
       // work out once which TMs your party would use, then show the card again
-      TIPWANT = wantsKey(); WANTS.busy = true;
-      setTimeout(() => { try { tmWants(); } catch (e) { WANTS = { key: wantsKey(), map: new Map(), busy: false }; } if (typeof paintSoon === 'function') paintSoon(true); }, 50);
+      TIPWANT = wantsKey();
+      tmWants(() => { if (typeof paintSoon === 'function') paintSoon(true); });
     }
     const wants = fresh ? WANTS.map : new Map();
     const tms = new Map(), items = new Map();
@@ -489,12 +492,8 @@
     return { line: `Grab here: ${shown.join(', ')}${parts.length > shown.length ? ` and ${parts.length - shown.length} more (Routes)` : ''}`, n: parts.length };
   }
   function fillWants() {
-    if (WANTS.busy || !main.querySelector('[data-tmwants]')) return;
-    WANTS.busy = true;
-    setTimeout(() => {
-      try { tmWants(); } catch (e) { WANTS = { key: wantsKey(), map: new Map(), busy: false }; }
-      main.querySelectorAll('[data-tmwants]').forEach(el => { el.innerHTML = tmWantsLine(el.dataset.tmwants.split(',').map(Number)); });
-    }, 20);
+    if (!main.querySelector('[data-tmwants]')) return;   // (v124) a job already running for the same team is shared (tmWants)
+    tmWants(() => main.querySelectorAll('[data-tmwants]').forEach(el => { el.innerHTML = tmWantsLine(el.dataset.tmwants.split(',').map(Number)); }));
   }
   function fillCatch() {
     const el = main.querySelector('[data-adv][data-pending="1"]');

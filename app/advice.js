@@ -1393,5 +1393,20 @@
     team.forEach(t => (t.mv || []).forEach(id => { const m = E.mv(id); const k = m && FIELD_MOVES[m.n]; if (k) field.push({ kind: k, move: m.n, who: E.sp(t.s).n }); }));
     return { foes, worst, types: types.slice(0, 2), field };
   }
-  return { NATURE_CHANGE, natSame, natAsk, natureAdvice, movePlan, runMoves, learnAdvice, available, bestSet, fourFor, filler, upcomingMajor, setOrder, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue, deadMove, weighable, healRank, bestHeal, HEAL_ITEMS, atFight, horizon, movesValue, fightValue, roleOf, setupOf, hitCost, setupFx, setupFits, setupSide, sweepOf, antiSetup, threatCheck, teamFit };
+  /** (v124) The TMs in each Pokémon's best four for the next big fights and later in the run (routes.js "Grab here"):
+   *  [[tm, [[i, boss], ...]], ...], i the index in specs. In the background worker: on the page it took 2.5 s cold
+   *  (seconds on a phone), the freeze on walking into a town or route after the team had changed. */
+  function tmWantsFor(specs, from, all) {
+    const out = new Map();
+    (specs || []).forEach((spec, i) => {
+      const mp = movePlan(spec, from, all, 2), rm = runMoves(spec, from, () => all, 2);
+      for (const st of mp.steps.concat(rm.snaps)) for (const x of st.set) if (x.tm != null) {
+        const l = out.get(x.tm) || [];
+        if (!l.some(y => y[0] === i)) l.push([i, st.boss]);
+        out.set(x.tm, l);
+      }
+    });
+    return [...out];
+  }
+  return { tmWantsFor, NATURE_CHANGE, natSame, natAsk, natureAdvice, movePlan, runMoves, learnAdvice, available, bestSet, fourFor, filler, upcomingMajor, setOrder, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue, deadMove, weighable, healRank, bestHeal, HEAL_ITEMS, atFight, horizon, movesValue, fightValue, roleOf, setupOf, hitCost, setupFx, setupFits, setupSide, sweepOf, antiSetup, threatCheck, teamFit };
 });

@@ -116,6 +116,7 @@ self.onmessage = async ev => {
       ADV.setOrder(input.order || null);
       ADV.setOptions({ tutors: !!input.tutors });
       const res = input.fn === 'learn' ? ADV.learnAdvice(input.spec, input.id, input.from, input.opts || {})
+        : input.fn === 'wants' ? ADV.tmWantsFor(input.specs, input.from, input.all)   // (v124)
         : ADV.natureAdvice(input.spec, input.from, input.tms || [], input.count || 3);
       self.postMessage({ id, result: JSON.parse(JSON.stringify(res)) });
       return;
