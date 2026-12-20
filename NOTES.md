@@ -666,7 +666,7 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
-**v127 (2026-12-20, not live yet; v126 `1797800550-9c5e` is the version to go back to): the plan's odds are for the six you set up.**
+**v127 (2026-12-20, live at the player's word: version `1797809044-489f`, from 9e71e34, 7 files over v126; v126 `1797800550-9c5e` is the version to go back to): the plan's odds are for the six you set up.**
 The player's Terry fight: the plan said 96% wins and 64% no losses; he won and lost four. Replayed 400 times, the six
 as he brought them (Venusaur-variant Terry, normal mode, levels 52-54) won 96% but lost nobody only about 22% of the
 time. Cause, found by running the page's own planning on his roster (a coach scope with his saved Pokémon): after
