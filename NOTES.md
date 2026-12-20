@@ -666,7 +666,7 @@ Those in Rock Tunnel, the Pokémon Tower and the Mansion have post-game levels (
 The day-or-night reason, whose chances are the whole area's, now says "over all its floors". A map of the area with no
 table of its own (one learned from a battle there) names no floor. Test in `next.test.js`.
 
-**v125 (2026-12-20, not live yet; v124 `1797728013-29c1` is the version to go back to): the party set-up finishes.**
+**v125 (2026-12-20, live at the player's word: version `1797799717-16f6`, from d9d3c31, 3 files over v124; v124 `1797728013-29c1` is the version to go back to): the party set-up finishes.**
 The player before Terry: the set-up stopped with steps left, twice. Its run log: 25 steps (moves from the Move
 Relearner, items, order, three TMs) ended `slow` with 21 done; the retry took Mantine's Air Balloon off and stopped when
 he pressed a button. Three causes. (1) `pilotKeys` stopped a set-up after four minutes of game time in all, so a long
