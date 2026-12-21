@@ -700,7 +700,7 @@ stands (`planFits`, from the fight its inputs name). His roster (scope run, 200 
 Centiskorch, Snorlax and Flareon, Centiskorch leading, 99% wins, 71% none lost; as they are, Talonflame, Flareon and
 Plusle 87% and 24%. Checked: the full suite and `tests/v128.test.js` (three tests).
 
-**v130 (2026-12-21, built, not live; v129 `1797823246-01cd` is the version to go back to): the battle planner weighs Roar, Whirlwind, Dragon Tail, Circle Throw, Haze, Taunt and Encore.**
+**v130 (2026-12-21, live at the player's word: version `1797887403-0667`, from 3a44c01, 3 files over v129; v129 `1797823246-01cd` is the version to go back to): the battle planner weighs Roar, Whirlwind, Dragon Tail, Circle Throw, Haze, Taunt and Encore.**
 Silph Co. Giovanni ended runs 13, 15 and 17 with a set-up sweep (Scale Shot Garchomp; Swords Dance Garchomp; Shell
 Smash Torterra), and the box had Roar, Taunt, Whirlwind and Haze to hand. The planner (`sim.js` `evaluateNow`) never
 listed those moves, so the card never said them. Now (`antiSetup`, option `antiSetup`, on): phazing and Haze once the
