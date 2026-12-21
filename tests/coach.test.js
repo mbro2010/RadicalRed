@@ -299,6 +299,11 @@ test('coach: the played-out check decides each turn (v99): sure knockouts checke
   // the first round's leader: a switch away from the sure knockout (v92 kept the knockout), into one that likely faints
   // (v83 kept the safe pick): shown, not kept, and the Coach battling for you still waits
   run(`__onP(0.3, '', { partial: true, round: 1, pick: __c[__sw], list: __c.map(__row) })`);
+  // (v129) ...unless the planner rates that switch likely to lose a Pokémon and its own pick safe: the early read waits
+  // for the finished check then
+  run('__B.adv.opts[__sw].risk = 0.9');
+  assert(!run('thinking(__B)') && run('turnPick(__B).key') === run('__c[0].key') && run('checking(__B)'), 'an early read into a likely faint waits (v129)');
+  run('__B.adv.opts[__sw].risk = 0.3');
   assert(!run('thinking(__B)') && run('turnPick(__B).key') === run('__c[__sw].key') && run('checking(__B)'), 'the leader so far is shown, no vetoes');
   assert(!run('lockedNow(__B)') && /Still playing it out… 30%/.test(run('checkSoFar(__B)')), 'not kept while it deepens; the card says so');
   run(`__onP(0.6, '', { partial: true, round: 2, pick: __c[0], list: __c.map(__row) })`);
@@ -308,7 +313,7 @@ test('coach: the played-out check decides each turn (v99): sure knockouts checke
   await new Promise(r => setImmediate(r));
   assert(run('__B.check.state') === 'done' && run('turnPick(__B).key') === run('__c[__sw].key') && run('lockedNow(__B)') && !run('checking(__B)') && run('checkSoFar(__B)') === '', 'done: kept for the turn');
   const calls = JSON.parse(run('JSON.stringify(__B.calls)'));
-  assert(calls.map(c => c.k + ':' + (c.by || '')).join(' ') === 'think: pick:lead pick:lead pick:check', 'the run log has each pick with where it came from: ' + JSON.stringify(calls));
+  assert(calls.map(c => c.k + ':' + (c.by || '')).join(' ') === 'think: pick:held pick:lead pick:lead pick:check', 'the run log has each pick with where it came from: ' + JSON.stringify(calls));
   // a check with no answer after 20 seconds: the planner's pick, kept; one still deepening after 45: its leader, kept
   run(`__B.turn = 2; __B.check = { sig: 'x', state: 'running', frac: 0.1, at: Date.now() - 21000, lead: null }`);
   assert(!run('thinking(__B)') && run('turnPick(__B).key') === run('__c[0].key') && run('lockedNow(__B)'), 'no answer in 20 s: the planner\'s pick');

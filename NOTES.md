@@ -700,6 +700,23 @@ stands (`planFits`, from the fight its inputs name). His roster (scope run, 200 
 Centiskorch, Snorlax and Flareon, Centiskorch leading, 99% wins, 71% none lost; as they are, Talonflame, Flareon and
 Plusle 87% and 24%. Checked: the full suite and `tests/v128.test.js` (three tests).
 
+**v129 (2026-12-20, built, not live: waits on the player's word; v128 `1797814477-03c9` is the version to go back to): an early read on the battle card can't swap a safe pick for a risky one.**
+Run 17 ended at Silph Co. Giovanni. Review (fight log, run log, replays from the logged turns with the foes' items filled
+in from the data, since the log lists none it hasn't seen): Torterra's two Shell Smashes on turns 14 and 15 swept four.
+Turn 14's switch (Shiinotic to Bronzong) was about even with staying in once Torterra's White Herb counts (a first read
+without it said staying won 95% and was wrong). Turn 15 was the costly call: the planner's own pick was Hypnosis (27%
+to faint), and the played-out check's leader half a second in swapped it for the switch to Emboar (95%); played out
+from the turn, Hypnosis lost nobody 31% of the time, the switch 4%, wins about even. Replays of the check from that
+turn (several seeds, both round sets) keep Hypnosis, so the live swap can't be reproduced from the log. A planner rule
+against switching into a set-up move (the first fix asked for) changed nothing there: the planner already had Hypnosis.
+Now (`live.js` `checkedPick`, `riskySwap`): while the check is still running, its leader doesn't replace a pick the
+planner rates under 50% to faint with one it rates 80% or more, a sacrifice, or one it didn't list; the card keeps the
+safe pick (it still says it's playing it out) until the check is done or its 45-second cap passes, and then the check's
+answer stands as before. The run log marks such a turn's pick `held`. In the player's logs, 101 of 1,079 turns showed an
+early swap; 15 would have been held (9 of them as the planner's 80%+ against under 50%, 3 of those 9 lost a Pokémon that
+turn or the next). Checked: the full suite (v99's test updated: the early leader into a likely faint now waits) and
+`tests/v129.test.js` (two tests, both fail on v128).
+
 **v126 (2026-12-20, live at the player's word: version `1797800550-9c5e`, from e1ca251, 5 files over v125; v125 `1797799717-16f6` is the version to go back to): a nature button.** The player:
 "Add a nature button" (after asking whether the Move Relearner's screen could change natures; patching the game's own
 menu was ruled out as slow and risky to his save). Radical Red's nature is the personality mod 25, and its Nature

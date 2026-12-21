@@ -1115,7 +1115,9 @@
     const cs = checkState(B), chk = checkedPick(B), pick = chk || adv.opts[0];
     // (v94) the run log: the pick the card shows, and when (a pick dropped and picked again later in the turn shows too).
     // (v99) 'lead': the check's leader so far, while it deepens
-    if (typeof logCall === 'function') logCall(B, 'pick', pick, cs === 'lead' ? 'lead' : chk ? 'check' : L && L.turn === B.turn ? 'again' : 'plan');
+    // (v129) 'held': the planner's safe pick kept while the check's early read leans to one likely to lose a Pokémon
+    const held = cs === 'lead' && !chk && B.check && B.check.lead && B.check.lead.pick && B.check.lead.pick.key !== (adv.opts[0] || {}).key;
+    if (typeof logCall === 'function') logCall(B, 'pick', pick, held ? 'held' : cs === 'lead' ? 'lead' : chk ? 'check' : L && L.turn === B.turn ? 'again' : 'plan');
     // (v99) kept for the rest of the turn once the check is done (until then the leader can still change)
     if (cs !== 'lead') B.locked = { turn: B.turn, who, key: pick.key, pick };
     return pick;
@@ -1166,6 +1168,13 @@
    *  four late boss fights (8 battles each) the planner alone won 0.53 of the time and lost 4.4 Pokémon a fight, the
    *  check every turn 0.94 and 1.7. Its own bars stay: a sacrifice has to win clearly, and the pick is the planner's unless
    *  another beats it by more than the noise. */
+  /** (v129) A pick the planner rates safe (under SAFE_RISK to faint) swapped for one it rates likely to lose a Pokémon
+   *  (RISKY_RISK or more, or a sacrifice), or for one the planner didn't list (its risk unknown). */
+  const SAFE_RISK = 0.5, RISKY_RISK = 0.8;
+  function riskySwap(top, o) {
+    if (!top || !(top.risk < SAFE_RISK)) return false;
+    return !o || !!o.sac || !(o.risk < RISKY_RISK);
+  }
   function checkedPick(B) {
     const j = B.check, adv = B.adv, s = checkState(B);
     if (!adv || !adv.opts || (s !== 'done' && s !== 'lead')) return null;
@@ -1173,6 +1182,13 @@
     if (!res || !res.pick) return null;
     const p = res.pick, top = adv.opts[0];
     if (!top || p.key === top.key) return null;
-    return adv.opts.find(x => x.key === p.key) || { type: p.type, id: p.id, z: !!p.z, to: p.to, label: p.label, key: p.key, dmg: null };
+    const o = adv.opts.find(x => x.key === p.key) || null;
+    // (v129) the check's early read (its leader after a round or two of a few battles) doesn't swap a pick the planner
+    // rates safe for one it rates likely to lose this Pokémon (or the one coming in): only its finished answer can. A run
+    // ended this way at Giovanni: Hypnosis (27%) swapped half a second in for a switch into Torterra's second Shell Smash
+    // (95%); played out, Hypnosis lost nobody 31% of the time, the switch 4%. In the player's logs 9 of 1,079 turns showed
+    // such an early swap, and 3 of them lost a Pokémon that turn or the next
+    if (s === 'lead' && riskySwap(top, o)) return null;
+    return o || { type: p.type, id: p.id, z: !!p.z, to: p.to, label: p.label, key: p.key, dmg: null };
   }
 
