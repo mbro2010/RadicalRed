@@ -700,7 +700,7 @@ stands (`planFits`, from the fight its inputs name). His roster (scope run, 200 
 Centiskorch, Snorlax and Flareon, Centiskorch leading, 99% wins, 71% none lost; as they are, Talonflame, Flareon and
 Plusle 87% and 24%. Checked: the full suite and `tests/v128.test.js` (three tests).
 
-**v129 (2026-12-20, built, not live: waits on the player's word; v128 `1797814477-03c9` is the version to go back to): an early read on the battle card can't swap a safe pick for a risky one.**
+**v129 (2026-12-20, live at the player's word: version `1797823246-01cd`, from 0a540a9, 4 files over v128; v128 `1797814477-03c9` is the version to go back to): an early read on the battle card can't swap a safe pick for a risky one.**
 Run 17 ended at Silph Co. Giovanni. Review (fight log, run log, replays from the logged turns with the foes' items filled
 in from the data, since the log lists none it hasn't seen): Torterra's two Shell Smashes on turns 14 and 15 swept four.
 Turn 14's switch (Shiinotic to Bronzong) was about even with staying in once Torterra's White Herb counts (a first read
