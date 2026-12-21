@@ -683,7 +683,7 @@ fewer no-loss fights than the plan warns and asks to plan again (`planStanding`)
 run log `planReal`. The nature choice was already raced in battles (speed counts there); not changed. Checked: the full
 suite (290) and the v127 test in `tests/coach.test.js`; on his roster the plan as set up now matches what was scored.
 
-**v128 (2026-12-20, built, not live: waits on the player's word; v127 `1797809044-489f` is the version to go back to): the Silph Co. battle with Brendan on your side.**
+**v128 (2026-12-20, live at the player's word: version `1797814477-03c9`, from 59de17b, 6 files over v127; v127 `1797809044-489f` is the version to go back to): the Silph Co. battle with Brendan on your side.**
 The player: "So it still thinks the double battle with archer and Brendan silph Co is where I control both. I can only
 bring three pokemon and the Brendan AI does the other 3." Since v83 the Coach knew the battle is Archer and Ariana
 together (pairDoubles) and the live card left Brendan's battlers alone (partnerSplit), but the plan, its battles and the
