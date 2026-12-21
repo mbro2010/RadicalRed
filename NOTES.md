@@ -700,6 +700,23 @@ stands (`planFits`, from the fight its inputs name). His roster (scope run, 200 
 Centiskorch, Snorlax and Flareon, Centiskorch leading, 99% wins, 71% none lost; as they are, Talonflame, Flareon and
 Plusle 87% and 24%. Checked: the full suite and `tests/v128.test.js` (three tests).
 
+**v130 (2026-12-21, built, not live; v129 `1797823246-01cd` is the version to go back to): the battle planner weighs Roar, Whirlwind, Dragon Tail, Circle Throw, Haze, Taunt and Encore.**
+Silph Co. Giovanni ended runs 13, 15 and 17 with a set-up sweep (Scale Shot Garchomp; Swords Dance Garchomp; Shell
+Smash Torterra), and the box had Roar, Taunt, Whirlwind and Haze to hand. The planner (`sim.js` `evaluateNow`) never
+listed those moves, so the card never said them. Now (`antiSetup`, option `antiSetup`, on): phazing and Haze once the
+foe has a boost to lose (not on a set-up only predicted: a fresh Torterra expected to Shell Smash Wood Hammered instead
+and Roar dragged in Garchomp), phazing only with a bench to pull in, not through Suction Cups or a trap; Roar,
+Whirlwind and Dragon Tail (they go last) only when this Pokémon lives two of its boosted hits, and their cost keeps the
+foe's cleanup (it comes back later, unboosted, and still has to be beaten; without that a 75% Lapras roared a +2
+Excadrill away and lost more often than its Ice Beam did, -0.09 a battle); Taunt on a set-up move the AI is expected
+to use (not through Oblivious, Mental Herb or a Substitute); Encore right after its set-up move when you move first.
+The hit this turn is always counted. Measured (paired battles, option off against on): the 105 logged singles boss
+fights, 40 battles each: no change (none of those teams had these moves where they'd be used). The three Giovanni
+sixes as fought, and with Roar, Whirlwind, Taunt or Encore taught in their place (150 battles each): no change once the
+two-hit rule was in (before it, -0.06 to -0.09 a battle with Roar). Giovanni's boosted hits are too strong for these
+moves to be the best call in the sims; the plans' own odds for those sixes were 1%, 50% and 69% to win. Checked: the full
+suite and `tests/v130.test.js` (two tests).
+
 **v129 (2026-12-20, live at the player's word: version `1797823246-01cd`, from 0a540a9, 4 files over v128; v128 `1797814477-03c9` is the version to go back to): an early read on the battle card can't swap a safe pick for a risky one.**
 Run 17 ended at Silph Co. Giovanni. Review (fight log, run log, replays from the logged turns with the foes' items filled
 in from the data, since the log lists none it hasn't seen): Torterra's two Shell Smashes on turns 14 and 15 swept four.

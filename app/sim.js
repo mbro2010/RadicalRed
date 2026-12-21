@@ -2310,7 +2310,7 @@
     // are options so a test or a bench can move them: swCost (a switch), sacK (a sacrifice), seqK (fainting on the next
     // hit after coming in), healCost, koBonus (a sure knockout), bounceK (switching straight back). priKO, laterKO and
     // stopKO: v102's sure-knockout checks (see koStopped and hitsLater); stopKO is off.
-    const o = Object.assign({ hpWeight: 0.08, hpLost: true, again: 0.1, chain: 0.08, feedSetup: 0.05, sweep: 0.5, sweepMax: 0.6, tspikes: [0, 0.05, 0.08], koFirst: true,
+    const o = Object.assign({ hpWeight: 0.08, hpLost: true, again: 0.1, chain: 0.08, feedSetup: 0.05, antiSetup: true, sweep: 0.5, sweepMax: 0.6, tspikes: [0, 0.05, 0.08], koFirst: true,
       stopKO: false, priKO: true, laterKO: true, swCost: 0.03, sacK: 0.35, seqK: 0.8, healCost: 0.02, statCost: 0.04, koBonus: 0.03, bounceK: 0.25, doomSwap: true, koReorder: false, megaAware: true, keepAnswer: 0 }, opts || {});
     // koFirst: false turns off v92/v95's "a knockout that goes first beats a switch", so a test can compare the scoring
     // under it (hpLost and the rest) on its own. (v103) koReorder: v92's "a sure knockout always goes above a switch",
@@ -2319,6 +2319,85 @@
     // doomSwap: see bestIn. megaAware (v115, on): see evaluate. keepAnswer (v104, off): see answerBonus.
     // (v104, option keepAnswer) keep: what each of my Pokemon is worth on top of 1 as my only answer to one of their
     // Pokemon still to come (answerBonus), set for each evaluation; it weighs the risk to that Pokemon and its HP
+    // (v130) Roar, Whirlwind, Dragon Tail and Circle Throw (out it goes, its boosts with it), Haze (everyone's boosts
+    // back to zero), Taunt (its set-up move fails) and Encore (it repeats its set-up): never weighed before, so plans
+    // never brought them and the card never said them. Silph Co. Giovanni ended three runs with a set-up sweep (Scale
+    // Shot or Swords Dance Garchomp, Shell Smash Torterra) while the box had Roar, Taunt, Whirlwind and Haze to hand
+    const ZERO_B = { atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 };
+    const upOf = b => ['atk', 'spa', 'spe'].reduce((sum, k) => sum + Math.max(0, (b || {})[k] || 0), 0);
+    const setupOf = a => { const fx = a && a.type === 'move' && a.id && meta(a.id).cat === 'X' && statusEffect(a.id); return fx && fx.self && upOf(fx.self) > 0 ? fx.self : null; };
+    const bumpB = (b, d, n) => { const out = Object.assign({}, b); for (const [k, v] of Object.entries(d || {})) if (k in out) out[k] = Math.max(-6, Math.min(6, (out[k] || 0) + v * (n || 1))); return out; };
+    const withB = (m, b, fn) => { const was = m.boosts; m.boosts = Object.assign({}, b); try { return fn(); } finally { m.boosts = was; } };
+    /** The option for a move that undoes the foe's set-up, or null when it has none to undo (dealt: an attack's damage
+     *  first, for Dragon Tail and Circle Throw). Its cost is the same kind as any move's: the risk to this Pokémon (the
+     *  hit it takes this turn, then the duel with the boosts as the move leaves them) and the rest of my team's job. */
+    function antiSetup(st, side, me, foe, id, mm, aiMove, dealt) {
+      const e = mm.eff;
+      const kind = e === 28 ? 'phaze' : e === 25 ? 'haze' : e === 175 ? 'taunt' : e === 90 ? 'encore' : null;
+      if (!kind) return null;
+      const coming = setupOf(aiMove), up = upOf(foe.boosts);
+      const foeStatus = !!(aiMove && aiMove.type === 'move' && aiMove.id && meta(aiMove.id).cat === 'X');
+      // only once it has boosts to lose: on a set-up only predicted, the AI's guess can be wrong (a fresh Torterra
+      // expected to Shell Smash Wood Hammered the Roar user instead, and the Roar dragged in Garchomp)
+      if ((kind === 'phaze' || kind === 'haze') && up < 1) return null;
+      if (kind === 'phaze' && (!bench(st, foe.side).length || foe.ability === 'Suction Cups' || foe.trappedBy)) return null;
+      if (kind === 'taunt' && (!coming || foe.taunt || foe.ability === 'Oblivious' || itemName(foe) === 'Mental Herb' || foe.sub)) return null;
+      const lm = foe.lastMove;
+      if (kind === 'encore' && (!lm || foe.encore || !setupOf({ type: 'move', id: lm }) || !(foe.moves || []).includes(lm) || itemName(foe) === 'Mental Herb')) return null;
+      const meFirst = firstMover(st, me, foe, priorityOf(st, me, id), aiMove && aiMove.type === 'move' && aiMove.id ? priorityOf(st, foe, aiMove.id) : 0);
+      if (kind === 'encore' && !meFirst) return null;   // it has to move after its set-up move, not before it
+      const now = Object.assign({}, foe.boosts), after = coming ? bumpB(now, coming) : now;
+      // the hit this turn, whatever the AI is expected to pick (its guess can be wrong): at its boosts as they are when
+      // it hits (Haze first clears them). Encore: it repeats the set-up move it just used
+      const hitB = kind === 'encore' ? null : kind === 'haze' && meFirst ? ZERO_B : now;
+      let pFaint = 0, afterPct = 100 * me.hp / me.maxHp;
+      if (hitB) {
+        const hit = withB(foe, hitB, () => bestDamage(st, foe, me)).reduce((a, b) => (b.mean > a.mean ? b : a), { mean: 0, ko: 0 });
+        pFaint = hit.ko; afterPct = Math.max(1, 100 * (me.hp - hit.mean) / me.maxHp);
+        // Roar, Whirlwind and Dragon Tail go last: you take a boosted hit first, and it comes back later to set up
+        // again, so only when you'd live two of its boosted hits (as the move planner has it since v87). In the Giovanni
+        // tests a 75% Lapras roared a +2 Excadrill away and lost more often than its Ice Beam did
+        if (kind === 'phaze' && priorityOf(st, me, id) < 0 && (hit.ko > 0.25 || 2 * hit.mean >= me.hp)) return null;
+      }
+      const foePct = Math.max(1, 100 * (foe.hp - (dealt || 0)) / foe.maxHp);
+      let mu, clean;
+      if (kind === 'phaze') {
+        // a random one of their bench comes in, unboosted; the one sent out comes back later without its boosts
+        const rows = bench(st, foe.side).map(b => duelRisk(st, me, b, null, afterPct, null, true));
+        mu = { risk: rows.reduce((a, x) => a + x.risk, 0) / rows.length, hpLeftPct: rows.reduce((a, x) => a + x.hpLeftPct, 0) / rows.length };
+        clean = withB(foe, ZERO_B, () => cleanup(st, side, foe, foePct, me));
+      } else if (kind === 'haze') {
+        mu = withB(foe, ZERO_B, () => withB(me, ZERO_B, () => duelRisk(st, me, foe, null, afterPct, null, true)));
+        clean = withB(foe, ZERO_B, () => cleanup(st, side, foe, foePct, me));
+      } else if (kind === 'taunt') {
+        const b = meFirst ? now : after;   // faster: its set-up fails; slower: it gets this one, and no more
+        mu = withB(foe, b, () => duelRisk(st, me, foe, null, afterPct, null, true));
+        clean = withB(foe, b, () => cleanup(st, side, foe, foePct, me));
+      } else {
+        // Encore: three turns of the same set-up move, no hits; then it's boosted three times more
+        const mine = bestDamage(st, me, foe).reduce((a, b) => (b.mean > a.mean ? b : a), { mean: 0 });
+        const left = foe.hp - 3 * mine.mean;
+        if (left <= 0) mu = { risk: 0, hpLeftPct: afterPct };
+        else mu = withB(foe, bumpB(now, setupOf({ type: 'move', id: lm }), 3), () => duelRisk(st, me, foe, null, afterPct, Math.max(1, 100 * left / foe.maxHp), true));
+        clean = withB(foe, bumpB(now, setupOf({ type: 'move', id: lm }), 3), () => cleanup(st, side, foe, Math.max(1, 100 * Math.max(1, left) / foe.maxHp), me));
+      }
+      if (!mu || !isFinite(mu.risk)) return null;
+      const acc = mm.acc ? Math.min(100, mm.acc) / 100 : 1;
+      let r = pFaint + (1 - pFaint) * mu.risk;
+      r = r * acc + (1 - acc) * Math.min(1, pFaint * 2);
+      let cost = r * (value(me) + clean) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)) + (dealt ? 0 : o.statCost);
+      if (kind === 'phaze') {
+        // nobody has beaten it: it comes back later (without its boosts) and someone still has to. And if this one
+        // faints first (Roar goes last), it never goes: it stays in with its boosts
+        const kept = cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me);
+        const go = (1 - pFaint) * acc;
+        cost = (1 - go) * (value(me) + kept) + go * (mu.risk * value(me) + clean) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)) + (dealt ? 0 : o.statCost);
+        r = (1 - go) + go * mu.risk;
+      }
+      const note = kind === 'phaze' ? `sends ${foe.name} out${up ? ' and its boosts with it' : ''}` : kind === 'haze' ? 'clears every boost on the field'
+        : kind === 'taunt' ? `${foe.name}'s set-up move fails${meFirst ? '' : ' after this one'}` : `${foe.name} must repeat its set-up move for 3 turns`;
+      return { type: 'move', id, cost, risk: r, mu, label: `Use ${mm.name}`, anti: kind, note };
+    }
     let keep = null;
     const keepOf = m => (keep && keep.get(m.side + ':' + m.key)) || 0;
     const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : 1) * (1 + keepOf(m));
@@ -2575,6 +2654,11 @@
         const foeAfterPct = Math.max(1, 100 * (foe.hp - (d ? d.mean * Math.max(0, mu.hitsTaken) : 0)) / foe.maxHp);
         const cost = mu.risk * (value(me) + cleanup(st, side, foe, foeAfterPct, me)) + hpCost(me, mu.hpLeftPct) + (d && d.mean > 0 ? debrisCost(st, side, foe, id) : 0);
         const opt = { type: 'move', id, cost, risk: mu.risk, mu, label: `Use ${mm.name}` };
+        // (v130) Dragon Tail, Circle Throw: the hit, then out it goes with its boosts (when that's the better read)
+        if (o.antiSetup && mm.eff === 28 && d && d.mean > 0 && d.mean < foe.hp) {
+          const a = antiSetup(st, side, me, foe, id, mm, aiMove, d.mean);
+          if (a && a.cost < opt.cost) Object.assign(opt, { cost: a.cost, risk: a.risk, anti: a.anti, note: a.note });
+        }
         // (Dec 13) Leaf Storm, Overheat, Draco Meteor, Psycho Boost, Fleur Cannon: each use drops Sp. Atk 2 stages. The
         // duel above already plays the weaker hits that follow; this breaks a tie in favour of a move that doesn't drop
         // it (unless this hit knocks them out), and the card says so
@@ -2682,6 +2766,7 @@
               note: sweep >= 0.05 ? `${foe.name} can't hurt ${me.name} much: the boost carries into their next Pokémon` : undefined });
           }
         }
+        if (o.antiSetup) { const a = antiSetup(st, side, me, foe, id, mm, aiMove); if (a) options.push(a); }
         if ((mm.eff === HEAL_HALF || mm.eff === HEAL_WEATHER) && me.hp < me.maxHp * 0.6) {
           const foeDmg = bestDamage(st, foe, me);
           const hit = foeDmg.reduce((a, b) => (b.mean > a.mean ? b : a), { mean: 0, ko: 0 });
