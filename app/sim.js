@@ -3130,8 +3130,13 @@
    *  yours), and the pair that leaves your side best off wins: Pokemon kept, HP kept, foes knocked out. */
   function doublesPlanner(opts) {
     const o = Object.assign({ hpWeight: 0.6, keep: 4 }, opts || {});
-    const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : 1);
+    // (v128) a partner trainer's Pokémon: worth less than yours (not a loss in your run), but its trainer still needs them
+    const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : isPartner(m) ? 0.5 : 1);
     const memos = new WeakMap();
+    // (v128) the partner trainer's AI: it picks its own Pokémon's moves and who comes in
+    let allyAI = null;
+    const ally = () => allyAI || (allyAI = bossPolicy());
+    const allyPick = (st, side, slot, rng, peek) => ally().choose(st, side, rng || expectedDice(), false, peek, slot);
     function quickReplace(st, side) {
       const foes = actives(st, other(side));
       let best = null, bs = -1e9;
@@ -3282,7 +3287,8 @@
       const aiActs = st.policies[other(side)].chooseAll ? st.policies[other(side)].chooseAll(st, other(side), expectedDice(), true) : [];
       const slots = st[side].slots.map((idx, slot) => ({ slot, m: st[side].team[idx] })).filter(x => x.m && !x.m.fainted);
       const forced = x => x.m.charging || (x.m.rampage && x.m.lock) || x.m.recharge;
-      const lists = slots.map(x => (forced(x) ? [{ type: 'move', id: usable(x.m, st)[0], target: x.m.chargeTarget ? { side: x.m.chargeTarget.side, slot: x.m.chargeTarget.slot } : undefined }] : optionsFor(st, side, x.slot, aiActs)));
+      const lists = slots.map(x => (forced(x) ? [{ type: 'move', id: usable(x.m, st)[0], target: x.m.chargeTarget ? { side: x.m.chargeTarget.side, slot: x.m.chargeTarget.slot } : undefined }]
+        : isPartner(x.m) ? [Object.assign({}, allyPick(st, side, x.slot, null, true), { partner: true })] : optionsFor(st, side, x.slot, aiActs)));
       const combos = [];
       const rec = (k, acc) => {
         if (k === lists.length) { combos.push(acc.slice()); return; }
@@ -3329,10 +3335,15 @@
       decide,
       chooseAll(st, side, rng) {
         const d = decide(st, side);
-        return d.acts.map(a => Object.assign({}, a, { risk: 0, why: a.type === 'switch' ? 'plan' : undefined }));
+        // (v128) the partner's battlers: its AI's own pick with this battle's dice (its ties go either way)
+        const mons = st[side].slots.map((i, slot) => ({ slot, m: st[side].team[i] })).filter(x => x.m && !x.m.fainted);
+        return d.acts.map((a, k) => (a.partner && mons[k] && isPartner(mons[k].m) && !rng.expected ? allyPick(st, side, mons[k].slot, rng, false) : Object.assign({}, a, { risk: 0, why: a.type === 'switch' ? 'plan' : undefined })));
       },
       choose(st, side, rng, explain, peek, slot) { return this.chooseAll(st, side, rng)[slot || 0] || { type: 'move', id: usable(act(st, side, slot || 0), st)[0] }; },
-      replace(st, side) { return quickReplace(st, side); },
+      replace(st, side, rng, why, slot) {
+        const here = st[side].team[st[side].slots[slot || 0]];
+        return isPartner(here) ? ally().replace(st, side, rng || expectedDice(), why, slot || 0) : quickReplace(st, side);
+      },
     };
   }
 
@@ -3352,8 +3363,22 @@
     for (const m of actives(st, 'p').concat(actives(st, 'a')).sort((x, y) => speed(st, y) - speed(st, x))) onEntry(st, m.side, rng, m.slot);
     return st;
   }
+  /** (v128) A partner trainer on your side (Brendan with you against Archer and Ariana at Silph Co.): opts.ally is its
+   *  team. Yours are trainer 0 and lead slot 0; its Pokémon are trainer 1, marked partner, and lead slot 1. Its trainer
+   *  picks their moves (the game's AI) and who comes in after a faint, and they never count as your losses. lead: yours
+   *  only (a number, or the first of a list). */
+  function withAlly(playerSpecs, o) {
+    if (!o || !o.doubles || !Array.isArray(o.ally) || !o.ally.length) return null;
+    const mine = playerSpecs.map(s => Object.assign({}, s, { tr: 0 }));
+    const ally = o.ally.map((s, i) => Object.assign({}, s, { tr: 1, partner: true, key: s.key || 'ally' + i }));
+    const l = [].concat(o.lead == null ? 0 : o.lead)[0];
+    return { specs: mine.concat(ally), lead: [l != null && l >= 0 && l < mine.length ? l : 0, mine.length] };
+  }
+  const isPartner = m => !!(m && m.spec && m.spec.partner);
   function runBattle(playerSpecs, bossSpecs, opts) {
-    const o = opts || {};
+    let o = opts || {};
+    const wa = withAlly(playerSpecs, o);
+    if (wa) { playerSpecs = wa.specs; o = Object.assign({}, o, { lead: wa.lead }); }
     const st = newBattle(playerSpecs, bossSpecs, o);
     const rng = o.expected ? expectedDice() : mulberry32(o.seed || 1);
     st.policies = { p: o.player || (st.size > 1 ? doublesPlanner(o.plannerOpts) : plannerPolicy(o.plannerOpts)), a: o.ai || bossPolicy() };
@@ -3370,11 +3395,11 @@
     const o = opts || {};
     let seed = (o.seed >>> 0) || 1;
     const tries = o.mode === 'bad' ? (o.tries || 150) : 1;
-    const base = { lead: o.lead, plannerOpts: o.plannerOpts, maxTurns: o.maxTurns || 60, doubles: o.doubles };
+    const base = { lead: o.lead, plannerOpts: o.plannerOpts, maxTurns: o.maxTurns || 60, doubles: o.doubles, ally: o.ally || null };
     for (let k = 0; k < tries; k++, seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) {
       if (o.mode === 'bad') {
         const st = runBattle(playerSpecs, bossSpecs, Object.assign({ seed }, base));
-        if (st.winner === 'p' && !st.p.team.some(m => m.fainted)) continue;
+        if (st.winner === 'p' && !st.p.team.some(m => m.fainted && !isPartner(m))) continue;
       }
       const rec = runBattle(playerSpecs, bossSpecs, Object.assign({ seed, record: true }, base));
       return { script: scriptOf(rec), seed, tries: k + 1 };
@@ -3429,7 +3454,7 @@
       res.runs++; res.turns += st.turn;
       const won = st.winner === 'p';
       if (won) res.wins++;
-      const lost = st.events.filter(e => e.type === 'faint' && e.side === 'p');
+      const lost = st.events.filter(e => e.type === 'faint' && e.side === 'p' && !isPartner(st.p.team.find(m => m.key === e.key)));
       if (!lost.length && won) res.noLoss++;
       res.losses += lost.length;
       res.u.push(utilityOf(won, lost.length)); res.w.push(won ? 1 : 0); res.l.push(lost.length);
@@ -3688,7 +3713,7 @@
     const parts = [];
     for (let f = 0; f < o.runs; f += size) {
       const n = Math.min(size, o.runs - f);
-      const opts = { runs: n, from: o.from + f, seed: o.seed, lead: o.lead, plannerOpts: o.plannerOpts || null, doubles: !!o.doubles };
+      const opts = { runs: n, from: o.from + f, seed: o.seed, lead: o.lead, plannerOpts: o.plannerOpts || null, doubles: !!o.doubles, ally: o.ally || null };
       parts.push(runner.run({ kind: 'sim', specs: playerSpecs, team: bossSpecs, opts }).then(r => { if (onBattle) onBattle(n); return r; }));
     }
     const total = emptyRes();
@@ -3779,10 +3804,10 @@
   const VSP = { safe: 3, ok: 2, risky: 1, lose: 0 };
   /** Greedy cover of their team: each pick is the Pokemon that adds the most where the six so far is weakest.
    *  grid[i][j]: E.matchup of your Pokemon i against their Pokemon j. Indices into grid. */
-  function coverSix(grid) {
+  function coverSix(grid, size) {
     const chosen = [], nFoes = grid.length ? grid[0].length : 0;
     const covered = new Array(nFoes).fill(0);
-    while (chosen.length < Math.min(6, grid.length)) {
+    while (chosen.length < Math.min(size || 6, grid.length)) {
       let bi = -1, bg = -1;
       grid.forEach((row, i) => {
         if (chosen.includes(i)) return;
@@ -3807,9 +3832,9 @@
   }
   /** Six and a lead from the matchups: everyone when there are six or fewer, else the greedy cover; the lead with the
    *  lowest risk against theirs. { idxs, lead } (lead: an index into grid, two in doubles) or null with nobody. */
-  function quickPick(grid, doubles) {
+  function quickPick(grid, doubles, size) {
     if (!grid.length) return null;
-    const idxs = grid.length <= 6 ? grid.map((_, i) => i) : coverSix(grid);
+    const idxs = grid.length <= (size || 6) ? grid.map((_, i) => i) : coverSix(grid, size);
     return { idxs, lead: bestLeads(idxs, i => grid[i], 1, doubles)[0] };
   }
 
@@ -3836,8 +3861,10 @@
     const N = o.runs, now = input.now || [], fights = input.fights || [], big = input.big;
     const sig = sp => JSON.stringify([sp.key, sp.s, sp.lv, sp.nat, sp.ab, sp.it || 0, sp.mv, sp.iv || 0, sp.ev || 0]);
     // each fight: its team, matchup rows worked out once per Pokemon, a six and a lead per group of Pokemon
-    const arenas = fights.map((f, j) => ({ id: 'w' + j, team: f.team, doubles: !!f.doubles, ban: new Set(f.ban || []), seed: seedAt(o.seed, 7001 + j) }));
-    const bigArena = { id: 'big', team: big.team, doubles: !!big.doubles, ban: new Set(big.ban || []), seed: seedAt(o.seed, 7000) };
+    // (v128) ally: a partner trainer's team on your side (you bring size of yours)
+    const arenaOf = (f, id, seed) => ({ id, team: f.team, doubles: !!f.doubles, ally: f.doubles && Array.isArray(f.ally) && f.ally.length ? f.ally : null, size: f.size || 6, ban: new Set(f.ban || []), seed });
+    const arenas = fights.map((f, j) => arenaOf(f, 'w' + j, seedAt(o.seed, 7001 + j)));
+    const bigArena = arenaOf(big, 'big', seedAt(o.seed, 7000));
     const rowMemo = new Map(), pickMemo = new Map(), battleMemo = new Map();
     const rowFor = (ar, sp) => {
       const k = ar.id + '|' + sig(sp);
@@ -3850,8 +3877,8 @@
       let p = pickMemo.get(k);
       if (!p) {
         const ok = specs.filter(sp => !ar.ban.has(sp.key));
-        const q = quickPick(ok.map(sp => rowFor(ar, sp)), ar.doubles);
-        p = q ? { six: q.idxs.map(i => ok[i]), lead: ar.doubles ? [].concat(q.lead).map(l => q.idxs.indexOf(l)) : q.idxs.indexOf(q.lead),
+        const pairs = ar.doubles && !ar.ally, q = quickPick(ok.map(sp => rowFor(ar, sp)), pairs, ar.ally ? ar.size : 6);
+        p = q ? { six: q.idxs.map(i => ok[i]), lead: pairs ? [].concat(q.lead).map(l => q.idxs.indexOf(l)) : q.idxs.indexOf(q.lead),
           player: ar.doubles ? doublesPlanner() : plannerPolicy() } : null;
         pickMemo.set(k, p);
       }
@@ -3867,8 +3894,8 @@
       let out;
       if (!p) out = { won: false, lost: [] };
       else {
-        const st = runBattle(p.six, ar.team, { seed: seedAt(ar.seed, k), lead: p.lead, doubles: ar.doubles, player: p.player });
-        out = { won: st.winner === 'p', lost: st.events.filter(e => e.type === 'faint' && e.side === 'p').map(e => e.key) };
+        const st = runBattle(p.six, ar.team, { seed: seedAt(ar.seed, k), lead: p.lead, doubles: ar.doubles, ally: ar.ally, player: p.player });
+        out = { won: st.winner === 'p', lost: st.events.filter(e => e.type === 'faint' && e.side === 'p' && !isPartner(st.p.team.find(m => m.key === e.key))).map(e => e.key) };
       }
       battleMemo.set(key, out);
       if (++played - last >= o.chunk) { last = played; progress(Math.min(0.99, played / total), `${played} battles simulated`); await tick(); if (stop()) throw new Error('stopped'); }
@@ -3951,6 +3978,10 @@
     if (o.closeRuns == null) o.closeRuns = Math.round(1.5 * o.finalRuns);
     const progress = o.onProgress || (() => {});
     const plannerOpts = o.plannerOpts, doubles = !!o.doubles;
+    // (v128) a partner trainer on your side (opts.ally: its team; Brendan at Silph Co.): you bring opts.size (3) and lead
+    // with one, its first leads beside yours, and its trainer plays its own (runBattle's withAlly)
+    const ally = doubles && Array.isArray(o.ally) && o.ally.length ? o.ally : null;
+    const size = ally ? Math.max(1, Math.min(6, o.size || 3)) : 6, pairs = doubles && !ally;
     const rowOf = r => bossSpecs.map(b => E.matchup(Object.assign({}, r, { entry: true }), Object.assign({}, b, { entry: true })));
     // (v105) ready (on): the six and the lead are searched with each Pokemon at its best for this fight, from every move it
     // can have and every held item you own (setup(one, { fresh: true })), not as it's set up now: planning again after
@@ -3979,7 +4010,7 @@
     // a six's matchup rows with the specs they'd go in with (changed ones are worked out again)
     const rowsFor = (idxs, specs) => { const m = new Map(); idxs.forEach((i, k) => m.set(i, sameSpec(specs[k], roster[i]) ? grid[i] : sameSpec(specs[k], bestOf(i)) ? sgrid[i] : rowOf(specs[k]))); return m; };
     // the best leads by the matchups against their lead (two in doubles); all: every one of the six (every pair)
-    const leadsOf = (idxs, rows, count, all) => bestLeads(idxs, i => rows.get(i), count, doubles, all);
+    const leadsOf = (idxs, rows, count, all) => bestLeads(idxs, i => rows.get(i), count, pairs, all);
     const sameLead = (a, b) => [].concat(a).join(',') === [].concat(b).join(',');
 
     // ---- progress: each stage fills its share of the bar
@@ -3999,10 +4030,10 @@
       else if (x.use === 'ready' && use !== 'ready') { x.use = use; x.info = info || null; }
       return x;
     };
-    const leadAt = x => (doubles ? [].concat(x.lead).map(l => x.idxs.indexOf(l)) : x.idxs.indexOf(x.lead));
+    const leadAt = x => (pairs ? [].concat(x.lead).map(l => x.idxs.indexOf(l)) : x.idxs.indexOf([].concat(x.lead)[0]));
     async function extend(x, n) {
       const have = x.res.runs; if (have >= n) return;
-      const r = await simulateAsync(x.specs, bossSpecs, { runs: n - have, from: have, seed: o.seed, lead: leadAt(x), plannerOpts, doubles },
+      const r = await simulateAsync(x.specs, bossSpecs, { runs: n - have, from: have, seed: o.seed, lead: leadAt(x), plannerOpts, doubles, ally },
         k => { done += k; spanDone += k; tell(); });
       mergeRes(x.res, r);
     }
@@ -4068,7 +4099,7 @@
     const useOf = idxs => (idxs.every(i => bestOf(i) === roster[i]) ? 'none' : 'ready');
     const s = Math.max(2, o.screenRuns), lr = Math.max(2, o.leadRuns);
     const sixRounds = [Math.ceil(s / 2), s, 2 * s, 4 * s];
-    const many = roster.length > 6;
+    const many = roster.length > size;
     const at = many ? [0, 0.4, 0.5, 0.7, 0.75] : [0, 0, 0.2, 0.45, 0.55];
 
     // 1) the six and the lead, with your Pokemon as they are
@@ -4086,10 +4117,10 @@
       stage('Choosing your lead', from, to, list.length * 2 * lr);
       await extendAll([x], 2 * lr);
       if (list.length === 1 || x.res.u.slice(0, x.res.runs).every(v => v === 1)) return { best: x, close: [], n: x.res.runs };
-      return race(list, lr, lr, 3 * lr, doubles ? 6 : 0);
+      return race(list, lr, lr, 3 * lr, pairs ? 6 : 0);
     };
     // where the search starts: the greedy cover of their team (opts.start: six indices into the roster instead)
-    const start = !many ? roster.map((_, i) => i) : o.start && o.start.length === 6 ? o.start.slice() : coverSix(sgrid);
+    const start = !many ? roster.map((_, i) => i) : o.start && o.start.length === size ? o.start.slice() : coverSix(sgrid, size);
     let plain = opt(start, atBest(start), leadIn(start, null), useOf(start));
     let sixClose = [], leadClose = [], only = null;
     for (let pass = 0; pass < o.passes; pass++) {
@@ -4251,7 +4282,7 @@
     // (v106) opts.keep: the plan you have ({ idxs, specs, lead } in this roster, its changes counted as made), on the same
     // battles: it stays unless the new pick is clearly ahead of it (z standard errors), as a change of course has to be
     let kept = null;
-    if (o.keep && Array.isArray(o.keep.idxs) && Array.isArray(o.keep.specs) && o.keep.idxs.length === o.keep.specs.length && o.keep.idxs.every(i => roster[i])) {
+    if (o.keep && Array.isArray(o.keep.idxs) && Array.isArray(o.keep.specs) && o.keep.idxs.length === o.keep.specs.length && o.keep.idxs.length <= size && o.keep.idxs.every(i => roster[i])) {
       kept = opt(o.keep.idxs, o.keep.specs, o.keep.lead, 'kept', null);
       if (!finals.includes(kept)) finals.push(kept);
     }
@@ -4307,14 +4338,14 @@
     }
     close = close.sort((a, b) => a.d.mean - b.d.mean).slice(0, 8);   // (v100) the closest few
     // 6) the most likely run, turn by turn
-    const script = runBattle(pick.specs, bossSpecs, { expected: true, record: true, lead: leadAt(pick), plannerOpts, maxTurns: 60, doubles });
+    const script = runBattle(pick.specs, bossSpecs, { expected: true, record: true, lead: leadAt(pick), plannerOpts, maxTurns: 60, doubles, ally });
     progress(1, 'Done');
     const keepOnly = (info, use) => !info ? null : use === 'moves' ? info.map(x => Object.assign({}, x, { it: x.itFrom, nat: x.natFrom, gIt: 0, gNat: 0 }))
       : use === 'gear' ? info.map(x => Object.assign({}, x, { mv: (x.mvFrom || []).slice(), teach: [], gMv: 0 })) : info;
     if (tried) tried.info = keepOnly(tried.info, tried.use);
     for (const c of close) c.info = keepOnly(c.info, c.use);
     return {
-      lineup: pick.idxs, lead: pick.lead, doubles, odds: oddsOnly(pick.res), baseOdds: base ? oddsOnly(base.res) : null, baseLineup: base ? base.idxs : null, baseLead: base ? base.lead : null,
+      lineup: pick.idxs, lead: pick.lead, doubles, ally: !!ally, size, odds: oddsOnly(pick.res), baseOdds: base ? oddsOnly(base.res) : null, baseLineup: base ? base.idxs : null, baseLead: base ? base.lead : null,
       kept: !!kept && pick === kept, keptVs,
       // (v127) the six exactly as their odds were played (in lineup order): the page keeps them with the plan, so the
       // six as you set them up in the game can be checked against what was scored

@@ -293,6 +293,10 @@
    *  its odds are checked again on their own (planRecheck), and only a real drop asks you to plan again. */
   function planFits(res) {
     if (!res || !res.before || !res.lineup || !res.roster) return false;
+    // (v128) a fight with a partner trainer on your side takes only your few: a plan made for more (before v128 the
+    // Silph Co. battle with Brendan was planned as six of yours) doesn't stand
+    const bi = planBossOf(res), b = bi != null ? D.bosses[bi] : null;
+    if (b && b.ally && res.lineup.length > (b.bring || 3)) return false;
     const live = new Set(alive().map(m => m.key));
     return res.lineup.every(i => res.roster[i] && live.has(res.roster[i].key));
   }
@@ -361,6 +365,23 @@
     if (m.s !== c.s && m.s !== c.from.s && evolvedBy(c.from.s, m.lv) !== m.s) return null;
     return c;
   }
+  /** (v128) The fight a plan was made for (its inputs name it), or null. */
+  function planBossOf(res) { const m = /^\["[^"]*",(\d+),/.exec((res && res.inputs) || ''); return m ? +m[1] : null; }
+  /** (v128) A partner trainer's team on your side in this fight (Brendan's at Silph Co.), as the battles take it, or null. */
+  function allyTeam(bi) {
+    const a = (D.bosses[bi] || {}).ally;
+    if (!a || !Array.isArray(a.party) || !a.party.length) return null;
+    return a.party.map((m, i) => Object.assign({ key: 'ally' + i, label: E.sp(m.s).n }, m, { lv: m.lv != null ? m.lv : planTop(), nat: m.nat != null ? m.nat : 0,
+      ab: E.canonAbility(m.ab || ((E.sp(m.s) || {}).a || [])[0] || null), fr: 255, ai: 7 }));
+  }
+  /** (v128) What a fight's battles need beyond the two teams: a double battle or not, and a partner's team with how many
+   *  of yours go in (the battle simulator's doubles, ally and size). */
+  function fightOpts(bi) {
+    const b = D.bosses[bi] || {}, ally = b.dbl ? allyTeam(bi) : null;
+    return ally ? { doubles: true, ally, size: b.bring || 3 } : { doubles: !!b.dbl };
+  }
+  /** (v128) The partner trainer's name for this fight (Brendan), or ''. */
+  const allyName = bi => (((D.bosses[bi] || {}).ally || {}).n || '');
   /** (v95) The fight's team for a plan, at your level now. */
   // (v96) each with what it kept doing in your earlier runs, so a plan's battles expect it too
   function planTeam(bi) {
@@ -398,7 +419,7 @@
     if (res.check && res.check.sig === sig) return;
     RECHECK.busy = true;
     const lead = res.doubles ? [].concat(res.lead).map(l => res.lineup.indexOf(l)) : res.lineup.indexOf(res.lead);
-    const opts = { runs: (res.odds && res.odds.runs) || 200, seed: 11, from: 0, lead, doubles: !!res.doubles };   // (v96) as many battles as the plan's own odds
+    const opts = Object.assign({ runs: (res.odds && res.odds.runs) || 200, seed: 11, from: 0, lead }, fightOpts(bi));   // (v96) as many battles as the plan's own odds
     try {
       const r = await inWorker({ kind: 'odds', specs, team, opts: Object.assign({}, opts, { mode: modeNow(), cleared: !!S.run.postgame }) }, null, () => SIM.simulateAsync(specs, team, opts));
       if (S.plans[key] !== res) return;
@@ -856,7 +877,7 @@
         moves = done2 ? `<span>Moves: ${x.mv.map(id => esc((E.mv(id) || {}).f || '?')).join(', ')} <span class="done">✓</span></span>`
           : `<span>${tch.map(t => `Teach <b>${esc(E.mv(t.id).f)}</b> <span class="muted">(${esc(teachHow(t))})</span>${t.forget != null ? ` replacing <b>${esc((E.mv(t.forget) || {}).f || '?')}</b>${ADV.deadMove(t.forget) ? ' <span class="muted">(does nothing)</span>' : ''}` : ''}`).join('<br>')}</span><button class="btn small" data-bpmv="${esc(k)}">Taught it</button>`;
       }
-      const tags = (isLead ? `<span class="tag lead">${res.doubles ? 'Leads' : 'Lead'}</span>${evenLead && j === 0 ? `<span class="tag">or ${esc(evenNames)}: even</span>` : ''}` : f.length ? '' : '<span class="tag">Reserve</span>')
+      const tags = (isLead ? `<span class="tag lead">${res.doubles && !res.ally ? 'Leads' : 'Lead'}</span>${evenLead && j === 0 ? `<span class="tag">or ${esc(evenNames)}: even</span>` : ''}` : f.length ? '' : '<span class="tag">Reserve</span>')
         + (m.box === 'party' ? '' : '<span class="tag">in your box</span>') + (m.lv < cap ? `<span class="tag warn">under the cap (${cap})</span>` : '');
       const capLine = capFormNote(m, planCap());
       return `<li class="lu-row${isLead ? ' lead' : ''}" data-lu="${esc(k)}"><span class="lu-n" aria-hidden="true">${j + 1}</span>${icon(m.s)}<div class="lu-body">
@@ -866,7 +887,7 @@
     const done = partyMatches(res);
     return `<div class="card lineup-card"><div class="lbl">Bring ${order.length === 6 ? 'these six' : 'these'}, in this order</div><ol class="lu">${rows}</ol>
       ${done ? '<p class="small" style="margin:0"><span class="done">✓</span> Your party is set up like this.</p>' : '<div class="row"><button class="btn primary" id="bp-setup">Set up my party like this</button></div>'}
-      <p class="note" style="margin:0">${res.doubles ? 'Your first two lead.' : 'The lead goes first in your party.'} After a faint you pick who comes in: this is the order of the most likely battle, and the Battle step re-plans every turn if it goes another way.${done ? '' : ' The button sets this up here in the Coach (the rest go to your box); do the same in the game.'}</p>
+      <p class="note" style="margin:0">${res.ally ? `You bring ${res.lineup.length}, and ${esc(allyName(planBossOf(res)) || 'your partner')} brings their own three: the game’s AI picks their moves. Your lead goes in beside their first.` : res.doubles ? 'Your first two lead.' : 'The lead goes first in your party.'} After a faint you pick who comes in: this is the order of the most likely battle, and the Battle step re-plans every turn if it goes another way.${done ? '' : ' The button sets this up here in the Coach (the rest go to your box); do the same in the game.'}</p>
       <p class="note" style="margin:0">Moves change only where it helps this fight, and a move that does nothing (Splash) always goes: old moves come back free from the Move Relearner, and TMs are reusable. Natures change only where it matters (Radical Red's Nature Change service is free). ${liveBag() ? 'Items come from what’s in your bag in the game right now.' : `Items come from what you have${S.run.care ? ', care package so far included' : ''}: tick yours under Menu → Pokémon → Bag.`}</p></div>`;
   }
   /** The plan against the alternatives on the same battles: your Pokemon as they are, changes it tried and dropped,
@@ -1097,15 +1118,16 @@
     const key = planKey();
     const res = planNow(key);
     const { specs, team } = planInputs();
-    const doubles = !!D.bosses[S.planBoss].dbl;
+    const doubles = !!D.bosses[S.planBoss].dbl, fo = fightOpts(S.planBoss);
     if (res && res.lineup) {
       const set = res.setupBy || {};
       const six = res.lineup.map(i => { const k = res.roster[i].key, sp = specs.find(x => x.key === k), x = set[k]; return sp && x ? Object.assign({}, sp, { nat: x.nat, it: x.it || null }, x.mv && x.mv.length ? { mv: x.mv.slice() } : {}) : sp; });
-      return { key: 'plan:' + key, res, team, doubles, planned: true, specs: six.filter(Boolean),
+      return { key: 'plan:' + key, res, team, doubles, ally: fo.ally || null, planned: true, specs: six.filter(Boolean),
         lead: doubles ? [].concat(res.lead).map(l => res.lineup.indexOf(l)) : res.lineup.indexOf(res.lead) };
     }
-    const p = party().length ? party() : alive().slice(0, 6);
-    return { key: teamKey(), res: null, team, doubles, planned: false, specs: p.map(m => specOf(m, { label: monName(m) })), lead: doubles ? [0, 1] : 0 };
+    // (v128) with a partner trainer on your side, your first few (three) go in
+    const p = (party().length ? party() : alive()).slice(0, fo.size || 6);
+    return { key: teamKey(), res: null, team, doubles, ally: fo.ally || null, planned: false, specs: p.map(m => specOf(m, { label: monName(m) })), lead: fo.ally ? 0 : doubles ? [0, 1] : 0 };
   }
   function tallyText(x) { return `${x.n} simulated battle${x.n === 1 ? '' : 's'} watched for this fight: ${x.won} won, ${x.clean} without a loss.`; }
   function theaterHTML() {
@@ -1130,7 +1152,7 @@
   /** A battle with real luck, run on the page in small batches so it stays responsive; 'bad' looks for one you lose a Pokémon in. */
   async function sampleOnPage(T, mode, onProgress) {
     const tick = () => new Promise(r => setTimeout(r, 0));
-    const base = { lead: T.lead, doubles: T.doubles, seed: (Math.floor(Math.random() * 4294967295) >>> 0) || 1 };
+    const base = { lead: T.lead, doubles: T.doubles, ally: T.ally || null, seed: (Math.floor(Math.random() * 4294967295) >>> 0) || 1 };
     await tick();
     if (mode !== 'bad') return SIM.sampleBattle(T.specs, T.team, base);
     let seed = base.seed, tried = 0;
@@ -1250,7 +1272,7 @@
     S.planning = { key, frac: 0, text: harder ? 'Thinking harder…' : 'Starting…', harder: !!harder, ctl, done, f: (D.bosses[pbi] || {}).n || null };
     if (!quiet) render();
     try {
-      const res = await planInBackground(specs, team, { doubles: !!D.bosses[S.planBoss].dbl, pool: setupPool(), moves: movePools(roster), harder: !!harder, keep, onProgress: (frac, text) => {
+      const res = await planInBackground(specs, team, { ...fightOpts(S.planBoss), pool: setupPool(), moves: movePools(roster), harder: !!harder, keep, onProgress: (frac, text) => {
         if (!S.planning || S.planning.ctl !== ctl) return;
         S.planning.frac = frac; S.planning.text = (harder ? 'Thinking harder: ' : '') + text;
         const bar = document.querySelector('#bp .progress span'); if (bar) bar.style.width = Math.round(100 * frac) + '%';

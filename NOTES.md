@@ -683,6 +683,23 @@ fewer no-loss fights than the plan warns and asks to plan again (`planStanding`)
 run log `planReal`. The nature choice was already raced in battles (speed counts there); not changed. Checked: the full
 suite (290) and the v127 test in `tests/coach.test.js`; on his roster the plan as set up now matches what was scored.
 
+**v128 (2026-12-20, built, not live: waits on the player's word; v127 `1797809044-489f` is the version to go back to): the Silph Co. battle with Brendan on your side.**
+The player: "So it still thinks the double battle with archer and Brendan silph Co is where I control both. I can only
+bring three pokemon and the Brendan AI does the other 3." Since v83 the Coach knew the battle is Archer and Ariana
+together (pairDoubles) and the live card left Brendan's battlers alone (partnerSplit), but the plan, its battles and the
+set-up treated it as six of yours. Brendan's team is trainer 55 in the game's own parties (data/game_parties.json,
+the same in both modes): Masquerain, Exploud, Sceptile with its Sceptilite, Lv 55. Now: pairDoubles gives Archer's
+fight `ally` (that team) and `bring: 3`. `SIM.runBattle` takes `opts.ally`: yours are trainer 0 and lead slot 0, his
+are trainer 1 (`partner`) and his first leads slot 1 (`withAlly`); in the doubles planner his slots take the game's AI
+pick (`AI.choose`, the battle's own dice when it plays) and its replacement after a faint, and count half; his faints
+aren't your losses (simulate, sampleBattle, routeOdds). `planFight` takes `opts.size` (3 with a partner): it picks
+three and one lead (no pairs), and returns `ally` and `size`. The page passes them everywhere a fight is played
+(`fightOpts(bi)`: the plan, its re-check, Watch it play out, Where to next), the set-up builds a party of the plan's three,
+and the plan card says you bring three and your partner brings theirs. A plan made for six for that fight no longer
+stands (`planFits`, from the fight its inputs name). His roster (scope run, 200 battles with the advice's changes):
+Centiskorch, Snorlax and Flareon, Centiskorch leading, 99% wins, 71% none lost; as they are, Talonflame, Flareon and
+Plusle 87% and 24%. Checked: the full suite and `tests/v128.test.js` (three tests).
+
 **v126 (2026-12-20, live at the player's word: version `1797800550-9c5e`, from e1ca251, 5 files over v125; v125 `1797799717-16f6` is the version to go back to): a nature button.** The player:
 "Add a nature button" (after asking whether the Move Relearner's screen could change natures; patching the game's own
 menu was ruled out as slow and risky to his save). Radical Red's nature is the personality mod 25, and its Nature

@@ -402,9 +402,15 @@
    *  the simulator refills each slot from its own trainer's Pokemon only; the partner's own entry leaves the fight list
    *  (it stays in the table so saved runs' boss numbers hold). */
   // (v83, from a battle log) Silph Co.'s Rocket Admins Archer (53) and Ariana (54) battle you together, with Brendan on your side
-  const DOUBLE_PAIRS = [[126, 'Ann', 482, 'Brooks'], [134, 'Edmond', 135, 'Trevor'], [53, 'Archer', 54, 'Ariana']];
+  // (v128) and with Brendan's team on your side: you bring three, he brings his three (trainer 55 in the game's own party
+  // tables, the same in both modes), and the game's AI plays his. Levels as the game has them (rel null).
+  const BRENDAN_SILPH = { n: 'Brendan', cls: 'PkMn Trainer', bring: 3, party: [
+    { s: 312, lv: 55, rel: null, iv: [31, 31, 31, 31, 31, 31], nat: 15, ab: 'Intimidate', it: 147, mv: [362, 459, 202, 78] },
+    { s: 372, lv: 55, rel: null, iv: [31, 31, 31, 31, 31, 31], nat: 10, ab: 'Punk Rock', it: 217, mv: [53, 57, 374, 304] },
+    { s: 279, lv: 55, rel: null, iv: [31, 30, 31, 30, 31, 30], nat: 10, ab: 'Unburden', it: 554, mv: [72, 225, 374, 237] }] };
+  const DOUBLE_PAIRS = [[126, 'Ann', 482, 'Brooks'], [134, 'Edmond', 135, 'Trevor'], [53, 'Archer', 54, 'Ariana', BRENDAN_SILPH]];
   function pairDoubles(D) {
-    for (const [ia, na, ib, nb] of DOUBLE_PAIRS) {
+    for (const [ia, na, ib, nb, ally] of DOUBLE_PAIRS) {
       const a = D.bosses.find(x => x.id === ia && x.n === na && !x.route), b = D.bosses.find(x => x.id === ib && x.n === nb && !x.route);
       if (!a || !b || a.dbl || a.ndbl) continue;
       const both = (p, q) => {
@@ -414,6 +420,7 @@
       };
       const hard = both(a.party, b.party), norm = a.np && a.np.length && b.np && b.np.length ? both(a.np, b.np) : null;
       Object.assign(a, { party: hard, np: norm, dbl: 1, ndbl: 1, with: `${b.cls} ${b.n}`, v: a.v || b.v, nv: a.nv || b.nv });
+      if (ally) Object.assign(a, { ally: { n: ally.n, cls: ally.cls, party: ally.party.map(m => Object.assign({}, m)) }, bring: ally.bring });
       Object.assign(b, { route: true, areas: [], partOf: a.i });   // fought only alongside its partner
     }
   }

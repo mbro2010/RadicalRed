@@ -254,7 +254,7 @@
     const addFight = g => {
       if (!fightAt.has(g)) {
         const bi = fightOf(g), rule = bossRule(bi);
-        fights.push({ team: teamOf(bi, top), doubles: !!D.bosses[bi].dbl, ban: rule ? now.filter(sp => breaksRule(rule, sp)).map(sp => sp.key) : [] });
+        fights.push({ team: teamOf(bi, top), ...fightOpts(bi), ban: rule ? now.filter(sp => breaksRule(rule, sp)).map(sp => sp.key) : [] });
         meta.fights.push({ g: g.first, bi });
         fightAt.set(g, fights.length - 1);
       }
@@ -330,7 +330,7 @@
       meta.options.push({ id: 'now', g: hand.first });
     }
     const ban = bigRule ? baseMine.filter(sp => breaksRule(bigRule, sp)).map(sp => sp.key) : [];
-    return { input: { now, fights, big: { team: bigTeam, doubles: !!B.dbl, ban }, options }, meta };
+    return { input: { now, fights, big: { team: bigTeam, doubles: !!B.dbl, ...(B.i != null ? fightOpts(B.i) : {}), ban }, options }, meta };
   }
   /** The odds for what Where to next shows now: the ones worked out already, or a new job (the old one is dropped).
    *  The page is painted again (paintRoute) when they're in. */
