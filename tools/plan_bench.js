@@ -1,7 +1,7 @@
 // Planner benchmark: how long a plan takes, stage by stage, and how good its six really is, on boxes from play logs.
 //
 //   node tools/plan_bench.js make <logs> <boxes.json> --runs 15,17 --fights "Erika,Lt. Surge,Edmond"
-//   node tools/plan_bench.js run <boxes.json> [--app other/app] [--lanes 4] [--only Erika] [--seed 11] [--out results.jsonl]
+//   node tools/plan_bench.js run <boxes.json> [--app other/app] [--lanes 4] [--only Erika] [--seed 11] [--opts '{"passes":1}'] [--out results.jsonl]
 //
 // make: each box is every Pokémon of that run seen in a battle log before the fight, as last seen, at the fight's cap,
 // less the ones that had fainted. What the logs don't have isn't in it: Pokémon never used, items never held, TMs never
@@ -82,7 +82,7 @@ async function bench(b, X, pool, o) {
   const stages = {}; let phase = 'start', at = performance.now(); const t0 = at;
   const mark = p => { const now = performance.now(); stages[phase] = (stages[phase] || 0) + now - at; phase = p; at = now; };
   const setup = async (six, more) => X.ADV.planSetup(six, b.team, b.pool, Object.assign({ moves: b.moves, doubles: b.doubles }, more));
-  const res = await X.SIM.planFightTwice(b.specs, b.team, { screenRuns: 12, leadRuns: 24, finalRuns: 300, again: 0.75, seed: o.seed || 11, doubles: b.doubles, setup,
+  const res = await X.SIM.planFightTwice(b.specs, b.team, { screenRuns: 12, leadRuns: 24, finalRuns: 300, again: 0.75, seed: o.seed || 11, doubles: b.doubles, setup, ...(o.opts || {}),
     onProgress: (f, t) => { const p = String(t).split(':').slice(0, -1).join(':') || String(t); if (p !== phase) mark(p); } });
   mark('');
   const s = (performance.now() - t0) / 1000, six = res.scored || res.lineup.map(i => b.specs[i]);
@@ -109,7 +109,7 @@ if (isMainThread && require.main === module) (async () => {
     const app = opt.app ? path.resolve(opt.app) : here, X = engine(app); let mode = 'hardcore';
     const n = +(opt.lanes || 4); if (n > os.cpus().length) console.log(`only ${os.cpus().length} cores for ${n} lanes: the times will read high`);
     const pool = helpers(app, n, () => mode), all = [];
-    for (const b of B) { mode = b.mode === 'normal' ? 'normal' : 'hardcore'; const r = await bench(b, X, pool, { seed: +(opt.seed || 11) }); all.push(r); console.log(JSON.stringify(r)); if (opt.out) fs.appendFileSync(opt.out, JSON.stringify(r) + '\n'); }
+    for (const b of B) { mode = b.mode === 'normal' ? 'normal' : 'hardcore'; const r = await bench(b, X, pool, { seed: +(opt.seed || 11), opts: opt.opts ? JSON.parse(opt.opts) : null }); all.push(r); console.log(JSON.stringify(r)); if (opt.out) fs.appendFileSync(opt.out, JSON.stringify(r) + '\n'); }
     pool.close();
     const t = all.map(x => x.s).sort((a, b) => a - b); if (t.length) console.log(`${t.length} plans: median ${t[t.length >> 1]} s, longest ${t[t.length - 1]} s, ${Math.round(t.reduce((a, b) => a + b, 0))} s in all`);
   } else { console.log('usage: node tools/plan_bench.js make <logs> <boxes.json> --runs 15,17 --fights "Erika,Morty" | run <boxes.json> [--app dir] [--lanes 4] [--only Erika] [--out results.jsonl]'); process.exit(1); }

@@ -361,10 +361,9 @@
 
   /** The engine spec of a battler right now (boosts, status, HP, item). */
   function specNow(m) {
-    const out = Object.assign({}, m.spec, {
-      it: m.item, boosts: { atk: m.boosts.atk, def: m.boosts.def, spa: m.boosts.spa, spd: m.boosts.spd, spe: m.boosts.spe },
-      status: m.status, toxic: m.status === 'tox' ? m.toxic || 0 : 0, hpPct: 100 * m.hp / m.maxHp, entry: false, firstTurn: m.firstTurn && m.ability === 'Bull Rush',
-    });
+    const b = m.boosts, out = { ...m.spec };
+    out.it = m.item; out.boosts = { atk: b.atk, def: b.def, spa: b.spa, spd: b.spd, spe: b.spe };
+    out.status = m.status; out.toxic = m.status === 'tox' ? m.toxic || 0 : 0; out.hpPct = 100 * m.hp / m.maxHp; out.entry = false; out.firstTurn = m.firstTurn && m.ability === 'Bull Rush';
     // sleep: the turns it still sleeps through; Yawn: 1 = it falls asleep at the end of this turn (matchups count both)
     if (m.status === 'slp') out.sleepLeft = m.sleep || 0;
     if (m.yawn && !m.status) out.yawn = m.yawn;
@@ -2151,7 +2150,7 @@
     // expected and KO odds of each usable damaging move of `from` against `to`, right now
     const out = [];
     const fo = fieldOpts(st, to.side);
-    const sf = specNow(from), stg = specNow(to);
+    const sf = Object.freeze(specNow(from)), stg = Object.freeze(specNow(to));   // (v134) frozen: their keys are built once
     for (const id of threatMoves(st, from, to)) {
       const mm = meta(id);
       if (mm.cat === 'X' && !E.isMetronome(id)) continue;   // (Metronome: the average of every move it can call)
@@ -2823,13 +2822,15 @@
       // switch: the boss already chose its move against `me` (aiMove, above); the newcomer takes it
       // (v103) whether I can switch out is decided before the boss Mega Evolves (aiSt: the battle as it is now)
       for (const b of canSwitch(aiSt, act(aiSt, side)) ? bench(st, side) : []) {
+        // (v134) both as they are now, built once for this newcomer (each roll asked for below built them again)
+        const foeNow = Object.freeze(specNow(foe)), bNow = Object.freeze(specNow(b)), bFull = Object.freeze(Object.assign({}, bNow, { hpPct: 100 }));
         const hzIn = entryHazards(st, side, b);
         let entryDmg = hzIn.dmg, pEntry = 0;
         // (Dec 14) Assist: the newcomer takes the worst move it can call
         const inId = aiMove.type === 'move' && meta(aiMove.id).name === 'Assist' ? assistStandIn(st, foe, b) : aiMove.type === 'move' ? aiMove.id : 0;
         if (inId && (meta(inId).cat !== 'X' || E.isMetronome(inId))) {
           const fo = fieldOpts(st, side);
-          const rr = E.rawRolls(specNow(foe), Object.assign(specNow(b), { hpPct: 100 }), inId, Object.assign({ hits: meta(inId).multihit ? 3 : 0 }, fo));
+          const rr = E.rawRolls(foeNow, bFull, inId, Object.assign({ hits: meta(inId).multihit ? 3 : 0 }, fo));
           const left = b.hp - entryDmg;
           pEntry = rr.rolls.filter(x => x >= left).length / rr.rolls.length * hitChance(st, foe, b, meta(inId));
           entryDmg += rr.rolls.reduce((a, c) => a + c, 0) / rr.rolls.length;
@@ -2891,7 +2892,7 @@
         for (const fid of threatMoves(st, foe, b)) {
           const fm = meta(fid);
           if (fm.cat === 'X' || (aiMove.type === 'move' && fid === aiMove.id)) continue;
-          const rr2 = E.rawRolls(specNow(foe), Object.assign(specNow(b), { hpPct: 100 }), fid, Object.assign({ hits: fm.multihit ? 3 : 0 }, fieldOpts(st, side)));
+          const rr2 = E.rawRolls(foeNow, bFull, fid, Object.assign({ hits: fm.multihit ? 3 : 0 }, fieldOpts(st, side)));
           if (!rr2 || !rr2.rolls.length) continue;
           pWorst = Math.max(pWorst, rr2.rolls.filter(x => x >= b.hp - hzIn.dmg).length / rr2.rolls.length * hitChance(st, foe, b, fm));
         }
@@ -2899,18 +2900,24 @@
         // moved. The duel above saw it live through the entry and called it safe. Now the hit coming in plus the foe's
         // fastest answer next turn (priority, or just faster than the newcomer's best move) count as a faint, roll by roll.
         // The predicted move coming in counts in full; any other attack coming in counts at half, like pWorst.
-        const seq = (inMove, w) => {
-          const rIn = inMove ? E.rawRolls(specNow(foe), Object.assign(specNow(b), { hpPct: 100 }), inMove, fieldOpts(st, side)) : null;
-          const ins = rIn && rIn.rolls && rIn.rolls.length ? rIn.rolls : [0];
-          const acc = inMove ? hitChance(st, foe, b, meta(inMove)) : 1;
-          // the newcomer's own best hit on the foe decides when it moves (not a weak priority move it wouldn't use)
+        let myBest = null;
+        const bestHit = () => {
           let myId = 0, myD = -1;
           for (const id of usable(b, st)) {
             if (meta(id).cat === 'X') continue;
-            const r4 = E.rawRolls(specNow(b), specNow(foe), id, fieldOpts(st, foe.side));
+            const r4 = E.rawRolls(bNow, foeNow, id, fieldOpts(st, foe.side));
             const d4 = r4 && r4.rolls && r4.rolls.length ? r4.rolls[7] : 0;
             if (d4 > myD) { myD = d4; myId = id; }
           }
+          return myId;
+        };
+        const seq = (inMove, w) => {
+          const rIn = inMove ? E.rawRolls(foeNow, bFull, inMove, fieldOpts(st, side)) : null;
+          const ins = rIn && rIn.rolls && rIn.rolls.length ? rIn.rolls : [0];
+          const acc = inMove ? hitChance(st, foe, b, meta(inMove)) : 1;
+          // the newcomer's own best hit on the foe decides when it moves (not a weak priority move it wouldn't use)
+          if (myBest == null) myBest = bestHit();
+          const myId = myBest;
           const myPri = myId ? priorityOf(st, b, myId) : 0;
           let pBest = 0;
           for (const fid of usable(foe, st)) {
@@ -2918,7 +2925,7 @@
             const pa = priorityOf(st, foe, fid), sa = speed(st, foe), sb = speed(st, b);
             const first = pa !== myPri ? pa > myPri : (st.trickRoom ? sa < sb : sa > sb);
             if (!first) continue;
-            const rr3 = E.rawRolls(specNow(foe), Object.assign(specNow(b), { hpPct: 100 }), fid, fieldOpts(st, side));
+            const rr3 = E.rawRolls(foeNow, bFull, fid, fieldOpts(st, side));
             if (!rr3 || !rr3.rolls.length) continue;
             let n = 0;
             for (const a of ins) for (const c of rr3.rolls) if (a < b.hp - hzIn.dmg && a + c >= b.hp - hzIn.dmg) n++;
@@ -3606,7 +3613,9 @@
   /** Same as simulate(), but yields to the page every few battles and reports progress. */
   async function simulateAsync(playerSpecs, bossSpecs, opts, onBattle) {
     const o = Object.assign({ runs: 200, seed: 7, chunk: 6, from: 0 }, opts || {});
-    if (canPool(o) && o.runs > o.chunk) return simPooled(playerSpecs, bossSpecs, o, onBattle, o.chunk);
+    // (v134) with helpers, one chunk goes to them too: the six search's first round is six battles for each of up to a
+    // hundred swaps, and "more than one chunk" played every one of them here, one after another, with the helpers idle
+    if (canPool(o)) return simPooled(playerSpecs, bossSpecs, o, onBattle, o.chunk);
     const total = emptyRes();
     const player = o.player || (o.doubles ? doublesPlanner(o.plannerOpts) : plannerPolicy(o.plannerOpts));
     for (let i = 0; i < o.runs; i += o.chunk) {
@@ -4257,6 +4266,12 @@
     async function race(list, first, step, max, keep) {
       let alive = list.slice(), n = Math.min(first, max);
       const rank = new Map(list.map((x, i) => [x, i]));
+      if (o.firstLook && list.length > 3) {   // (v134) half a round for everyone; the better half (three at least) play on
+        const h = Math.ceil(n / 2);
+        await extendAll(alive, h);
+        alive.sort(cmpAt(h, rank));
+        alive = alive.slice(0, Math.max(3, Math.ceil(alive.length / 2)));
+      }
       for (;;) {
         await extendAll(alive, n);
         alive.sort(cmpAt(n, rank));

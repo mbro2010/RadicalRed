@@ -8,6 +8,9 @@
   'use strict';
   const gen = C.Generations.get(9);
   const toID = C.toID;
+  // (v134) the calculator's own entry for a move of the game's data, looked up once
+  const bases = new Map();
+  function baseOf(m) { if (!m.c) return null; let b = bases.get(m.c); if (b === undefined) { b = gen.moves.get(toID(m.c)); bases.set(m.c, b === undefined ? null : b); } return b; }
   const STAT = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
   const species = new Map(D.species.map(s => [s.i, s]));
   // Radical Red's own damage formula (app/damage.js); the calculator is the fallback for what it doesn't cover
@@ -58,9 +61,18 @@
       let k = frozenKeys.get(spec);
       if (!k) { k = {}; frozenKeys.set(spec, k); }
       const slot = hpRelevant ? String(hpRelevant) : '0';
-      return k[slot] || (k[slot] = specKeyRaw(spec, hpRelevant));
+      return k[slot] || (k[slot] = keyId(specKeyRaw(spec, hpRelevant)));
     }
-    return specKeyRaw(spec, hpRelevant);
+    return keyId(specKeyRaw(spec, hpRelevant));
+  }
+  // (v134) a spec's key text (some 100 letters) has a short number: the memo's keys are made of those, so looking a roll
+  // up doesn't read two long texts again. Numbers are never used twice, so clearing the list is safe.
+  const keyIds = new Map();
+  let lastId = 0;
+  function keyId(text) {
+    let id = keyIds.get(text);
+    if (id === undefined) { if (keyIds.size > 200000) keyIds.clear(); id = ++lastId; keyIds.set(text, id); }
+    return id;
   }
   // how much of current HP a damage roll depends on: pinch abilities only care about 1/3, Multiscale about full HP,
   // Defeatist and Berserk about half; HP-based moves (Eruption, Flail, ...) need the HP itself
@@ -251,8 +263,9 @@
     if (!m || m.k === 'X') return null;
     const hpRel = HP_SENSITIVE_MV.test(m.f) ? true : (HP_SENSITIVE_AB.has(attSpec.ab) || HP_SENSITIVE_AB.has(defSpec.ab)) ? 'roll' : false;
     const ds = o.defSide || null;
-    const key = ['R', specKey(attSpec, hpRel), specKey(defSpec, hpRel), moveId, o.weather || '', o.terrain || '',
-      ds ? [ds.isReflect ? 1 : 0, ds.isLightScreen ? 1 : 0, ds.isAuroraVeil ? 1 : 0].join('') : '', o.crit ? 1 : 0, o.hits || 0, o.z ? 'Z' : '', o.bp || '', o.multi ? 'M' : '', o.defIn != null || o.spdIn != null ? o.defIn + '/' + o.spdIn : ''].join('|');
+    // (v134) glued together, not joined: this is asked for some 16,000 times a battle
+    const key = 'R|' + specKey(attSpec, hpRel) + '|' + specKey(defSpec, hpRel) + '|' + moveId + '|' + (o.weather || '') + '|' + (o.terrain || '') + '|'
+      + (ds ? (ds.isReflect ? '1' : '0') + (ds.isLightScreen ? '1' : '0') + (ds.isAuroraVeil ? '1' : '0') : '') + '|' + (o.crit ? 1 : 0) + '|' + (o.hits || 0) + '|' + (o.z ? 'Z' : '') + '|' + (o.bp || '') + '|' + (o.multi ? 'M' : '') + '|' + (o.defIn != null || o.spdIn != null ? o.defIn + '/' + o.spdIn : '');
     return memo(key, () => {
       const fixed = fixedRolls(attSpec, defSpec, m);
       if (fixed) return fixed;
@@ -388,7 +401,7 @@
       for (const id of metronomePool()) {
         const m = mv(id);
         if (!m || m.k === 'X' || m.e !== 0 || m.a !== 100 || m.r) continue;
-        const base = m.c ? gen.moves.get(toID(m.c)) : null;
+        const base = baseOf(m);
         if (base && (base.multihit || base.recoil || base.drain)) continue;
         const r = rawRolls(attSpec, defSpec, id, { weather });
         if (!r || !r.rolls.length) continue;
@@ -426,7 +439,15 @@
   // The game's damage, step for step (app/damage.js), for one use of a move; null when it doesn't handle the move
   let rrd = null;
   const PB_BANNED = new Set((D.moveLists && D.moveLists.parentalBondBanned) || []);
+  /** (v134) A frozen spec's battler is built once; each caller gets its own copy (gameRolls writes to it). */
+  const battlers = new WeakMap();
   function rrBattler(spec) {
+    if (!Object.isFrozen(spec)) return rrBattlerNew(spec);
+    let b = battlers.get(spec);
+    if (!b) battlers.set(spec, b = rrBattlerNew(spec));
+    return Object.assign({}, b);
+  }
+  function rrBattlerNew(spec) {
     const s = sp(spec.s);
     const st = rawStats(Object.assign({}, spec, { ab: null }));   // the game's stats; abilities act inside the formula
     const maxHP = st.hp;
@@ -446,7 +467,7 @@
     if (!RRD || o.z) return null;
     if (!rrd) rrd = RRD(D, (mt, dt) => typeEff(mt, [dt]), hiddenPowerType);
     const m = mv(moveId);
-    const base = m.c ? gen.moves.get(toID(m.c)) : null;
+    const base = baseOf(m);
     if (base && (base.ohko || base.damage)) return null;                 // fixed damage and one-hit KOs: the calculator's
     if (/^(Seismic Toss|Night Shade|Super Fang|Ruination|Nature's Madness|Endeavor|Final Gambit|Psywave|Counter|Mirror Coat|Metal Burst|Comeuppance|Bide|Beat Up|Spit Up|Present|Fling|Natural Gift|Triple Kick|Triple Axel|Multi-Attack|Techno Blast|Aura Wheel|Raging Bull|Ivy Cudgel|Tera Blast)$/.test(m.f)) return null;
     const att = rrBattler(attSpec), def = rrBattler(defSpec);
@@ -585,7 +606,7 @@
     const m = mv(moveId);
     if (isMetronome(moveId)) return metronomeDamage(attSpec, defSpec, m, { weather, terrain, defSide });
     if (!m || m.k === 'X') return null;
-    const base = m.c ? gen.moves.get(toID(m.c)) : null;
+    const base = baseOf(m);
     let hits = 0;
     if (base && Array.isArray(base.multihit)) hits = attSpec.ab === 'Skill Link' ? base.multihit[1] : (worst ? base.multihit[1] : base.multihit[0]);
     const r = rawRolls(attSpec, defSpec, moveId, { weather, terrain, defSide, hits });
@@ -656,7 +677,7 @@
     const m = mv(moveId);
     const dist = new Float64Array(cap + 1);
     if (!m || m.k === 'X') { dist[0] = 1; return dist; }
-    const base = m.c ? gen.moves.get(toID(m.c)) : null;
+    const base = baseOf(m);
     let hitsDist = { 0: 1 };
     if (base && Array.isArray(base.multihit)) {
       const [lo, hi] = base.multihit;
@@ -681,38 +702,50 @@
   /** (v115) The damage one use of a move does when it hits, as chances over amounts (capped at cap): hit counts, all 16
    *  rolls and crits, with the field's terrain and the target side's screens. No misses: the race counts those apart. */
   function koDist(att, def, moveId, weather, terrain, defSide, cap) {
-    return memo(['KD', specKey(att, true), specKey(def, true), moveId, weather || '', terrain || '', sideKey(defSide), cap].join('|'), () => {
-      const m = mv(moveId), dist = new Float64Array(cap + 1);
-      if (!m || m.k === 'X') { dist[0] = 1; return dist; }
-      const base = m.c ? gen.moves.get(toID(m.c)) : null;
-      let hitsDist = { 0: 1 };
-      if (base && Array.isArray(base.multihit)) {
-        const [lo, hi] = base.multihit;
-        if (att.ab === 'Skill Link') hitsDist = { [hi]: 1 };
-        else if (itemName(att.it) === 'Loaded Dice') hitsDist = { 4: 0.5, 5: 0.5 };
-        else if (lo === 2 && hi === 5) hitsDist = HIT_DIST;
-        else hitsDist = { [hi]: 1 };
+    const m = mv(moveId), dist = new Float64Array(cap + 1);
+    if (!m || m.k === 'X') { dist[0] = 1; return dist; }
+    const base = baseOf(m);
+    let hitsDist = { 0: 1 };
+    if (base && Array.isArray(base.multihit)) {
+      const [lo, hi] = base.multihit;
+      if (att.ab === 'Skill Link') hitsDist = { [hi]: 1 };
+      else if (itemName(att.it) === 'Loaded Dice') hitsDist = { 4: 0.5, 5: 0.5 };
+      else if (lo === 2 && hi === 5) hitsDist = HIT_DIST;
+      else hitsDist = { [hi]: 1 };
+    }
+    const pc = critChanceOf(att, def, m);
+    for (const [h, ph] of Object.entries(hitsDist)) {
+      for (const crit of [false, true]) {
+        const p = ph * (crit ? pc : 1 - pc);
+        if (p <= 0) continue;
+        const rolls = rawRolls(att, def, moveId, { weather, terrain, defSide, crit, hits: +h || 0 }).rolls;
+        for (const r of rolls) dist[Math.min(cap, r)] += p / rolls.length;
       }
-      const pc = critChanceOf(att, def, m);
-      for (const [h, ph] of Object.entries(hitsDist)) {
-        for (const crit of [false, true]) {
-          const p = ph * (crit ? pc : 1 - pc);
-          if (p <= 0) continue;
-          const rolls = rawRolls(att, def, moveId, { weather, terrain, defSide, crit, hits: +h || 0 }).rolls;
-          for (const r of rolls) dist[Math.min(cap, r)] += p / rolls.length;
-        }
-      }
-      return dist;
-    });
+    }
+    return dist;
+  }
+  /** (v134) A distribution's amounts with a chance, [amount, chance, amount, chance, ...], kept with it. */
+  const pointsKept = new WeakMap();
+  function pointsOf(dist) {
+    let pts = pointsKept.get(dist);
+    if (!pts) { pts = []; for (let d = 0; d < dist.length; d++) if (dist[d] > 1e-12) pts.push(d, dist[d]); pointsKept.set(dist, pts); }
+    return pts;
   }
   /** Chance that n attacks drawn from dist add up to at least hp (dist is sparse: few non-zero entries). */
   function faintChance(dist, hp, n) {
     if (n <= 0) return 0;
-    const pts = [];
-    for (let d = 0; d < dist.length; d++) if (dist[d] > 1e-12) pts.push(d, dist[d]);
+    const pts = pointsOf(dist);
     let cur = new Map([[0, 1]]);
     let dead = 0;
     for (let k = 0; k < n; k++) {
+      if (k === n - 1) {   // (v134) the last hit: only the ones that knock out count
+        for (const [a, pa] of cur) {
+          let i = pts.length;
+          while (i > 0 && a + pts[i - 2] >= hp) i -= 2;
+          for (; i < pts.length; i += 2) dead += pa * pts[i + 1];
+        }
+        break;
+      }
       const next = new Map();
       for (const [a, pa] of cur) {
         for (let i = 0; i < pts.length; i += 2) {
@@ -769,15 +802,20 @@
     return wa || wb || a.fieldWx || b.fieldWx || null;
   }
 
-  function maxHP(spec) { return memo('H|' + statKey(spec), () => buildMon(Object.assign({}, spec, { hpPct: 100 })).maxHP()); }
-  function rawStats(spec) { return memo('S|' + statKey(spec), () => Object.assign({}, buildMon(Object.assign({}, spec, { hpPct: 100, boosts: {} })).rawStats)); }
+  // (v134) kept with the spec object (statKey checks it hasn't been edited), so most lookups need no key
+  function statsOf(spec) {
+    const k = statKey(spec), c = statKeys.get(spec);
+    return c.v || (c.v = memo('S|' + k, () => ({ hp: 0, raw: null })));
+  }
+  function maxHP(spec) { const v = statsOf(spec); return v.hp || (v.hp = buildMon(Object.assign({}, spec, { hpPct: 100 })).maxHP()); }
+  function rawStats(spec) { const v = statsOf(spec); return v.raw || (v.raw = Object.assign({}, buildMon(Object.assign({}, spec, { hpPct: 100, boosts: {} })).rawStats)); }
 
   /** One-on-one outlook between my Pokemon and theirs (both at the HP given in the specs). */
   /** entry: true (default) = both Pokemon have just come in (Intimidate, first-turn effects apply);
    *  false = a battle already in progress, boosts as given. */
   function matchup(mine, theirs, opts) {
     const o = opts || {};
-    const key = ['MU', specKey(mine, true), sleepTag(mine), (mine.mv || []).join('.'), specKey(theirs, true), sleepTag(theirs), (theirs.mv || []).join('.'),
+    const key = ['MU', specKey(mine, true), sleepTag(mine), mine.mv ? mine.mv.join('.') : '', specKey(theirs, true), sleepTag(theirs), theirs.mv ? theirs.mv.join('.') : '',
       o.weather === undefined ? 'auto:' + (mine.fieldWx || theirs.fieldWx || '') : (o.weather || ''), o.entry === false ? 0 : 1,
       o.terrain || '', sideKey(o.mySide), sideKey(o.theirSide)].join('|');
     return memo(key, () => matchupRaw(mine, theirs, o));
@@ -788,8 +826,7 @@
    *  turn before each hit after the first, its berry once a hit leaves it at or under the berry's threshold. */
   function faintChanceHeal(dist, hp, n, heal) {
     if (n <= 0) return 0;
-    const pts = [];
-    for (let d = 0; d < dist.length; d++) if (dist[d] > 1e-12) pts.push(d, dist[d]);
+    const pts = pointsOf(dist);
     const berry = heal.berry;
     let cur = new Map([[Math.round(hp) * 2 + (berry ? 0 : 1), 1]]);   // HP left x 2 + 1 once the berry is gone
     let dead = 0;
@@ -801,6 +838,7 @@
           let v = h0 - pts[i], a = ate;
           const p = pa * pts[i + 1];
           if (v <= 0) { dead += p; continue; }
+          if (k === n - 1) continue;   // (v134) nothing after the last hit
           if (!a && v <= berry.at) { v = Math.min(heal.max, v + berry.heal); a = 1; }
           const nk = v * 2 + a;
           next.set(nk, (next.get(nk) || 0) + p);
@@ -841,6 +879,7 @@
         me.boosts.atk = (me.boosts.atk || 0) - 1;
       if (me.ab === 'Intimidate') them.boosts.atk = (them.boosts.atk || 0) - 1;
     }
+    Object.freeze(me); Object.freeze(them);   // (v134) nothing changes them from here: their keys are built once
     const prelimMeFaster = speedOf(me, null) > speedOf(them, null);
     const weather = forced !== undefined ? forced : weatherFor(me, them, prelimMeFaster);
     const mySpeed = speedOf(me, weather, terrain), theirSpeed = speedOf(them, weather, terrain);
@@ -871,7 +910,7 @@
     };
     const myRest = restOf(me), theirRest = restOf(them);
     // (Dec 14) the share of the damage a draining move gives back (Big Root: 1.3 times as much)
-    const drainOf = m => { const b = m && m.c ? gen.moves.get(toID(m.c)) : null; return b && Array.isArray(b.drain) && m.k !== 'X' ? (b.drain[0] / b.drain[1]) * (itemName(me.it) === 'Big Root' ? 1.3 : 1) : 0; };
+    const drainOf = m => { const b = m ? baseOf(m) : null; return b && Array.isArray(b.drain) && m.k !== 'X' ? (b.drain[0] / b.drain[1]) * (itemName(me.it) === 'Big Root' ? 1.3 : 1) : 0; };
     const drainAny = myHits.some(h => drainOf(h.move) > 0);
     // what its held item gives back, as the simulator plays it: Leftovers (Black Sludge on a Poison type) a sixteenth at
     // the end of each turn, Poison Heal an eighth while poisoned; a berry once it falls to half HP (Sitrus a quarter, Oran
