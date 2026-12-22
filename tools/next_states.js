@@ -28,7 +28,21 @@
       adv: { opts: [{ type: 'move', id: mv('Thunder Shock'), label: 'Use Thunder Shock', risk, dmg: { lo: 18, hi: 22, pKO: 0, none: false } },
         { type: 'switch', id: 1, label: 'Switch to Rattata', risk: 0.02, entryPct: 14 }], me: { name: 'Pikachu' }, predName: pred, predAlts: [{ name: 'Rock Throw', p: 0.3 }] } };
   };
+  // v132: the run just before a fight, put back after the picture's text is read (the next state sets its own)
+  const before = (id, f) => { const b = D.bosses.find(x => x.id === id && !x.route), keep = S.run.beaten; S.run.beaten = D.bosses.filter(x => !x.route && x.i < b.i).map(x => x.i); try { return f(b); } finally { setTimeout(() => { S.run.beaten = keep; }, 1500); } };
   window.nxCheckStates = {
+    // v132: a plan under 75%: don't fight yet, and what to fix first
+    hold() {
+      reset('Route 22'); S.run.enc['Route 22'] = S.run.enc['Route 22'] || { r: 'skipped' };
+      const keep = S.roster, plan = planNowFor;
+      S.roster = GL.party.map((g, i) => ({ key: 'h' + i, pid: g.pid, s: g.s, lv: g.lv, nat: 0, it: null, mv: [], box: 'party' }));
+      const res = { odds: { pWin: 0.62, pNoLoss: 0.1, runs: 200, causes: { "Pikachu: Snubbull's Bite": 40 } }, lineup: [0, 1, 2], lead: 0, roster: S.roster.map(m => ({ key: m.key })), grid: [[], [], []], setupBy: {}, sources: {}, before: {} };
+      planNowFor = () => res;
+      setTimeout(() => { planNowFor = plan; S.roster = keep; }, 1500);
+      return show();
+    },
+    // v132: an area whose encounter is open, with Giovanni at Silph Co. still to plan
+    early() { return before(349, () => { reset('Celadon City'); delete S.run.enc['Celadon City']; return show(); }); },
     walk() { reset('Pallet Town'); return show(); },
     heal() { reset('Viridian City'); GL.party[0].hp = 9; S.run.enc['Viridian City'] = S.run.enc['Viridian City'] || { r: 'skipped' }; return show(); },
     route() { reset('Route 1'); return show(); },

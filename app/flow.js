@@ -603,6 +603,10 @@
    *  is its best spot (part of the area, time of day). Areas you've had your encounter in are left out.
    *  { species: Map(sid -> [{ area, how, pct, lv, via }]), areas: Map(area -> via), items: Set of item ids found there }
    *  via: null on the path, true open early, or the trainer id of the optional fight that opens it. */
+  /** (v132) The Celadon Game Corner's prize room (map 10.15, the script at 0x0904575D) sells these at Lv 30: you choose
+   *  which, for $100,000 (twice that shiny), with its Hidden Ability if you ask. Open once Erika is beaten. The world walk
+   *  follows only the first of its menu, so they are listed here. */
+  const PRIZES = { area: 'Celadon City', after: 417, lv: 30, cost: 100000, mons: [147, 246, 398, 395, 500, 532, 496, 689, 686, 812, 999, 1177, 787, 1140, 1195] };
   function sourcesBefore(uptoStep, run) {
     run = run || {};
     const enc = run.enc || {}, won = wonTrainers(run);
@@ -648,6 +652,7 @@
     for (const r of (WORLD && WORLD.rewards) || []) {
       if (r.k !== 'mon' || !gateOpen(r.a, uptoStep, won, (WORLD.mapNeed || {})[r.m])) continue;
       const [sid, lv, kind] = r.w;
+      if (r.a === PRIZES.after && lv === PRIZES.lv && PRIZES.mons.includes(sid)) continue;   // sold, below
       const fk = kind === 'egg' ? 'e' : 'g';
       let area = null;
       for (const [n, f] of Object.entries(D.finds || {})) if ((f.g || []).some(([k2, s2, l2]) => k2 === fk && s2 === sid && (fk === 'e' || l2 === lv))) { area = n; break; }
@@ -655,13 +660,16 @@
       const m = missing(reqsOf(r.a, (WORLD.mapNeed || {})[r.m]), wonBy(uptoStep, run)) || [];
       add(sid, { area: area || 'a gift', how: kind === 'egg' ? 'egg' : 'gift', pct: 100, lv: lv || 1, via: m.length ? m[m.length - 1] : null });
     }
+    if (WORLD && areas.has(PRIZES.area) && !enc[PRIZES.area] && gateOpen(PRIZES.after, uptoStep, won)) {
+      for (const sid of PRIZES.mons) add(sid, { area: PRIZES.area, how: 'prize', pct: 100, lv: PRIZES.lv, cost: PRIZES.cost, via: areas.get(PRIZES.area) });
+    }
     // items lying around (or sold) where you'll have been: what an item evolution can use
     const items = new Set();
     for (const [id, list] of Object.entries(D.itemWhere || {})) if (list.some(([n]) => areas.has(n))) items.add(+id);
     return { species, areas, items };
   }
 
-  return { tmNeeds, steps, chapters, groups, champ, PLACES, postAreas, variantsOf, groupOf: i => groupOf.get(i) || null, isWild, waterOnly, needOf, placeOf: n => place.get(n) || null,
+  return { PRIZES, tmNeeds, steps, chapters, groups, champ, PLACES, postAreas, variantsOf, groupOf: i => groupOf.get(i) || null, isWild, waterOnly, needOf, placeOf: n => place.get(n) || null,
     chapterTitle, chosenFight, progress, stillOpen, RIVAL_POS, WORLD, openEarly, areaOpensAfter, mapOpens, sideList, stepAfter, sourcesBefore, tmsBefore, gateOpen,
     route, options, suggest, withSuggestion, postpone, wonEarly, storyOrder, neededFor, moveBefore, anchorAt, topLevelAt, missingFight, missingArea, missingMap, wonBy, groupOfTrainer: t => groupOfTrainer.get(t) || null };
 });

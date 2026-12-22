@@ -1183,7 +1183,7 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tools/get_fonts.sh DIR` (outside the repo) and run with `FONTS=DIR`. `DARK=1` shoots the phone in dark mode.
 
 **Move-choice cases.** `node tools/move_cases.js [filter]` (`WHY=1` prints each reason): all 15 pass, and
-**v132 (2026-12-22, NOT live yet: needs the ROM tests, the phone check and the player's word; v131 `1797951980-4ab3` stays the version to go back to): prepare for Giovanni at Silph Co. before the encounters are spent, and say when not to fight.**
+**v132 (2026-12-22, NOT live yet: needs the player's word; v131 `1797951980-4ab3` stays the version to go back to): prepare for Giovanni at Silph Co. before the encounters are spent, and say when not to fight.**
 - **The check before a boss** (`realSpecs`, `planReal`, plan.js) played the six in the order they were caught, so it led with
   the wrong Pokémon (one six showed 32% that wins about 62%). Now the game's party order, or the plan's lead first with no
   game up; and it waits while the checklist still has something to do (`setupLeft`). `oddsNow(res)` is the one place that says
@@ -1210,10 +1210,13 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 - **A partner's Pokémon** (`isPartnerMon`, `dropPartners`, follow.js): the three the game puts in your party in the battle beside
   Brendan joined the run as gifts, and plans picked them. Kept apart from a trial's loans, so the battle still counts.
 - The Route page showed only 20 gifts of an area; now all.
-- **Open**: how the Game Corner's prize Pokémon are handed out (chosen, random or paid) needs its script from the ROM (map 10.15).
-  The world walk reaches only one of the 15, so the other 14 are on the Route page but aren't played out.
-Checked: the suite WITHOUT the ROM (its two boot tests skip themselves), `tests/v132.test.js` (8 tests), and the page in
-Chromium with a made-up run. Files: `advice.js`, `flow.js`, `sim.js`, `worker.js`, `play.js`, `emu/play-worker.js`,
+- **The Game Corner's prize room is a shop** (map 10.15, script 0x0904575D: "We sell exclusive Pokémon!"): you choose one of
+  15 at Lv 30 for $100,000, twice that shiny, with its Hidden Ability if you ask; open once Erika is beaten. The world walk
+  followed only the first of its menu and called it a gift. `PRIZES` in flow.js lists them (`how: 'prize'`, `cost`), and they are
+  played out with the other catches. The Coach doesn't read your money, so next to one that's sold it names the best one that's
+  free. Not weighed: choosing the Hidden Ability.
+Checked: the full suite with the ROM (307 tests, none skipped), `tests/v132.test.js` (8 of them), and the phone check upright and
+sideways, with two new states in `tools/next_states.js` (`early`, `hold`). Files: `advice.js`, `flow.js`, `sim.js`, `worker.js`, `play.js`, `emu/play-worker.js`,
 `next/signal.js`, `coach/` draw, follow, plan, routes, run.
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.

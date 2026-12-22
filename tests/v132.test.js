@@ -53,6 +53,10 @@ test('v132 hold off: under 75% the Coach says so and names what to fix first', (
   assert(run('fixFirst(__R, 0)') === "First: find an answer to Garchomp's Earthquake, which beats you most", run('fixFirst(__R, 0)'));
   run(`bestCatch = () => ({ name: 'Poliwag', where: 'Celadon City · Good Rod 60%', win: 0.78 })`);
   assert(/^First: get a Poliwag \(Celadon City · Good Rod 60%\): 78% with it$/.test(run('fixFirst(__R, 0)')), run('fixFirst(__R, 0)'));
+  run(`bestCatch = (bi, free) => (free ? { name: 'Poliwag', where: 'Good Rod', win: 0.7 } : { name: 'Gible', where: 'Game Corner, $100,000', win: 0.8, cost: 100000 })`);
+  assert(run('fixFirst(__R, 0)') === 'First: get a Gible (Game Corner, $100,000): 80% with it, or a Poliwag (Good Rod): 70% with it', run('fixFirst(__R, 0)'));
+  run(`bestCatch = () => ({ name: 'Poliwag', where: 'Good Rod', win: 0.55 })`);
+  assert(/^First: find an answer/.test(run('fixFirst(__R, 0)')), 'a catch that wins less than now isn’t offered');
 });
 test('v132 partner: Brendan’s three in the party’s last places never join the run, and ones logged before come off', () => {
   const run = coachScope();
@@ -85,6 +89,10 @@ test('v132 sources: before Silph Co. no place that opens after it, no Super Rod,
   const all = [...a.species.values()].flat();
   assert(!all.some(x => x.how === 'Super Rod') && all.some(x => x.how === 'Good Rod' && x.area === 'Celadon City'), 'rods');
   assert(all.some(x => x.how === 'gift' && x.area === 'Celadon City'), 'a Celadon gift');
+  const prizes = all.filter(x => x.how === 'prize');
+  assert(prizes.length === 15 && prizes.every(x => x.cost === 100000 && x.area === 'Celadon City') && !(a.species.get(sid('Larvitar')) || []).some(x => x.how === 'gift'), 'the Game Corner’s 15, each with its price: ' + prizes.length);
+  const erika = F.steps.find(s => s.kind === 'fight' && s.g.members.some(i => D.bosses[i].id === 417)).k;
+  assert(![...F.sourcesBefore(erika, { beaten: [], enc: {} }).species.values()].flat().some(x => x.how === 'prize'), 'none before Erika');
   const b = [...F.sourcesBefore(k, { beaten: [], enc: { 'Celadon City': { r: 'caught' } } }).species.values()].flat();
   assert(!b.some(x => x.area === 'Celadon City' && x.how !== 'egg'), 'Celadon used: no gift or fishing there');
 });

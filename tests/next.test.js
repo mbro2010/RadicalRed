@@ -123,13 +123,14 @@ test('next: the signal follows the game: the right panel mode for each made-up s
     planNowFor = () => res;
     try {
       const s = nxSignal(), v = nxView(s), old = bossBlock(s.fight, true), txt = h => String(h).replace(/<[^>]+>/g, '');
-      const out = { mode: s.mode, big: v.big, sub: v.sub, warn: v.warn, items: [...v.body.matchAll(/<li[^>]*>.*?<\\/span><span>(.*?)<\\/span><\\/li>/g)].map(m => txt(m[1])),
+      const out = { mode: s.mode, body: v.body, big: v.big, sub: v.sub, warn: v.warn, items: [...v.body.matchAll(/<li[^>]*>.*?<\\/span><span>(.*?)<\\/span><\\/li>/g)].map(m => txt(m[1])),
         oldItems: prepItems(res).map(x => txt(x.txt)), old: txt(old), act: v.act };
       // (v103) planned with the longer search: no second "Think harder"
       res.harder = true; out.actHarder = nxView(nxSignal()).act; out.oldHarder = txt(bossBlock(s.fight, true));
       return out;
     } finally { S.roster = keep.roster; planNowFor = keep.planNowFor; }
   })()`);
+  assert(/First: /.test(same.warn + same.body), 'under 75% it always says what to fix first: ' + same.warn);
   assert(same.mode === 'boss', 'still the boss with a plan in: ' + same.mode);
   assert(same.big === 'Don’t fight yet: you win 42%' && same.old.includes('you win 42%'), `same win chance: "${same.big}" / old "${same.old.slice(0, 80)}"`);
   assert(/Lead with Bulbasaur/.test(same.sub) && /Lead with Bulbasaur/.test(same.old), `same lead: "${same.sub}"`);

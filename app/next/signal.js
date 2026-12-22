@@ -229,10 +229,12 @@
     // (v103) a plan that still loses Pokémon can be planned again with the longer search (about twice as long)
     const harder = !st.redo && !res.harder && res.odds.pNoLoss < 0.9 ? `<button class="btn nx-act ghost" data-pc="harder" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Think harder</button>` : '';
     const nIt = items.filter(x => !x.info).length;
+    // (v132) what to fix first always shows: in the warning, or on its own line when something else has that place
+    const fix = hold ? esc(fixFirst(res, b.i)) : '', other = heal || stopLine || (st.warn ? esc(st.warn) : '');
     return { ico, head, tone: st.redo ? 'warn' : nxTone(w),
-      warn: heal || stopLine || (st.warn ? esc(st.warn) : '') || (hold ? esc(fixFirst(res, b.i)) : ''),
+      warn: other || fix,
       big: hold ? `Don’t fight yet: you win ${nxPct(w)}` : `You win ${nxPct(w)}`, sub: `${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${nIt - todo.length} of ${nIt} done, next: ${todo[0].short || todo[0].txt.replace(/ ?<small>.*?<\/small>/g, '')}` : `${lead ? ' · ' : ''}all set up`}`,
-      body: foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + [planWhyText(res), planEvenText(res)].filter(Boolean).map(x => `<p class="nx-line small">${esc(x)}</p>`).join('') + list,
+      body: (fix && other ? `<p class="nx-line"><b>${fix}</b></p>` : '') + foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + [planWhyText(res), planEvenText(res)].filter(Boolean).map(x => `<p class="nx-line small">${esc(x)}</p>`).join('') + list,
       act: redo + (st.redo ? '' : setup) + harder + full };
   }
   /** A trainer battle: death risk first, their likely move, then your best move and its damage. */

@@ -100,7 +100,7 @@
         const gifts = fd.g.filter(([k, sid, lv]) => { const key = k + (E.sp(sid) || {}).n + lv; if (seen.has(key) || !E.sp(sid)) return false; seen.add(key); return true; });
         const KIND = { g: 'gift', s: 'one-time encounter', e: 'egg' };
         const fosIds = new Set(fossilGifts(a).map(x => x.sid));   // (v61) taking one of these is your encounter here
-        if (gifts.length) body += `<div class="lbl">Gifts and one-time encounters</div><div class="enc">${gifts.map(([k, sid, lv]) => `<div class="enc-row">${icon(sid)}<div><div class="nm">${esc(E.sp(sid).n)} ${typesHTML(E.sp(sid).t)}</div><div class="meta">${KIND[k] || k}${lv ? ' · Lv ' + lv : ''}</div></div>
+        if (gifts.length) body += `<div class="lbl">Gifts and one-time encounters</div><div class="enc">${gifts.map(([k, sid, lv]) => `<div class="enc-row">${icon(sid)}<div><div class="nm">${esc(E.sp(sid).n)} ${typesHTML(E.sp(sid).t)}</div><div class="meta">${FLOW && a.n === FLOW.PRIZES.area && lv === FLOW.PRIZES.lv && FLOW.PRIZES.mons.includes(sid) ? `Game Corner, $${FLOW.PRIZES.cost.toLocaleString('en-US')}` : KIND[k] || k}${lv ? ' · Lv ' + lv : ''}</div></div>
             ${fosIds.has(sid) && !e ? `<button class="btn small" data-gift="${sid}" data-lv="${lv || 5}" data-area="${esc(a.n)}" data-fossil="1">Took it</button>` : `<button class="btn small" data-gift="${sid}" data-lv="${lv || 5}" data-area="${esc(a.n)}">Add</button>`}</div>`).join('')}</div>`;
         const owned = new Set(tmsHave());
         const tmsHere = [...new Set(fd.i.map(([id]) => tmOfItem(id)).concat((fd.sh || []).flat().map(id => tmOfItem(id))).filter(t => t != null))];
@@ -601,6 +601,7 @@
   /** Where to get one: the area, how and how often, and what opens the area if it's off the path. */
   function prepWhere(x) {
     const via = x.via === true ? ', open early' : x.via != null ? `, once you beat ${trainerLabel(x.via)}` : '';
+    if (x.how === 'prize') return `${x.area} Game Corner, $${x.cost.toLocaleString('en-US')}${via}`;
     if (x.how === 'gift' || x.how === 'egg') return `${x.area} ${x.how}${via}`;
     return `${x.area} · ${MEET_LABEL[x.how] || x.how} ${x.pct}%${via}`;
   }
@@ -666,7 +667,7 @@
   // battles: a rank correlation of 0.4 to 0.6, with two of the best catches given nothing). So once a fight has a plan,
   // each catch still open goes in for each of its six on the same battles (SIM.catchOdds).
   const CATCHES = new Map();   // key -> { state: 'running' | 'done' | 'none' | 'failed', frac, base, rows: [{ sid, win, out, w }] }
-  const CATCH_MAX = 24;
+  const CATCH_MAX = 40;
   function catchPlan(bi) { const k = planKeyFor(bi), res = k ? planNowFor(k) : null; return res && res.odds && !res.doubles && Array.isArray(res.scored) && res.scored.length === 6 ? res : null; }
   function catchKey2(bi, res) { return JSON.stringify([modeNow(), bi, res.scored, [].concat(res.lead), Object.keys(S.run.enc || {}).sort(), S.run.beaten.length, tmsHave().length, alive().length]); }
   function catchJob(bi) { const res = catchPlan(bi); return res ? CATCHES.get(catchKey2(bi, res)) || null : null; }
@@ -716,10 +717,10 @@
   /** What a catch is worth: what it adds to your chance to win, times how often you'd get it. */
   const catchWorth = (job, r) => (r.win - job.base.win) * Math.min(1, r.w.pct / 100);
   /** The catch to go for first in a fight, when one adds at least 5 points: { sid, name, where, win } or null. */
-  function bestCatch(bi) {
+  function bestCatch(bi, free) {
     const job = catchJob(bi); if (!job || job.state !== 'done') return null;
-    const r = job.rows.filter(x => x.win >= job.base.win + 0.05).sort((a, b) => catchWorth(job, b) - catchWorth(job, a))[0];
-    return r ? { sid: r.sid, name: E.sp(r.sid).n, where: prepWhere(r.w), win: r.win } : null;
+    const r = job.rows.filter(x => x.win >= job.base.win + 0.05 && !(free && x.w.cost)).sort((a, b) => catchWorth(job, b) - catchWorth(job, a))[0];
+    return r ? { sid: r.sid, name: E.sp(r.sid).n, where: prepWhere(r.w), win: r.win, cost: r.w.cost || 0 } : null;
   }
   function catchPlayedHTML(bi) {
     const b = D.bosses[bi], res = catchPlan(bi), job = res ? catchJob(bi) : null;
@@ -755,7 +756,7 @@
     if (job.state === 'running') return { text: `Playing out what helps against ${who}… ${Math.round(100 * job.frac)}%`, plan: null };
     if (job.state !== 'done') return null;
     const here = job.rows.filter(r => r.w.area === name && r.w.how !== 'egg' && r.win >= job.base.win + 0.05).sort((x, y) => catchWorth(job, y) - catchWorth(job, x)).slice(0, 2);
-    if (here.length) return { text: `For ${who} (you win ${Math.round(100 * job.base.win)}% now): ${here.map(r => `${E.sp(r.sid).n} makes it ${Math.round(100 * r.win)}% (${MEET_LABEL[r.w.how] || r.w.how}${r.w.how === 'gift' ? '' : ` ${r.w.pct}%`})`).join('; ')}.`, plan: null };
+    if (here.length) return { text: `For ${who} (you win ${Math.round(100 * job.base.win)}% now): ${here.map(r => `${E.sp(r.sid).n} makes it ${Math.round(100 * r.win)}% (${r.w.cost ? 'Game Corner, $' + r.w.cost.toLocaleString('en-US') : `${MEET_LABEL[r.w.how] || r.w.how}${r.w.how === 'gift' ? '' : ` ${r.w.pct}%`}`})`).join('; ')}.`, plan: null };
     return { text: `Against ${who}, nothing here helps much.`, plan: null };
   }
   // ---- the fight you're getting ready for, marked on the routes ----

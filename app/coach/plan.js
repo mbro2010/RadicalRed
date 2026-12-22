@@ -511,7 +511,11 @@
   function fixFirst(res, bi) {
     if (typeof catchJob === 'function' && !catchJob(bi)) catchSoon(bi);
     const c = typeof bestCatch === 'function' ? bestCatch(bi) : null;
-    if (c && c.win > oddsNow(res).pWin) return `First: get ${aAn(c.name)} (${c.where}): ${Math.round(100 * c.win)}% with it`;
+    const now = oddsNow(res).pWin, say = x => `${aAn(x.name)} (${x.where}): ${Math.round(100 * x.win)}% with it`;
+    if (c && c.win > now) {
+      const f = c.cost ? bestCatch(bi, true) : null;   // one that's sold: the best one that costs nothing, too
+      return `First: get ${say(c)}${f && f.win > now ? `, or ${say(f)}` : ''}`;
+    }
     const t = topLoss(res);
     return t ? `First: find an answer to ${t[0]}, which beats you most` : 'First: catch help or get better moves';
   }
