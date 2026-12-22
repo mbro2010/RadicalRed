@@ -1219,6 +1219,32 @@ Checked: the full suite with the ROM (307 tests, none skipped), `tests/v132.test
 sideways, with two new states in `tools/next_states.js` (`early`, `hold`). Files: `advice.js`, `flow.js`, `sim.js`, `worker.js`, `play.js`, `emu/play-worker.js`,
 `next/signal.js`, `coach/` draw, follow, plan, routes, run.
 
+**v133 (2026-12-22, built, not live yet; v132 `1797967957-0613` is the version to go back to): double battles, and the buttons under the card.**
+- **A copied double battle mixed up who stands where** (`cloneState`): `makeSide` numbered the first two of a team slots 0 and 1,
+  so with the second of a team standing on the left, both foes (or both of yours) were in slot 1 in the copy, and a move aimed at the left
+  one hit the right one. Every look-ahead, played-out battle and doubles check after some switches or faints played on it.
+  Singles weren't affected (one slot).
+- **Switching out is played out too** (`doublesCands`): the check compared the planner's four best pairs, often one idea four
+  times (a sleeping Pokémon's four moves), so "switch it out" was never tried. The four stay, and up to five more join:
+  two ways to switch each one out and one to switch both, with every switch-in looked at (`doublesPlanner({ wide: true })`).
+  Replacing the four instead of adding to them did worse.
+- **Pledge moves that join** (`pledgePair` in `playTurn`): two different Pledges from one side make one move of 150 power, and four turns of
+  a sea of fire (an eighth of the HP each turn, Fire types aside), a swamp (a quarter of the Speed) or a rainbow. The sea of fire and the swamp
+  are read from logged battle text (`fieldTimers`); the rainbow's line has never been seen in a log, so its reading is a guess, and so is 150 power.
+- **Truant** (`truantNext`): whether it loafs this turn, read from last turn's text.
+- **The check's time**: after 8 seconds the leader so far counts (before, an unfinished check was dropped for the planner's
+  pick), and the card waits up to 14 when not even one round is done.
+- **Send-in in a double**: with both of yours down, the right one's pick isn't the one just named for the left, and "goes
+  down before it moves" (`sendInFate`) looks at both foes, not only the left one. Not yet seen in a real battle.
+- **Buttons**: the small ones under the card ("Think harder", "I missed it", "No encounter") had a see-through background, so in
+  full screen their dark words stood on black. They carry the card's background now, light and dark. The phone check's `fit` line
+  names any button under 4.5 to 1 contrast.
+Measured: 98 logged doubles turns, v132's pick against v133's. 78 were the same; the other 20 lost
+0.50 Pokémon a battle with v132's pick and 0.13 with v133's (36 fresh battles each; difference 0.38, standard error 0.11), both
+winning all of them. Played on v133's own simulator, so it favours v133 where the two simulators differ.
+Files: `sim.js`, `play.js`, `emu/play-worker.js`, `next/next.css`, `coach/live.js`. Checked: the full suite with the ROM (316 tests,
+none skipped), `tests/v133.test.js` (9 of them), and the phone check upright and sideways, light and dark.
+
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
