@@ -1219,7 +1219,7 @@ Checked: the full suite with the ROM (307 tests, none skipped), `tests/v132.test
 sideways, with two new states in `tools/next_states.js` (`early`, `hold`). Files: `advice.js`, `flow.js`, `sim.js`, `worker.js`, `play.js`, `emu/play-worker.js`,
 `next/signal.js`, `coach/` draw, follow, plan, routes, run.
 
-**v133 (2026-12-22, built, not live yet; v132 `1797967957-0613` is the version to go back to): double battles, and the buttons under the card.**
+**v133 (2026-12-22, live at the player's word: version `1797977485-81cf`, from 5c87b05, 5 files over v132; v132 `1797967957-0613` is the version to go back to): double battles, and the buttons under the card.**
 - **A copied double battle mixed up who stands where** (`cloneState`): `makeSide` numbered the first two of a team slots 0 and 1,
   so with the second of a team standing on the left, both foes (or both of yours) were in slot 1 in the copy, and a move aimed at the left
   one hit the right one. Every look-ahead, played-out battle and doubles check after some switches or faints played on it.
@@ -1248,9 +1248,9 @@ none skipped), `tests/v133.test.js` (9 of them), and the phone check upright and
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v132 is live since 2026-12-22 at the player's word:
-  version `1797967957-0613`, from b3510b1, 12 files over v131; v131, `1797951980-4ab3`, from 9c19a41, is the version to go
-  back to. v119 to v131 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v133 is live since 2026-12-22 at the player's word:
+  version `1797977485-81cf`, from 5c87b05, 5 files over v132; v132, `1797967957-0613`, from b3510b1, is the version to go
+  back to. v119 to v132 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
   `next/signal.js`, `play.js`, `emu/play-worker.js`). Every served
   file matches the repo's `app/`, except `emu/hands.js`, which the page doesn't load and was never sent. v117 was
   `1797690037-0823`, from 646c468, 5 files over v116 (`ai.js`, `sim.js`, `coach/live.js`, `play.js`,
