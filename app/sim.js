@@ -231,7 +231,7 @@
    *  (v117) And wish: {p, a}, a Wish not yet come true ({name, left}; left 1 = it comes true at the end of the next turn),
    *  or null. The game's read doesn't have it, and without it the boss AI's "one Wish at a time" never applied live. */
   function fieldTimers(turns) {
-    const out = { trickRoom: 0, tailwind: { p: 0, a: 0 }, reflect: { p: 0, a: 0 }, light: { p: 0, a: 0 }, veil: { p: 0, a: 0 }, wish: { p: null, a: null } };
+    const out = { trickRoom: 0, tailwind: { p: 0, a: 0 }, reflect: { p: 0, a: 0 }, light: { p: 0, a: 0 }, veil: { p: 0, a: 0 }, wish: { p: null, a: null }, sea: { p: 0, a: 0 }, swamp: { p: 0, a: 0 }, rainbow: { p: 0, a: 0 } };
     const LEN = { 'Trick Room': 5, 'Tailwind': 4, 'Reflect': 5, 'Light Screen': 5, 'Aurora Veil': 5 };
     const KEY = { 'Tailwind': 'tailwind', 'Reflect': 'reflect', 'Light Screen': 'light', 'Aurora Veil': 'veil' };
     for (const lines of turns || []) {
@@ -245,6 +245,12 @@
         if (mv === 'Trick Room') out.trickRoom = out.trickRoom ? 0 : LEN[mv];
         else out[KEY[mv]][side] = LEN[mv];
       });
+      // (v133) two Pledge moves joined: "A sea of fire enveloped your team!", "A swamp enveloped the opposing team!"
+      for (const l of L) {
+        const f = /(sea of fire|swamp|rainbow).*?(your|the opposing|the foe)/i.exec(l); if (!f) continue;
+        const k = { s: /fire/i.test(f[1]) ? 'sea' : 'swamp', r: 'rainbow' }[f[1][0].toLowerCase()];
+        out[k][/your/i.test(f[2]) ? 'p' : 'a'] = /disappear|vanish|gone|subsid/i.test(l) ? 0 : 4;
+      }
       // the turn ends: every timer runs down by one
       if (/wore off|returned to normal|petered out|twisted dimensions returned/i.test(L.join('\n'))) {
         for (const l of L) {
@@ -256,7 +262,7 @@
       // "The opposing Audino's Wish came true!": the heal is done
       for (const l of L) { const w = /^(The (?:opposing|wild) )?.+?(?:’s|'s) [Ww]ish came true!?$/.exec(l); if (w) out.wish[w[1] ? 'a' : 'p'] = null; }
       if (out.trickRoom) out.trickRoom--;
-      for (const k of ['tailwind', 'reflect', 'light', 'veil']) for (const sd of ['p', 'a']) if (out[k][sd]) out[k][sd]--;
+      for (const k of ['tailwind', 'reflect', 'light', 'veil', 'sea', 'swamp', 'rainbow']) for (const sd of ['p', 'a']) if (out[k][sd]) out[k][sd]--;
       for (const sd of ['p', 'a']) { const w = out.wish[sd]; if (w) out.wish[sd] = w.left > 1 ? { name: w.name, left: w.left - 1 } : null; }
     }
     return out;
@@ -386,6 +392,7 @@
     if (a === 'Quick Feet' && m.status) s = Math.floor(s * 1.5);
     else if (m.status === 'par') s = Math.floor(s / 2);
     if (st[m.side].tailwind) s *= 2;
+    if (st[m.side].swamp) s = Math.floor(s / 4);
     return s;
   }
   function priorityOf(st, m, moveId) {
@@ -1114,7 +1121,7 @@
     if (user.fainted || !anyHit) return;
     if (zk) { if (mm.eff === RECHARGE) user.recharge = false; return; }
     const sheer = user.ability === 'Sheer Force';
-    const chanceOf = p => Math.min(1, (user.ability === 'Serene Grace' ? 2 : 1) * p / 100);
+    const chanceOf = p => Math.min(1, (user.ability === 'Serene Grace' || st[user.side].rainbow ? 2 : 1) * p / 100);
     if (!sheer && HIT_SELF_UP[mm.eff] && mm.name !== 'Fell Stinger' && mm.name !== 'Mortal Spin' && roll(rng, chanceOf(mm.eff === 129 ? 100 : (mm.ec || 100)))) applyBoosts(st, user, HIT_SELF_UP[mm.eff]);
     if ((mm.eff === 182 || mm.eff === 204 || SELF_DROP[mm.name]) && SELF_DROP[mm.name]) applyBoosts(st, user, SELF_DROP[mm.name], user.ability === 'Bad Company' ? 'self-blocked' : 'self');
     else if (mm.eff === 204 && user.ability !== 'Bad Company') applyBoosts(st, user, { spa: -2 });
@@ -1331,7 +1338,7 @@
     // secondary effects
     const sheer = user.ability === 'Sheer Force';
     const shielded = NO_SECONDARY.has(target.ability) || itemName(target) === 'Covert Cloak';
-    const chanceOf = p => Math.min(1, (user.ability === 'Serene Grace' ? 2 : 1) * p / 100);
+    const chanceOf = p => Math.min(1, (user.ability === 'Serene Grace' || st[user.side].rainbow ? 2 : 1) * p / 100);
     if (!sheer && !shielded) {
       const ec = mm.ec || 0;
       const statusByEff = { 2: 'psn', 4: 'brn', 5: 'frz', 6: 'par', 209: 'tox' };
@@ -1495,7 +1502,7 @@
       }
       case 'Court Change': {
         const a = st.p, b = st.a;
-        for (const k of ['hazards', 'screens', 'tailwind', 'safeguard', 'mist', 'luckyChant']) { const t = a[k]; a[k] = b[k]; b[k] = t; }
+        for (const k of ['hazards', 'screens', 'tailwind', 'safeguard', 'mist', 'luckyChant', 'sea', 'swamp', 'rainbow']) { const t = a[k]; a[k] = b[k]; b[k] = t; }
         log(st, 'The effects on each side of the field were swapped'); return;
       }
       case 'Electric Terrain': case 'Grassy Terrain': case 'Misty Terrain': case 'Psychic Terrain': {
@@ -1860,6 +1867,8 @@
       if (m.fainted) continue;
       if (m.status && ((m.ability === 'Shed Skin' && roll(rng, 1 / 3)) || (m.ability === 'Hydration' && /Rain/.test(w || '')))) { m.status = ''; m.sleep = 0; m.toxic = 0; log(st, `${m.name}'s ${m.ability} cured its status`, 'cure', m); }
       if (m.saltCure && m.ability !== 'Magic Guard') hurt(st, m, Math.max(1, Math.floor(m.maxHp / (hasType(m, 'Water') || hasType(m, 'Steel') ? 4 : 8))), 'Salt Cure');
+      if (m.fainted) continue;
+      if (st[m.side].sea && !hasType(m, 'Fire') && m.ability !== 'Magic Guard') hurt(st, m, Math.max(1, Math.floor(m.maxHp / 8)), 'the sea of fire');
       if (m.nightmare) { if (m.status !== 'slp') m.nightmare = false; else if (m.ability !== 'Magic Guard') hurt(st, m, Math.max(1, Math.floor(m.maxHp / 4)), 'Nightmare'); }
       if (m.fainted) continue;
       const root = itemName(m) === 'Big Root' ? 1.3 : 1;
@@ -1887,6 +1896,7 @@
       const sd = st[side];
       for (const k of ['reflect', 'light', 'veil']) if (sd.screens[k]) sd.screens[k]--;
       if (sd.tailwind) sd.tailwind--;
+      for (const k of ['sea', 'swamp', 'rainbow']) if (sd[k]) sd[k]--;
       if (sd.safeguard) sd.safeguard--;
       if (sd.luckyChant) sd.luckyChant--;
       if (sd.mist) sd.mist--;
@@ -2017,6 +2027,22 @@
     if (e === 76) out.add('conf');
     return out;
   }
+  // (v133) Two different Pledge moves from the same side in one turn join: the first user waits, the second goes right after
+  // it with one move of 150 power, and the field changes for 4 turns (from two logged fights, "The two moves are joined!"):
+  // Fire + Grass a Fire move and a sea of fire (an eighth of their HP each turn, Fire types aside), Grass + Water a Grass
+  // move and a swamp (a quarter of their Speed), Water + Fire a Water move and a rainbow (your side effects twice as often).
+  const PLEDGE = { 'Fire Pledge': 1, 'Grass Pledge': 2, 'Water Pledge': 4 };
+  const PLEDGE_JOIN = { 3: ['Fire Pledge', 'sea'], 6: ['Grass Pledge', 'swamp'], 5: ['Water Pledge', 'rainbow'] };
+  let pledgeIds = null;
+  const pledgeId = name => { if (!pledgeIds) { pledgeIds = {}; for (const m of E.D.moves) if (m && PLEDGE[m.f]) pledgeIds[m.f] = m.i; } return pledgeIds[name]; };
+  /** The partner action a Pledge waits for, or null. */
+  function pledgePair(st, order, i) {
+    const o = order[i], mine = PLEDGE[meta(o.id).full || meta(o.id).name]; if (!mine || o.z) return null;
+    const able = m => m && !m.fainted && isActive(st, m) && !(m.status === 'slp' && m.sleep > 0) && !m.flinch && !m.recharge;
+    if (!able(o.user)) return null;
+    const k = order.findIndex((x, j) => j > i && x.side === o.side && x.user !== o.user && !x.z && able(x.user) && PLEDGE[meta(x.id).full || meta(x.id).name] && PLEDGE[meta(x.id).full || meta(x.id).name] !== mine);
+    return k < 0 ? null : { k, join: PLEDGE_JOIN[mine + PLEDGE[meta(order[k].id).full || meta(order[k].id).name]] };
+  }
   function playTurn(st, rng) {
     st.turn++;
     const P = st.policies;
@@ -2067,10 +2093,23 @@
       const m = o.user;
       if (itemName(m) === 'Custap Berry' && m.hp <= m.maxHp / 4 && i > 0 && order[0].pri === o.pri) { consume(m); order.splice(i, 1); order.unshift(o); log(st, `${m.name}'s Custap Berry lets it move first`); }
     });
-    for (const o of order) {
-      const m = o.user;
+    for (let i = 0; i < order.length; i++) {
+      const o = order[i], m = o.user;
       if (!m || m.fainted || !isActive(st, m)) continue;
-      useMove(st, o.side, o.id, rng, { user: m, slot: m.slot, target: resolveTarget(st, o.a.target), z: o.z && !!zKind(st, m, o.id), outcome: o.a.outcome, ko: o.a.ko, noKO: o.a.noKO });
+      const pair = st.size > 1 && !o.joined ? pledgePair(st, order, i) : null;
+      if (pair) {
+        log(st, `${m.name} is waiting for ${order[pair.k].user.name}'s move`);
+        m.movedThisTurn = true;
+        const next = order.splice(pair.k, 1)[0];
+        order.splice(i + 1, 0, Object.assign(next, { joined: pair.join[1], id: pledgeId(pair.join[0]) }));
+        continue;
+      }
+      const foeHP = o.joined ? actives(st, other(o.side)).map(x => [x, x.hp]) : null;
+      useMove(st, o.side, o.id, rng, { user: m, slot: m.slot, target: resolveTarget(st, o.a.target), z: o.z && !!zKind(st, m, o.id), outcome: o.a.outcome, ko: o.a.ko, noKO: o.a.noKO, bp: o.joined ? 150 : undefined });
+      if (foeHP && foeHP.some(([x, hp]) => x.hp < hp)) {
+        const sd = st[o.joined === 'rainbow' ? o.side : other(o.side)];
+        if (!sd[o.joined]) { sd[o.joined] = 4; log(st, o.joined === 'sea' ? 'A sea of fire surrounds the team' : o.joined === 'swamp' ? 'A swamp surrounds the team' : 'A rainbow appears'); }
+      }
       if (!alive(st, 'p').length || !alive(st, 'a').length) break;
     }
     // the battle ends with the action that ends it (the game checks after each action: no end of turn)
@@ -3214,7 +3253,7 @@
    *  pruned to the most promising, is played out for one turn against what the boss AI will do (it picks without knowing
    *  yours), and the pair that leaves your side best off wins: Pokemon kept, HP kept, foes knocked out. */
   function doublesPlanner(opts) {
-    const o = Object.assign({ hpWeight: 0.6, keep: 4 }, opts || {});
+    const o = Object.assign({ hpWeight: 0.6, keep: 4, wide: false }, opts || {});   // wide (v133): every switch-in, not only the best-looking one
     // (v128) a partner trainer's Pokémon: worth less than yours (not a loss in your run), but its trainer still needs them
     const value = m => (o.values && o.values[m.key] != null ? o.values[m.key] : isPartner(m) ? 0.5 : 1);
     const memos = new WeakMap();
@@ -3283,7 +3322,8 @@
       // (v83) with a partner trainer on the same side, only your own Pokémon (spec.tr) can come in, and the partner's never switches by your hand
       const own = me.spec ? me.spec.tr : undefined;
       const sw = canSwitch(st, me) && !(me.spec && me.spec.partner) ? bench(st, side).filter(b => own == null || b.spec.tr === own).map(b => ({ type: 'switch', to: st[side].team.indexOf(b) })) : [];
-      if (sw.length) {
+      if (sw.length && o.wide) keep.push(...sw);
+      else if (sw.length) {
         const pick = ownPick(st, side, slot, () => quickReplace(st, side));
         const s = sw.find(x => x.to === pick);
         if (s) keep.push(s);
@@ -3300,7 +3340,7 @@
       const parts = [st.weather || '', st.terrain || '', st.trickRoom ? 1 : 0, st.turn > 1 ? 1 : 0];
       for (const s of ['p', 'a']) {
         const t = st[s];
-        parts.push(t.slots.join('.'), JSON.stringify(t.hazards), t.tailwind ? 1 : 0, t.screens.reflect ? 1 : 0, t.screens.light ? 1 : 0);
+        parts.push(t.slots.join('.'), JSON.stringify(t.hazards), t.tailwind ? 1 : 0, (t.sea ? 1 : 0) + (t.swamp ? 2 : 0) + (t.rainbow ? 4 : 0), t.screens.reflect ? 1 : 0, t.screens.light ? 1 : 0);
         for (const m of t.team) parts.push(m.fainted ? 'x' : [Math.round(20 * m.hp / m.maxHp), m.status, STATS5.map(k => m.boosts[k]).join(''), m.item || 0, m.charging || 0, m.lock || 0, m.firstTurn ? 1 : 0].join(':'));
       }
       return side + parts.join('|');
@@ -3861,13 +3901,28 @@
   }
 
   /** (v96) A double battle's best few pairs of actions (the doubles planner's one-turn look), as candidates for
-   *  checkActions: { type: 'combo', acts, key }. The planner's own pick first. */
+   *  checkActions: { type: 'combo', acts, key }. The planner's own pick first.
+   *  (v133) The four best were often one idea four times (a sleeping Pokémon's Cut, Sludge, Superpower and Dig, or a
+   *  paralyzed one's three Water moves) and never "switch it out", which lost far fewer when played out. So the best ways
+   *  to switch each one out (two) and both (one) join them, with every switch-in looked at (wide). The four stay: swapped
+   *  for the switches, some turns lost a good attack and more Pokémon. */
   function doublesCands(st, side, opts) {
-    const pl = (opts && opts.player) || doublesPlanner({ top: (opts && opts.top) || 4 });
-    const c = cloneState(st); c.policies = { [side]: pl, [other(side)]: st.policies && st.policies[other(side)] ? st.policies[other(side)] : bossPolicy() };
-    const d = pl.decide(c, side);
+    const pol = st.policies && st.policies[other(side)] ? st.policies[other(side)] : bossPolicy();
+    const look = pl => { const c = cloneState(st); c.policies = { [side]: pl, [other(side)]: pol }; return pl.decide(c, side).top || []; };
     const plain = a => ({ type: a.type, id: a.id, z: !!a.z, to: a.to, target: a.target ? { side: a.target.side, slot: a.target.slot } : undefined });
-    return (d.top || []).map(x => x.combo.map(plain)).map((acts, i) => ({ type: 'combo', acts, key: 'c:' + acts.map(a => actionKey(a) + (a.target ? '@' + a.target.slot : '')).join('+'), rank: i }));
+    const keyFor = acts => 'c:' + acts.map(a => actionKey(a) + (a.target ? '@' + a.target.slot : '')).join('+');
+    const kind = x => x.combo.map(a => (a.type === 'switch' ? 's' : 'm')).join(''), pick = look((opts && opts.player) || doublesPlanner({ top: (opts && opts.top) || 4 })).slice();
+    if (!(opts && opts.player)) {
+      const left = { sm: 2, ms: 2, ss: 1, s: 2 }, seen = new Set(pick.map(x => keyFor(x.combo)));
+      // the same switch-in with another of the partner's moves isn't another idea
+      const same = (x, y) => kind(x) === kind(y) && x.combo.every((a, k) => a.type !== 'switch' || a.to === y.combo[k].to);
+      for (const x of pick) if (left[kind(x)] > 0) left[kind(x)]--;
+      for (const x of look(doublesPlanner({ top: 1000, wide: true }))) {
+        if (!(left[kind(x)] > 0) || seen.has(keyFor(x.combo)) || pick.some(y => same(x, y))) continue;
+        left[kind(x)]--; pick.push(x);
+      }
+    }
+    return pick.map(x => x.combo.map(plain)).map((acts, i) => ({ type: 'combo', acts, key: keyFor(acts), rank: i }));
   }
   /** (v96) A doubles player that checks each turn's pair of actions by playing the battle out; for testing the check. */
   function checkedDoublesPolicy(opts) {

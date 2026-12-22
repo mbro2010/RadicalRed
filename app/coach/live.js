@@ -577,6 +577,7 @@
       for (const side of ['p', 'a']) {
         if (tm.tailwind[side]) sim[side].tailwind = tm.tailwind[side];
         if (tm.veil[side]) sim[side].screens.veil = tm.veil[side];
+        for (const k of ['sea', 'swamp', 'rainbow']) if (tm[k][side]) sim[side][k] = tm[k][side];   // (v133) joined Pledge moves
         for (const k of ['reflect', 'light']) if (sim[side].screens[k] && tm[k][side]) sim[side].screens[k] = tm[k][side];
         // (v117) a Wish not yet come true: it heals whoever is in the wisher's spot, half the wisher's HP
         const w = tm.wish[side];
@@ -592,6 +593,8 @@
       const tid = B.t && B.t.b ? B.t.b.id : null, md = B.mode || modeNow();
       for (const m of sim.a.team) m.habit = SIM.mergeHabits(SIM.habitFrom(B.checks, m.name, m.moves), SIM.priorHabit(habitTally(md, tid, m.name), m.moves));
     } catch (e) { /* the text can't be read: the field stays as the game gives it */ }
+    // (v133) Truant: one that acted last turn loafs this turn, one that loafed acts (the game's read doesn't say which)
+    try { for (const side of ['p', 'a']) for (const m of SIM.actives(sim, side)) if (m.ability === 'Truant') m.truantLoaf = truantNext(B, side, m.name); } catch (e) { /* no text: it may act */ }
     // (v84) switches you just made, read from the battle's text: the planner charges more for each switch in a row (the
     // foe gets a free turn each time), so it stops trading switches while a foe sets up
     if (!dbl) {
@@ -604,6 +607,18 @@
     }
     sim.policies = { p: dbl ? SIM.doublesPlanner() : SIM.plannerPolicy(), a: SIM.bossPolicy() };
     return sim;
+  }
+  /** (v133) Whether a Truant Pokémon loafs around this turn: it used a move last turn (and didn't come in after it). */
+  function truantNext(B, side, name) {
+    const ts = (B && B.turns) || [], lines = ts.length ? ts[ts.length - 1].lines || [] : [];
+    const who = (side === 'a' ? 'The opposing ' : '') + name;
+    let loaf = false;
+    for (const l of lines) {
+      if (l.startsWith(who + ' used ')) loaf = true;
+      else if (l.startsWith(who + ' is loafing around')) loaf = false;
+      else if (side === 'a' ? / (?:sent out|withdrew) /.test(l) && l.includes(name) : l.startsWith(name + ', ') && /come back/i.test(l)) loaf = false;
+    }
+    return loaf;
   }
   /** (v84) How many turns in a row, up to the last one, you switched by choice (the turn's text has your Pokémon called
    *  back and no move of yours): 0 when the last turn wasn't a switch. A replacement after a faint isn't a choice. */
@@ -843,8 +858,8 @@
   // (v99) the singles check's rounds (and with three or more helper threads, more battles a round with a close-call round)
   const CHECK_ROUNDS = [8, 8, 16, 32], CHECK_DEEPER = { rounds: [12, 12, 24, 48], closeRound: 48 };
   /** (v96) A double battle: the doubles planner's best few pairs of actions, each played out to the end of the battle on
-   *  the same dice (like startCheck in singles). The card waits for it (8 seconds at most), then keeps its pick for the
-   *  turn: dblRecs. */
+   *  the same dice (like startCheck in singles). The card waits for it (8 seconds; v133: 14 when not even its first round
+   *  is done), then keeps its pick for the turn: dblRecs. */
   function startCheckDoubles(B, sim) {
     const sig = B.adv.sig;
     if (B.check && B.check.sig === sig) return;
@@ -854,27 +869,30 @@
     if (cands.length < 2) { B.check = null; return; }
     const me = SIM.actives(sim, 'p');
     const recsOf = cands.map(c => me.map((m, k) => ({ who: m.name, label: actionLabel(sim, 'p', c.acts[k]), partner: !!(m.spec && m.spec.partner) })).filter(x => !x.partner));
-    const job = B.check = { sig, dbl: true, state: 'running', frac: 0, res: null, ctl: {}, at: Date.now(), recsOf, keys: cands.map(c => c.key) };
+    const job = B.check = { sig, dbl: true, state: 'running', frac: 0, res: null, lead: null, ctl: {}, at: Date.now(), recsOf, keys: cands.map(c => c.key) };
     const plain = SIM.cloneState(sim); plain.policies = null; plain.log = []; plain.events = [];
     const input = { st: plain, cands };
-    const o = { rounds: [8, 8, 16], seed: 101 + sim.turn, maxTurns: 40, deeper: { rounds: [12, 12, 24], closeRound: 24 } };
+    const o = { rounds: [8, 8, 16], seed: 101 + sim.turn, maxTurns: 40, deeper: { rounds: [8, 12, 24], closeRound: 24 } };
     const live = () => GL.battle === B && B.check === job;
-    const onProgress = frac => { if (!live()) return; job.frac = frac || 0; paintSoon(false); };
+    // (v133) lead: the best pair as each round finishes, for when the time is up before the check is done
+    const onProgress = (frac, text, lead) => { if (!live()) return; job.frac = frac || 0; if (lead && lead.pick) job.lead = lead; paintSoon(false); };
     inWorker({ kind: 'live', input, opts: Object.assign({ mode: modeNow(), cleared: !!S.run.postgame }, o) }, onProgress,
-      () => SIM.checkActions(input.st, input.cands, Object.assign({}, o, { onProgress, stop: () => !live() })), job.ctl)
+      () => SIM.checkActions(input.st, input.cands, Object.assign({}, o, { onProgress, onRound: r => onProgress(job.frac, '', r), stop: () => !live() })), job.ctl)
       .then(res => { if (!live()) return; job.res = res; job.state = 'done'; paintSoon(true); })
       .catch(() => { if (live()) { job.state = 'failed'; paintSoon(false); } });
   }
-  /** (v96) The turn's picks in a double battle: null while the played-out check is still running (8 seconds at most),
-   *  then the check's pair when it clearly wins more (else the planner's), kept for the rest of the turn. */
+  /** (v96) The turn's picks in a double battle: null while the played-out check is still running (8 seconds, or
+   *  v133 14 with no round finished yet), then the check's pair when it clearly wins more (else the planner's), kept for
+   *  the rest of the turn. (v133) Out of time, the leader of the rounds it finished counts: before, all of it was dropped. */
   function dblRecs(B) {
     const adv = B.adv; if (!adv || !adv.recs) return null;
     const who = adv.recs.map(x => x.who).join('+'), L = B.lockedD;
     if (L && L.turn === B.turn && L.who === who) return L.recs;
     const j = B.check, mine = j && j.dbl && j.sig === adv.sig;
-    if (mine && j.state === 'running' && Date.now() - (j.at || 0) < 8000) return null;
+    if (mine && j.state === 'running' && Date.now() - (j.at || 0) < (j.lead ? 8000 : 14000)) return null;
+    const res = mine ? (j.state === 'done' ? j.res : j.lead) : null;
     let recs = adv.recs, src = 'plan', key = mine && j.keys ? j.keys[0] : null;
-    if (mine && j.state === 'done' && j.res && j.res.pick && j.res.pick.rank > 0 && j.recsOf[j.res.pick.rank]) { recs = j.recsOf[j.res.pick.rank]; src = 'check'; key = j.res.pick.key; }
+    if (res && res.pick && res.pick.rank > 0 && j.recsOf[res.pick.rank]) { recs = j.recsOf[res.pick.rank]; src = 'check'; key = res.pick.key; }
     if (typeof logCall === 'function') logCall(B, 'pick', { label: recs.map(x => `${x.who}: ${x.label}`).join('; ') }, src);
     B.lockedD = { turn: B.turn, who, recs, src, key };
     return recs;
@@ -1015,6 +1033,8 @@
     let pick = null;
     try {
       const party = GL.party.filter(Boolean), out = new Set(mine.map(m => m.pid).filter(x => x != null));
+      // (v133) both of yours down: the right one's pick isn't the one just named for the left
+      if (dbl && !pivot && k === 1 && both[0] && both[0].hp <= 0 && B.sendIn && B.sendIn.pick && B.sendIn.k === 0 && B.sendIn.turn === B.turn) out.add(B.sendIn.pick.pid);
       const own = partnerSplit(dbl);   // (v83) never the partner trainer's Pokémon
       const ok = g => g && g.hp > 0 && !out.has(g.pid) && (!own || own.has(g.pid));
       const fromPlan = planned && planned.thenTo != null ? party[planned.thenTo] : null;
@@ -1039,22 +1059,25 @@
       }
       if (g) pick = { pid: g.pid, s: g.s, name: gameName(g), why: pivot ? (mid && mid.move) || (planned && planned.label.replace(/^Use /, '')) || 'switch' : 'faint', doomed };
     } catch (e) { pick = null; }
-    B.sendIn = { key, pick };
+    B.sendIn = { key, pick, k, turn: B.turn };
     return pick;
   }
-  /** (v83) How one of yours fares coming in now against the foe that's out: doomed when it can't survive the hit and can't
+  /** (v133) in a double, against whichever foe is worse for it.
+   *  (v83) How one of yours fares coming in now against the foe that's out: doomed when it can't survive the hit and can't
    *  move first (hazards and the foe's boosts counted): every damage roll of its best hit knocks it out first. */
   function sendInFate(party, g) {
     const sim = gameBattle(); if (!sim) return null;
-    const i = party.indexOf(g), b = sim.p.team[i], foe = SIM.actives(sim, 'a')[0];
-    if (!b || !foe || foe.fainted) return null;
+    const i = party.indexOf(g), b = sim.p.team[i], foes = SIM.actives(sim, 'a').filter(f => f && !f.fainted);
+    if (!b || !foes.length) return null;
     const hz = SIM.hazardDamage ? SIM.hazardDamage(sim, 'p', b) : 0, left = b.hp - hz;
     if (left <= 0) return { risk: 1, doomed: true };
     const bs = Object.assign(SIM.specNow(b), { entry: true, hpPct: 100 * left / b.maxHp });
-    const mu = E.matchup(bs, Object.assign(SIM.specNow(foe), { entry: false }), { weather: sim.weather, entry: true });
+    const pct = 100 * left / b.maxHp;
     // doomed: it goes down to their hit, every damage roll, before it moves
-    const th = mu.threat, pct = 100 * left / b.maxHp;
-    return { risk: mu.risk, doomed: !mu.meFirst && !!th && th.minPct >= pct };
+    return foes.map(foe => {
+      const mu = E.matchup(bs, Object.assign(SIM.specNow(foe), { entry: false }), { weather: sim.weather, entry: true }), th = mu.threat;
+      return { risk: mu.risk, doomed: !mu.meFirst && !!th && th.minPct >= pct };
+    }).reduce((x, y) => (y.doomed > x.doomed || (y.doomed === x.doomed && y.risk > x.risk) ? y : x));
   }
   /** The autopilot's bar: the button that starts it, or what it's doing and Stop. */
   function pilotHTML(cls) {

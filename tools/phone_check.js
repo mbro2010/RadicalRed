@@ -48,6 +48,17 @@ const FIT = () => {
     if ((r.right > cr.right + 1 || r.left < cr.left - 1) && !sx(el)) out.push('runs outside sideways: ' + name(el));
     if (st.overflowX === 'hidden' && el.scrollWidth > el.clientWidth + 1 && el.children.length === 0 && el.textContent.trim()) out.push('text cut: ' + name(el));
   }
+  // (v133) every button's words against what's behind them: 4.5 to 1 at least (switched-off ones aside)
+  const rgb = c => (/[\d.]+/.test(c) ? c.match(/[\d.]+/g).map(Number) : [0, 0, 0, 0]);
+  const lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+  for (const b of document.querySelectorAll('button, a.btn')) {
+    const r = b.getBoundingClientRect(); if (!r.width || !b.textContent.trim() || b.disabled || getComputedStyle(b).visibility === 'hidden') continue;
+    let bg = null; for (let a = b; a && !bg; a = a.parentElement) { const s = getComputedStyle(a); if (a === document.fullscreenElement && rgb(s.backgroundColor)[3] === 0) { bg = [0, 0, 0]; break; }   // full screen: black behind it
+      if (s.backgroundImage !== 'none') break; const v = rgb(s.backgroundColor); if (v.length < 4 || v[3] >= .95) bg = v.slice(0, 3); }
+    if (!bg) continue;
+    const x = lum(rgb(getComputedStyle(b).color).slice(0, 3)), y = lum(bg), k = (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+    if (k < 4.5) out.push(`hard to read (${k.toFixed(1)} to 1): "${b.textContent.trim().slice(0, 30)}"`);
+  }
   // scrolled to the end, the last thing in it is in view
   const top = c.scrollTop; c.scrollTop = c.scrollHeight;
   const inFlow = e => { for (let a = e; a && a !== c; a = a.parentElement) { const p = a.parentElement; if (p && p.tagName === 'DETAILS' && !p.open && a.tagName !== 'SUMMARY') return false; const s = getComputedStyle(a); if (/fixed|absolute/.test(s.position) || (a !== e && s.overflowY !== 'visible')) return false; } return true; };
