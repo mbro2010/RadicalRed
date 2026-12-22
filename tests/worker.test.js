@@ -28,7 +28,7 @@ function workerSandbox() {
   const ctx = vm.createContext(box);
   box.importScripts = (...files) => { for (const f of files) vm.runInContext(fs.readFileSync(path.join(EMU, f), 'utf8'), ctx, { filename: f }); };
   box.requestAnimationFrame = cb => { box.raf.push(cb); return box.raf.length; };
-  box.postMessage = m => { if (m && ['saved', 'loaded', 'error', 'note', 'ready', 'pc', 'pcRestored', 'pilot'].includes(m.type)) box.posted.push(m); };
+  box.postMessage = m => { if (m && ['saved', 'loaded', 'error', 'note', 'ready', 'pc', 'pcRestored', 'pilot', 'natured'].includes(m.type)) box.posted.push(m); };
   vm.runInContext(fs.readFileSync(path.join(EMU, 'play-worker.js'), 'utf8'), ctx, { filename: 'play-worker.js' });
   const canvas = { width: 0, height: 0, getContext: () => ({ putImageData() { box.presents++; } }) };
   return {
@@ -120,7 +120,8 @@ function driver(w) {
   const refresh = () => w.refresh(FRAME_MS);
   const frames = n => { const end = core.frameCount() + n; for (let i = 0; core.frameCount() < end; i++) { refresh(); if (i > 4 * n + 100) throw new Error('the game stopped running'); } };
   const keys = k => w.send({ type: 'keys', keys: k });
-  const hold = (k, n) => { keys(k); frames(n); keys(0); };
+  // (v120) the game thread lets go of a button not confirmed for 0.7 s: confirmed while it's held, as the page does
+  const hold = (k, n) => { keys(k); for (; n > 8; n -= 8) { frames(8); w.send({ type: 'keys', keys: k, beat: true }); } frames(n); keys(0); };
   const until = (cond, max, what) => { const end = core.frameCount() + max; while (!cond()) { if (core.frameCount() > end) throw new Error('waited too long for ' + what); refresh(); } };
   const play = script => {
     for (const tok of script.split(/[\s|]+/).filter(Boolean)) {
@@ -361,6 +362,77 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
     const menu = () => { const b = rd(0x03005090, 640); for (let i = 0; i < 16; i++) if (b[40 * i + 4] && rd32(0x03005090 + 40 * i) === 0x0806F1F1) return true; return false; };
     assert(rd32(ADDR.CB2) === CB2.OVERWORLD && !menu() && rd(0x020370F4, 1)[0] === cur0, `back on the map, the Start menu closed, its cursor where it was (${rd32(ADDR.CB2).toString(16)}, ${menu()}, ${rd(0x020370F4, 1)[0]} for ${cur0})`);
     e0.set(was, P); e0[FR] = fr0;   // as it was
+  }
+
+  // v119, v125: TMs taught from the TM Case (Start, Bag, Key Items, TM Case, the TM, Use, the Pokémon) in one set-up with
+  // two in the party: one over a named move, one over the first move not in `keep`, one to the second Pokémon; a move
+  // Hardcore bans is refused by the game ("Not Able!") and skipped ('tmodd'), a TM not in the case is skipped ('notm');
+  // the held items stay, the TMs aren't used up, and the game is back on the map
+  {
+    const e0 = core.ewram(), P = ADDR.PARTY - 0x02000000, pocket = k => rd32(ADDR.POCKETS + 8 * k) - 0x02000000;
+    const was = e0.slice(P, P + 200), bag = [1, 3].map(k => [pocket(k), e0.slice(pocket(k), pocket(k) + 4 * 60)]);
+    const sp = rd(ADDR.PARTY + 32, 2), species = sp[0] | sp[1] << 8;
+    const itemOf = t => +Object.keys(D.items).find(id => D.items[id].n === (t < 120 ? 'TM' + String(t + 1).padStart(2, '0') : 'HM' + String(t - 119).padStart(2, '0')));
+    const known = [33, 45, 75, 77], tms = D.learn[species].t.filter(t => itemOf(t) && !known.includes(D.tms[t]) && !D.bans.cond.includes(D.tms[t]));
+    const ok = tms.filter(t => !D.bans.moves.includes(D.tms[t])), no = tms.filter(t => D.bans.moves.includes(D.tms[t]));
+    assert(ok.length >= 4 && no.length, `the starter (species ${species}) can learn ${ok.length} TMs, and ${no.length} that Hardcore bans`);
+    const put = (k, id) => { const b = pocket(k); let i = 0; while (e0[b + 4 * i] | e0[b + 4 * i + 1] << 8) i++; e0.set([id & 255, id >> 8, 1, 0], b + 4 * i); };
+    put(1, 364); for (const t of [...ok.slice(0, 3), no[0], ...ok.slice(4, 9)]) put(3, itemOf(t));   // every one but ok[3]
+    known.forEach((m, k) => { e0.set([m & 255, m >> 8], P + 44 + 2 * k); e0[P + 52 + k] = 5; });
+    e0.copyWithin(P + 100, P, P + 100); e0[P + 100] ^= 0x5A; e0[ADDR.PARTY_N - 0x02000000] = 2;
+    e0.set([139, 0], P + 34); e0.set([110, 0], P + 134);   // an Oran Berry and a Nugget held
+    const p0 = rd32(ADDR.PARTY), p1 = rd32(ADDR.PARTY + 100), cur0 = rd(0x020370F4, 1)[0], tmBag = () => Array.from(rd(pocket(3) + 0x02000000, 4 * 12)).join(), bag0 = tmBag();
+    const moves = s => [0, 1, 2, 3].map(k => { const b = rd(ADDR.PARTY + 100 * s + 44 + 2 * k, 2); return b[0] | b[1] << 8; }), mv = t => D.tms[t];
+    const tm = (pid, t, forget, keep) => ({ op: 'tm', pid, move: mv(t), item: itemOf(t), forget, keep: keep || [] });
+    w.box.posted.length = 0;
+    w.send({ type: 'speed', speed: 3 });
+    w.send({ type: 'pilot', id: 87, goal: { kind: 'party', steps: [tm(p0, ok[2], 45), tm(p0, no[0], 33), tm(p1, ok[1], 77), tm(p0, ok[3], 33), tm(p0, ok[0], null, [33, mv(ok[2]), 77])] } });
+    until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the TMs');
+    w.send({ type: 'speed', speed: 1 });
+    const r = w.box.posted.find(m => m.type === 'pilot');
+    assert(r.ok && r.why === 'done' && r.done === 3 && r.nolearn.map(x => x.move + x.why).join() === `${mv(no[0])}tmodd,${mv(ok[3])}notm`, 'three taught, the banned one and the one not in the case skipped: ' + JSON.stringify(r));
+    assert(moves(0).join() === [33, mv(ok[2]), mv(ok[0]), 77].join() && moves(1).join() === [33, 45, 75, mv(ok[1])].join(), `each over the right move: ${moves(0).join()} / ${moves(1).join()}`);
+    assert(rd(ADDR.PARTY + 34, 1)[0] === 139 && rd(ADDR.PARTY + 134, 1)[0] === 110 && tmBag() === bag0, 'the held items and the TM Case as they were');
+    const menu = () => { const b = rd(0x03005090, 640); for (let i = 0; i < 16; i++) if (b[40 * i + 4] && rd32(0x03005090 + 40 * i) === 0x0806F1F1) return true; return false; };
+    assert(rd32(ADDR.CB2) === CB2.OVERWORLD && !menu() && rd(0x020370F4, 1)[0] === cur0, 'back on the map, the Start menu closed, its cursor where it was');
+    e0.set(was, P); for (const [at, b] of bag) e0.set(b, at); e0[ADDR.PARTY_N - 0x02000000] = 1;   // as it was
+  }
+
+  // v126: the nature button: a Pokémon's nature written in the game (a new personality) in the party and in the PC. The
+  // game works a Pokémon's stats out again when it comes out of the PC: they have to be the ones the Coach wrote
+  {
+    const e0 = core.ewram(), P = ADDR.PARTY - 0x02000000, box1 = PCM.LAYOUT.box[0];
+    const F1 = rd32(0x03005008) + 0xEE0 + (0x829 >> 3) - 0x02000000, F2 = 0x0203B174 + (0x1E >> 3) - 0x02000000, f0 = [e0[F1], e0[F2]];
+    e0[F1] |= 1 << (0x829 & 7); e0[F2] |= 1 << (0x91E & 7);
+    const sp = rd(ADDR.PARTY + 32, 2), species = sp[0] | sp[1] << 8, base = E.sp(species).s, x50 = SR.expFor(E.sp(species).gr, 50);
+    e0.copyWithin(P + 100, P, P + 100); e0[P + 100] ^= 0x33; e0[ADDR.PARTY_N - 0x02000000] = 2;
+    e0[P + 184] = 50; e0.set([x50 & 255, x50 >> 8 & 255, x50 >> 16 & 255, 0], P + 136);   // Lv 50, so each nature shows in the stats
+    const stats = () => [86, 88, 90, 92, 94, 96, 98].map(o => { const b = rd(ADDR.PARTY + 100 + o, 2); return b[0] | b[1] << 8; }), pid1 = () => rd32(ADDR.PARTY + 100);
+    const pc = op => {
+      const pid = op === 'deposit' ? pid1() : rd32(box1);
+      w.box.posted.length = 0;
+      w.send({ type: 'speed', speed: 3 }); w.send({ type: 'pilot', id: 88, goal: { kind: 'party', steps: [{ op, pid }] } });
+      until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the PC'); w.send({ type: 'speed', speed: 1 });
+      const r = w.box.posted.find(m => m.type === 'pilot'); assert(r.ok && r.done === 1, op + ': ' + JSON.stringify(r));
+    };
+    const nature = (pid, nat) => { w.box.posted.length = 0; w.send({ type: 'nature', id: 1, pid, nat, base }); return w.box.posted.find(m => m.type === 'natured'); };
+    pc('deposit'); pc('withdraw');   // the game's own stats at Lv 50
+    const neutral = {};
+    for (const nat of [3, 10, 0, 15]) {   // Adamant, Timid, Hardy, Modest
+      const p = pid1(), r = nature(p, nat), mine = stats().join();
+      assert(r.ok && r.party && pid1() === r.pid && r.pid % 25 === nat && (r.pid & 255) === (p & 255), `nature ${nat} in the party: ` + JSON.stringify(r));
+      pc('deposit'); pc('withdraw');
+      assert(stats().join() === mine, `nature ${nat}: the stats written are the game's own (${mine}; the game's ${stats().join()})`);
+      neutral[nat] = stats();
+    }
+    assert(neutral[3][2] > neutral[0][2] && neutral[3][5] < neutral[0][5] && neutral[15][5] > neutral[0][5] && neutral[10][4] > neutral[0][4], 'Adamant raises Attack and lowers Sp. Atk, Modest raises Sp. Atk, Timid Speed');
+    pc('deposit');
+    const inBoxPid = rd32(box1), rb = nature(inBoxPid, 3);
+    assert(rb.ok && !rb.party && rd32(box1) === rb.pid && rb.pid % 25 === 3, 'Adamant in the PC: ' + JSON.stringify(rb));
+    pc('withdraw');
+    assert(pid1() === rb.pid && stats().join() === neutral[3].join(), `out of the PC with Adamant's stats (${stats().join()})`);
+    assert(rd32(ADDR.CB2) === CB2.OVERWORLD, 'back on the map');
+    e0.fill(0, P + 100, P + 200); e0[ADDR.PARTY_N - 0x02000000] = 1; e0[F1] = f0[0]; e0[F2] = f0[1];   // as it was
   }
 
   // set up for the test, between frames as the app's own write is: 20 Poké Balls, and the party filled to six with

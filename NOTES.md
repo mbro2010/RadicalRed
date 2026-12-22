@@ -717,6 +717,28 @@ two-hit rule was in (before it, -0.06 to -0.09 a battle with Roar). Giovanni's b
 moves to be the best call in the sims; the plans' own odds for those sixes were 1%, 50% and 69% to win. Checked: the full
 suite and `tests/v130.test.js` (two tests).
 
+**TM teaching and the nature button, checked in the real game (2026-12-22, tests only; v130 stays live).** The real-game
+test had failed since v120: its `hold` kept a direction down for over 0.7 s without confirming it, so `KEY_HOLD` let go
+and the walk to Route 1 stopped short. It now confirms the button every 8 frames, as the page does. (Without `RR_ROM`
+the game tests are skipped and counted as passes, so a run without the ROM can't show this.) The full suite with the ROM
+on v130: 297 passed, 0 failed. New in that test:
+- *TMs from the TM Case (v119, v125)*: over a named move, over the first move not in `keep`, for the second Pokémon, one
+  not in the case (`notm`), one Hardcore bans; the held items, the case and the Start menu's cursor as they were. Also
+  tried by hand: into a free slot, 17 TMs in a row, after a relearn, after PC moves, items and a swap, at 1x and 3x, then
+  an in-game save read back. Hardcore's banned moves show "Not Able!" and are skipped as `tmodd`; the Coach's own ban
+  list (`E.isBanned`) keeps them out of plans.
+- *The nature button (v126)*: all 25 natures, each with the stats the game works out itself (put in the PC and taken out);
+  in the PC too; gender, ability and the shiny star the same on the summary screen; kept through a save and Continue.
+  With the Start menu open it still works (the map's callback is running); while the Coach presses buttons it answers
+  `busy`. Its check of the old stats can't fail because of EVs from battles: Hardcore turns Minimal Grinding on.
+
+**Known bug, not fixed (waiting for the player's word): long lists stop the set-up.** `setupKeys` counts cursor presses
+(`p.moves`, over 60 in one step ends it `stuck`), and a list with more than about 50 rows between the cursor and the
+entry needs more. Seen in the real game with 55 or more TMs in the case, and with 57 or more items in the Items pocket.
+The page starts the set-up once more and it carries on from where the cursor was, so one long scroll gets through; a
+second one (70 or more TMs, the last row then the first) stops for good, with the TM Case left open. The fix: while the
+cursor is moving through a list, count only presses that didn't move it (or allow the list's length on top of the 60).
+
 **v129 (2026-12-20, live at the player's word: version `1797823246-01cd`, from 0a540a9, 4 files over v128; v128 `1797814477-03c9` is the version to go back to): an early read on the battle card can't swap a safe pick for a risky one.**
 Run 17 ended at Silph Co. Giovanni. Review (fight log, run log, replays from the logged turns with the foes' items filled
 in from the data, since the log lists none it hasn't seen): Torterra's two Shell Smashes on turns 14 and 15 swept four.
@@ -1159,9 +1181,10 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v118 is live since 2026-12-19 at the player's word:
-  version `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
-  `next/signal.js`, `play.js`, `emu/play-worker.js`); v117, `1797690037-0823`, is the version to go back to. Every served
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v130 is live since 2026-12-21 at the player's word:
+  version `1797887403-0667`, from 3a44c01, 3 files over v129; v129, `1797823246-01cd`, is the version to go back to. v119
+  to v129 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
+  `next/signal.js`, `play.js`, `emu/play-worker.js`). Every served
   file matches the repo's `app/`, except `emu/hands.js`, which the page doesn't load and was never sent. v117 was
   `1797690037-0823`, from 646c468, 5 files over v116 (`ai.js`, `sim.js`, `coach/live.js`, `play.js`,
   `emu/play-worker.js`). v116 was `1797666708-95bf`, from
