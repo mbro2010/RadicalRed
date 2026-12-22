@@ -1183,7 +1183,7 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tools/get_fonts.sh DIR` (outside the repo) and run with `FONTS=DIR`. `DARK=1` shoots the phone in dark mode.
 
 **Move-choice cases.** `node tools/move_cases.js [filter]` (`WHY=1` prints each reason): all 15 pass, and
-**v132 (2026-12-22, NOT live yet: needs the player's word; v131 `1797951980-4ab3` stays the version to go back to): prepare for Giovanni at Silph Co. before the encounters are spent, and say when not to fight.**
+**v132 (2026-12-22, live at the player's word: version `1797967957-0613`, from b3510b1, 12 files over v131; v131 `1797951980-4ab3` is the version to go back to): prepare for Giovanni at Silph Co. before the encounters are spent, and say when not to fight.**
 - **The check before a boss** (`realSpecs`, `planReal`, plan.js) played the six in the order they were caught, so it led with
   the wrong Pokémon (one six showed 32% that wins about 62%). Now the game's party order, or the plan's lead first with no
   game up; and it waits while the checklist still has something to do (`setupLeft`). `oddsNow(res)` is the one place that says
@@ -1222,9 +1222,9 @@ sideways, with two new states in `tools/next_states.js` (`early`, `hold`). Files
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v131 is live since 2026-12-22 at the player's word:
-  version `1797951980-4ab3`, from 9c19a41, 2 files over v130 (`play.js`, `emu/play-worker.js`); v130, `1797887403-0667`,
-  from 3a44c01, is the version to go back to. v119 to v130 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v132 is live since 2026-12-22 at the player's word:
+  version `1797967957-0613`, from b3510b1, 12 files over v131; v131, `1797951980-4ab3`, from 9c19a41, is the version to go
+  back to. v119 to v131 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
   `next/signal.js`, `play.js`, `emu/play-worker.js`). Every served
   file matches the repo's `app/`, except `emu/hands.js`, which the page doesn't load and was never sent. v117 was
   `1797690037-0823`, from 646c468, 5 files over v116 (`ai.js`, `sim.js`, `coach/live.js`, `play.js`,
