@@ -127,6 +127,12 @@ self.onmessage = async ev => {
       self.postMessage({ id, result: { runs: r.runs, pWin: r.pWin, pNoLoss: r.pNoLoss, expLosses: r.expLosses } });
       return;
     }
+    // (v132) what each catch still open would do for the plan's six, each at its best for the fight
+    if (kind === 'catches') {
+      const res = await SIM.catchOdds(ADV.readyCatches(input), Object.assign({}, opts, { onProgress: (frac, text) => self.postMessage({ id, progress: frac, text }), stop: () => stopped.has(id) }));
+      self.postMessage({ id, result: res });
+      return;
+    }
     // the live battle: each of the Coach's best few actions played out from the battle as it stands
     if (kind === 'live') {
       // (v96) with three or more helper threads the check plays more battles (opts.deeper) in about the same time
@@ -144,7 +150,7 @@ self.onmessage = async ev => {
     const setup = opts && (opts.pool || opts.moves) ? (six, more) => ADV.planSetup(six, team, opts.pool || [], Object.assign({ moves: opts.moves || null, doubles: !!opts.doubles }, more)) : null;
     // (v96) with three or more helper threads a plan plays more battles for each choice (surer picks, tighter odds)
     const more = RUNNER.lanes() >= 3 ? { screenRuns: 12, leadRuns: 24, finalRuns: 300 } : {};
-    const res = await SIM.planFight(specs, team, Object.assign({}, more, opts, { setup, onProgress: (frac, text) => self.postMessage({ id, progress: frac, text }) }));
+    const res = await SIM.planFightTwice(specs, team, Object.assign({}, more, opts, { setup, onProgress: (frac, text) => self.postMessage({ id, progress: frac, text }) }));
     self.postMessage({ id, result: JSON.parse(JSON.stringify(res)) });
   } catch (e) {
     self.postMessage({ id, error: String((e && e.message) || e) });

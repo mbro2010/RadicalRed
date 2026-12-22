@@ -127,7 +127,7 @@
   /** Your Pokémon that want a Pokémon Center: under half HP, or with a status. */
   const nxHurt = () => GL.party.filter(g => g && g.maxHp > 0 && g.hp > 0 && (g.hp / g.maxHp < 0.5 || g.status));
   const nxHurtLine = g => `${esc(gameName(g))} ${g.status ? esc(g.status.toUpperCase()) : `${g.hp}/${g.maxHp} HP`}`;
-  const nxTone = p => (p >= 0.8 ? 'go' : p >= 0.6 ? '' : 'warn');
+  const nxTone = p => (p >= 0.8 ? 'go' : !holdOff(p) ? '' : 'warn');
   /** (Dec 14, v67) What to grab in the area you're in, as a line for the card ('' when nothing, or you're only near it). */
   function nxTips(a) {
     if (!a || !GL.inArea || typeof areaTips !== 'function') return '';
@@ -157,12 +157,12 @@
     if (P.busy) return Object.assign(v, { big: `${S.planning && S.planning.harder ? 'Thinking harder about' : 'Planning'} ${esc(fight.n)}… ${nxPct(P.frac)}`, sub: 'Your team as it is now' });
     if (P.res) {
       const st = planStanding(P.res);
-      const items = prepItems(P.res).filter(x => !x.info), todo = items.filter(x => !x.ok), w = st.redo && st.real ? st.real.odds.pWin : st.redo && P.res.check ? P.res.check.odds.pWin : P.res.odds.pWin;
+      const items = prepItems(P.res).filter(x => !x.info), todo = items.filter(x => !x.ok), w = oddsNow(P.res).pWin;
       // (v95) a real drop in the odds is the only thing that asks to plan again; a difference is named, the plan stands
       if (st.redo) { v.act = `<button class="btn primary nx-act" data-pc="replan" data-bi="${fight.i}"${S.planning ? ' disabled' : ''}>Plan again</button>` + v.act; return Object.assign(v, { big: `Plan ${esc(fight.n)} again`, sub: esc(st.warn), tone: 'warn' }); }
       if (st.warn) v.warn = esc(st.warn);
+      if (holdOff(w)) return Object.assign(v, { big: `Don’t fight ${esc(fight.n)} yet`, sub: `You win ${nxPct(w)}. ${esc(fixFirst(P.res, fight.i))}`, tone: 'warn' });
       if (todo.length) return Object.assign(v, { big: `Next: ${todo[0].txt.replace(/ ?<small>.*?<\/small>/g, '')}`, sub: `${items.length - todo.length} of ${items.length} done for ${fname}` });
-      if (w < 0.6) { const t = topLoss(P.res); return Object.assign(v, { big: `Get stronger before ${esc(fight.n)}`, sub: `You win ${nxPct(w)}${t ? `; ${esc(t[0])} hurts most` : ''}`, tone: 'warn' }); }
       const lead = S.roster.find(r => r.key === planOrder(P.res)[0]);
       return Object.assign(v, { big: `Go fight ${fname}`, sub: `${at ? esc(at) + ' · ' : ''}you win ${nxPct(w)}${lead ? ` · lead ${esc(monShort(lead))}` : ''}`, tone: 'go' });
     }
@@ -200,9 +200,10 @@
     const time = C && C.timed && C.time !== 'any' ? `<p class="nx-line small">${C.time === 'day' ? 'Go by day (4 AM–5 PM)' : 'Go at night (5 PM–4 AM)'}${C.timeWhy ? `: ${esc(C.timeWhy)}${C.timeClear ? '' : ', a small edge'}` : ''}</p>` : '';
     // (Dec 14, v65) the encounter card hid "Heal your team": a run walked a 2% Camerupt into Route 9's Caitlin
     const hurt = nxHurt(), heal = hurt.length ? `Heal first: ${nxHurtLine(hurt[0])}${hurt.length > 1 ? ` and ${hurt.length - 1} more` : ''}` : '';
+    let early = null; try { early = earlyCatch(a.n); } catch (e) { early = null; }   // (v132) Giovanni at Silph Co., before this encounter is spent
     return { ico: nxIco(list.length ? list[0].sid : null), head: `${esc(a.n)}${nxFloor(a)} · first encounter`, big, sub, tone: 'go', warn: heal,
-      body: `${time}${way}${floor}${mons ? `<div class="nx-encs">${mons}</div>` : ''}${nxTips(a)}`,
-      act: `<button class="btn nx-act ghost" data-pc="enc" data-v="miss" data-area="${esc(a.n)}">I missed it</button><button class="btn nx-act ghost" data-pc="enc" data-v="skip" data-area="${esc(a.n)}">No encounter</button>` };
+      body: `${early ? `<p class="nx-line small">${esc(early.text)}</p>` : ''}${time}${way}${floor}${mons ? `<div class="nx-encs">${mons}</div>` : ''}${nxTips(a)}`,
+      act: `${early && early.plan != null ? `<button class="btn primary nx-act" data-pc="plan" data-bi="${early.plan}"${S.planning ? ' disabled' : ''}>Plan ${esc(D.bosses[early.plan].n)}</button>` : ''}<button class="btn nx-act ghost" data-pc="enc" data-v="miss" data-area="${esc(a.n)}">I missed it</button><button class="btn nx-act ghost" data-pc="enc" data-v="skip" data-area="${esc(a.n)}">No encounter</button>` };
   }
   /** A boss (or a trainer you can't walk past) right here: the checklist, the win chance, set-up and the full plan. */
   function nxBossView(s) {
@@ -216,8 +217,8 @@
       const make = `<button class="btn primary nx-act" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan it</button>`;
       return { ico, head, warn: heal, big: `Ready to plan for ${esc(b.n)}?`, sub: `${esc(b.n)} is here · your team as it is now`, body: foes, act: make + full };
     }
-    const res = P.res, st = planStanding(res), w = st.redo && st.real ? st.real.odds.pWin : st.redo && res.check ? res.check.odds.pWin : res.odds.pWin, items = prepItems(res), todo = items.filter(x => !x.ok && !x.info);
-    const lead = S.roster.find(r => r.key === planOrder(res)[0]), t = w < 0.6 ? topLoss(res) : null;
+    const res = P.res, st = planStanding(res), w = oddsNow(res).pWin, items = prepItems(res), todo = items.filter(x => !x.ok && !x.info);
+    const lead = S.roster.find(r => r.key === planOrder(res)[0]), hold = holdOff(w);
     const list = `<ul class="nx-check">${items.map(x => `<li class="${x.info ? 'info' : x.ok ? 'ok' : ''}"><span aria-hidden="true">${x.info ? 'i' : x.ok ? '✓' : ''}</span><span>${x.txt}</span></li>`).join('')}</ul>`;
     const can = setupInGame() ? !GL.battle && setupSteps(res).length > 0 : todo.length > 0;   // in the game: the PC, order, items, relearns
     // (v98) a set-up that stopped says why on the card, and the button carries on from where the game is
@@ -229,8 +230,8 @@
     const harder = !st.redo && !res.harder && res.odds.pNoLoss < 0.9 ? `<button class="btn nx-act ghost" data-pc="harder" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Think harder</button>` : '';
     const nIt = items.filter(x => !x.info).length;
     return { ico, head, tone: st.redo ? 'warn' : nxTone(w),
-      warn: heal || stopLine || (st.warn ? esc(st.warn) : '') || (t ? `Get stronger first: ${esc(t[0])} hurts most` : ''),
-      big: `You win ${nxPct(w)}`, sub: `${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${nIt - todo.length} of ${nIt} done, next: ${todo[0].short || todo[0].txt.replace(/ ?<small>.*?<\/small>/g, '')}` : `${lead ? ' · ' : ''}all set up`}`,
+      warn: heal || stopLine || (st.warn ? esc(st.warn) : '') || (hold ? esc(fixFirst(res, b.i)) : ''),
+      big: hold ? `Don’t fight yet: you win ${nxPct(w)}` : `You win ${nxPct(w)}`, sub: `${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${nIt - todo.length} of ${nIt} done, next: ${todo[0].short || todo[0].txt.replace(/ ?<small>.*?<\/small>/g, '')}` : `${lead ? ' · ' : ''}all set up`}`,
       body: foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + [planWhyText(res), planEvenText(res)].filter(Boolean).map(x => `<p class="nx-line small">${esc(x)}</p>`).join('') + list,
       act: redo + (st.redo ? '' : setup) + harder + full };
   }

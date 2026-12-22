@@ -95,7 +95,7 @@
       // (Dec 13) the first thing to set up, named (not just a count)
       const first = left[0] ? left[0].short || left[0].txt : '';
       const all = prepItems(pres).filter(x => !x.info).length, st = planStanding(pres);
-      bits.push(`win ${Math.round(100 * ((st.redo && pres.check) ? pres.check.odds.pWin : pres.odds.pWin))}%${lead ? ` · lead ${esc(monShort(lead))}` : ''}${todo ? ` · ${all - todo} of ${all} done, next: ${first}` : ' · all set up'}`);
+      bits.push(`win ${Math.round(100 * oddsNow(pres).pWin)}%${lead ? ` · lead ${esc(monShort(lead))}` : ''}${todo ? ` · ${all - todo} of ${all} done, next: ${first}` : ' · all set up'}`);
       if (st.redo) bits.push('<b class="lc-warn">odds dropped: plan again</b>');
     }
     bits.push(top > cap ? `<b class="lc-warn">over the level cap (${cap})</b>` : `cap ${cap}`);
@@ -122,13 +122,11 @@
     if (S.planning && S.planning.key === pkey) return { kicker: `Next: ${fname}`, big: `Planning the fight… ${Math.round(100 * (S.planning.frac || 0))}%`, small: 'Your team as it is now, at the level cap.' };
     if (pres && pres.odds) {
       const st = planStanding(pres);
-      const items = prepItems(pres).filter(x => !x.info), todo = items.filter(x => !x.ok), p = st.redo && st.real ? st.real.odds.pWin : st.redo && pres.check ? pres.check.odds.pWin : pres.odds.pWin, win = `you win ${Math.round(100 * p)}%`;
+      const items = prepItems(pres).filter(x => !x.info), todo = items.filter(x => !x.ok), p = oddsNow(pres).pWin, win = `you win ${Math.round(100 * p)}%`;
       if (st.redo) return { kicker: `${fname}: plan again`, big: 'Your odds dropped since this plan', tone: 'warn', small: esc(st.warn) };
-      if (todo.length) return { kicker: `Get ready for ${fname} · ${items.length - todo.length} of ${items.length} done`, big: `Next: ${todo[0].txt}`, small: `${st.warn ? esc(st.warn) + ' ' : ''}Set up as the plan says, ${win}.${p < 0.6 ? ' Even then it’s risky: open the plan.' : ''} Each step ticks itself off when your game shows it.` };
-      if (p < 0.6) {
-        const top = topLoss(pres);
-        return { kicker: `${fname}: you win only ${Math.round(100 * p)}%`, big: 'Get stronger before this fight', tone: 'warn',
-          small: `${top ? `Most losses come from ${esc(top[0])}. ` : ''}Catch help or train up to the level cap (${capNow()}), then plan again.` };
+      if (todo.length) return { kicker: `Get ready for ${fname} · ${items.length - todo.length} of ${items.length} done`, big: `Next: ${todo[0].txt}`, small: `${st.warn ? esc(st.warn) + ' ' : ''}Set up as the plan says, ${win}.${holdOff(p) ? ' Even then don’t fight yet: ' + esc(fixFirst(pres, fight.i)) + '.' : ''} Each step ticks itself off when your game shows it.` };
+      if (holdOff(p)) {
+        return { kicker: `${fname}: you win only ${Math.round(100 * p)}%`, big: 'Don’t fight yet', tone: 'warn', small: `${esc(fixFirst(pres, fight.i))}. Then plan again.` };
       }
       const lead = S.roster.find(r => r.key === planOrder(pres)[0]);
       return { kicker: `Ready for ${fname}`, big: `Go fight ${fname}${at ? ` <small>(${esc(at)})</small>` : ''}`, small: `${win}${lead ? ` · lead with ${esc(monShort(lead))}` : ''}`, tone: 'go' };
@@ -234,9 +232,9 @@ ${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t 
     return top || null;
   }
   function lowOdds(res) {
-    if (!res.odds || res.odds.pWin >= 0.6) return '';
-    const top = topLoss(res);
-    return `<p class="small lc-warn">⚠️ ${res.odds.pWin < 0.3 ? 'You’d likely lose this' : 'This is close'}${top ? `: most losses come from ${esc(top[0])}` : ''}. Catch help or train up (cap ${capNow()}) before you walk in, then plan again.</p>`;
+    if (!res.odds) return '';
+    const w = oddsNow(res).pWin; if (!holdOff(w)) return '';
+    return `<p class="small lc-warn">⚠️ <b>Don’t fight yet</b>: you win ${Math.round(100 * w)}%. ${esc(fixFirst(res, planBossOf(res)))}. Then plan again.</p>`;
   }
   /** Your highest level in the game's party: trainers' levels follow it (planTop when the game hasn't said yet; the level
    *  cap with no team at all). */

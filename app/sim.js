@@ -4040,6 +4040,64 @@
     return { runs: N, fights: fightOdds, options: outs, battles: played };
   }
 
+  /** (v132) What each catch would do for a six in one fight, played out: each goes in for each of the six in turn (their
+   *  moves, items and lead as they are), on the same battles. input: { six, lead, team, cands: [{ id, specs }] } (specs:
+   *  one for each ability it can have); opts: runs (the last round), top, seed. First 12 battles for every place, then 36
+   *  more for each catch's best two, then the best few (top) on fresh battles next to the six as it is, so the winner of
+   *  many short races isn't judged on its own luck. { base, rows: [{ id, out, win, clean, runs }], battles }, best first. */
+  async function catchOdds(input, opts) {
+    const o = Object.assign({ runs: 160, top: 6, seed: 77, onProgress: null, stop: null }, opts || {});
+    const { six, team } = input, lead = input.lead || 0, cands = input.cands || [];
+    let played = 0;
+    const total = cands.reduce((n, c) => n + c.specs.length * (six.length * 12 + 72), 0) + (o.top + 1) * o.runs;
+    const play = async (specs, runs, from, seed) => {
+      if (o.stop && o.stop()) throw new Error('stopped');
+      const r = await simulateAsync(specs, team, { runs, from, seed, lead });
+      played += runs; if (o.onProgress) o.onProgress(Math.min(0.99, played / total), `${played} battles simulated`);
+      return { u: r.u.slice(), pWin: r.pWin, pNoLoss: r.pNoLoss };
+    };
+    const put = (sp, k) => six.map((x, i) => (i === k ? sp : x)), mean = u => u.reduce((s, v) => s + v, 0) / (u.length || 1);
+    const rows = [];
+    for (const c of cands) {
+      // you get one of its abilities at random: each has its own best place, and the catch counts as their average
+      const parts = [];
+      for (const sp of c.specs) {
+        const at = await Promise.all(six.map(async (_, k) => ({ k, u: (await play(put(sp, k), 12, 0, o.seed)).u })));
+        const two = at.sort((a, b) => mean(b.u) - mean(a.u) || a.k - b.k).slice(0, 2);
+        await Promise.all(two.map(async x => { x.u = x.u.concat((await play(put(sp, x.k), 36, 12, o.seed)).u); }));
+        two.sort((a, b) => mean(b.u) - mean(a.u) || a.k - b.k);
+        parts.push({ sp, k: two[0].k, m: mean(two[0].u) });
+      }
+      if (parts.length) rows.push({ id: c.id, parts, m: mean(parts.map(x => x.m)) });
+    }
+    rows.sort((a, b) => b.m - a.m);
+    const fresh = o.seed + 100003, base = await play(six, o.runs, 0, fresh), out = [];
+    for (const r of rows.slice(0, o.top)) {
+      const n = Math.max(40, Math.round(o.runs / r.parts.length));
+      const res = await Promise.all(r.parts.map(x => play(put(x.sp, x.k), n, 0, fresh)));
+      out.push({ id: r.id, out: six[r.parts[0].k].key, win: mean(res.map(x => x.pWin)), clean: mean(res.map(x => x.pNoLoss)), runs: n * res.length });
+    }
+    out.sort((a, b) => b.win - a.win);
+    if (o.onProgress) o.onProgress(1, `${played} battles simulated`);
+    return { base: { win: base.pWin, clean: base.pNoLoss, runs: o.runs }, rows: out, tried: rows.map(r => r.id), battles: played };
+  }
+
+  /** (v132) planFight, and when its plan wins under `again` of the time, once more on other dice, the two compared on the
+   *  same battles (the first stays unless the second is clearly ahead). One search can settle on a poor six: on a saved
+   *  box three searches in four found a team that won 60 to 65%, the fourth one that won 25%. A good plan costs no more. */
+  async function planFightTwice(roster, bossSpecs, opts) {
+    const o = opts || {}, again = o.again || 0, on = o.onProgress || (() => {});
+    if (!again) return planFight(roster, bossSpecs, o);
+    const first = await planFight(roster, bossSpecs, Object.assign({}, o, { onProgress: on }));
+    if (!(first.odds.pWin < again)) return first;
+    const second = await planFight(roster, bossSpecs, Object.assign({}, o, { seed: (o.seed || 11) + 5077, onProgress: (f, t) => on(f, `Looking for a better six: ${t}`),
+      keep: { idxs: first.lineup, specs: first.scored.map(x => Object.assign({}, roster.find(r => r.key === x.key), x)), lead: first.lead } }));
+    const pick = second.kept ? first : second;
+    if (pick === second) pick.keptVs = first.kept ? second.keptVs : first.keptVs || null;   // against the plan you had, not the first search's
+    pick.battles = first.battles + second.battles;
+    return pick;
+  }
+
   const PLAN_HARDER = { screenRuns: 24, leadRuns: 48, finalRuns: 400, passes: 3 };
   /** Pick six, their moves, held items and natures, and a lead for one boss, then simulate the plan.
    *  Every option is played on the same dice (battle k of each meets the same luck). Options that are clearly worse
@@ -4498,5 +4556,5 @@
     return { winner: st.winner, turns, faints, totalTurns: st.turn, order, faces };
   }
 
-  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, routeOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, fromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers, learnedFirst, optionFeatures };
+  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, planFightTwice, routeOdds, catchOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, fromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers, learnedFirst, optionFeatures };
 });

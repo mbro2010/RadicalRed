@@ -1408,5 +1408,19 @@
     });
     return [...out];
   }
-  return { tmWantsFor, NATURE_CHANGE, natSame, natAsk, natureAdvice, movePlan, runMoves, learnAdvice, available, bestSet, fourFor, filler, upcomingMajor, setOrder, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue, deadMove, weighable, healRank, bestHeal, HEAL_ITEMS, atFight, horizon, movesValue, fightValue, roleOf, setupOf, hitCost, setupFx, setupFits, setupSide, sweepOf, antiSetup, threatCheck, teamFit };
+  /** (v132) SIM.catchOdds' input with each catch at its best for the fight (moves, held item and nature), as the plan's
+   *  search has your own Pokémon. input: { six, lead, team, cands, pool, moves: { spec key: moves it can have } }. */
+  function readyCatches(input) {
+    const held = new Map();
+    for (const x of input.six) if (x.it) held.set(x.it, (held.get(x.it) || 0) + 1);
+    // items the six already hold aren't there to hand out twice
+    const pool = (input.pool || []).map(([id, n]) => [id, n - (held.get(id) || 0)]).filter(([, n]) => n > 0);
+    const cands = input.cands.map(c => ({ id: c.id, specs: c.specs.map(sp => {
+      const su = planSetup([sp], input.team, pool, { moves: input.moves || null, doubles: false, fresh: true, bestNature: true });
+      return (su && su.specs && su.specs[0]) || sp;
+    }) }));
+    return { six: input.six, lead: input.lead, team: input.team, cands };
+  }
+
+  return { readyCatches, tmWantsFor, NATURE_CHANGE, natSame, natAsk, natureAdvice, movePlan, runMoves, learnAdvice, available, bestSet, fourFor, filler, upcomingMajor, setOrder, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue, deadMove, weighable, healRank, bestHeal, HEAL_ITEMS, atFight, horizon, movesValue, fightValue, roleOf, setupOf, hitCost, setupFx, setupFits, setupSide, sweepOf, antiSetup, threatCheck, teamFit };
 });

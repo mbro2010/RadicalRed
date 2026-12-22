@@ -606,10 +606,12 @@
   function sourcesBefore(uptoStep, run) {
     run = run || {};
     const enc = run.enc || {}, won = wonTrainers(run);
-    const areas = new Map();
+    const areas = new Map(), by = wonBy(uptoStep, run);
     for (const s of steps) {
       if (s.k >= uptoStep) break;
-      if (s.kind === 'areas' && !(s.post && !run.postgame)) for (const n of s.areas) if (!areas.has(n)) areas.set(n, null);
+      // (v132) only where the world walk says you can be by then: the path lists some areas before the badge that opens
+      // them (Fuchsia and Routes 14, 15 and 19 before Silph Co., and the Super Rod with them)
+      if (s.kind === 'areas' && !(s.post && !run.postgame)) for (const n of s.areas) if (!areas.has(n) && !(missingArea(n, by) || []).some(isMs)) areas.set(n, null);
     }
     for (const x of openEarly({ beaten: run.beaten || [], enc: {}, postgame: run.postgame }, uptoStep)) if (!areas.has(x.area)) areas.set(x.area, x.via == null ? true : x.via);
     const soul = steps.find(s => s.kind === 'fight' && s.g.members.some(i => D.bosses[i].ms === 'Soul Badge'));
@@ -649,6 +651,7 @@
       const fk = kind === 'egg' ? 'e' : 'g';
       let area = null;
       for (const [n, f] of Object.entries(D.finds || {})) if ((f.g || []).some(([k2, s2, l2]) => k2 === fk && s2 === sid && (fk === 'e' || l2 === lv))) { area = n; break; }
+      if (kind !== 'egg' && area && enc[area]) continue;   // (v132) a gift is its area's encounter; an egg counts where it hatches
       const m = missing(reqsOf(r.a, (WORLD.mapNeed || {})[r.m]), wonBy(uptoStep, run)) || [];
       add(sid, { area: area || 'a gift', how: kind === 'egg' ? 'egg' : 'gift', pct: 100, lv: lv || 1, via: m.length ? m[m.length - 1] : null });
     }

@@ -19,7 +19,7 @@
     decided: null,                 // this game: 'follow' (log it into your run), 'no', 'asking', or not yet known
     noFollow: new Set(),           // pids of games you said not to log (this visit)
     ignore: { pid: new Set(), dead: new Set() },   // what you undid, so it isn't logged again this visit
-    loanPids: new Set(), loanNoted: false,         // Pokémon a trial lent you (seen this visit); whether the strip said so
+    loanPids: new Set(), partnerPids: new Set(), loanNoted: false,         // Pokémon a trial lent you (seen this visit); whether the strip said so
     goneAsked: new Set(),                          // run Pokémon missing from the game that the Coach asked about (this visit)
     dock: false, html: '', sheetHtml: '', timer: 0, lastPaint: 0, noteTimer: 0, planTick: 0,   // dock: in portrait, a screen is open in the pad's place
     learn: null,                   // a move the game is offering right now, and the Coach's word on it
@@ -128,7 +128,7 @@
     Object.assign(GL, { st: null, party: [], partyRaw: null, bx: null, enemy: [], mons: [], box: null, pc: null, fresh: true, battle: null, last: null, ask: null, decided: null, inArea: false, lastWild: null, pendingCatch: null, pilot: null, seenKey: '', seenAt: 0,
       learn: null, offered: new Map(), grew: new Map(), levels: new Map(), natureTalk: null, textNow: '', ftextNow: '', planPick: null, healAt: 0, centerAt: 0, codes: null });
     GL.ignore = { pid: new Set(), dead: new Set() };
-    GL.loanPids = new Set(); GL.loanNoted = false; GL.goneAsked = new Set();
+    GL.loanPids = new Set(); GL.partnerPids = new Set(); GL.loanNoted = false; GL.goneAsked = new Set();
     if (stopped && GL.tick) { clearInterval(GL.tick); GL.tick = 0; }
     if (!stopped) paintSoon(true);
   }
@@ -553,6 +553,18 @@
       addNote(`${esc(r.met)}: your encounter is ${esc(monShort(r))}, which you caught there.`,
         () => { setEnc(r.met, null); S.run.encKeep = (S.run.encKeep || []).concat(r.met); store.saveRun(); });
     }
+    // (v132) a gift is the encounter of the place you got it, and an egg of the place it hatched (the game's met place is
+    // both): logged when nothing is there yet. One with no such place (a trade, a record from before v66) isn't guessed.
+    const gifts = [];
+    for (const r of S.roster.slice().sort((a, b) => (a.ord || 0) - (b.ord || 0))) {
+      const area = giftArea(r);
+      if (!area || (S.run.enc || {})[area] || (S.run.encKeep || []).includes(area)) continue;
+      setEnc(area, { s: r.s, r: 'caught', key: r.key }); gifts.push([area, r]);
+    }
+    if (gifts.length) addNote(`${listAnd(gifts.map(([area, r]) => `${esc(area)}: ${esc(monShort(r))}`))} logged as your encounter${gifts.length > 1 ? 's' : ''} there (gifts count, and eggs where they hatch).`, () => {
+      for (const [area] of gifts) setEnc(area, null);
+      S.run.encKeep = (S.run.encKeep || []).concat(gifts.map(x => x[0])); store.saveRun();
+    });
     for (const [area, e] of Object.entries(S.run.enc || {})) {
       if (!e || e.r !== 'failed' || (S.run.encKeep || []).includes(area)) continue;
       const r = S.roster.find(x => x.met === area && x.pid);
@@ -561,6 +573,11 @@
       addNote(`${esc(area)}: your encounter is ${esc(monShort(r))}, which you caught there (the ${esc(e.s != null ? spName(e.s) : 'one')} before it didn’t count).`,
         () => { setEnc(area, e); S.run.encKeep = (S.run.encKeep || []).concat(area); store.saveRun(); });
     }
+  }
+  /** (v132) The area a gift or a hatched egg is the encounter of (the game's met place), or null. */
+  function giftArea(r) {
+    if (!r || !r.pid || r.shiny || !/ \(gift\)$/.test(r.met || '') || !r.born || r.born[1] == null || r.born[1] >= 0xFD) return null;
+    return secArea(r.born[1]);
   }
   /** (Dec 14, v68) Your Pokémon logged as a gift that the game says you met in the wild: on a route's map the Coach's
    *  data doesn't list (Route 2's, say), before v68 a catch there went down as a gift where you'd last been, and the
@@ -619,6 +636,25 @@
     if (hit) GL.loanPids.add(g.pid);
     return hit;
   }
+  /** (v132) A partner trainer's Pokémon: in a battle fought beside one (Brendan at Silph Co.) the game puts the partner's
+   *  three in your party's last three places until it ends. They joined the run as gifts, and the next plan picked them. By their
+   *  set (the partner's own party, whichever version of it), or anyone new in those places while that battle is on; never
+   *  one the run knows. Kept apart from a trial's loans: the battle itself is still your run's. */
+  let PARTNER_SETS = null;
+  const partnerKey = m => (m.lv || 0) + '/' + (m.mv || []).filter(Boolean).slice().sort((a, b) => a - b).join('.');
+  function partnerSet(m) {
+    if (!PARTNER_SETS || PARTNER_SETS.D !== D) PARTNER_SETS = { D, keys: new Set(D.bosses.filter(b => b.ally).flatMap(b => b.ally.party).filter(t => t.lv != null && (t.mv || []).length).map(partnerKey)) };
+    return !!m && PARTNER_SETS.keys.has(partnerKey(m));
+  }
+  function isPartnerMon(g) {
+    if (!g || !g.pid) return false;
+    if (GL.partnerPids.has(g.pid)) return true;
+    const b = GL.battle && GL.battle.t ? GL.battle.t.b : null;
+    if (S.roster.some(r => r.pid === g.pid)) return false;
+    const hit = partnerSet(g) || !!(b && b.ally && GL.party.findIndex(x => x && x.pid === g.pid) >= 3 && !ownMon(g));
+    if (hit) GL.partnerPids.add(g.pid);
+    return hit;
+  }
   /** A trial's battle: its trainer (only trials use them), or you battle with Pokémon a trial lent you. */
   const trialBattle = st => !!(st && st.trainer && loanInfo().trs.has(st.opp)) || GL.party.some(isLoaner);
   /** (v97) A battle that was a trial's, however it is checked: its flag from the start, its trainer (the trial's own, as
@@ -630,7 +666,9 @@
   function dropLoaners() {
     if (!store.ready || (store.mode === 'db' && !store.loaded) || S.example || !D) return;
     const keep = new Set(S.run.loanKeep || []);
-    const lent = S.roster.filter(r => r.pid && !keep.has(r.pid) && (/ \(gift\)$/.test(r.met || '') || r.met === 'From your game') && lentSet(r));
+    const gifts = S.roster.filter(r => r.pid && !keep.has(r.pid) && (/ \(gift\)$/.test(r.met || '') || r.met === 'From your game'));
+    dropPartners(gifts.filter(r => partnerSet(r) && !lentSet(r)));
+    const lent = gifts.filter(lentSet);
     if (!lent.length) return;
     S.roster = S.roster.filter(r => !lent.includes(r));   // first: saved on this device, the whole team is written
     for (const r of lent) { GL.loanPids.add(r.pid); store.deleteMon(r.key); }
@@ -640,6 +678,17 @@
       S.run.loanKeep = [...new Set((S.run.loanKeep || []).concat(lent.map(r => r.pid)))];
     });
     if (S.screen === 'coach') renderStatus(); else render();
+  }
+  /** (v132) A partner's Pokémon logged into the run as gifts before the Coach knew them: off the team, with an Undo. */
+  function dropPartners(list) {
+    if (!list.length) return;
+    S.roster = S.roster.filter(r => !list.includes(r));
+    for (const r of list) { GL.partnerPids.add(r.pid); store.deleteMon(r.key); }
+    addNote(`Took ${listAnd(list.map(r => esc(monShort(r))))} off your team: your partner’s, only there for that battle.`, () => {
+      for (const r of list) { GL.partnerPids.delete(r.pid); if (!S.roster.includes(r)) S.roster.push(r); store.saveMon(r); }
+      S.roster.sort((a, b) => (a.ord || 0) - (b.ord || 0));
+      S.run.loanKeep = [...new Set((S.run.loanKeep || []).concat(list.map(r => r.pid)))];
+    });
   }
   /** Pokémon in your run that your game has in neither its party nor its PC (logged from another save, or a game started
    *  over): asked once, right after a fresh read of the PC, out in the overworld, never while a trial holds your team
@@ -726,7 +775,7 @@
     // a trial's Pokémon are only lent (the game keeps your team aside meanwhile): they never join your run
     const lent = GL.party.filter(g => g && isLoaner(g));
     if (lent.length && !GL.loanNoted) { GL.loanNoted = true; addNote('Trial Pokémon are only lent, so the Coach leaves them out of your run.', null); }
-    const party = GL.party.filter(g => g && !isLoaner(g)), box = (GL.box || []).filter(g => !isLoaner(g));
+    const party = GL.party.filter(g => g && !isLoaner(g) && !isPartnerMon(g)), box = (GL.box || []).filter(g => !isLoaner(g));
     if (!party.length && !box.length) return;
     const changed = new Set(), firstEver = !S.roster.length, teamLog = [];
     const take = party.map(g => ({ g, where: 'party' })).concat(box.map(g => ({ g, where: 'box' })));
@@ -876,7 +925,8 @@
     // the PC (a full party) only shows when the PC is read, often a route later: a run's Route 2 Sentret was logged as
     // a Viridian Forest gift, and the Route 2 catch waiting for it had been dropped by the next battle.
     const wild = wildMetArea(g.s, LIVE.bornOf(g));
-    return wild || `${GL.area || 'Unknown'} (gift)`;
+    const b = LIVE.bornOf(g);
+    return wild || `${(b && secArea(b[1])) || GL.area || 'Unknown'} (gift)`;   // (v132) the game's own place: a gift handed over (an egg hatched) there
   }
   function removeMon(r) {
     S.roster = S.roster.filter(x => x !== r);

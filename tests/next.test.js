@@ -131,7 +131,7 @@ test('next: the signal follows the game: the right panel mode for each made-up s
     } finally { S.roster = keep.roster; planNowFor = keep.planNowFor; }
   })()`);
   assert(same.mode === 'boss', 'still the boss with a plan in: ' + same.mode);
-  assert(same.big === 'You win 42%' && same.old.includes('you win 42%'), `same win chance: "${same.big}" / old "${same.old.slice(0, 80)}"`);
+  assert(same.big === 'Don’t fight yet: you win 42%' && same.old.includes('you win 42%'), `same win chance: "${same.big}" / old "${same.old.slice(0, 80)}"`);
   assert(/Lead with Bulbasaur/.test(same.sub) && /Lead with Bulbasaur/.test(same.old), `same lead: "${same.sub}"`);
   assert(same.items.length && JSON.stringify(same.items) === JSON.stringify(same.oldItems), `same checklist: ${JSON.stringify(same.items)} / ${JSON.stringify(same.oldItems)}`);
   assert(/Peck/.test(same.warn) && /Peck/.test(same.old), `same warning for low odds: "${same.warn}"`);

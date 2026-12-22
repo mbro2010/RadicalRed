@@ -100,7 +100,7 @@
         const gifts = fd.g.filter(([k, sid, lv]) => { const key = k + (E.sp(sid) || {}).n + lv; if (seen.has(key) || !E.sp(sid)) return false; seen.add(key); return true; });
         const KIND = { g: 'gift', s: 'one-time encounter', e: 'egg' };
         const fosIds = new Set(fossilGifts(a).map(x => x.sid));   // (v61) taking one of these is your encounter here
-        if (gifts.length) body += `<div class="lbl">Gifts and one-time encounters</div><div class="enc">${gifts.slice(0, 20).map(([k, sid, lv]) => `<div class="enc-row">${icon(sid)}<div><div class="nm">${esc(E.sp(sid).n)} ${typesHTML(E.sp(sid).t)}</div><div class="meta">${KIND[k] || k}${lv ? ' · Lv ' + lv : ''}</div></div>
+        if (gifts.length) body += `<div class="lbl">Gifts and one-time encounters</div><div class="enc">${gifts.map(([k, sid, lv]) => `<div class="enc-row">${icon(sid)}<div><div class="nm">${esc(E.sp(sid).n)} ${typesHTML(E.sp(sid).t)}</div><div class="meta">${KIND[k] || k}${lv ? ' · Lv ' + lv : ''}</div></div>
             ${fosIds.has(sid) && !e ? `<button class="btn small" data-gift="${sid}" data-lv="${lv || 5}" data-area="${esc(a.n)}" data-fossil="1">Took it</button>` : `<button class="btn small" data-gift="${sid}" data-lv="${lv || 5}" data-area="${esc(a.n)}">Add</button>`}</div>`).join('')}</div>`;
         const owned = new Set(tmsHave());
         const tmsHere = [...new Set(fd.i.map(([id]) => tmOfItem(id)).concat((fd.sh || []).flat().map(id => tmOfItem(id))).filter(t => t != null))];
@@ -167,7 +167,7 @@
     main.querySelectorAll('[data-best]').forEach(b => b.onclick = () => bestCatch(D.areas.find(a => a.n === b.dataset.best)));
     main.querySelectorAll('[data-gift]').forEach(b => b.onclick = () => b.dataset.fossil
       ? openEditor(null, { s: +b.dataset.gift, lv: +b.dataset.lv, met: b.dataset.area, onSave: m => { setEnc(b.dataset.area, { s: +b.dataset.gift, r: 'caught', key: m.key }); celebrateCatch(m.s, m.box); } })
-      : openEditor(null, { s: +b.dataset.gift, lv: +b.dataset.lv, met: `${b.dataset.area} (gift)`, onSave: m => celebrateCatch(m.s, 'gift') }));
+      : openEditor(null, { s: +b.dataset.gift, lv: +b.dataset.lv, met: `${b.dataset.area} (gift)`, onSave: m => { if (!(S.run.enc || {})[b.dataset.area]) setEnc(b.dataset.area, { s: +b.dataset.gift, r: 'caught', key: m.key }); celebrateCatch(m.s, 'gift'); } }));
     main.querySelectorAll('[data-tmown]').forEach(b => b.onclick = () => {
       const t = +b.dataset.tmown, on = !tmsHave().includes(t);
       setTM(t, on); b.setAttribute('aria-pressed', on);
@@ -633,7 +633,7 @@
     if (!R) return vers + intro + `<p class="note" data-prep-progress="${bi}" style="margin:0">Scoring every Pokémon you can get…</p>`;
     const shown = S.prepAll ? R.rows : R.rows.slice(0, 12);
     const tagOn = S.run.prep === (g ? g.first : bi);
-    return vers + intro + `<div class="prep-legend small muted"><span class="pf v-safe">safe</span><span class="pf v-ok">wins</span><span class="pf v-risky">risky</span><span class="pf v-lose">loses</span> against each of their Pokémon, in order: ${team.map(t => esc(E.sp(t.s).n)).join(', ')}</div>
+    return vers + catchPlayedHTML(bi) + intro + `<div class="prep-legend small muted"><span class="pf v-safe">safe</span><span class="pf v-ok">wins</span><span class="pf v-risky">risky</span><span class="pf v-lose">loses</span> against each of their Pokémon, in order: ${team.map(t => esc(E.sp(t.s).n)).join(', ')}</div>
       <div class="section" style="gap:6px">${shown.map(r => prepRowHTML(r, R.src, team)).join('') || '<div class="small">Nothing left to catch before this fight.</div>'}</div>
       <div class="row">${R.rows.length > 12 ? `<button class="btn small" id="prep-all">${S.prepAll ? 'Show the top 12' : `Show all ${R.rows.length}`}</button>` : ''}${S.example ? '' : `<button class="btn small${tagOn ? ' primary' : ''}" data-preptag="${g ? g.first : bi}" aria-pressed="${tagOn}">${tagOn ? `Marked on the routes ✓` : 'Mark these on the routes'}</button>`}</div>
       <p class="note" style="margin:0">The number is what it adds: matchups against this team it wins or saves that ${alive().length ? 'your Pokémon don’t' : 'nothing else covers yet'}. Neutral nature; both of its regular abilities are played and averaged, since you get one at random; a stone or other item counts when you can find it before the fight.${tagOn ? ' Each route’s card now says which of these it has.' : ''}</p>`;
@@ -655,10 +655,108 @@
       const all = body.querySelector('#prep-all'); if (all) all.onclick = () => { S.prepAll = !S.prepAll; fill(); };
       const tag = body.querySelector('[data-preptag]');
       if (tag) tag.onclick = () => { const g = +tag.dataset.preptag; S.run.prep = S.run.prep === g ? null : g; store.saveRun(); fill(); flash(S.run.prep != null ? `Each route now shows its best catches for ${D.bosses[g].n}.` : 'Route marks off.'); };
+      const cr = body.querySelector('[data-catchrun]'); if (cr) cr.onclick = () => { catchRun(+cr.dataset.catchrun); fill(); };
       if (!prepRows(bi)) prepFill(bi, fill);
     };
     card.addEventListener('toggle', fill);
     if (card.open) fill();
+  }
+  // ---------------- (v132) the catches still open, played out in the fight ----------------
+  // The list above ranks by one-on-one matchups, which says little about who turns a whole fight (checked against
+  // battles: a rank correlation of 0.4 to 0.6, with two of the best catches given nothing). So once a fight has a plan,
+  // each catch still open goes in for each of its six on the same battles (SIM.catchOdds).
+  const CATCHES = new Map();   // key -> { state: 'running' | 'done' | 'none' | 'failed', frac, base, rows: [{ sid, win, out, w }] }
+  const CATCH_MAX = 24;
+  function catchPlan(bi) { const k = planKeyFor(bi), res = k ? planNowFor(k) : null; return res && res.odds && !res.doubles && Array.isArray(res.scored) && res.scored.length === 6 ? res : null; }
+  function catchKey2(bi, res) { return JSON.stringify([modeNow(), bi, res.scored, [].concat(res.lead), Object.keys(S.run.enc || {}).sort(), S.run.beaten.length, tmsHave().length, alive().length]); }
+  function catchJob(bi) { const res = catchPlan(bi); return res ? CATCHES.get(catchKey2(bi, res)) || null : null; }
+  /** The way to get it that comes up most often. */
+  const catchWay = list => list.slice().sort((a, b) => (b.pct - a.pct) || ((a.via != null) - (b.via != null)))[0];
+  const CATCH_WAIT = new Set();
+  function catchSoon(bi) { if (CATCH_WAIT.has(bi)) return; CATCH_WAIT.add(bi); setTimeout(() => { CATCH_WAIT.delete(bi); if (!S.planning && !GL.battle) catchRun(bi); }, 1500); }
+  async function catchRun(bi) {
+    const res = FLOW && !S.example ? catchPlan(bi) : null; if (!res || stepOfFight(bi) < 0) return;
+    const key = catchKey2(bi, res); if (CATCHES.has(key)) return;
+    const job = { state: 'running', frac: 0, base: null, rows: [] };
+    CATCHES.set(key, job); if (CATCHES.size > 6) CATCHES.delete(CATCHES.keys().next().value);
+    const paint = () => { if (typeof paintSoon === 'function') paintSoon(true); const c = $('#prep-card'); if (c && c.open && +c.dataset.prep === bi) c.dispatchEvent(new Event('toggle')); };
+    try {
+      await new Promise(done => prepFill(bi, done));
+      const P = prepState(bi), b = D.bosses[bi], cap = fightCap(b), owned = ownedFamilies(), rule = bossRule(bi), rl = hasRelearner() !== false, tms = tmsByFight(bi);
+      const list = [];
+      for (const [sid, where] of P.src.species) {
+        const v = P.job.vals.get(sid), w = catchWay(where);
+        if (!v || !w || w.pct < 10 || (S.run.dupes !== false && owned.has(familyOf(sid)))) continue;
+        list.push({ sid, v, w });
+      }
+      list.sort((x, y) => y.v.score - x.v.score);
+      const cands = [], moves = {};
+      for (const { sid, v } of list.slice(0, CATCH_MAX)) {
+        // both of its abilities when they'd play differently (you get one at random)
+        const two = v.abilities.length > 1 && Math.abs(v.abilities[0].score - v.abilities[1].score) > 1.5;
+        const specs = v.abilities.slice(0, two ? 2 : 1).map((x, k) => specOf({ key: `c${sid}.${k}`, s: v.as, lv: cap, nat: 0, ab: x.ab, it: null, mv: wildMoves(v.as, cap), iv: [31, 31, 31, 31, 31, 31] }, { label: E.sp(v.as).n }))
+          .filter(sp => !rule || !breaksRule(rule, sp));
+        for (const sp of specs) moves[sp.key] = ADV.available(sp, cap, tms).filter(x => x.tm != null || x.tutor || sp.mv.includes(x.id) || (x.lv != null && rl));
+        if (specs.length) cands.push({ id: sid, specs });
+      }
+      if (!cands.length) { job.state = 'none'; paint(); return; }
+      const keep = S.planBoss; S.planBoss = bi; let team; try { team = planTeam(bi).map(t => Object.assign({}, t)); } finally { S.planBoss = keep; }
+      const input = { six: res.scored, lead: Math.max(0, res.lineup.indexOf([].concat(res.lead)[0])), team, cands, pool: setupPool(), moves };
+      const onProgress = f => { job.frac = f; document.querySelectorAll(`[data-catch-progress="${bi}"]`).forEach(el => { el.textContent = `Playing out what you can still catch… ${Math.round(100 * f)}%`; }); };
+      const r = await inWorker({ kind: 'catches', input, opts: { mode: modeNow(), cleared: !!S.run.postgame } }, onProgress, () => SIM.catchOdds(ADV.readyCatches(input), { onProgress }));
+      const by = new Map(list.map(x => [x.sid, x]));
+      const nameOf = k => { const m = S.roster.find(x => x.key === k); return m ? planShort(m, res) : '?'; };
+      job.base = r.base; job.tried = cands.length;
+      job.rows = r.rows.map(x => ({ sid: x.id, as: by.get(x.id).v.as, w: by.get(x.id).w, win: x.win, clean: x.clean, out: nameOf(x.out) }));
+      job.state = 'done';
+      if (typeof runLog === 'function') runLog('catches', { f: b.n, win: Math.round(100 * r.base.win), best: job.rows.slice(0, 4).map(x => `${E.sp(x.sid).n} ${Math.round(100 * x.win)}% (${x.w.area})`) });
+    } catch (e) { job.state = 'failed'; }
+    paint();
+  }
+  /** What a catch is worth: what it adds to your chance to win, times how often you'd get it. */
+  const catchWorth = (job, r) => (r.win - job.base.win) * Math.min(1, r.w.pct / 100);
+  /** The catch to go for first in a fight, when one adds at least 5 points: { sid, name, where, win } or null. */
+  function bestCatch(bi) {
+    const job = catchJob(bi); if (!job || job.state !== 'done') return null;
+    const r = job.rows.filter(x => x.win >= job.base.win + 0.05).sort((a, b) => catchWorth(job, b) - catchWorth(job, a))[0];
+    return r ? { sid: r.sid, name: E.sp(r.sid).n, where: prepWhere(r.w), win: r.win } : null;
+  }
+  function catchPlayedHTML(bi) {
+    const b = D.bosses[bi], res = catchPlan(bi), job = res ? catchJob(bi) : null;
+    if (b.dbl) return '';
+    if (!res) return `<p class="small" style="margin:0">Plan ${esc(b.n)} first and the Coach can play these catches out in the whole fight, which says more than the matchups below.</p>`;
+    if (!job) return `<div class="row"><button class="btn small primary" data-catchrun="${bi}">Play out the catches in the whole fight</button></div>`;
+    if (job.state === 'running') return `<p class="note" data-catch-progress="${bi}" style="margin:0">Playing out what you can still catch… ${Math.round(100 * job.frac)}%</p>`;
+    if (job.state !== 'done') return `<p class="small" style="margin:0">${job.state === 'none' ? 'Nothing new you can still catch before this fight.' : 'The catches couldn’t be played out.'}</p>`;
+    const rows = job.rows.filter(x => x.win >= job.base.win + 0.05).sort((x, y) => catchWorth(job, y) - catchWorth(job, x));
+    if (!rows.length) return `<p class="small" style="margin:0">Played out in the whole fight, nothing you can still catch helps much (your planned six wins ${Math.round(100 * job.base.win)}%).</p>`;
+    return `<div class="small"><b>Played out in the whole fight</b> (your planned six wins ${Math.round(100 * job.base.win)}%):</div>
+      ${rows.map(r => `<div class="slot catch-row">${icon(r.sid)}<div class="who"><span class="cr-n"><b>${esc(E.sp(r.sid).n)}</b>${r.as !== r.sid ? `<span class="small muted"> → ${esc(E.sp(r.as).n)}</span>` : ''}</span><span class="small muted">${esc(prepWhere(r.w))} · in for ${esc(r.out)}</span></div><span class="num" style="margin-left:auto">${Math.round(100 * r.win)}%</span></div>`).join('')}
+      <p class="note" style="margin:0">Best first, counting how often you’d get it. Each area is one encounter: gifts count, and an egg counts where it hatches.</p>`;
+  }
+  // ---- Giovanni at Silph Co., before the encounters that could help are spent ----
+  const EARLY_BOSS = 349;   // his trainer id there
+  /** That fight, from when Celadon City opens until it's won; else null. */
+  function earlyBoss() {
+    if (!FLOW || S.example) return null;
+    const b = D.bosses.find(x => x.id === EARLY_BOSS && !x.route); if (!b || S.run.beaten.includes(b.i)) return null;
+    const t = FLOW.areaOpensAfter('Celadon City');
+    return t === 'start' || S.run.beaten.some(i => D.bosses[i] && D.bosses[i].id === t) ? b : null;
+  }
+  /** For an area whose encounter is still open: what it could do against him. { text, plan: his index when there's no plan yet } or null. */
+  function earlyCatch(name) {
+    const b = earlyBoss(); if (!b || (S.run.enc || {})[name]) return null;
+    const src = prepState(b.i); if (!src || !src.src.areas.has(name)) return null;
+    const who = `${b.n} at Silph Co.`, res = catchPlan(b.i);
+    if (!res) return { text: `Before you use this encounter: plan ${who} now, and the Coach shows which catch helps most.`, plan: b.i };
+    if (!holdOff(res.odds.pWin)) return null;
+    const job = catchJob(b.i);
+    if (!job) { catchSoon(b.i); return { text: `Playing out what helps against ${who}…`, plan: null }; }
+    if (job.state === 'running') return { text: `Playing out what helps against ${who}… ${Math.round(100 * job.frac)}%`, plan: null };
+    if (job.state !== 'done') return null;
+    const here = job.rows.filter(r => r.w.area === name && r.w.how !== 'egg' && r.win >= job.base.win + 0.05).sort((x, y) => catchWorth(job, y) - catchWorth(job, x)).slice(0, 2);
+    if (here.length) return { text: `For ${who} (you win ${Math.round(100 * job.base.win)}% now): ${here.map(r => `${E.sp(r.sid).n} makes it ${Math.round(100 * r.win)}% (${MEET_LABEL[r.w.how] || r.w.how}${r.w.how === 'gift' ? '' : ` ${r.w.pct}%`})`).join('; ')}.`, plan: null };
+    return { text: `Against ${who}, nothing here helps much.`, plan: null };
   }
   // ---- the fight you're getting ready for, marked on the routes ----
   /** The fight you asked the routes to mark (its version you'll face), unless it's behind you. */

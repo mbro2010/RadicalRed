@@ -443,11 +443,15 @@
   // losses) it says so and asks you to plan again. Before Terry in a run the plan said 64% no losses and the six as set
   // up lost nobody about 22 times in 100 (its Leftovers had been moved after the odds were made: healFill, v127).
   const REAL = { busy: false, timer: 0, seed: 211 };
-  /** The plan's six as they are in your party now (party order), or null when one of them isn't in your party. */
+  /** The plan's six as they are in your party now, or null when one of them isn't in your party. (v132) In the game's own
+   *  party order, its first one leading: the run's records are in the order you caught them, so the check led with the
+   *  wrong Pokémon (a six that wins 62% was shown as 32%). No game up: the plan's order, its lead first. */
   function realSpecs(res) {
     const keys = res.lineup.map(i => (res.roster[i] || {}).key), p = party();
     if (!keys.every(k => p.some(m => m.key === k))) return null;
-    return p.map(m => specOf(m, { label: planName(m, res), keepItem: keepsItem(m) || undefined }));
+    const slots = GL.party.filter(Boolean).map(g => g.pid), slot = m => (m.pid ? slots.indexOf(m.pid) : -1);
+    const order = p.every(m => slot(m) >= 0) ? null : planOrder(res), at = m => (order ? (order.includes(m.key) ? order.indexOf(m.key) : 99) : slot(m));
+    return p.slice().sort((a, b) => at(a) - at(b)).map(m => specOf(m, { label: planName(m, res), keepItem: keepsItem(m) || undefined }));
   }
   const realSig = (specs, bi) => JSON.stringify([modeNow(), bi, planTeam(bi).map(t => t.lv), specs.map(x => [x.key, x.s, x.lv, x.nat, x.it || null, x.mv, x.ab, x.iv || null, x.ev || null])]);
   function planRealSoon(bi) {
@@ -462,6 +466,7 @@
     try { key = planKey(); res = S.plans[key]; if (!planFits(res) || res.doubles) return; specs = realSpecs(res); if (!specs) return; team = planTeam(bi); sig = realSig(specs, bi); }
     finally { S.planBoss = keep; }
     if (res.real && res.real.sig === sig) return;
+    if (setupLeft(res)) return;   // (v132) half set up isn't the team you'd fight with
     REAL.busy = true;
     const opts = { runs: Math.max(200, (res.odds && res.odds.runs) || 200), seed: REAL.seed, from: 0, lead: 0 };
     try {
@@ -485,6 +490,30 @@
     if (!res || !res.real) return null;
     const bi = S.planBoss;
     try { const sp = realSpecs(res); return sp && realSig(sp, bi) === res.real.sig ? res.real : null; } catch (e) { return null; }
+  }
+  /** (v132) Whether the checklist still has something to do (the lead, an item, a move): with the game up only. */
+  function setupLeft(res) {
+    if (typeof prepItems !== 'function' || !GL.party.some(Boolean)) return false;
+    try { return prepItems(res).some(x => !x.ok && !x.info); } catch (e) { return false; }
+  }
+  /** (v132) The odds that hold right now: the six as set up when they've been played again, the re-check when it found a
+   *  drop, else the plan's own. */
+  function oddsNow(res) {
+    const st = planStanding(res), rl = realNow(res);
+    return rl ? rl.odds : st.redo && res.check ? res.check.odds : res.odds;
+  }
+  // (v132) Under this chance to win, the Coach says not to fight yet. From 155 logged boss fights played again: all 148 at
+  // 79% or more were won, 2 of the 7 at 68% or less, and none fell between.
+  const HOLD_WIN = 0.75;
+  const holdOff = win => win < HOLD_WIN;
+  /** What to fix first when the odds are too low: the best catch played out for this fight (coach/routes.js), else what
+   *  beats you most. Plain text. */
+  function fixFirst(res, bi) {
+    if (typeof catchJob === 'function' && !catchJob(bi)) catchSoon(bi);
+    const c = typeof bestCatch === 'function' ? bestCatch(bi) : null;
+    if (c && c.win > oddsNow(res).pWin) return `First: get ${aAn(c.name)} (${c.where}): ${Math.round(100 * c.win)}% with it`;
+    const t = topLoss(res);
+    return t ? `First: find an answer to ${t[0]}, which beats you most` : 'First: catch help or get better moves';
   }
   function keyDiffNow(res, bi) { const keep = S.planBoss; S.planBoss = bi; try { return keyDiff(res.inputs, planInputsKey()); } finally { S.planBoss = keep; } }
   /** (v95) In words, for the cards: how the plan stands against your team now. { warn, note, redo } where warn is a
@@ -1058,7 +1087,7 @@
   }
   function planInBackground(specs, team, opts, ctl) {
     const { onProgress, ...rest } = opts || {};
-    const onPage = () => SIM.planFight(specs, team, Object.assign({}, opts, { setup: opts && (opts.pool || opts.moves) ? (six, more) => ADV.planSetup(six, team, opts.pool || [], Object.assign({ moves: opts.moves || null, doubles: !!opts.doubles }, more)) : null }));
+    const onPage = () => SIM.planFightTwice(specs, team, Object.assign({}, opts, { setup: opts && (opts.pool || opts.moves) ? (six, more) => ADV.planSetup(six, team, opts.pool || [], Object.assign({ moves: opts.moves || null, doubles: !!opts.doubles }, more)) : null }));
     return inWorker({ specs, team, opts: Object.assign({}, rest, { mode: modeNow(), cleared: !!S.run.postgame }) }, onProgress, onPage, ctl);
   }
   function wireBattlePlan() {
@@ -1272,7 +1301,7 @@
     S.planning = { key, frac: 0, text: harder ? 'Thinking harder…' : 'Starting…', harder: !!harder, ctl, done, f: (D.bosses[pbi] || {}).n || null };
     if (!quiet) render();
     try {
-      const res = await planInBackground(specs, team, { ...fightOpts(S.planBoss), pool: setupPool(), moves: movePools(roster), harder: !!harder, keep, onProgress: (frac, text) => {
+      const res = await planInBackground(specs, team, { ...fightOpts(S.planBoss), pool: setupPool(), moves: movePools(roster), harder: !!harder, again: HOLD_WIN, keep, onProgress: (frac, text) => {
         if (!S.planning || S.planning.ctl !== ctl) return;
         S.planning.frac = frac; S.planning.text = (harder ? 'Thinking harder: ' : '') + text;
         const bar = document.querySelector('#bp .progress span'); if (bar) bar.style.width = Math.round(100 * frac) + '%';
@@ -1302,6 +1331,7 @@
       healFill(res);
       { const keep = S.planBoss; S.planBoss = pbi; try { res.inputs = planInputsKey(); res.sig0 = planSig(res, pbi); } finally { S.planBoss = keep; } }
       S.plans[key] = res;
+      if (typeof catchSoon === 'function' && holdOff((res.odds || {}).pWin)) catchSoon(pbi);   // (v132) what could still raise it
       keepPlan(pbi, res);   // (v95) saved with the run: a reload keeps it
       if (!quiet) S.autoWatch = key;
       // (v94) the run log: the plan as made, its six and every change it asks for

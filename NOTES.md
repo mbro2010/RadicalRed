@@ -1183,6 +1183,39 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tools/get_fonts.sh DIR` (outside the repo) and run with `FONTS=DIR`. `DARK=1` shoots the phone in dark mode.
 
 **Move-choice cases.** `node tools/move_cases.js [filter]` (`WHY=1` prints each reason): all 15 pass, and
+**v132 (2026-12-22, NOT live yet: needs the ROM tests, the phone check and the player's word; v131 `1797951980-4ab3` stays the version to go back to): prepare for Giovanni at Silph Co. before the encounters are spent, and say when not to fight.**
+- **The check before a boss** (`realSpecs`, `planReal`, plan.js) played the six in the order they were caught, so it led with
+  the wrong Pokémon (one six showed 32% that wins about 62%). Now the game's party order, or the plan's lead first with no
+  game up; and it waits while the checklist still has something to do (`setupLeft`). `oddsNow(res)` is the one place that says
+  which odds hold.
+- **Team picking**: a plan under 75% is searched once more on other dice, and the two are compared on the same battles
+  (`SIM.planFightTwice`, `opts.again`). One search can settle on a poor six. A good plan costs nothing more; a poor one takes
+  about twice as long. On two saved boxes, four searches
+  each, scored on 300 fresh battles: teams that won 25, 60, 62 and 65% became 65 to 72%; on the other 55, 63, 63, 63 became 60 to 63%
+  (the box was the limit). What a plan says can still be up to about 11 points better than fresh battles give.
+- **75%** (`HOLD_WIN`, `holdOff`): under it the Coach says "Don't fight yet" and what to fix first (`fixFirst`: the best catch
+  played out, else what beats you most). It was 60%, "Get stronger". From 155 logged single boss fights played again: 148 of 148 won at
+  79% or more, 2 of 7 at 68% or less, none in between.
+- **Catches played out** (`SIM.catchOdds`, `ADV.readyCatches`, worker kind `catches`; `catchRun`, `bestCatch`, `earlyCatch` in
+  routes.js): each catch still open, at the cap and set up for the fight, goes in for each of the plan's six on the same battles
+  (12 each, 36 more for its best two places, then the best six on 160 fresh ones). The one-on-one ranking of the prep list
+  stays below it, but it ranks catches poorly (rank correlation 0.4 to 0.6 with played-out results). About 5,000 battles.
+  It starts by itself after a plan under 75%, and from the button in the prep list. Singles only. From Celadon City on,
+  an area whose encounter is open says what it could do against Giovanni at Silph Co. (`earlyBoss`), or offers to plan him.
+- **Gifts are encounters**, by the player's rule: a gift counts for the place you got it, an egg for the place it HATCHED (the
+  game's met place says both; `giftArea`, logged by `reconcileEnc` with an Undo; one already logged stands). Gifts are named by that place, not
+  by the area last seen. `sourcesBefore` drops the gifts of an area already used.
+- **Places not open yet**: `sourcesBefore` counted Fuchsia City, Routes 14, 15 and 19 and the Super Rod before Silph Co. Now an
+  area counts only when `missingArea` has no badge left to win.
+- **A partner's Pokémon** (`isPartnerMon`, `dropPartners`, follow.js): the three the game puts in your party in the battle beside
+  Brendan joined the run as gifts, and plans picked them. Kept apart from a trial's loans, so the battle still counts.
+- The Route page showed only 20 gifts of an area; now all.
+- **Open**: how the Game Corner's prize Pokémon are handed out (chosen, random or paid) needs its script from the ROM (map 10.15).
+  The world walk reaches only one of the 15, so the other 14 are on the Route page but aren't played out.
+Checked: the suite WITHOUT the ROM (its two boot tests skip themselves), `tests/v132.test.js` (8 tests), and the page in
+Chromium with a made-up run. Files: `advice.js`, `flow.js`, `sim.js`, `worker.js`, `play.js`, `emu/play-worker.js`,
+`next/signal.js`, `coach/` draw, follow, plan, routes, run.
+
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**

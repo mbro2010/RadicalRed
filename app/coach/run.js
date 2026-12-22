@@ -388,7 +388,7 @@
     const j = R.meta.fights.findIndex(f => f.g === first);
     if (j < 0) return '';
     const o = R.res.fights[j], loss = 1 - o.pNoLoss;
-    const tag = o.pWin < 0.6 ? ['v-lose', 'Too risky now'] : loss > 0.35 ? ['v-risky', 'Risky'] : loss > 0.05 ? ['v-ok', 'Some risk'] : ['v-safe', 'Safe'];
+    const tag = holdOff(o.pWin) ? ['v-lose', 'Too risky now'] : loss > 0.35 ? ['v-risky', 'Risky'] : loss > 0.05 ? ['v-ok', 'Some risk'] : ['v-safe', 'Safe'];
     return `With your team as it is now: you win <b>${pc(o.pWin)}%</b> of the time and lose a Pokémon in <b>${pc(loss)}%</b> <span class="verdict ${tag[0]}">${tag[1]}</span>`;
   }
   /** The odds card: each way you could go, how often you then win the next big fight (and without losing anyone), what
