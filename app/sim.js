@@ -294,6 +294,9 @@
       const extra = {};
       for (const k of Object.keys(sd)) if (!['team', 'slots', 'hazards', 'screens', 'active'].includes(k)) extra[k] = sd[k];
       const side = makeSide(team, sd.slots.length, null, extra);
+      // (v133) makeSide numbers the first two of the team 0 and 1: with the second of a team out on the left, a copied
+      // double battle had both foes (or both of yours) in slot 1, and moves aimed at the left one hit the right one
+      team.forEach((m, i) => { m.slot = sd.team[i].slot; });
       side.slots = sd.slots.slice(); side.hazards = Object.assign({}, sd.hazards); side.screens = Object.assign({}, sd.screens);
       return side;
     };

@@ -102,3 +102,18 @@ test('v133 buttons: the small ones under the card carry their own background', (
   const css = fs.readFileSync(path.join(APP, 'next/next.css'), 'utf8');
   assert(/\.nx-act\.ghost \{[^}]*background: var\(--surface\); color: var\(--ink\)/.test(css), 'background and ink');
 });
+test('v133 doubles: a copied battle keeps who stands where', () => {
+  const four = side => ['Raichu', 'Snorlax', 'Steelix', 'Gyarados'].map((n, i) => mon(n, 40, { key: side + i, moves: ['Tackle'] }));
+  const st = SIM.newBattle(four('p'), four('b'), { doubles: true });
+  for (const sd of ['p', 'a']) for (const slots of [[1, 3], [2, 0], [1, 0]]) {
+    st[sd].slots = slots.slice(); slots.forEach((i, k) => { st[sd].team[i].slot = k; });
+    const c = SIM.cloneState(st);
+    slots.forEach((i, k) => assert(c[sd].team[i].slot === k && SIM.act(c, sd, k).key === c[sd].team[i].key, `${sd} ${slots}: ${i} is in ${c[sd].team[i].slot}`));
+    // and a move aimed at the left one hits it
+    if (sd !== 'a') continue;
+    c.policies = { p: { chooseAll: () => [0, 1].map(() => ({ type: 'move', id: mid('Tackle'), target: { side: 'a', slot: 0 } })), replace: () => null }, a: { chooseAll: () => [none, none], replace: () => null } };
+    const at = c.a.team[slots[0]], by = c.a.team[slots[1]];
+    SIM.playTurn(c, SIM.expectedDice());
+    assert(at.hp < at.maxHp && by.hp === by.maxHp, 'the left one was hit');
+  }
+});
