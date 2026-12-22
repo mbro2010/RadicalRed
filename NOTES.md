@@ -717,6 +717,18 @@ two-hit rule was in (before it, -0.06 to -0.09 a battle with Roar). Giovanni's b
 moves to be the best call in the sims; the plans' own odds for those sixes were 1%, 50% and 69% to win. Checked: the full
 suite and `tests/v130.test.js` (two tests).
 
+**v131 (2026-12-22, built at the player's word, not live yet: v130 is): long lists no longer stop the party set-up.**
+The game thread counted every cursor press toward an entry (`p.moves`: over 60 in one step ended a set-up `stuck`, over
+80 the Rare Candies). A list with more rows than that between the cursor and the entry could never be reached in one
+go: seen in the real game with 55 or more TMs in the case, 57 or more items in the Items pocket for a give, and 95 for the
+Rare Candies (the set-up's levelling step uses them). The page starts a stopped set-up once more and it carries on from
+where the cursor was, so one long scroll got through; a second one stopped it for good with the TM Case left open. Now
+(`cursorPress`, play-worker.js) a press in a list counts only when the last one didn't bring the cursor nearer: the bag,
+the TM Case, the Berry Pouch and the Move Relearner's list say how many rows are left. Menus count every press, as
+before; a cursor that stays put or goes back and forth still stops. The TM Case lists the HMs first, then TM01 on.
+Checked: the full suite with the ROM; `tests/worker.test.js` (a full TM Case of 128 and an Items pocket of 100, in the real
+game; it fails `stuck` on v130) and `tests/v131.test.js` (two tests). Live needs `play.js` and `emu/play-worker.js`.
+
 **TM teaching and the nature button, checked in the real game (2026-12-22, tests only; v130 stays live).** The real-game
 test had failed since v120: its `hold` kept a direction down for over 0.7 s without confirming it, so `KEY_HOLD` let go
 and the walk to Route 1 stopped short. It now confirms the button every 8 frames, as the page does. (Without `RR_ROM`
@@ -731,13 +743,6 @@ on v130: 297 passed, 0 failed. New in that test:
   in the PC too; gender, ability and the shiny star the same on the summary screen; kept through a save and Continue.
   With the Start menu open it still works (the map's callback is running); while the Coach presses buttons it answers
   `busy`. Its check of the old stats can't fail because of EVs from battles: Hardcore turns Minimal Grinding on.
-
-**Known bug, not fixed (waiting for the player's word): long lists stop the set-up.** `setupKeys` counts cursor presses
-(`p.moves`, over 60 in one step ends it `stuck`), and a list with more than about 50 rows between the cursor and the
-entry needs more. Seen in the real game with 55 or more TMs in the case, and with 57 or more items in the Items pocket.
-The page starts the set-up once more and it carries on from where the cursor was, so one long scroll gets through; a
-second one (70 or more TMs, the last row then the first) stops for good, with the TM Case left open. The fix: while the
-cursor is moving through a list, count only presses that didn't move it (or allow the list's length on top of the 60).
 
 **v129 (2026-12-20, live at the player's word: version `1797823246-01cd`, from 0a540a9, 4 files over v128; v128 `1797814477-03c9` is the version to go back to): an early read on the battle card can't swap a safe pick for a risky one.**
 Run 17 ended at Silph Co. Giovanni. Review (fight log, run log, replays from the logged turns with the foes' items filled

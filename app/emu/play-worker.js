@@ -9,7 +9,7 @@ self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v130';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v131';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -389,6 +389,15 @@ function partySlotOf(pid) {
   return -1;
 }
 /** The keys to hold this frame for the goal (0 while it waits for the game). */
+/** (v131) A cursor press toward an entry, counted against the goal's limit (p.moves; answers the count). In a list
+ *  (`left`: the rows still to go) only a press that didn't bring the cursor nearer counts, so a long way down is no stop:
+ *  before, a TM Case or a bag with more rows than the limit ended the goal 'stuck' halfway down. In a menu every press
+ *  counts, as before. */
+function cursorPress(p, left) {
+  if (left == null || p.left == null || left >= p.left) p.moves++;
+  p.left = left == null ? null : left;
+  return p.moves;
+}
 function pilotKeys() {
   const p = pilot, K = PA.K, g = p.goal;
   p.frames++;
@@ -495,7 +504,7 @@ function candyKeys(p, g, press) {
   if (lv !== p.lvSeen) { if (p.lvSeen != null && lv > p.lvSeen) p.used = (p.used || 0) + (lv - p.lvSeen); p.lvSeen = lv; p.moves = 0; }
   if (!p.done && lv >= g.to) { p.done = true; p.why = 'done'; }
   const finish = why => { if (!p.done) { p.done = true; p.why = why; } };
-  const move = k => { if (++p.moves > 80) { pilotEnd(false, 'stuck'); return 0; } return press(k, 10); };
+  const move = (k, left) => { if (cursorPress(p, left) > 80) { pilotEnd(false, 'stuck'); return 0; } return press(k, 10); };
   if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
   if (cb2 === CA.CB2_EVO) {   // an evolution: it plays by itself; A moves its messages on (B is never pressed here)
     if (!g.evo) { pilotEnd(false, 'evolving'); return 0; }
@@ -544,7 +553,7 @@ function candyKeys(p, g, press) {
     const c = bagFind(0, CA.RARE_CANDY);
     if (c.at < 0 || c.n <= 0) { finish('nocandy'); return press(K.B, 40); }
     const at = rd16(CA.BAG_ROW) + rd16(CA.BAG_TOP);   // the Items pocket's
-    if (at !== c.at) return move(at < c.at ? K.DOWN : K.UP);
+    if (at !== c.at) return move(at < c.at ? K.DOWN : K.UP, Math.abs(at - c.at));
     return press(K.A, 24);
   }
   if (cb2 === CA.CB2_FIELD) return fieldKeys(p, 2, has, press, move, (ok, why) => pilotEnd(ok, why));
@@ -950,7 +959,7 @@ function relearnKeys(p, s, press, move, end, skip) {
       if (!mine) return press(K.B, 30);   // out: "Give up ...?" Yes
       const k = L.rows.indexOf(s.move);
       if (k < 0) { skip('nolist'); return press(K.B, 30); }
-      if (L.at !== k) return move(L.at < k ? K.DOWN : K.UP);
+      if (L.at !== k) return move(L.at < k ? K.DOWN : K.UP, Math.abs(L.at - k));
       p.rlPicked = s.move;
       return press(K.A, 30);
     }
@@ -1018,14 +1027,14 @@ function tmCaseKeys(p, s, L, press, move, skip) {
   }
   const k = L.rows.indexOf(s.item);
   if (k < 0) { skip('notm'); return press(K.B, 30); }
-  if (L.at !== k) return move(L.at < k ? K.DOWN : K.UP);
+  if (L.at !== k) return move(L.at < k ? K.DOWN : K.UP, Math.abs(L.at - k));
   p.tmPick = s.item; p.tmA = 0; p.tmSettle = 0; p.tmForget = null; p.tmParty = false; p.pk = null;
   return press(K.A, 30);
 }
 function setupKeys(p, g, press) {
   const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f);
   const end = (ok, why, more) => { pilotEnd(ok, why, Object.assign({ done: p.stepsDone, nolearn: p.nolearn || [] }, more)); return 0; };
-  const move = k => { if (++p.moves > 60) return end(false, 'stuck'); return press(k, 10); };
+  const move = (k, left) => { if (cursorPress(p, left) > 60) return end(false, 'stuck'); return press(k, 10); };
   if (cb2 === PA.CB2_BATTLE) return end(false, 'battle');
   /** (v98) a relearn not done: noted (nolearn) and on to the next step */
   const noLearn = (s, why) => { (p.nolearn = p.nolearn || []).push({ pid: s.pid, move: s.move, why, tm: s.op === 'tm' || undefined }); p.si++; p.moves = 0; p.rlTries = 0; p.rlPicked = null; tmReset(); };
@@ -1177,7 +1186,7 @@ function setupKeys(p, g, press) {
       if (c.at < 0) { noLearn(s, 'notm'); return 0; }
       if (pocket !== 1) return move(pocket < 1 ? K.RIGHT : K.LEFT);
       const at = rd16(CA.BAG_ROW + 2 * pocket) + rd16(CA.BAG_TOP + 2 * pocket);
-      if (at !== c.at) return move(at < c.at ? K.DOWN : K.UP);
+      if (at !== c.at) return move(at < c.at ? K.DOWN : K.UP, Math.abs(at - c.at));
       if (p.tmFor !== p.si) { p.tmFor = p.si; p.tmTries = 0; }
       if (++p.tmTries > TC.TRIES) { noLearn(s, 'tmodd'); return 0; }   // opened over and over without the TM Case showing
       p.tmPick = null;
@@ -1189,7 +1198,7 @@ function setupKeys(p, g, press) {
     const wantPocket = w.pocket === 4 ? 1 : w.pocket, wantAt = w.pocket === 4 ? pouch : w.at, pocket = rd16(CA.BAG_POCKET);
     if (pocket !== wantPocket) return move(pocket < wantPocket ? K.RIGHT : K.LEFT);
     const at = rd16(CA.BAG_ROW + 2 * pocket) + rd16(CA.BAG_TOP + 2 * pocket);
-    if (at !== wantAt) return move(at < wantAt ? K.DOWN : K.UP);
+    if (at !== wantAt) return move(at < wantAt ? K.DOWN : K.UP, Math.abs(at - wantAt));
     return press(K.A, 40);
   }
   if (cb2 === PM.CB2_POUCH) {
@@ -1198,7 +1207,7 @@ function setupKeys(p, g, press) {
     const f = bagFind(4, s.item);
     if (f.at < 0 || f.n <= 0) { skip(); return press(K.B, 40); }
     const at = rd16(PM.POUCH_ROW) + rd16(PM.POUCH_TOP);
-    if (at !== f.at) return move(at < f.at ? K.DOWN : K.UP);
+    if (at !== f.at) return move(at < f.at ? K.DOWN : K.UP, Math.abs(at - f.at));
     return press(K.A, 40);
   }
   if (CA.CB2_SUMMARY.includes(cb2)) return press(K.B, 30);   // not ours: out

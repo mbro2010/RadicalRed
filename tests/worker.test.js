@@ -398,6 +398,42 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
     e0.set(was, P); for (const [at, b] of bag) e0.set(b, at); e0[ADDR.PARTY_N - 0x02000000] = 1;   // as it was
   }
 
+  // v131: long lists: a full TM Case (all 128, the HMs first) with a TM far down it taught, then one near the top, and an Items
+  // pocket of 100 with a Nugget given from its end, then a Rare Candy used from its top. Before, the set-up stopped 'stuck' after 60
+  // cursor presses in one step (80 for the Rare Candies), wherever in the list that was
+  {
+    const e0 = core.ewram(), P = ADDR.PARTY - 0x02000000, pocket = k => rd32(ADDR.POCKETS + 8 * k) - 0x02000000, name = id => (D.items[id] || {}).n || '';
+    const was = e0.slice(P, P + 100), bag = [[0, 450], [1, 75], [3, 128]].map(([k, n]) => [pocket(k), e0.slice(pocket(k), pocket(k) + 4 * n)]);
+    const fill = (k, ids) => { ids.forEach((id, i) => e0.set([id & 255, id >> 8, 1, 0], pocket(k) + 4 * i)); e0.fill(0, pocket(k) + 4 * ids.length, pocket(k) + 4 * ids.length + 4); };
+    const itemOf = t => +Object.keys(D.items).find(id => name(id) === (t < 120 ? 'TM' + String(t + 1).padStart(2, '0') : 'HM' + String(t - 119).padStart(2, '0')));
+    const sp = rd(ADDR.PARTY + 32, 2), species = sp[0] | sp[1] << 8, pid = rd32(ADDR.PARTY);
+    const known = [33, 45, 75, 77], ok = D.learn[species].t.filter(t => !known.includes(D.tms[t]) && !D.bans.moves.includes(D.tms[t]) && !D.bans.cond.includes(D.tms[t]) && t < 120);
+    fill(1, [364]); fill(3, D.tms.map((_, t) => itemOf(t)));
+    fill(0, Object.keys(D.items).map(Number).filter(id => id > 12 && id !== 68 && id !== 110 && !/^(TM|HM)\d|Ball|Berry/.test(name(id)) && (D.items[id].c || id < 112)).slice(0, 98).concat([110, 68]));
+    known.forEach((m, k) => { e0.set([m & 255, m >> 8], P + 44 + 2 * k); e0[P + 52 + k] = 5; });
+    e0.set([0, 0], P + 34);
+    const near = ok[0], far = ok[ok.length - 1], step = (t, forget) => ({ op: 'tm', pid, move: D.tms[t], item: itemOf(t), forget, keep: [] });
+    assert(far - near > 65, `the two TMs are ${far - near} rows apart`);
+    const run = goal => {
+      w.box.posted.length = 0;
+      w.send({ type: 'speed', speed: 3 }); w.send({ type: 'pilot', id: 89, goal });
+      until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 400, 'the long lists'); w.send({ type: 'speed', speed: 1 });
+      return w.box.posted.find(m => m.type === 'pilot');
+    };
+    let r = run({ kind: 'party', steps: [{ op: 'give', pid, item: 110 }, step(far, 45), step(near, 33)] });
+    const mv = [0, 1, 2, 3].map(k => { const b = rd(ADDR.PARTY + 44 + 2 * k, 2); return b[0] | b[1] << 8; });
+    assert(r.ok && r.why === 'done' && r.done === 3 && r.presses > 300, 'the Nugget and both TMs in one go: ' + JSON.stringify(r));
+    assert(mv.join() === [D.tms[near], D.tms[far], 75, 77].join() && rd(ADDR.PARTY + 34, 1)[0] === 110, 'each over the right move, the Nugget held: ' + mv.join());
+    // the bag's cursor is on the last rows now: the Rare Candy goes first, all the way back up; at a level with no new move after it
+    const lv = [11, 12, 13, 10, 9].find(l => !D.learn[species].l.some(([x]) => x === l + 1)), x = SR.expFor(E.sp(species).gr, lv);
+    e0[P + 84] = lv; e0.set([x & 255, x >> 8 & 255, x >> 16 & 255, 0], P + 36);
+    fill(0, [68].concat(Array.from({ length: 98 }, (_, i) => rd(pocket(0) + 0x02000000 + 4 * i, 2)).map(b => b[0] | b[1] << 8)));
+    r = run({ kind: 'candy', pid, to: lv + 1, stopAt: false, evo: true });
+    assert(r.ok && r.why === 'done' && r.used === 1 && r.presses > 90 && rd(ADDR.PARTY + 84, 1)[0] === lv + 1, 'the Rare Candy at the other end of the bag: ' + JSON.stringify(r));
+    assert(rd32(ADDR.CB2) === CB2.OVERWORLD, 'back on the map');
+    e0.set(was, P); for (const [at, b] of bag) e0.set(b, at);   // as it was
+  }
+
   // v126: the nature button: a Pokémon's nature written in the game (a new personality) in the party and in the PC. The
   // game works a Pokémon's stats out again when it comes out of the PC: they have to be the ones the Coach wrote
   {
