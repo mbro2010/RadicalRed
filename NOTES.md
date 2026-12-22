@@ -717,7 +717,7 @@ two-hit rule was in (before it, -0.06 to -0.09 a battle with Roar). Giovanni's b
 moves to be the best call in the sims; the plans' own odds for those sixes were 1%, 50% and 69% to win. Checked: the full
 suite and `tests/v130.test.js` (two tests).
 
-**v131 (2026-12-22, built at the player's word, not live yet: v130 is): long lists no longer stop the party set-up.**
+**v131 (2026-12-22, live at the player's word: version `1797951980-4ab3`, from 9c19a41, 2 files over v130; v130 `1797887403-0667` is the version to go back to): long lists no longer stop the party set-up.**
 The game thread counted every cursor press toward an entry (`p.moves`: over 60 in one step ended a set-up `stuck`, over
 80 the Rare Candies). A list with more rows than that between the cursor and the entry could never be reached in one
 go: seen in the real game with 55 or more TMs in the case, 57 or more items in the Items pocket for a give, and 95 for the
@@ -727,9 +727,9 @@ where the cursor was, so one long scroll got through; a second one stopped it fo
 the TM Case, the Berry Pouch and the Move Relearner's list say how many rows are left. Menus count every press, as
 before; a cursor that stays put or goes back and forth still stops. The TM Case lists the HMs first, then TM01 on.
 Checked: the full suite with the ROM; `tests/worker.test.js` (a full TM Case of 128 and an Items pocket of 100, in the real
-game; it fails `stuck` on v130) and `tests/v131.test.js` (two tests). Live needs `play.js` and `emu/play-worker.js`.
+game; it fails `stuck` on v130) and `tests/v131.test.js` (two tests). Files: `play.js`, `emu/play-worker.js`.
 
-**TM teaching and the nature button, checked in the real game (2026-12-22, tests only; v130 stays live).** The real-game
+**TM teaching and the nature button, checked in the real game (2026-12-22, on v130, tests only).** The real-game
 test had failed since v120: its `hold` kept a direction down for over 0.7 s without confirming it, so `KEY_HOLD` let go
 and the walk to Route 1 stopped short. It now confirms the button every 8 frames, as the page does. (Without `RR_ROM`
 the game tests are skipped and counted as passes, so a run without the ROM can't show this.) The full suite with the ROM
@@ -1186,9 +1186,9 @@ shots use fallback fonts; for a look at the real ones (Pixelify Sans, Inter), sa
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v130 is live since 2026-12-21 at the player's word:
-  version `1797887403-0667`, from 3a44c01, 3 files over v129; v129, `1797823246-01cd`, is the version to go back to. v119
-  to v129 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v131 is live since 2026-12-22 at the player's word:
+  version `1797951980-4ab3`, from 9c19a41, 2 files over v130 (`play.js`, `emu/play-worker.js`); v130, `1797887403-0667`,
+  from 3a44c01, is the version to go back to. v119 to v130 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
   `next/signal.js`, `play.js`, `emu/play-worker.js`). Every served
   file matches the repo's `app/`, except `emu/hands.js`, which the page doesn't load and was never sent. v117 was
   `1797690037-0823`, from 646c468, 5 files over v116 (`ai.js`, `sim.js`, `coach/live.js`, `play.js`,
