@@ -1245,6 +1245,16 @@ winning all of them. Played on v133's own simulator, so it favours v133 where th
 Files: `sim.js`, `play.js`, `emu/play-worker.js`, `next/next.css`, `coach/live.js`. Checked: the full suite with the ROM (316 tests,
 none skipped), `tests/v133.test.js` (9 of them), and the phone check upright and sideways, light and dark.
 
+**The scorecard and the planner benchmark (2026-12-22, tools only: nothing served changes, so no version).**
+- `tools/scorecard.js <logs> [--runs ..] [--by run|version] [--baseline file]` (`npm run scorecard -- ...`) grades saved play logs: reads of the
+  foe's move, plan odds against results, plan waits, set-ups, moves swapped back, risk against faints, turn times.
+  Export the two collections (battle logs and run-log pages) to a folder outside the repo. Run it before a change with
+  `--baseline`, and after some play on the new version again: a percentage counts as better or worse only outside its noise.
+- The run log names a fight by its trainer alone, so plans for Grunts can't all be matched: those fights are left out.
+- `tools/plan_bench.js make|run` rebuilds boxes from the logs and times a whole plan on them, by stage, then plays its six on 600
+  battles with new dice. `--app` times another build. Node is slower than the phone: compare builds, not seconds with the phone.
+- Both are for logs kept elsewhere; `tests/scorecard.test.js` uses made-up ones.
+
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**
