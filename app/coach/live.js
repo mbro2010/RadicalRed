@@ -569,7 +569,7 @@
       const fld = SIM.fieldFromText(lines);
       for (const side of ['p', 'a']) {
         sim[side].hazards = fld.hazards[side];
-        for (const m of SIM.actives(sim, side)) if (fld.saltCured[side].has(String(m.name || '').toLowerCase())) m.saltCure = true;
+        for (const m of SIM.actives(sim, side)) if ([...fld.saltCured[side]].some(n => E.sameMon(n, m.name))) m.saltCure = true;
       }
       // (v87) Trick Room, Tailwind, Aurora Veil and how long screens have left, from the text turn by turn
       const tm = SIM.fieldTimers((B.turns || []).map(t => t.lines || []).concat(B.turnLines && B.turnLines.length ? [B.turnLines] : []));
@@ -583,7 +583,7 @@
         const w = tm.wish[side];
         if (w) {
           // the text cuts a name to 10 letters; not found (a nickname): the one out now made it
-          const key = String(w.name).toLowerCase().slice(0, 10), named = x => x && String(x.name || '').toLowerCase().slice(0, 10) === key;
+          const key = E.plainName(w.name).slice(0, 10), named = x => x && E.plainName(x.name).slice(0, 10) === key;
           const at = Math.max(0, sim[side].slots.findIndex(i => named(sim[side].team[i])));
           const by = sim[side].team.find(named) || SIM.act(sim, side, at);
           if (by) sim[side].wish = { [at]: { left: w.left, hp: Math.max(1, Math.floor(by.maxHp / 2)), name: by.name } };
@@ -712,7 +712,7 @@
       const u = /^(?!The (?:opposing|wild) )(.+?) used (.+?)!$/.exec(l);
       if (u) { used = u[2]; continue; }
       const n = /^It doesn[’']t affect (?:The|the) (?:opposing|wild) (.+?)[….]*$/.exec(l);
-      if (n && used && n[1].trim() === foe.name) out.add(used);
+      if (n && used && E.sameMon(n[1], foe.name)) out.add(used);
       if (/ used .+!$/.test(l)) used = null;
     }
     return out;
@@ -805,7 +805,7 @@
     const has = new Set((foe.moves || []).map(mvName)), out = [];
     for (const r of B.turns || []) for (const f of r.foe || []) {
       const x = /^(.+?): (.+)$/.exec(f);
-      if (x && x[1] === foe.name && has.has(x[2]) && !out.includes(x[2])) out.push(x[2]);
+      if (x && E.sameMon(x[1], foe.name) && has.has(x[2]) && !out.includes(x[2])) out.push(x[2]);
     }
     for (const id of foe.usedMoves || []) { const n = mvName(id); if (has.has(n) && !out.includes(n)) out.push(n); }
     return out;
@@ -816,10 +816,11 @@
     const mv = E.mv(id); if (!mv) return null;
     if (mv.k === 'X') return { id, name: mv.f, status: true };
     const att = SIM.specNow(m), def = SIM.specNow(foe);
-    const d = E.damage(att, def, id, { weather: sim.weather });
+    const f = SIM.fieldOpts(sim, 'a');   // (v135) their screens, the terrain and Cloud Nine count, as in the simulator
+    const d = E.damage(att, def, id, f);
     if (!d) return { id, name: mv.f, status: true };
     if (d.max <= 0) return { id, name: mv.f, none: true, lo: 0, hi: 0, pKO: 0, safe: true };
-    const hp = Math.max(1, foe.hp), pKO = E.damageDist(att, def, id, sim.weather, hp)[hp] || 0;
+    const hp = Math.max(1, foe.hp), pKO = E.damageDist(att, def, id, f.weather, hp, f)[hp] || 0;
     return { id, name: mv.f, lo: Math.round(d.minPct), hi: Math.round(d.maxPct), pKO, safe: pKO <= 0.0005, hits: Math.ceil(hp / Math.max(1, d.min)) };
   }
   /** Plays the rest of the battle out from here for the top few options (in the background worker), like the Coach's own
@@ -1075,7 +1076,7 @@
     const pct = 100 * left / b.maxHp;
     // doomed: it goes down to their hit, every damage roll, before it moves
     return foes.map(foe => {
-      const mu = E.matchup(bs, Object.assign(SIM.specNow(foe), { entry: false }), { weather: sim.weather, entry: true }), th = mu.threat;
+      const mu = E.matchup(bs, Object.assign(SIM.specNow(foe), { entry: false }), Object.assign({ weather: sim.weather, entry: true }, SIM.muField(sim, 'p'))), th = mu.threat;
       return { risk: mu.risk, doomed: !mu.meFirst && !!th && th.minPct >= pct };
     }).reduce((x, y) => (y.doomed > x.doomed || (y.doomed === x.doomed && y.risk > x.risk) ? y : x));
   }

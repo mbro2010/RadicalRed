@@ -17,7 +17,11 @@ class GBASound extends AudioWorkletProcessor {
     this.tail = 0; this.tail1 = 0;                        // the last output, faded out after running dry
     this.port.onmessage = e => {
       const d = e.data || {};
-      if (d.port) d.port.onmessage = ev => this.push(ev.data);
+      if (d.port) {   // (v135) a new game thread's port takes over from the last one's, whose leftover sound is dropped
+        if (this.src) this.src.onmessage = null;
+        this.src = d.port; this.queue = []; this.queued = 0; this.primed = false;
+        d.port.onmessage = ev => this.push(ev.data);
+      }
       if (typeof d.volume === 'number') this.volume = Math.max(0, Math.min(1, d.volume));
       if (d.reset) { this.queue = []; this.queued = 0; this.primed = false; }
     };

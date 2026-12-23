@@ -380,9 +380,9 @@
     const mv = E.mv(a.id), me = SIM.actives(st, 'p')[0];
     if (!mv || (mv.k === 'X' && !E.isMetronome(a.id)) || !me || me.fainted) return '';
     const att = SIM.specNow(foe), def = SIM.specNow(me);
-    const d = E.damage(att, def, a.id, { weather: st.weather });
+    const f = SIM.fieldOpts(st, 'p'), d = E.damage(att, def, a.id, f);   // (v135) your screens and the terrain count
     if (!d || d.max <= 0) return '';
-    const hp = me.hp, dist = E.damageDist(att, def, a.id, st.weather, Math.max(1, hp));
+    const hp = me.hp, dist = E.damageDist(att, def, a.id, f.weather, Math.max(1, hp), f);
     const pKO = dist[Math.max(1, hp)];
     if (d.metronome) return `Metronome calls a random move: about ${Math.round(d.meanPct)}% of ${esc(shortName(me.name))}'s HP on average, up to ${Math.round(d.maxPct)}% or more (1 in 10)${pKO > 0.0005 ? `; it knocks it out ${fmtPct(pKO)} of the time` : ''}.`;
     const rng = `${Math.round(d.minPct)}–${Math.round(d.maxPct)}% of ${esc(shortName(me.name))}'s HP${me.hp < me.maxHp ? ` (it has ${Math.round(100 * hp / me.maxHp)}%)` : ''}`;

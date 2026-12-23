@@ -113,7 +113,7 @@
   function nxTracker() {
     const cap = capNow(), p = nxParty(), dead = S.roster.filter(m => m.box === 'dead');
     const team = nxTeam(p, cap);
-    const top = Math.max(0, ...p.map(m => m.lv)), badges = milestonesDone();
+    const top = Math.max(0, ...p.map(m => m.lv)), badges = badgesGot().size;
     const facts = [`<span class="nx-fact${top > cap ? ' bad' : ''}">Cap ${cap}${top > cap ? ': over it' : ''}</span>`,
       `<span class="nx-fact">${badges} badge${badges === 1 ? '' : 's'}</span>`,
       dead.length ? `<span class="nx-fact nx-grave" title="${esc(dead.map(monShort).join(', '))}">${dead.slice(-4).map(m => icon(m.s)).join('')}${dead.length} lost</span>` : ''];

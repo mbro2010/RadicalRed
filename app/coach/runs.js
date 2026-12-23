@@ -514,9 +514,9 @@
     const b = D.bosses[bi], out = [], mode = modeNow();
     const wall = L.find(x => x.k === 'wall' && x.mode === mode && x.tid === b.id);
     if (wall) out.push(`<li class="warn">This fight ended run #${esc(String(wall.run))}${wall.n > 1 ? ` (and ${wall.n - 1} run${wall.n > 2 ? 's' : ''} before)` : ''}. Check that each of their Pokémon below has an answer before you go in.</li>`);
-    const names = new Set((team || []).map(t => (E.sp(t.s) ? E.sp(t.s).n : '').toLowerCase()));
+    const names = new Set((team || []).map(t => E.plainName(E.sp(t.s) ? E.sp(t.s).n : '')));
     const pt = party();
-    for (const x of L.filter(x => x.k === 'killer' && names.has(String(x.mon).toLowerCase()))) {
+    for (const x of L.filter(x => x.k === 'killer' && names.has(E.plainName(x.mon)))) {
       const mv = E.mv(moveIdByName(x.move)), type = mv && mv.t;
       let who = '';
       if (type && pt.length) {

@@ -164,7 +164,7 @@
     main.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => { setEnc(b.dataset.skip, { r: 'skipped' }); render(); });
     main.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { setEnc(b.dataset.undo, null); render(); });
     main.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => { S.planBoss = +b.dataset.plan; go('fight'); });
-    main.querySelectorAll('[data-best]').forEach(b => b.onclick = () => bestCatch(D.areas.find(a => a.n === b.dataset.best)));
+    main.querySelectorAll('[data-best]').forEach(b => b.onclick = () => compareSpecies(D.areas.find(a => a.n === b.dataset.best)));
     main.querySelectorAll('[data-gift]').forEach(b => b.onclick = () => b.dataset.fossil
       ? openEditor(null, { s: +b.dataset.gift, lv: +b.dataset.lv, met: b.dataset.area, onSave: m => { setEnc(b.dataset.area, { s: +b.dataset.gift, r: 'caught', key: m.key }); celebrateCatch(m.s, m.box); } })
       : openEditor(null, { s: +b.dataset.gift, lv: +b.dataset.lv, met: `${b.dataset.area} (gift)`, onSave: m => { if (!(S.run.enc || {})[b.dataset.area]) setEnc(b.dataset.area, { s: +b.dataset.gift, r: 'caught', key: m.key }); celebrateCatch(m.s, 'gift'); } }));
@@ -511,7 +511,7 @@
     return CATCH.has(k) ? `<span class="adv" data-adv="${esc(a.n)}" data-pending="0">${catchLine(CATCH.get(k))}${prepLine(a)}</span>` : `<span class="adv" data-adv="${esc(a.n)}" data-pending="1"><span class="muted">Working out what to hope for here…</span></span>`;
   }
   /** The details behind a verdict: each way of meeting Pokemon here, by time of day, best species first. */
-  function bestCatch(a) {
+  function compareSpecies(a) {
     const box = document.getElementById('best-' + encodeURIComponent(a.n)); if (!box) return;
     box.innerHTML = '<div class="note">Comparing every species here…</div>';
     setTimeout(() => {

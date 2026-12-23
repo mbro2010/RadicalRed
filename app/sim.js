@@ -214,9 +214,9 @@
    *  3 to the move it really used (8 at most). checks: the battle's {mon, predicted, actual, ok}; moves: its move ids.
    *  The AI adds this to the move's score, so a habit the model can't see wins the close calls. null when none. */
   function habitFrom(checks, name, moves) {
-    const key = String(name || '').toLowerCase(), byName = new Map();
+    const byName = new Map();
     for (const id of moves || []) { const mm = meta(id); if (mm) { byName.set(mm.name, id); if (mm.full) byName.set(mm.full, id); } }
-    const mine = (checks || []).filter(c => c && String(c.mon || '').toLowerCase() === key).slice(-4), out = {};
+    const mine = (checks || []).filter(c => c && E.sameMon(c.mon, name)).slice(-4), out = {};
     for (const c of mine) {
       if (c.ok) continue;
       const id = byName.get(c.actual);
@@ -3510,6 +3510,8 @@
     return { specs: mine.concat(ally), lead: [l != null && l >= 0 && l < mine.length ? l : 0, mine.length] };
   }
   const isPartner = m => !!(m && m.spec && m.spec.partner);
+  /** (v135) How many of yours have fainted: a partner trainer's don't count (the turn check counted them as your losses). */
+  const lostOf = st => st.p.team.filter(m => m.fainted && !isPartner(m)).length;
   function runBattle(playerSpecs, bossSpecs, opts) {
     let o = opts || {};
     const wa = withAlly(playerSpecs, o);
@@ -3685,7 +3687,7 @@
     }
     const rng = mulberry32(seedAt(o.seed, k));
     while (!s.over && s.turn < first - 1 + o.maxTurns) playTurn(s, rng);
-    return { won: s.winner === 'p', lost: s.p.team.filter(m => m.fainted).length - before };
+    return { won: s.winner === 'p', lost: lostOf(s) - before };
   }
   /** Battles from..from+n-1 of one action: { u, w, l, clean } lists. */
   function playRange(st0, c, from, n, o, pl, ai, before) {
@@ -3772,7 +3774,7 @@
    *  standard errors (and 0.02), or a round dropped it and the best is ahead of it (v103). */
   function* checkGen(st0, cands, opts) {
     const o = checkDefaults(opts);
-    const before = st0.p.team.filter(m => m.fainted).length;
+    const before = lostOf(st0);
     const pl = o.player || (st0.size > 1 ? doublesPlanner() : checkPlayer(o.plannerOpts));
     const ai = o.ai || bossPolicy();
     const total = checkTotal(o, cands.length);
@@ -3841,7 +3843,7 @@
     if (job.kind === 'play') {
       const st0 = job.st, o = Object.assign({ seed: 101, maxTurns: 60 }, job.o);
       const pl = st0.size > 1 ? doublesPlanner() : checkPlayer(o.plannerOpts);
-      return playRange(st0, job.c, job.from, job.n, o, pl, bossPolicy(), st0.p.team.filter(m => m.fainted).length);
+      return playRange(st0, job.c, job.from, job.n, o, pl, bossPolicy(), lostOf(st0));
     }
     throw new Error('unknown job ' + job.kind);
   }
@@ -4629,5 +4631,5 @@
     return { winner: st.winner, turns, faints, totalTurns: st.turn, order, faces };
   }
 
-  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, planFightTwice, routeOdds, catchOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, act, canSwitch, lockInfo, cancelLock, fromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers, learnedFirst, optionFeatures };
+  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, planFightTwice, routeOdds, catchOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, fieldOpts, muField, act, canSwitch, lockInfo, cancelLock, fromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers, learnedFirst, optionFeatures };
 });

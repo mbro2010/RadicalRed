@@ -77,7 +77,12 @@
   /** The tally for one trainer's Pokémon ({move name: misses}), or null. */
   function habitTally(mode, tid, mon) {
     const M = S.run.memo; if (!M || !M.habits || tid == null) return null;
-    const T = M.habits[habitKey(mode, tid)]; return (T && T[String(mon || '').toLowerCase()]) || null;
+    const T = M.habits[habitKey(mode, tid)]; if (!T) return null;
+    // (v135) kept under the name the battle text gave ("Marowak"), asked for by the Coach's ("Marowak-Alola"): either finds it
+    const at = Object.keys(T).filter(k => E.sameMon(k, mon));
+    if (at.length < 2) return at.length ? T[at[0]] : null;
+    const out = {}; for (const k of at) for (const [mv, n] of Object.entries(T[k])) out[mv] = Math.min(9, (out[mv] || 0) + n);
+    return out;
   }
   /** Once: what the battle logs already saved say (runs before v87), so the memory doesn't start empty. */
   let seeding = false;
@@ -513,9 +518,13 @@
     if (!RLOG.loaded) {
       if (RLOG.loading) return;
       RLOG.loading = true;
-      let old = [];
-      try { old = await store.loadRunLog(no); } catch (e) { old = []; }
-      if (RLOG.no !== no) return;
+      const mine = RLOG.ev;
+      let old = null;
+      try { old = await store.loadRunLog(no); } catch (e) { old = null; }
+      if (RLOG.no !== no) { if (old) runLogTail(no, old, mine); return; }   // a new run began meanwhile: this one's last lines
+      // (v135) the log so far couldn't be read: keep what's new and try again, writing nothing. It used to carry on as if
+      // the log were empty, and the first page was written over with the few new lines
+      if (!old) { RLOG.loading = false; RLOG.timer = setTimeout(runLogFlush, 30000); return; }
       const fresh = RLOG.ev;
       RLOG.ev = old.concat(fresh);
       RLOG.loaded = true; RLOG.loading = false;
@@ -523,6 +532,11 @@
     }
     for (const p of [...RLOG.dirty].sort((a, b) => a - b)) store.saveRunPage(no, p, RLOG.ev.slice(p * RPAGE, (p + 1) * RPAGE));
     RLOG.dirty.clear();
+  }
+  /** Write the lines that came after the saved ones, on the pages they belong to. */
+  function runLogTail(no, old, fresh) {
+    const all = old.concat(fresh); if (!fresh.length) return;
+    for (let p = Math.floor(old.length / RPAGE); p * RPAGE < all.length; p++) store.saveRunPage(no, p, all.slice(p * RPAGE, (p + 1) * RPAGE));
   }
   /** A Pokémon as the run log names it: "Snorlax (Lv 41)". */
   const logMon = m => `${(m && (m.nick || (E && E.sp(m.s) ? E.sp(m.s).n : '?'))) || '?'}`;   // (v120) by species id (D.species is a list)
@@ -621,8 +635,10 @@
     ];
     return `<svg viewBox="0 0 24 24" class="badge b${k}${off ? ' off' : ''}" role="img" aria-label="${esc(name)}${off ? ' (not yet)' : ''}">${shapes[k] || '<circle cx="12" cy="12" r="10"/>'}</svg>`;
   }
+  /** The gym badges you have, by name. (Milestones are more: the big fights that raise the level cap without one.) */
+  const badgesGot = () => new Set(D.bosses.filter(b => b.ms && /Badge/.test(b.ms) && S.run.beaten.includes(b.i)).map(b => b.ms));
   function badgesHTML() {
-    const got = new Set(D.bosses.filter(b => b.ms && /Badge/.test(b.ms) && S.run.beaten.includes(b.i)).map(b => b.ms));
+    const got = badgesGot();
     return `<div class="badges" aria-label="Badges: ${got.size} of 8">${BADGES.map(n => badgeSVG(n, !got.has(n))).join('')}</div>`;
   }
 

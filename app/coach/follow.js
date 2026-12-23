@@ -381,7 +381,7 @@
     if (adv && adv.predName) {
       rec.pred = [`${adv.predMon}: ${adv.predName}`];
       // the check counts turns where it used a move (a switch shows in the text differently)
-      const did = theirs.find(x => x.mon === adv.predMon) || (B.double ? null : theirs[0]);
+      const did = theirs.find(x => E.sameMon(x.mon, adv.predMon)) || (B.double ? null : theirs[0]);
       if (did && B.kind !== 'wild') {
         const ok = did.move === adv.predName;
         B.checks.push({ turn: B.prompt.turn, mon: did.mon, predicted: adv.predName, actual: did.move, ok, flagged: !ok && ((adv.predAlts || []).some(x => x.name === did.move) || adv.predMaybe === did.move) });
@@ -396,7 +396,7 @@
       // (v96) a double battle: each of theirs it expected a move from, against the move it used
       rec.pred = adv.preds.filter(p => p.name).map(p => `${p.mon}: ${p.name}`);
       for (const p of adv.preds) {
-        const did = p.name && theirs.find(x => x.mon === p.mon);
+        const did = p.name && theirs.find(x => E.sameMon(x.mon, p.mon));
         if (!did) continue;
         const ok = did.move === p.name;
         B.checks.push({ turn: B.prompt.turn, mon: did.mon, predicted: p.name, actual: did.move, ok, flagged: false, dbl: true });

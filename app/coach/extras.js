@@ -543,6 +543,27 @@
 
   // ---------------- import from a save file ----------------
   const BADGES = ['Boulder Badge', 'Cascade Badge', 'Thunder Badge', 'Rainbow Badge', 'Soul Badge', 'Marsh Badge', 'Volcano Badge', 'Earth Badge'];
+  /** The Pokémon read from a save, into the run: ones already in it updated (matched by the game's personality value), the
+   *  rest added. (v135) One that fainted stays fainted: it's still in the save, and it used to be added again, alive.
+   *  Returns { changed: the records, dead: how many were left as they are }. */
+  function importMons(take) {
+    const changed = [];
+    let partyCount = 0, dead = 0;
+    for (const t of take) {
+      const same = t.pid ? S.roster.filter(r => r.pid === t.pid) : [];
+      let m = same.find(r => r.box !== 'dead') || null;
+      if (!m && same.length) { dead++; continue; }
+      const fields = { s: t.s, lv: t.lv, nat: t.nat, ab: t.ab, it: t.it, mv: t.mv.slice(0, 4), nick: t.nick || (m && m.nick) || '', pid: t.pid };
+      if (m) Object.assign(m, fields);
+      else { m = Object.assign({ key: 'mon-' + uid(), met: 'Imported', ord: Date.now() + changed.length }, fields); S.roster.push(m); }
+      m.box = t.box === 'party' && partyCount < 6 ? 'party' : (m.box === 'party' && t.box !== 'party' ? 'box' : t.box === 'party' ? 'box' : m.box || 'box');
+      if (m.box === 'party') partyCount++;
+      changed.push(m);
+    }
+    // anything else still marked as in the party goes to the box, so the party matches the game
+    for (const r of S.roster) if (r.box === 'party' && !changed.includes(r)) r.box = 'box';
+    return { changed, dead };
+  }
   function openImport() {
     document.body.style.overflow = 'hidden';
     sheet.hidden = false;
@@ -573,20 +594,7 @@
       const go = $('#im-go');
       if (go) go.onclick = async () => {
         if (S.example) { S.example = false; S.roster = []; }
-        const take = p.party.map(m => Object.assign({}, m, { box: 'party' })).concat($('#im-boxes').checked ? p.boxes.map(m => Object.assign({}, m, { box: 'box' })) : []);
-        const changed = [];
-        let partyCount = 0;
-        for (const t of take) {
-          let m = t.pid ? S.roster.find(r => r.pid === t.pid && r.box !== 'dead') : null;
-          const fields = { s: t.s, lv: t.lv, nat: t.nat, ab: t.ab, it: t.it, mv: t.mv.slice(0, 4), nick: t.nick || (m && m.nick) || '', pid: t.pid };
-          if (m) Object.assign(m, fields);
-          else { m = Object.assign({ key: 'mon-' + uid(), met: 'Imported', ord: Date.now() + changed.length }, fields); S.roster.push(m); }
-          m.box = t.box === 'party' && partyCount < 6 ? 'party' : (m.box === 'party' && t.box !== 'party' ? 'box' : t.box === 'party' ? 'box' : m.box || 'box');
-          if (m.box === 'party') partyCount++;
-          changed.push(m);
-        }
-        // anything else still marked as in the party goes to the box, so the party matches the game
-        for (const r of S.roster) if (r.box === 'party' && !changed.includes(r)) r.box = 'box';
+        const { changed, dead } = importMons(p.party.map(m => Object.assign({}, m, { box: 'party' })).concat($('#im-boxes').checked ? p.boxes.map(m => Object.assign({}, m, { box: 'box' })) : []));
         if ($('#im-bag') && $('#im-bag').checked && p.bag) {
           const inCase = new Set(p.bag.map(x => tmOfItem(x.id)).filter(t => t != null));
           S.run.tms = [...new Set((S.run.tms || []).concat([...inCase]))].sort((x, y) => x - y);
@@ -598,7 +606,7 @@
         close(); render();
         for (const m of S.roster) await store.saveMon(m);
         await store.saveRun();
-        flash(`Imported ${changed.length} Pokémon from your save.`);
+        flash(`Imported ${changed.length} Pokémon from your save.${dead ? ` ${dead} that fainted ${dead === 1 ? 'stays' : 'stay'} in the graveyard.` : ''}`);
       };
     }
     draw('');

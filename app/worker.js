@@ -64,11 +64,13 @@ function pump() {
     try { h.w.postMessage({ kind: 'job', id: j.id, job: j.job, mode, cleared }); } catch (e) { h.job = null; j.noHelper = true; POOL.queue.unshift(j); }
   }
   // this thread plays batches too while fewer than two helpers are ready (a batch here holds up the helpers' answers)
-  const readyHelpers = POOL.helpers.filter(h => h.ready && !h.dead).length;
-  if (!POOL.local && POOL.queue.length && readyHelpers < 2) {
+  // (v135) and, however many are ready, the batches a helper failed on: no helper takes those again, so with two or more
+  // ready nobody played them and the plan never finished
+  const mine = () => (POOL.helpers.filter(h => h.ready && !h.dead).length < 2 ? 0 : POOL.queue.findIndex(j => j.noHelper));
+  if (!POOL.local && POOL.queue.length && mine() >= 0) {
     POOL.local = true;
     setTimeout(() => {
-      const j = POOL.queue.shift();
+      const at = mine(), j = at >= 0 ? POOL.queue.splice(at, 1)[0] : null;
       if (j) {
         if (j.stop && j.stop()) j.reject(new Error('stopped'));
         else { try { j.resolve(SIM.runJob(j.job)); } catch (e) { j.reject(e); } }

@@ -503,6 +503,7 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
   const saved = SR.read(savedBytes);
   assert(saved.party.length === 6, `the save has ${saved.party.length} in the party`);
   const good = PCM.fromSave(savedBytes);
+  assert(good.mons.length && saved.boxes.map(m => m.box - 1 + ':' + m.s).join() === good.mons.map(m => m.box + ':' + m.species).join(), 'the save-file import reads the same PC (v135): ' + saved.boxes.length + ' of ' + good.mons.length);
   assert(good && good.clean && good.mons.length === 1 && good.mons[0].box === 0 && good.mons[0].slot === 0, 'the save\'s PC is good, with the Pokémon in Box 1');
 
   /** A fresh game thread on a save (and a resume point), through the title to Continue when it starts fresh. */

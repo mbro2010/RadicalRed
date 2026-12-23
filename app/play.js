@@ -15,7 +15,7 @@
   'use strict';
   const K = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
   const GBA_FPS = 59.7275;
-  const APP_VERSION = 'v134';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
+  const APP_VERSION = 'v135';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
   const LOCAL_ONLY = 'Saved in this browser only, not your Claude account. Browsers can clear that (Safari on iPhone may when it closes).';
 
   // ---------------- this browser's storage (IndexedDB), with an in-memory stand-in where it's blocked ----------------
@@ -219,13 +219,34 @@
       if (!info.latest) return null;                     // still being written, or not a save at all
       const sha = await RS.sha1(bytes.subarray(info.latest.base, info.latest.base + 14 * 0x1000));
       const k = await knownShas();
-      if (k.has(sha)) return null;
-      k.add(sha);
+      if (k.has(sha) || backing.has(sha)) return null;
+      backing.add(sha);
+      try { return await backupNew(bytes, from, info, sha); } finally { backing.delete(sha); }
+    }
+    // (v135) A save counts as backed up once it is kept somewhere (this browser or the account). It used to count before
+    // either had it, so one that both refused was never tried again. Now it is, on its own: after 30 s, then 1, 2, 4...
+    // minutes, at most 10 apart, the newest such save only.
+    const backing = new Set();   // the content hashes of saves being backed up right now
+    let backTimer = 0, backWait = 0;
+    function backupLater(bytes, from) {
+      clearTimeout(backTimer);
+      backWait = Math.min(600000, backWait ? 2 * backWait : 30000);
+      backTimer = setTimeout(() => { backTimer = 0; backup(bytes, from).then(r => { if (r) toast('Your last save is backed up now'); }).catch(() => backupLater(bytes, from)); }, backWait);
+    }
+    async function backupNew(bytes, from, info, sha) {
       const sum = summarize(bytes), pc = pcFlagOf(bytes), run = RS.trainerId(bytes);
       if (pc) rememberPc(sha, pc);
       const rec = { at: Date.now(), counter: info.latest.counter, sha, rom: rom && rom.sha1, party: sum.party, badges: sum.badges, pc, run, from, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
-      try { await store.addSave(rec); } catch (e) { note('This browser wouldn’t keep the backup (' + (e && e.message) + ').'); }
+      let here = true;
+      try { await store.addSave(rec); } catch (e) { here = false; note('This browser wouldn’t keep the backup (' + (e && e.message) + ').'); }
       const where = await cloudBackup(rec);
+      if (!here && where !== 'cloud') {
+        note('This save isn’t backed up yet: neither this browser nor your account would take it. The Coach will try again by itself.');
+        backupLater(new Uint8Array(rec.bytes), from);
+        return null;
+      }
+      (await knownShas()).add(sha);
+      clearTimeout(backTimer); backTimer = 0; backWait = 0;
       cleanup();
       return { rec, where };
     }
@@ -454,6 +475,10 @@
       playing = false; running = false;
       try { if (worker) worker.terminate(); } catch (e) { /* gone */ }
       worker = null; workerReady = null;
+      // (v135) whatever was asked of it gets an answer, or its asker waits forever: a snapshot asked for as it stopped was
+      // never answered, and no resume point was saved again until the page was opened afresh
+      const asked = [...pending.values()]; pending.clear();
+      for (const f of asked) f({ ok: false, why: 'gone', error: text });
       message = { kind: 'error', text: 'The game stopped: ' + text + '. Your last resume point and every backup are safe.' };
       view = 'setup';
       draw();
@@ -499,6 +524,7 @@
     }
 
     // ---------------- sound ----------------
+    let soundFor = null;   // the game thread the sound is connected to
     async function startSound() {
       if (!settings.sound || !worker) return;
       try {
@@ -510,13 +536,17 @@
           anode = new AudioWorkletNode(actx, 'gba-sound', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
           anode.connect(actx.destination);
           anode.port.postMessage({ volume: settings.volume });
+        }
+        // (v135) each game thread gets its own line to the speaker: one started after a crash had none, so no sound
+        if (anode && worker && soundFor !== worker) {
           const ch = new MessageChannel();
           anode.port.postMessage({ port: ch.port2 }, [ch.port2]);
           worker.postMessage({ type: 'audioPort', port: ch.port1 }, [ch.port1]);
+          soundFor = worker;
         }
         if (actx.state === 'suspended') await actx.resume();
       } catch (e) {
-        actx = null; anode = null;
+        actx = null; anode = null; soundFor = null;
         note('Sound isn’t available here (' + (e && e.message) + '). The game runs without it.');
       }
     }

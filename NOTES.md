@@ -1255,7 +1255,7 @@ none skipped), `tests/v133.test.js` (9 of them), and the phone check upright and
   battles with new dice. `--app` times another build. Node is slower than the phone: compare builds, not seconds with the phone.
 - Both are for logs kept elsewhere; `tests/scorecard.test.js` uses made-up ones.
 
-**v134 (built 2026-12-23, NOT live: waiting for the player's word; v133 `1797977485-81cf` stays live and is the version to go back to): faster plans.**
+**v134 (built 2026-12-23, NOT live: it goes out with v135, the player's choice; v133 `1797977485-81cf` stays live and is the version to go back to): faster plans.**
 - **Helpers used from the first battles** (`simulateAsync`): the six search's first round is one small batch for each of up to a hundred
   swaps, and a single batch was played on the planning thread with the helpers idle. Picking the six took 1148 s of 2708 s
   on the benchmark; now 328.
@@ -1270,6 +1270,32 @@ times as fast: it's about two. All cores are busy now, so the rest would have to
 Weighing each Pokémon is only 3% of a plan, so keeping its result between plans isn't worth building.
 Seen on the way: another seed picks a different six on 17 of 20 boxes, with about the same held-out odds (v133 did too).
 Files: `sim.js`, `engine.js`, `play.js`, `emu/play-worker.js`. Checked: the full suite with the ROM (324 tests, none skipped), `tests/v134.test.js` (4).
+
+**v135 (built 2026-12-23 on top of v134, NOT live: waiting for the player's word; v133 `1797977485-81cf` is live and is the version to go back to): what a
+line-by-line read of the code found.** Each was shown on the old code first; the battle rules it found are for v136.
+- **A plan could hang** (`worker.js`): a batch a helper failed on may only be played on the planning thread, which took
+  none while two or more helpers were ready. It takes those now.
+- **A save's backup is tried again** (`play.js` `backupNew`, `backupLater`): it counted as backed up before anything had kept it. Now it counts once
+  this browser or the account has it; if neither would, it says so and tries again (30 s, then doubling, 10 minutes at most).
+- **After the game thread crashes** (`play.js` `crashed`, `startSound`; `emu/audio.js`): resume points are saved again (the one
+  asked for as it crashed was never answered, and blocked the rest) and the new thread is connected to the speaker.
+- **The run log isn't written over** (`core.js` `runLogFlush`): saved pages that couldn't be read counted as none, so page 0 was
+  replaced by the few new lines. It keeps them and tries again; a new run begun meanwhile no longer drops the old one's last lines.
+- **Save files** (`save.js`, `extras.js` `importMons`): only a finished slot is read, the PC in Radical Red's own layout (`emu/pc.js`; not
+  boxes 20 to 25), and a Pokémon that fainted isn't added again alive.
+- **The battle card counts screens, terrain and Cloud Nine** (`live.js` `moveLine`, `sendInFate`; `battle.js` `threatText`), as the simulator did:
+  `E.damageDist` takes the field as a sixth argument.
+- **A plan's odds are for its own fight** (`plan.js` `realNow`): with the Boss tab on another fight, "Plan again" and the odds of the six as set up went away.
+- **A partner trainer's faints aren't your losses** in the turn check (`sim.js` `lostOf`).
+- **One Pokémon, two names** (`E.plainName`, `E.sameMon`): the battle text says "Marowak", the Coach "Marowak-Alola" (123 of 779 bosses' Pokémon), so
+  habits, moves seen, moves that did nothing and lessons were lost on them. Habits saved under either name count.
+- **Routes, "Compare the species"** did nothing: a second `bestCatch` (v132) had replaced its function, now `compareSpecies`. A test finds
+  a function declared twice in one file.
+- **The badge count** counts gym badges; it counted every fight that raises the level cap.
+Files: `worker.js`, `play.js`, `save.js`, `sim.js`, `engine.js`, `emu/audio.js`, `emu/play-worker.js`, `next/signal.js`, `coach/` `battle.js`,
+`core.js`, `extras.js`, `follow.js`, `live.js`, `plan.js`, `routes.js`, `runs.js`. Checked: the full suite with the ROM (342 tests, none
+skipped), `tests/v135.test.js` (18, all failing on v134), the phone check upright and sideways, and a made-up crash in Chromium: sound and
+resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 

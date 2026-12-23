@@ -3,9 +3,9 @@
  * Layout, from the FireRed save format and the engine source:
  *   - 128 KB of flash, two save slots of 14 sectors (4 KB each); each sector ends with a footer:
  *     section id (u16) at 0xFF4, checksum (u16) at 0xFF6, signature 0x08012025 at 0xFF8, save counter at 0xFFC.
- *     The slot with the higher counter is the latest save.
+ *     The finished slot with the higher counter is the latest save.
  *   - Section 1 starts SaveBlock1: party count at 0x34, six 100-byte Pokemon from 0x38; flags from 0xEE0
- *     (badges are flags 0x820-0x827). Sections 5-13 hold the PC (current box byte, then 14 boxes x 30 x 80 bytes).
+ *     (badges are flags 0x820-0x827). Sections 5-13 hold the PC (emu/pc.js has Radical Red's layout).
  *   - Radical Red's engine (CFRU) stores Pokemon unencrypted in a fixed order: growth (species, item, exp,
  *     PP bonuses, friendship, ball), attacks (4 moves, 4 PP), EVs, misc (IVs in one word; bit 30 egg, bit 31
  *     hidden ability). The vanilla encrypted, shuffled layout is also tried, and whichever reads as a real
@@ -21,6 +21,7 @@
 })(typeof self !== 'undefined' ? self : this, function createSaveReader(D) {
   'use strict';
   const SECTOR = 0x1000, SIG = 0x08012025, SLOT = 14 * SECTOR;
+  const pcOf = () => (typeof RRPC !== 'undefined' ? RRPC : require('./emu/pc.js'));   // loaded after this file on the page
   const species = new Map(D.species.map(s => [s.i, s]));
   const moves = new Set(D.moves.map(m => m.i));
   const ORDERS = ['GAEM', 'GAME', 'GEAM', 'GEMA', 'GMAE', 'GMEA', 'AGEM', 'AGME', 'AEGM', 'AEMG', 'AMGE', 'AMEG',
@@ -120,20 +121,21 @@
     const b = new Uint8Array(buffer);
     if (b.length < 0x20000) throw new Error('This file is too small to be a GBA save (expected 128 KB).');
     const notes = [];
-    // pick the newest valid slot
+    // pick the newest finished slot
     const slots = [0, SLOT].map(base => {
-      const sections = {};
-      let counter = -1, valid = 0;
+      const sections = {}, counters = new Set();
       for (let k = 0; k < 14; k++) {
         const so = base + k * SECTOR;
         if (u32(b, so + 0xFF8) !== SIG) continue;
         const id = u16(b, so + 0xFF4);
         if (id > 13) continue;
-        sections[id] = so; counter = Math.max(counter, u32(b, so + 0xFFC)); valid++;
+        sections[id] = so; counters.add(u32(b, so + 0xFFC));
       }
-      return { base, sections, counter, valid };
-    }).filter(sl => sl.valid >= 5 && sl.sections[1] != null);
-    if (!slots.length) throw new Error('No saved game found in this file. Save in-game first, then export the .sav again.');
+      // (v135) finished: all 14 sections, one counter (as emu/saves.js slots()). One the game was still writing used to be
+      // read over the finished save beside it
+      return { base, sections, counter: Math.max(-1, ...counters), done: Object.keys(sections).length === 14 && counters.size === 1 };
+    }).filter(sl => sl.done);
+    if (!slots.length) throw new Error('No finished save found in this file. Save in-game first, then export the .sav again.');
     slots.sort((x, y) => y.counter - x.counter);
     const sl = slots[0];
     // SaveBlock1: sections 1-4 back to back
@@ -146,19 +148,16 @@
     const flags = 0xEE0;
     const badges = [];
     for (let k = 0; k < 8; k++) { const f = 0x820 + k; if (sb1[flags + (f >> 3)] >> (f & 7) & 1) badges.push(k); }
-    // PC: sections 5-13 back to back
-    const pc = new Uint8Array(9 * 0xF80);
-    let havePC = true;
-    for (let k = 5; k <= 13; k++) { if (sl.sections[k] == null) { havePC = false; continue; } pc.set(b.subarray(sl.sections[k], sl.sections[k] + 0xF80), (k - 5) * 0xF80); }
-    const boxes = [];
-    if (havePC) {
-      for (let bx = 0; bx < 14; bx++) for (let j = 0; j < 30; j++) {
-        const o = 4 + (bx * 30 + j) * 80;
-        if (o + 80 > pc.length) break;
-        const m = readMon(pc, o, false);
-        if (m) boxes.push(Object.assign(m, { box: bx + 1 }));
-      }
-    } else notes.push('The PC boxes are missing from this save, so only the party was read.');
+    // the PC
+    // (v135) in Radical Red's own layout (58 bytes each, boxes of their own: emu/pc.js). It was read as FireRed's, 80 bytes
+    // each in 14 boxes, so a PC of ten came out as one
+    const boxes = [], pc = pcOf().fromSave(b);
+    for (const x of pc ? pc.mons : []) { const m = readPacked(x.data, 0); if (m) boxes.push(Object.assign(m, { box: x.box + 1 })); }
+    if (!pc) notes.push('The PC boxes couldn’t be read, so only the party was.');
+    else {
+      if (pc.mons.length > boxes.length) notes.push(`${pc.mons.length - boxes.length} in the PC couldn't be read (eggs or an unknown format).`);
+      if (boxes.some(m => m.box >= 18)) notes.push('Boxes 20 to 25 (and the end of 19) aren’t read from a save file.');
+    }
     // bag (beta): FireRed's pockets in SaveBlock1 (items 0x310, TM case 0x464, berries 0x54C), quantities XOR'd with the
     // security key in SaveBlock2 at 0xF20. Only used when the slots read as real items.
     let bag = null;

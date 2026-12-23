@@ -165,6 +165,13 @@
   }
   function sp(id) { return species.get(id); }
   function mv(id) { return moves.get(id); }
+  // (v135) The battle text names a form by its plain name ("Marowak"), the Coach by its own ("Marowak-Alola"), and 1 in 6 of
+  // the bosses' Pokémon differ. The plain name in small letters, from either; any other name (a nickname) as it is.
+  const PLAIN = new Map();
+  for (const s of D.species) if (s && s.n) PLAIN.set(s.n.toLowerCase(), (s.g || s.n).toLowerCase());
+  function plainName(name) { const k = String(name == null ? '' : name).trim().toLowerCase(); return PLAIN.get(k) || k; }
+  /** Whether two names, each from the battle text or the Coach, can be the same Pokémon. */
+  function sameMon(a, b) { return plainName(a) === plainName(b); }
   const FRUSTRATION = (D.moves.find(m => (m.f || m.n) === 'Frustration') || {}).i;
   // the full name where the calculator has one (the ROM shortens 58 of them: "HeavyDBoots", "WeaknessPol."), so every
   // check by name works and the page shows the real name
@@ -372,15 +379,15 @@
   }
   /** Metronome's damage distribution (each move it can call with its own accuracy, critical hits and hit counts). It's
    *  worked out once up to the target's max HP (sparse: [damage, chance, ...]) and capped from there for any HP. */
-  function metronomeDist(attSpec, defSpec, weather, cap) {
+  function metronomeDist(attSpec, defSpec, weather, cap, field) {
     const hpRel = (HP_SENSITIVE_AB.has(attSpec.ab) || HP_SENSITIVE_AB.has(defSpec.ab)) ? 'roll' : false;
-    const full = memo(['MD', specKey(attSpec, hpRel), specKey(defSpec, hpRel), weather || ''].join('|'), () => {
+    const full = memo(['MD', specKey(attSpec, hpRel), specKey(defSpec, hpRel), weather || ''].join('|') + (field ? '|' + (field.terrain || '') + '|' + sideKey(field.defSide) : ''), () => {
       const { picks, status } = metronomeSample(), top = Math.max(1, maxHP(defSpec));
       const a = Object.freeze(Object.assign({}, attSpec)), df = Object.freeze(Object.assign({}, defSpec));
       const sum = new Float64Array(top + 1);
       sum[0] = status;
       for (const [id, w] of picks) {
-        const d = damageDistRaw(a, df, id, weather, top);
+        const d = damageDistRaw(a, df, id, weather, top, field);
         for (let i = 0; i <= top; i++) if (d[i]) sum[i] += w * d[i];
       }
       const pts = [];
@@ -669,11 +676,15 @@
   const HIT_DIST = { 2: 0.35, 3: 0.35, 4: 0.15, 5: 0.15 };
   /** Probability mass over damage dealt by one use of a move (capped at cap), including
    *  hit counts, all 16 rolls, crits and accuracy. Returns Float64Array of length cap+1. */
-  function damageDist(attSpec, defSpec, moveId, weather, cap) {
-    return memo(['DD', specKey(attSpec, true), specKey(defSpec, true), moveId, weather || '', cap].join('|'), () => damageDistRaw(attSpec, defSpec, moveId, weather, cap));
+  // (v135) field: { terrain, defSide } as damage() takes them (none: neither counts)
+  function damageDist(attSpec, defSpec, moveId, weather, cap, field) {
+    const f = field && (field.terrain || field.defSide) ? field : null;
+    return memo(['DD', specKey(attSpec, true), specKey(defSpec, true), moveId, weather || '', cap].join('|') + (f ? '|' + (f.terrain || '') + '|' + sideKey(f.defSide) : ''),
+      () => damageDistRaw(attSpec, defSpec, moveId, weather, cap, f));
   }
-  function damageDistRaw(attSpec, defSpec, moveId, weather, cap) {
-    if (isMetronome(moveId)) return metronomeDist(attSpec, defSpec, weather, cap);
+  function damageDistRaw(attSpec, defSpec, moveId, weather, cap, field) {
+    const terrain = (field && field.terrain) || null, defSide = (field && field.defSide) || null;
+    if (isMetronome(moveId)) return metronomeDist(attSpec, defSpec, weather, cap, field);
     const m = mv(moveId);
     const dist = new Float64Array(cap + 1);
     if (!m || m.k === 'X') { dist[0] = 1; return dist; }
@@ -692,7 +703,7 @@
       for (const crit of [false, true]) {
         const p = ph * (crit ? pc : 1 - pc) * acc;
         if (p <= 0) continue;
-        const rolls = rawRolls(attSpec, defSpec, moveId, { weather, crit, hits: +h || 0 }).rolls;
+        const rolls = rawRolls(attSpec, defSpec, moveId, { weather, terrain, defSide, crit, hits: +h || 0 }).rolls;
         for (const r of rolls) dist[Math.min(cap, r)] += p / rolls.length;
       }
     }
@@ -1266,7 +1277,7 @@
     return how.charAt(0).toUpperCase() + how.slice(1);
   }
 
-  return { C, gen, D, sp, mv, itemName, hardcoreAbility, natureName, abilityInfo, buildMon, damage, damageDist, faintChance, speedOf, matchup,
+  return { C, gen, D, sp, mv, plainName, sameMon, itemName, hardcoreAbility, natureName, abilityInfo, buildMon, damage, damageDist, faintChance, speedOf, matchup,
     evoWays, LEVEL_EVO, bossTeam, planBoss, teamWeather, learnable, upcoming, isBanned, suggestMoves, maxHP, rawStats, rawRolls, defChain, typeEff, hiddenPowerType, setMode, getMode, critChanceOf, accuracyOf, priorityOfMove, rampPowers, qpStat, canonAbility,
     isMetronome, metronomePool, metronomeStandIn,
     STATUS_CODE, WEATHER_SETTERS, HIGH_CRIT, ALWAYS_CRIT, STAT_MULT, clearCache: () => cache.clear() };

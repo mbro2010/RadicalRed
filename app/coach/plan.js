@@ -488,8 +488,10 @@
   /** (v127) The played-again odds of the six as you have them now, while your party is still as they were played. */
   function realNow(res) {
     if (!res || !res.real) return null;
-    const bi = S.planBoss;
-    try { const sp = realSpecs(res); return sp && realSig(sp, bi) === res.real.sig ? res.real : null; } catch (e) { return null; }
+    // (v135) for the fight the plan was made for: the cards also show it while the Boss tab is on another one
+    const own = planBossOf(res), keep = S.planBoss, bi = own != null ? own : keep;
+    S.planBoss = bi;
+    try { const sp = realSpecs(res); return sp && realSig(sp, bi) === res.real.sig ? res.real : null; } catch (e) { return null; } finally { S.planBoss = keep; }
   }
   /** (v132) Whether the checklist still has something to do (the lead, an item, a move): with the game up only. */
   function setupLeft(res) {
