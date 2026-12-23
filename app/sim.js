@@ -4209,6 +4209,7 @@
    *  box three searches in four found a team that won 60 to 65%, the fourth one that won 25%. A good plan costs no more. */
   async function planFightTwice(roster, bossSpecs, opts) {
     const o = opts || {}, again = o.again || 0, on = o.onProgress || (() => {});
+    if (o.harder && roster.length > (o.ally && o.ally.length ? o.size || 3 : 6)) return planHarder(roster, bossSpecs, o);
     if (!again) return planFight(roster, bossSpecs, o);
     const first = await planFight(roster, bossSpecs, Object.assign({}, o, { onProgress: on }));
     if (!(first.odds.pWin < again)) return first;
@@ -4216,6 +4217,26 @@
       keep: { idxs: first.lineup, specs: first.scored.map(x => Object.assign({}, roster.find(r => r.key === x.key), x)), lead: first.lead } }));
     const pick = second.kept ? first : second;
     if (pick === second) pick.keptVs = first.kept ? second.keptVs : first.keptVs || null;   // against the plan you had, not the first search's
+    pick.battles = first.battles + second.battles;
+    return pick;
+  }
+
+  /** (v137) Think harder with a bench to pick from: two searches on dice the plan hasn't seen. One carries on from the six
+   *  you have (or, without a plan, from the other's), one starts over; both may swap up to six times, not twice. Before,
+   *  it went over the plan's own search again (the same start, the same dice) with more battles, and mostly came back
+   *  with the same plan. The plan you have is in the race and stays unless a new one is clearly ahead. */
+  const HARDER_SEARCH = { passes: 6, finalRuns: 400 };
+  async function planHarder(roster, bossSpecs, opts) {
+    const on = opts.onProgress || (() => {}), seed = opts.seed || 11, had = opts.keep || null;
+    const o = Object.assign({}, opts, HARDER_SEARCH, { harder: false });
+    const search = (k, start, also) => planFight(roster, bossSpecs, Object.assign({}, o, { seed: seed + 7001 * (k + 1), start: start || undefined, also,
+      onProgress: (f, t) => on((k + f) / 2, `${start ? 'Building on your plan' : 'Starting over'}: ${t}`) }));
+    const first = await search(0, had && had.idxs, null);
+    const mine = first.kept ? null : { idxs: first.lineup, specs: first.scored.map(x => Object.assign({}, roster.find(m => m.key === x.key), x)), lead: first.lead };
+    // the second one's final battles settle all three: its own pick, the first one's (also) and the plan you have
+    const second = await search(1, had ? null : first.lineup, mine);
+    const pick = second.also ? first : second;
+    pick.keptVs = second.keptVs;
     pick.battles = first.battles + second.battles;
     return pick;
   }
@@ -4237,7 +4258,8 @@
    *  on; then one Pokemon at a time, each of its changes alone and each of its other sets of four, and only what does
    *  clearly better on the same battles is kept. baseOdds: the six as they are, with their best lead, same battles. */
   async function planFight(roster, bossSpecs, opts) {
-    // (v103) harder: the "Think harder" button, twice the battles for each choice and a third pass (about twice the time)
+    // (v103) harder: the "Think harder" button when there's no bench to pick from (else planHarder, v137): twice the
+    // battles for each choice (about twice the time)
     const o = Object.assign({ screenRuns: 8, leadRuns: 16, finalRuns: 200, seed: 11, z: 2, passes: 2, keepFirst: 1 / 3, keepLater: 1 / 3, contenders: 0, ready: true, firstLook: true }, opts || {},
       opts && opts.harder ? PLAN_HARDER : {});
     if (o.closeRuns == null) o.closeRuns = Math.round(1.5 * o.finalRuns);
@@ -4557,6 +4579,9 @@
       kept = opt(o.keep.idxs, o.keep.specs, o.keep.lead, 'kept', null);
       if (!finals.includes(kept)) finals.push(kept);
     }
+    // (v137) opts.also: another search's pick (planHarder), like keep but with no head start: the best of the two goes on
+    const also = o.also ? opt(o.also.idxs, o.also.specs, o.also.lead, 'also', null) : null;
+    if (also && !finals.includes(also)) finals.push(also);
     stage('Final odds', at[4], 1, finals.length * o.finalRuns);
     await extendAll(finals, o.finalRuns);
     // the best; a tie goes to the plan with fewer changes. (v100) When the best two are still within the luck of the
@@ -4591,7 +4616,7 @@
     if (base) gain = paired(pick.res.u, base.res.u, Math.min(pick.res.runs, base.res.runs));
     else {
       // no changes in the plan: say what was tried and how it did on the same battles
-      const alt = finals.find(x => x.use !== 'none' && x !== kept) || [...memo.values()].filter(x => x.use !== 'none' && x.use !== 'ready' && x.res.runs).sort(byMean)[0];
+      const alt = finals.find(x => x.use !== 'none' && x.use !== 'also' && x !== kept) || [...memo.values()].filter(x => x.use !== 'none' && x.use !== 'ready' && x.use !== 'also' && x.res.runs).sort(byMean)[0];
       if (alt) {
         const n = Math.min(alt.res.runs, pick.res.runs);
         tried = { use: alt.use, lineup: alt.idxs, lead: alt.lead, info: alt.info, odds: oddsAt(alt, n), vs: oddsAt(pick, n), d: paired(alt.res.u, pick.res.u, n) };
@@ -4617,7 +4642,7 @@
     for (const c of close) c.info = keepOnly(c.info, c.use);
     return {
       lineup: pick.idxs, lead: pick.lead, doubles, ally: !!ally, size, odds: oddsOnly(pick.res), baseOdds: base ? oddsOnly(base.res) : null, baseLineup: base ? base.idxs : null, baseLead: base ? base.lead : null,
-      kept: !!kept && pick === kept, keptVs,
+      kept: !!kept && pick === kept, also: pick.use === 'also', keptVs,
       // (v127) the six exactly as their odds were played (in lineup order): the page keeps them with the plan, so the
       // six as you set them up in the game can be checked against what was scored
       scored: pick.specs.map(sp => ({ key: sp.key, s: sp.s, lv: sp.lv, nat: sp.nat, ab: sp.ab, it: sp.it || null, mv: (sp.mv || []).slice() })),

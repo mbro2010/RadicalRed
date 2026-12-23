@@ -1000,7 +1000,7 @@
       ${res.harder ? '<p class="note" style="margin:0">Planned with the longer search (Think harder).</p>' : ''}
       ${(t => t ? `<p class="note" style="margin:0">${esc(t)}</p>` : '')(planWhyText(res))}
       <div class="row"><button class="btn small" id="bp-redo"${S.planning ? ' disabled' : ''}>Plan again</button>${res.harder ? '' : `<button class="btn small ghost" id="bp-harder"${S.planning ? ' disabled' : ''}>Think harder</button>`}</div>
-      ${res.harder ? '' : '<p class="note" style="margin:0">Think harder plays twice the battles for each choice and checks the six and lead once more: about twice as long. It helps most where the plan still loses Pokémon.</p>'}</div>`;
+      ${res.harder ? '' : '<p class="note" style="margin:0">Think harder searches twice more, on battles this plan hasn’t seen: once building on this six, once starting over. Your plan stays unless a new one is clearly better. It takes about twice as long and helps most where the plan still loses Pokémon.</p>'}</div>`;
     h += lineupHTML(res);
     const causes = Object.entries(o.causes).sort((a, b) => b[1] - a[1]).slice(0, 4);
     if (causes.length) h += `<div class="card"><h3>What can go wrong</h3>${causes.map(([k, n]) => `<div class="small">${esc(k)} <span class="muted">· ${Math.round(100 * n / o.runs)}% of battles</span></div>`).join('')}</div>`;
