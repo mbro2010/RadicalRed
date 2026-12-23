@@ -672,7 +672,7 @@
   /** The turns a sleeping Pokémon still sleeps through: the game takes one off its counter each time it tries to move
    *  and wakes it (and lets it move) when that reaches 0, so a counter of 3 is two turns asleep. */
   const sleepTurns = g => (g && g.status === 'slp' ? Math.max(0, (g.sleep || 0) - 1) : 0);
-  const volSig = m => [m.lastMove, m.encore, m.encoreMove, m.taunt, m.disabled, m.disableTurns, m.torment, m.choiceMove, m.sub, m.rampage, m.charging, m.recharge, m.types.join('')].map(x => x || '').join('.');
+  const volSig = m => [m.lastMove, m.encore, m.encoreMove, m.taunt, m.disabled, m.disableTurns, m.torment, m.choiceMove, m.sub, m.rampage, m.charging, m.recharge, m.destinyBond ? 1 : 0, m.cursed ? 1 : 0, m.flashFire ? 1 : 0, m.types.join('')].map(x => x || '').join('.');
   const battleSig = sim => [sim.turn, ...['p', 'a'].map(sd => sim[sd].slots.join('.') + ':' + sim[sd].team.map(m => (m.fainted ? 'x' : m.hp + (m.status || '') + (m.status === 'slp' ? m.sleep : '') + (m.yawn ? 'y' + m.yawn : '') + Object.values(m.boosts).join('') + (m.item || '') + (m.slot != null ? '~' + volSig(m) : ''))).join(','))].join('|');
   /** This turn's advice from the game's battle: your best options (with what each move does), what their AI will most
    *  likely do, and for a wild Pokémon you want, the moves that won't knock it out. */

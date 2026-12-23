@@ -431,6 +431,7 @@
         aiPredPrev: b.length >= 0xC4 ? mv(0xA4 + 8 * k + 2 * (k ^ 1)) : null,
         goodToPivot: b.length >= 0xCA ? !!(b[0xC5] & (1 << k)) : false,
         pivotTo: b.length >= 0xCA && b[0xC6 + k] < 6 ? b[0xC6 + k] : null,
+        flashFire: b.length >= 0xCE ? !!(b[0xCA + k] & 1) : null,   // (v136) a Fire move set its Flash Fire off
       });
     }
     return out;
@@ -447,6 +448,7 @@
       torment: !!(s2 & 0x80000000), recharge: !!(s2 & 0x400000), sub: s2 & 0x01000000 ? Math.max(1, (x && x.subHp) || 0) : 0,
       held: s2 & 0x1000 && x ? x.lockedMove : null, rampage: (s2 >>> 10) & 3,
       invuln: s3 & 0x40 ? 'air' : s3 & 0x80 ? 'under' : s3 & 0x40000 ? 'water' : s3 & 0x02000000 ? 'gone' : null,
+      destinyBond: !!(s2 & 0x02000000), cursed: !!(s2 & 0x10000000),   // (v136)
       charged: s3 & 0x200 ? Math.max(1, (x && x.chargeTurns) || 0) : 0,
       types: [...new Set((bm.types || []).map(t => TYPE_NAME[t]).filter(t => t && t !== '???'))], s: bm.s,
     };
@@ -455,7 +457,7 @@
       encore: x.encoreMove ? x.encoreTurns : 0, encoreMove: x.encoreTurns ? x.encoreMove : null,
       disabled: x.disableTurns ? x.disabledMove : null, disableTurns: x.disabledMove ? x.disableTurns : 0,
       swCooldown: x.swCooldown || 0, aiPredPrev: x.aiPredPrev || null,
-    });
+    }, x.flashFire == null ? null : { flashFire: x.flashFire });
     return v;
   }
 

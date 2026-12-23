@@ -137,10 +137,12 @@
       if (fx.status && (foe.status || (STATUS_IMMUNE[fx.status] || []).some(x => foeTypes.includes(x)) || E.typeEff(m.t, foeTypes) === 0)) continue;
       if (fx.status === 'slp' && ['Insomnia', 'Vital Spirit', 'Sweet Veil'].includes(foe.ab)) continue;
       if (fx.status && ['Comatose', 'Purifying Salt', 'Good as Gold', 'Magic Bounce'].includes(foe.ab)) continue;   // (v92) no status at all
+      // (v136) the simulator's own rules: an ability that takes the move in or shuts it out (Sap Sipper, Volt Absorb, Soundproof)
+      if (!fx.self && SIM.abilityStops({ ability: me.ab }, { ability: foe.ab }, SIM.meta(id))) continue;
       const me2 = Object.assign({}, me, { hpPct: Math.max(1, 100 - hitPct), boosts: Object.assign({}, me.boosts), entry: false });
       const foe2 = Object.assign({}, foe, { boosts: Object.assign({}, foe.boosts), entry: false });
       if (fx.self) for (const [k, v] of Object.entries(fx.self)) me2.boosts[k] = clampB((me2.boosts[k] || 0) + v);
-      if (fx.foe && !['Clear Body', 'White Smoke', 'Full Metal Body'].includes(foe.ab)) for (const [k, v] of Object.entries(fx.foe)) foe2.boosts[k] = clampB((foe2.boosts[k] || 0) + v);
+      if (fx.foe) for (const [k, v] of Object.entries(fx.foe)) if (v > 0 || !SIM.dropBlocked({ ability: foe.ab, item: foe.it }, k)) foe2.boosts[k] = clampB((foe2.boosts[k] || 0) + v);
       // (v86) asleep, it's matched as if awake (sleepLeft 0): statusRisk takes off the one to three turns it sleeps. The
       // matchup alone counts two turns of sleep, so sleep was counted twice and a 55% Sing looked nearly safe (a run's Lapras)
       if (fx.status) { foe2.status = fx.status; if (fx.status === 'slp') foe2.sleepLeft = 0; }

@@ -101,7 +101,7 @@
       + ',' + (b.atk || 0) + ',' + (b.def || 0) + ',' + (b.spa || 0) + ',' + (b.spd || 0) + ',' + (b.spe || 0)
       + ',' + (spec.status || (spec.st ? STATUS_CODE[spec.st] : '')) + ',' + (spec.firstTurn ? 1 : 0) + ',' + (spec.entry === false ? 0 : 1) + ',' + (spec.movesFirst ? 1 : 0) + ',' + (spec.movesLast ? 1 : 0)
       + ',' + (hpRelevant ? hpPart(spec, hpRelevant) : '') + ',' + (spec.fr == null ? '' : spec.fr) + ',' + (spec.types ? joinArr(spec.types, '/') : '') + ',' + (spec.grounded ? 'g' : '') + ',' + (spec.floating ? 'f' : '')
-      + ',' + (spec.charged ? 'c' : '') + ',' + (spec.faintedAllies || '') + ',' + (spec.status === 'tox' && spec.toxic ? 't' + spec.toxic : '');
+      + ',' + (spec.charged ? 'c' : '') + ',' + (spec.faintedAllies || '') + ',' + (spec.status === 'tox' && spec.toxic ? 't' + spec.toxic : '') + (spec.flashFire ? ',ff' : '');
   }
   // (v96) what a mon's own stats hang on (species, level, nature, ability, item, IVs, EVs, form): max HP and raw stats are keyed by
   // just this, since boosts, status, HP and the rest never change them
@@ -587,6 +587,12 @@
     'Power-Up Punch': { atk: 1, self: 1 }, 'Torch Song': { spa: 1, self: 1 },
   };
   const NO_DROPS = new Set(['Clear Body', 'White Smoke', 'Full Metal Body']);
+  const NO_INTIMIDATE = new Set(['Clear Body', 'White Smoke', 'Hyper Cutter', 'Full Metal Body', 'Inner Focus', 'Own Tempo', 'Oblivious', 'Scrappy']);
+  const MOLD_BREAKERS = new Set(['Mold Breaker', 'Teravolt', 'Turboblaze']);
+  const MOLD_MOVES = new Set((D.moveLists && D.moveLists.moldBreaker) || []);
+  /** (v136) The user's ability or the move itself switches the target's ability off for the hit (Mold Breaker, Sunsteel
+   *  Strike): Sturdy doesn't hold against it (the game's own code, tools/game_rules.py). A Focus Sash still does. */
+  const breaksMold = (ab, moveId) => MOLD_BREAKERS.has(ab) || MOLD_MOVES.has(moveId);
   /** The least damage of each of a move's first five uses in a row when each changes a stat for the next (STEP_STATS;
    *  Charge Beam too where it always raises Sp. Atk); null for other moves or when nothing changes. */
   function stepSeq(m, attSpec, defSpec, o) {
@@ -594,6 +600,7 @@
     if (!ch && m.f === 'Charge Beam' && m.ec >= 100) ch = { spa: 1, self: 1 };
     if (!ch) return null;
     const self = !!ch.self, deltas = Object.entries(ch).filter(([k]) => k !== 'self');
+    if (self && attSpec.ab === 'Bad Company' && (m.e === 182 || m.e === 204)) return null;   // (v136) it stops its own moves' drops
     if (!self && (NO_DROPS.has(defSpec.ab) || itemName(defSpec.it) === 'Clear Amulet')) return null;
     const mul = self ? (attSpec.ab === 'Contrary' ? -1 : attSpec.ab === 'Simple' ? 2 : 1) : (defSpec.ab === 'Contrary' ? -1 : defSpec.ab === 'Simple' ? 2 : 1);
     const out = [];
@@ -638,7 +645,7 @@
     else if (n > 0) text = `guaranteed ${n}HKO`;
     // (v116) not against a move that hits more than once: the first hit leaves 1 HP and the next knocks it out (the tower
     // Marowak's Bonemerang through Sturdy)
-    const sashed = cur === hp && (itemName(defSpec.it) === 'Focus Sash' || defSpec.ab === 'Sturdy') && max >= cur && !(r.hits > 1);
+    const sashed = cur === hp && (itemName(defSpec.it) === 'Focus Sash' || (defSpec.ab === 'Sturdy' && !breaksMold(attSpec.ab, m.i))) && max >= cur && !(r.hits > 1);
     // a move that grows in power: the least damage of each of its first five uses in a row
     const powers = rampPowers(m, attSpec);
     const steps = powers ? null : stepSeq(m, attSpec, defSpec, { weather, terrain, defSide, hits });
@@ -886,9 +893,9 @@
     const me = Object.assign({}, mine, { boosts: Object.assign({}, mine.boosts) });
     const them = Object.assign({}, theirs, { boosts: Object.assign({}, theirs.boosts), firstTurn: entry });
     if (entry) {
-      if (them.ab === 'Intimidate' && !['Clear Body', 'White Smoke', 'Hyper Cutter', 'Full Metal Body', 'Inner Focus', 'Own Tempo', 'Oblivious', 'Scrappy'].includes(me.ab))
+      if (them.ab === 'Intimidate' && !NO_INTIMIDATE.has(me.ab))
         me.boosts.atk = (me.boosts.atk || 0) - 1;
-      if (me.ab === 'Intimidate') them.boosts.atk = (them.boosts.atk || 0) - 1;
+      if (me.ab === 'Intimidate' && !NO_INTIMIDATE.has(them.ab)) them.boosts.atk = (them.boosts.atk || 0) - 1;
     }
     Object.freeze(me); Object.freeze(them);   // (v134) nothing changes them from here: their keys are built once
     const prelimMeFaster = speedOf(me, null) > speedOf(them, null);
@@ -1277,7 +1284,7 @@
     return how.charAt(0).toUpperCase() + how.slice(1);
   }
 
-  return { C, gen, D, sp, mv, plainName, sameMon, itemName, hardcoreAbility, natureName, abilityInfo, buildMon, damage, damageDist, faintChance, speedOf, matchup,
+  return { C, gen, D, sp, mv, breaksMold, plainName, sameMon, itemName, hardcoreAbility, natureName, abilityInfo, buildMon, damage, damageDist, faintChance, speedOf, matchup,
     evoWays, LEVEL_EVO, bossTeam, planBoss, teamWeather, learnable, upcoming, isBanned, suggestMoves, maxHP, rawStats, rawRolls, defChain, typeEff, hiddenPowerType, setMode, getMode, critChanceOf, accuracyOf, priorityOfMove, rampPowers, qpStat, canonAbility,
     isMetronome, metronomePool, metronomeStandIn,
     STATUS_CODE, WEATHER_SETTERS, HIGH_CRIT, ALWAYS_CRIT, STAT_MULT, clearCache: () => cache.clear() };

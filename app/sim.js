@@ -69,6 +69,22 @@
   const ABSORB = { 'Water Absorb': ['Water', 'heal'], 'Volt Absorb': ['Electric', 'heal'], 'Dry Skin': ['Water', 'heal'], 'Earth Eater': ['Ground', 'heal'],
     'Motor Drive': ['Electric', 'spe'], 'Lightning Rod': ['Electric', 'spa'], 'Storm Drain': ['Water', 'spa'], 'Sap Sipper': ['Grass', 'atk'],
     'Flash Fire': ['Fire', 'none'], 'Well-Baked Body': ['Fire', 'def2'], 'Levitate': ['Ground', 'none'] };
+  /** (v136) The game runs the absorbing abilities on status moves too: Thunder Wave into Volt Absorb heals it, Sleep Powder
+   *  and Leech Seed raise a Sap Sipper's Attack, Will-O-Wisp sets off Flash Fire (tools/game_rules.py). Levitate isn't one. */
+  const absorbsType = (ab, type) => ab !== 'Levitate' && !!ABSORB[ab] && ABSORB[ab][0] === type;
+  /** (v136) An ability that stops this status move, unless the user breaks it (Mold Breaker). */
+  const abilityStops = (user, target, mm) => !!target && target !== user && !E.breaksMold(user.ability, mm.id)
+    && ((mm.sound && target.ability === 'Soundproof') || (POWDER.has(mm.name) && target.ability === 'Overcoat') || absorbsType(target.ability, mm.type));
+  const SHEER = new Set((E.D.moveLists && E.D.moveLists.sheerForce) || []);
+  /** (v136) Sheer Force counts only for the moves it boosts (the game's SheerForceCheck): those lose their added effects and
+   *  cost no Life Orb HP; its other moves (Earthquake, Close Combat) keep both. */
+  const sheerOn = (m, id) => m.ability === 'Sheer Force' && SHEER.has(id);
+  /** (v136) A stat the foe can't lower: Clear Body and the like, Clear Amulet, and Hyper Cutter's Attack. */
+  const NO_FOE_DROPS = new Set(['Clear Body', 'White Smoke', 'Full Metal Body']);
+  const dropBlocked = (m, k) => NO_FOE_DROPS.has(m.ability) || (k === 'atk' && m.ability === 'Hyper Cutter') || itemName(m) === 'Clear Amulet';
+  /** (v136) Sturdy, unless the attacker or its move ignores abilities. */
+  const sturdyHolds = (from, to, id) => to.ability === 'Sturdy' && !E.breaksMold(from.ability, id);
+  const anyDrop = (m, foe) => Object.entries(foe).some(([k, v]) => v > 0 || !dropBlocked(m, k));
 
   const metaCache = new Map();
   const romList = k => new Set((E.D.moveLists && E.D.moveLists[k]) || []);
@@ -374,6 +390,7 @@
     if (m.grounded || m.gravityGrounded || m.ingrain) out.grounded = true;
     if (m.magnetRise) out.floating = true;
     if (m.charged) out.charged = true;
+    if (m.flashFire && m.ability === 'Flash Fire') out.flashFire = true;   // (v136) its Fire moves hit 1.5x as hard
     return out;
   }
   function fieldOpts(st, defSide) {
@@ -416,7 +433,7 @@
       if (!v || !(k in m.boosts)) continue;
       if (m.ability === 'Contrary') v = -v;          // stat changes go the other way
       else if (m.ability === 'Simple') v *= 2;       // and doubled
-      if (v < 0 && source === 'foe' && (['Clear Body', 'White Smoke', 'Full Metal Body'].includes(m.ability) || itemName(m) === 'Clear Amulet' || st[m.side].mist)) continue;
+      if (v < 0 && source === 'foe' && (dropBlocked(m, k) || st[m.side].mist)) continue;
       const before = m.boosts[k];
       m.boosts[k] = Math.max(-6, Math.min(6, before + v));
       if (m.boosts[k] !== before) { changed = true; landed[k] = m.boosts[k] - before; }
@@ -569,7 +586,8 @@
     }
     const a = m.ability;
     if (a === 'Intimidate') for (const f of foes) {
-      if (NO_INTIMIDATE.has(f.ability)) { if (f.ability === 'Rattled') applyBoosts(st, f, { spe: 1 }); }
+      if (f.sub) continue;   // (v136) a Substitute keeps it off (the game's script)
+      else if (NO_INTIMIDATE.has(f.ability)) { if (f.ability === 'Rattled') applyBoosts(st, f, { spe: 1 }); }
       else { applyBoosts(st, f, { atk: -1 }, 'foe'); log(st, `${m.name}'s Intimidate lowers ${f.name}'s Attack`); }
     }
     if (PRIMAL_WEATHER[a]) setPrimal(st, PRIMAL_WEATHER[a], m);
@@ -639,7 +657,7 @@
     m.disabled = null; m.disableTurns = 0; m.torment = false; m.furyHits = 0; m.truantLoaf = false; m.bide = null; m.focus = false; m.octolock = false;
     m.usedMoves = null; m.saltCure = false; m.ingrain = false; m.aquaRing = false; m.charged = false; m.magnetRise = 0; m.grounded = false;
     m.throatChop = 0; m.healBlock = 0; m.glaiveRush = false; m.laserFocus = false; m.lockOn = null; m.nightmare = false; m.minimized = false;
-    m.endure = false; m.invulnKind = null;
+    m.endure = false; m.invulnKind = null; m.flashFire = false; m.cursed = false;
     if (m.orig) { Object.assign(m, m.orig); m.orig = null; }    // Transform and type changes wear off
     if (m.typesChanged) { m.types = ((E.sp(m.spec.s) || {}).t || m.types).slice(); m.typesChanged = false; }
     if (m.abilityOrig != null) { m.ability = m.abilityOrig; m.abilityOrig = null; }
@@ -662,6 +680,8 @@
     if (v.sub) m.sub = v.sub;
     if (v.recharge) m.recharge = true;
     if ('charged' in v) m.charged = v.charged || 0;
+    if ('destinyBond' in v) { m.destinyBond = !!v.destinyBond; m.cursed = !!v.cursed; }   // (v136)
+    if (v.flashFire != null) m.flashFire = !!v.flashFire;
     if ('swCooldown' in v) m.swCooldown = v.swCooldown || 0;
     if ('aiPredPrev' in v) m.aiPredPrev = v.aiPredPrev || null;
     const chooser = /^Choice /.test(itemName(m) || '') || m.ability === 'Gorilla Tactics' || m.ability === 'Sage Power';
@@ -774,6 +794,11 @@
     // a status move aimed at a Good as Gold foe does nothing, and Magic Bounce sends it back
     if (moveName && attacker && attacker.side !== target.side && ['Good as Gold', 'Magic Bounce'].includes(target.ability)
       && (attacker.moves || []).some(id => { const x = meta(id); return x && x.name === moveName && x.cat === 'X'; })) return false;
+    // (v136) an ability that takes in the move's type (Thunder Wave into Volt Absorb, Sleep Powder into Sap Sipper)
+    if (moveName && attacker && attacker.side !== target.side && ABSORB[target.ability]) {
+      const mv = (attacker.moves || []).map(meta).find(x => x && x.name === moveName && x.cat === 'X');
+      if (mv && abilityStops(attacker, target, mv)) return false;
+    }
     if (status === 'brn' && (hasType(target, 'Fire') || ['Water Veil', 'Water Bubble', 'Thermal Exchange'].includes(target.ability))) return false;
     if ((status === 'psn' || status === 'tox') && (hasType(target, 'Poison') || hasType(target, 'Steel')) && !(attacker && attacker.ability === 'Corrosion')) return false;
     if ((status === 'psn' || status === 'tox') && ['Immunity', 'Pastel Veil'].includes(target.ability)) return false;
@@ -874,6 +899,7 @@
     const user = ctx.user || act(st, side, ctx.slot || 0);
     if (!user || user.fainted || !isActive(st, user)) return;
     user.movedThisTurn = true;
+    user.destinyBond = false;   // (v136) it lasts until its user moves again, whatever comes of the move (the game's attack canceler)
     const mm0 = meta(moveId);
     // What the player saw happen in a live battle: '' lets the dice decide; 'hit', 'miss' or 'crit' means it moved;
     // 'par', 'slp', 'frz', 'conf' or 'flinch' means it couldn't. ko / noKO: its hit did (or didn't) knock the target out.
@@ -1093,7 +1119,7 @@
     if (mm.sound && itemName(user) === 'Throat Spray' && !user.fainted && total > 0) { consume(user); applyBoosts(st, user, { spa: 1 }); }
     // once per move: attacker items, recoil, drain
     if (!user.fainted && total > 0) {
-      if (itemName(user) === 'Life Orb' && user.ability !== 'Magic Guard' && user.ability !== 'Sheer Force') hurt(st, user, Math.max(1, Math.floor(user.maxHp / 10)), 'Life Orb');
+      if (itemName(user) === 'Life Orb' && user.ability !== 'Magic Guard' && !sheerOn(user, moveId)) hurt(st, user, Math.max(1, Math.floor(user.maxHp / 10)), 'Life Orb');
       if (mm.recoil && !['Rock Head', 'Magic Guard', 'Bad Company'].includes(user.ability)) hurt(st, user, Math.max(1, Math.floor(total * mm.recoil[0] / mm.recoil[1])), 'recoil');
       if (mm.drain && !user.fainted) heal(st, user, Math.max(1, Math.floor(total * mm.drain[0] / mm.drain[1]) * (itemName(user) === 'Big Root' ? 1.3 : 1)), 'drain');
       if (itemName(user) === 'Shell Bell') heal(st, user, Math.floor(total / 8), 'Shell Bell');
@@ -1122,19 +1148,33 @@
     }
     if (user.fainted || !anyHit) return;
     if (zk) { if (mm.eff === RECHARGE) user.recharge = false; return; }
-    const sheer = user.ability === 'Sheer Force';
+    const sheer = sheerOn(user, moveId);
     const chanceOf = p => Math.min(1, (user.ability === 'Serene Grace' || st[user.side].rainbow ? 2 : 1) * p / 100);
     if (!sheer && HIT_SELF_UP[mm.eff] && mm.name !== 'Fell Stinger' && mm.name !== 'Mortal Spin' && roll(rng, chanceOf(mm.eff === 129 ? 100 : (mm.ec || 100)))) applyBoosts(st, user, HIT_SELF_UP[mm.eff]);
-    if ((mm.eff === 182 || mm.eff === 204 || SELF_DROP[mm.name]) && SELF_DROP[mm.name]) applyBoosts(st, user, SELF_DROP[mm.name], user.ability === 'Bad Company' ? 'self-blocked' : 'self');
-    else if (mm.eff === 204 && user.ability !== 'Bad Company') applyBoosts(st, user, { spa: -2 });
+    // (v136) Bad Company stops the drops of the game's two self-lowering effects (Close Combat, Superpower..., Overheat, Leaf Storm...)
+    if (user.ability === 'Bad Company' && (mm.eff === 182 || mm.eff === 204)) { if (st.opts.record) log(st, `${user.name}'s Bad Company keeps its stats up`); }
+    else if (SELF_DROP[mm.name]) applyBoosts(st, user, SELF_DROP[mm.name], 'self');
+    else if (mm.eff === 204) applyBoosts(st, user, { spa: -2 });
     if (mm.eff === 129) { st[side].hazards = { sr: 0, spikes: 0, tspikes: 0, web: 0 }; user.bound = null; user.seeded = false; }
     if (mm.eff === RECHARGE) user.recharge = true;
     // pivots
     if (mm.eff === PIVOT && !user.fainted && bench(st, side).length) pivot(st, side, rng, user.slot);
   }
+  /** Its ability takes in a move of its type: a quarter of its HP back, a raised stat, or Flash Fire going (v136). */
+  function absorbIt(st, target) {
+    const what = ABSORB[target.ability][1];
+    if (what === 'heal') heal(st, target, target.maxHp / 4, target.ability);
+    else if (what === 'def2') applyBoosts(st, target, { def: 2 });
+    else if (what !== 'none') applyBoosts(st, target, { [what]: 1 });
+    if (target.ability === 'Flash Fire') target.flashFire = true;
+    log(st, `It doesn't affect ${target.name} (${target.ability})`);
+  }
   /** One target of a damaging move: protection, accuracy, damage (spread moves do 75%), reactions and secondary effects. */
   function hitOne(st, user, target, moveId, mm, rng, ctx, zk, spread, tg) {
     const none = { dealt: 0, hit: false };
+    // (v136) Jump Kick, High Jump Kick, Axe Kick and Supercell Slam (the game's effect 45): half its max HP when the kick misses,
+    // is blocked by Protect or can't touch the target; Magic Guard keeps it safe
+    const crash = () => { if (mm.eff === 45 && !zk && user.ability !== 'Magic Guard' && !user.fainted) hurt(st, user, Math.max(1, Math.floor(user.maxHp / 2)), 'crash'); return none; };
     const tside = target.side;
     if (tside !== user.side && st[tside].wideGuard && (tg === 8 || tg === 32)) { log(st, `Wide Guard protects ${target.name}`); return none; }
     if (tside !== user.side && st[tside].quickGuard && priorityOf(st, user, moveId) > 0) { log(st, `Quick Guard protects ${target.name}`); return none; }
@@ -1152,7 +1192,7 @@
         if (pt === 'Silk Trap') applyBoosts(st, user, { spe: -1 }, 'foe');
         if (pt === 'Obstruct') applyBoosts(st, user, { def: -2 }, 'foe');
       }
-      return none;
+      return crash();
     }
     // a Pokemon up in the air, under ground or under water: only the game's lists of moves reach it (No Guard and Lock-On
     // too), and those hit it twice as hard: Earthquake and Magnitude under ground, Surf and Whirlpool under water, Gust and
@@ -1162,7 +1202,7 @@
       const k = target.invulnKind || 'air';
       const reach = k === 'air' ? ROM_IN_AIR.has(moveId) : k === 'under' ? ROM_UNDERGROUND.has(moveId) : k === 'water' ? ROM_UNDERWATER.has(moveId) : false;
       const sure = user.ability === 'No Guard' || target.ability === 'No Guard' || (user.lockOn && user.lockOn === target.key);
-      if (!reach && !sure) { log(st, `${target.name} avoids the attack`); return none; }
+      if (!reach && !sure) { log(st, `${target.name} avoids the attack`); return crash(); }
       if (reach && ((k === 'under' && /^(Earthquake|Magnitude)$/.test(mm.name)) || (k === 'water' && /^(Surf|Whirlpool)$/.test(mm.name)) || (k === 'air' && /^(Gust|Twister)$/.test(mm.name)))) invulnMul = 2;
       if (reach && k === 'air' && /^(Smack Down|Thousand Arrows)$/.test(mm.name)) { target.charging = null; target.invuln = false; target.invulnKind = null; log(st, `${target.name} falls straight down`); }
     }
@@ -1172,8 +1212,7 @@
     if (!zk && !sureHit && FO.o !== 'hit' && FO.o !== 'crit' && (FO.o === 'miss' || !roll(rng, hitChance(st, user, target, mm)))) {
       log(st, `${user.name}'s attack misses ${target.name}`, 'miss', user);
       st.events.push({ turn: st.turn, type: 'outcome', side: user.side, key: user.key, o: 'miss' });
-      if (mm.name === 'High Jump Kick' || mm.name === 'Jump Kick' || mm.name === 'Supercell Slam') hurt(st, user, Math.max(1, Math.floor(user.maxHp / 2)), 'crash');
-      return none;
+      return crash();
     }
     const hits = zk ? 1 : pickHits(rng, user, mm);
     if (user.lockOn) user.lockOn = null;
@@ -1208,17 +1247,11 @@
     // Wonder Guard: only super-effective damaging moves land (fixed-damage moves too: they have power 1 in the ROM)
     if (target.ability === 'Wonder Guard' && mm.power > 0 && (rr.eff || 0) <= 1 && mm.name !== 'Struggle' && !(user.ability === 'Mold Breaker' || user.ability === 'Teravolt' || user.ability === 'Turboblaze')) {
       log(st, `It doesn't affect ${target.name} (Wonder Guard)`);
-      return none;
+      return crash();
     }
     const absorb = ABSORB[target.ability];
-    if (absorb && absorb[0] === rr.type && dmg === 0) {
-      if (absorb[1] === 'heal') heal(st, target, target.maxHp / 4, target.ability);
-      else if (absorb[1] !== 'none' && absorb[1] !== 'def2') applyBoosts(st, target, { [absorb[1]]: 1 });
-      else if (absorb[1] === 'def2') applyBoosts(st, target, { def: 2 });
-      log(st, `It doesn't affect ${target.name} (${target.ability})`);
-      return none;
-    }
-    if (dmg === 0 && rr.eff === 0) { log(st, `It doesn't affect ${target.name}`); return none; }
+    if (absorb && absorb[0] === rr.type && dmg === 0) { absorbIt(st, target); return none; }
+    if (dmg === 0 && rr.eff === 0) { log(st, `It doesn't affect ${target.name}`); return crash(); }
     if (target.sub && !mm.sound && user.ability !== 'Infiltrator') {
       target.sub -= dmg;
       log(st, `The substitute takes the hit`);
@@ -1227,7 +1260,7 @@
     }
     if (target.disguise) { target.disguise = false; dmg = Math.floor(target.maxHp / 8); log(st, `${target.name}'s disguise is busted`); }
     const fullHp = target.hp === target.maxHp;
-    if (fullHp && dmg >= target.hp && hits <= 1 && !FO.ko && (target.ability === 'Sturdy' || itemName(target) === 'Focus Sash')) {
+    if (fullHp && dmg >= target.hp && hits <= 1 && !FO.ko && (sturdyHolds(user, target, moveId) || itemName(target) === 'Focus Sash')) {
       dmg = target.hp - 1;
       if (itemName(target) === 'Focus Sash') { consume(target); log(st, `${target.name} hangs on with its Focus Sash`); }
       else log(st, `${target.name} endures with Sturdy`);
@@ -1338,7 +1371,7 @@
     if (mm.name === 'Throat Chop') target.throatChop = 2;
     if (mm.name === 'Psychic Noise' && target.ability !== 'Aroma Veil') target.healBlock = 2;
     // secondary effects
-    const sheer = user.ability === 'Sheer Force';
+    const sheer = sheerOn(user, moveId);
     const shielded = NO_SECONDARY.has(target.ability) || itemName(target) === 'Covert Cloak';
     const chanceOf = p => Math.min(1, (user.ability === 'Serene Grace' || st[user.side].rainbow ? 2 : 1) * p / 100);
     if (!sheer && !shielded) {
@@ -1360,7 +1393,7 @@
       // Fake Out always flinches; First Impression shares its effect (first turn only) but skips the flinch (BS_158_FakeOut)
       const flinchP = mm.eff === 31 ? ec : (mm.eff === FAKE_OUT && mm.name === 'Fake Out' ? 100 : mm.name === 'Upper Hand' ? 100 : 0) + (['King\'s Rock', 'Razor Fang'].includes(itemName(user)) && mm.eff !== 31 ? 10 : 0);
       if (flinchP && !target.movedThisTurn && target.ability !== 'Inner Focus' && roll(rng, chanceOf(flinchP))) { target.flinch = true; }
-      if (mm.eff === 76 && roll(rng, chanceOf(ec || 100))) confuse(st, target, rng, mm.name);
+      if ((mm.eff === 76 || mm.name === 'Axe Kick') && roll(rng, chanceOf(ec || 100))) confuse(st, target, rng, mm.name);
       if (HIT_DROP[mm.eff] && roll(rng, chanceOf(ec || 100))) applyBoosts(st, target, { [HIT_DROP[mm.eff]]: mm.name === 'Acid Spray' || mm.name === 'Lumina Crash' ? -2 : -1 }, 'foe');
     }
     // binding moves hold the target for 4-5 turns (7 with Grip Claw), hurting it each turn; trapping moves keep it in
@@ -1381,6 +1414,7 @@
     return { dealt, hit: true };
   }
 
+  const shieldedBySub = (user, target, mm) => !!target.sub && target !== user && !mm.sound && user.ability !== 'Infiltrator';
   function statusMove(st, user, target, mm, rng, bounced) {
     const n = mm.name, e = mm.eff;
     const foeTargeted = (!(e in EFFECT_BOOST) && !SETUP[n] && ![HEAL_HALF, HEAL_WEATHER, 37, PROTECT_EFF, HAZARD, 35, 65, 136, 137, 115, 164, 228, 239, 98, 97, 153, 124, 79, 142, 109, 176, 180, 235, 177, FOCUS_ENERGY, BIDE, WISH, PERISH,
@@ -1396,6 +1430,10 @@
     if (foeTargeted && target && !target.fainted && FO.o !== 'hit' && (FO.o === 'miss' || !roll(rng, hitChance(st, user, target, mm)))) {
       log(st, `${user.name}'s ${n} misses`, 'miss', user);
       st.events.push({ turn: st.turn, type: 'outcome', side: user.side, key: user.key, o: 'miss' });
+      return;
+    }
+    if (foeTargeted && target && !target.fainted && abilityStops(user, target, mm)) {   // (v136)
+      if (absorbsType(target.ability, mm.type)) absorbIt(st, target); else log(st, `It doesn't affect ${target.name} (${target.ability})`);
       return;
     }
     if (foeTargeted && target && user.ability === 'Prankster' && hasType(target, 'Dark')) { log(st, 'It does not affect Dark types'); return; }
@@ -1434,7 +1472,8 @@
       case 'Lock-On': case 'Mind Reader': if (tgtOk) { user.lockOn = target.key; log(st, `${user.name} took aim at ${target.name}`); } return;
       case 'Minimize': user.minimized = true; break;   // (the evasion comes from its boost below)
       case 'Recycle': if (user.item || !user.lastItem) { log(st, 'But it failed'); return; } user.item = user.lastItem; user.lastItem = null; log(st, `${user.name} found its ${itemName(user)}`); return;
-      case 'Refresh': if (!/psn|tox|par|brn|frz/.test(user.status || '')) { log(st, 'But it failed'); return; }   // frostbite too (CFRU's FROSTBITE) user.status = ''; log(st, `${user.name}'s status returned to normal`); return;
+      case 'Refresh': if (!/psn|tox|par|brn|frz/.test(user.status || '')) { log(st, 'But it failed'); return; }   // frostbite too (CFRU's FROSTBITE)
+        user.status = ''; user.toxic = 0; log(st, `${user.name}'s status returned to normal`); return;   // (v136) this line had slipped into the comment, and it cured the whole team like Heal Bell
       case 'Heal Bell': case 'Aromatherapy': for (const x of st[user.side].team) if (!x.fainted && x.status) { x.status = ''; x.sleep = 0; } log(st, 'Your team was cured of status problems'); return;
       case 'Life Dew': case 'Jungle Healing': case 'Lunar Blessing':
         for (const x of actives(st, user.side)) { heal(st, x, x.maxHp / 4, n); if (n !== 'Life Dew' && x.status) { x.status = ''; x.sleep = 0; } }
@@ -1456,7 +1495,7 @@
       }
       case 'Psych Up': if (tgtOk) { user.boosts = Object.assign({}, target.boosts); log(st, `${user.name} copied ${target.name}'s stat changes`); } return;
       case 'Topsy-Turvy': if (tgtOk) { for (const k of Object.keys(target.boosts)) target.boosts[k] = -target.boosts[k]; log(st, `${target.name}'s stat changes were reversed`); } return;
-      case 'Tickle': if (tgtOk) applyBoosts(st, target, { atk: -1, def: -1 }, 'foe'); return;
+      case 'Tickle': if (tgtOk && shieldedBySub(user, target, mm)) { log(st, 'But it failed'); return; } if (tgtOk) applyBoosts(st, target, { atk: -1, def: -1 }, 'foe'); return;
       case 'Heal Block': if (tgtOk && !target.healBlock) { target.healBlock = 5; log(st, `${target.name} was prevented from healing`); } return;
       case 'Nightmare': if (tgtOk && target.status === 'slp' && !target.nightmare) { target.nightmare = true; log(st, `${target.name} began having a nightmare`); } else log(st, 'But it failed'); return;
       case 'Psycho Shift':
@@ -1517,7 +1556,12 @@
     }
     switch (e) {
       case 142: if (n === 'Belly Drum') { if (user.hp <= user.maxHp / 2) { log(st, 'But it failed'); return; } hurt(st, user, Math.floor(user.maxHp / 2), n); user.boosts.atk = 6; log(st, `${user.name} maxes its Attack`); } else { hurt(st, user, Math.floor(user.maxHp / 2), n); applyBoosts(st, user, SETUP[n] || { atk: 2, spa: 2, spe: 2 }); } return;
-      case 109: if (hasType(user, 'Ghost')) { hurt(st, user, Math.max(1, Math.floor(user.maxHp / 2)), 'Curse'); } else applyBoosts(st, user, { atk: 1, def: 1, spe: -1 }); return;
+      case 109: if (hasType(user, 'Ghost')) {   // (v136) half its own max HP to put a curse on the foe: a quarter of its HP every turn. No cost when it fails
+          const t = target && target !== user ? target : actives(st, other(user.side))[0];
+          if (!t || t.fainted || t.cursed || t.invuln || shieldedBySub(user, t, mm)) { log(st, 'But it failed'); return; }
+          t.cursed = true; log(st, `${user.name} cut its own HP and laid a curse on ${t.name}`);
+          hurt(st, user, Math.max(1, Math.floor(user.maxHp / 2)), 'Curse');
+        } else applyBoosts(st, user, { atk: 1, def: 1, spe: -1 }); return;
       case HEAL_HALF: heal(st, user, user.maxHp / 2, n); return;
       case HEAL_WEATHER: { const w = wx(st) || ''; heal(st, user, user.maxHp * (/Sun/.test(w) ? 2 / 3 : w ? 1 / 4 : 1 / 2), n); return; }
       case 37: if (user.hp === user.maxHp) { log(st, 'But it failed'); return; } user.hp = user.maxHp; user.status = 'slp'; user.sleep = 2; log(st, `${user.name} sleeps and restores its HP`); return;
@@ -1555,7 +1599,10 @@
         // (v84) Wind Rider: a Pokémon on that side whose ability it is gets +1 Attack when the tailwind starts
         for (const x of actives(st, user.side)) if (x.ability === 'Wind Rider' && !x.fainted) applyBoosts(st, x, { atk: 1 }, 'Wind Rider');
         return;
-      case 98: user.destinyBond = true; log(st, `${user.name} is trying to take its foe down with it`); return;
+      case 98:
+        // (v136) it fails the turn after it worked (the game's DestinyBondCounters)
+        if (user.bondTurn && user.bondTurn === st.turn - 1) { log(st, 'But it failed'); return; }
+        user.bondTurn = st.turn; user.destinyBond = true; log(st, `${user.name} is trying to take its foe down with it`); return;
       case 124: st[user.side].safeguard = 5; return;
       case 79: if (user.hp > user.maxHp / 4 && !user.sub) { hurt(st, user, Math.floor(user.maxHp / 4), 'Substitute'); user.sub = Math.floor(user.maxHp / 4); } return;
       case 25: for (const s of ['p', 'a']) for (const x of actives(st, s)) x.boosts = { atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 }; return;
@@ -1612,6 +1659,8 @@
       default: break;
     }
     if (!target || target.fainted) return;
+    // (v136) a Substitute keeps stat drops and Leech Seed off (sound moves and Infiltrator get through)
+    if ((EFFECT_DROP[e] || e === 84 || n === 'Leech Seed' || n === 'Strength Sap') && shieldedBySub(user, target, mm)) { log(st, 'But it failed'); return; }
     if (n === 'Strength Sap') { const atk = Math.floor(E.rawStats(target.spec).atk * STAGE(target.boosts.atk)); heal(st, user, atk, n); applyBoosts(st, target, { atk: -1 }, 'foe'); return; }
     if (e === 84 || n === 'Leech Seed') { if (!hasType(target, 'Grass') && !target.seeded) { target.seeded = true; target.seededBy = { side: user.side, slot: user.slot }; log(st, `${target.name} is seeded`); } return; }
     if (e === 187) { if (!target.status && !target.yawn && canStatus(st, target, 'slp', n, user)) { target.yawn = 2; log(st, `${target.name} grows drowsy`); } return; }
@@ -1740,7 +1789,7 @@
       case 'Electromorphosis': if (alive) { target.charged = 2; log(st, `${target.name} is charged (Electromorphosis)`); } break;
       case 'Wind Power': if (alive && E.D.moveLists && (E.D.moveLists.wind || []).includes(moveId)) { target.charged = 2; log(st, `${target.name} is charged (Wind Power)`); } break;
       case 'Anger Point': if (alive && crit && target.boosts.atk < 6) { target.boosts.atk = 6; log(st, `${target.name}'s Anger Point maxed its Attack`); } break;
-      case 'Berserk': if (halved && user.ability !== 'Sheer Force') up({ spa: 1 }); break;
+      case 'Berserk': if (halved && !sheerOn(user, moveId)) up({ spa: 1 }); break;
       case 'Anger Shell': if (halved) up({ atk: 1, spa: 1, spe: 1, def: -1, spd: -1 }); break;
       case 'Cotton Down':
         for (const x of actives(st, 'p').concat(actives(st, 'a'))) if (x !== target) applyBoosts(st, x, { spe: -1 }, 'foe');
@@ -1814,7 +1863,7 @@
     const rolls = (rr && rr.rolls) || [];
     let dmg = rolls.length ? rolls[rollIndex(rng, f.side, rolls.length)] : 0;
     if (!dmg) { log(st, `It doesn't affect ${t.name}`); return; }
-    if (t.hp === t.maxHp && dmg >= t.hp && (t.ability === 'Sturdy' || itemName(t) === 'Focus Sash')) {
+    if (t.hp === t.maxHp && dmg >= t.hp && (sturdyHolds(src, t, f.move) || itemName(t) === 'Focus Sash')) {
       dmg = t.hp - 1;
       if (itemName(t) === 'Focus Sash') consume(t);
     }
@@ -1871,6 +1920,8 @@
       if (m.saltCure && m.ability !== 'Magic Guard') hurt(st, m, Math.max(1, Math.floor(m.maxHp / (hasType(m, 'Water') || hasType(m, 'Steel') ? 4 : 8))), 'Salt Cure');
       if (m.fainted) continue;
       if (st[m.side].sea && !hasType(m, 'Fire') && m.ability !== 'Magic Guard') hurt(st, m, Math.max(1, Math.floor(m.maxHp / 8)), 'the sea of fire');
+      if (m.cursed && m.ability !== 'Magic Guard') hurt(st, m, Math.max(1, Math.floor(m.maxHp / 4)), 'the curse');   // (v136)
+      if (m.fainted) continue;
       if (m.nightmare) { if (m.status !== 'slp') m.nightmare = false; else if (m.ability !== 'Magic Guard') hurt(st, m, Math.max(1, Math.floor(m.maxHp / 4)), 'Nightmare'); }
       if (m.fainted) continue;
       const root = itemName(m) === 'Big Root' ? 1.3 : 1;
@@ -2019,14 +2070,15 @@
       if (e === 49 || e === 118 || e === 166) out.add('conf');
       return out;
     }
-    if (user.ability === 'Sheer Force') return out;
+    if (sheerOn(user, moveId)) return out;
     const sb = { 2: 'psn', 4: 'brn', 5: 'frz', 6: 'par', 209: 'tox' }[e];
     if (sb) out.add(sb);
     if (e === 152 && mm.name === 'Thunder') out.add('par');
-    if (e === 36) { out.add('brn'); out.add('par'); out.add('frz'); }
+    if (e === 36) for (const s of mm.name === 'Dire Claw' ? ['psn', 'par', 'slp'] : ['brn', 'par', 'frz']) out.add(s);
+    if (e === 224) out.add('slp');
     if (FANG[mm.name]) out.add(FANG[mm.name]);
     if (e === 31 || (e === FAKE_OUT && mm.name === 'Fake Out') || ['King\'s Rock', 'Razor Fang'].includes(itemName(user))) out.add('flinch');
-    if (e === 76) out.add('conf');
+    if (e === 76 || mm.name === 'Axe Kick' || (e === 152 && mm.name === 'Hurricane')) out.add('conf');
     return out;
   }
   // (v133) Two different Pledge moves from the same side in one turn join: the first user waits, the second goes right after
@@ -2166,7 +2218,7 @@
         if (rc && rc.rolls.length) ko = (1 - pc) * ko + pc * rc.rolls.filter(x => x >= to.hp).length / rc.rolls.length;
       }
       // (v116) a two-hit move (Bonemerang, Double Kick: effect 44) gets through too, as a two-to-five-hit one does
-      if (to.hp === to.maxHp && (to.ability === 'Sturdy' || itemName(to) === 'Focus Sash') && !mm.multihit && mm.eff !== 44) ko = 0;
+      if (to.hp === to.maxHp && (sturdyHolds(from, to, id) || itemName(to) === 'Focus Sash') && !mm.multihit && mm.eff !== 44) ko = 0;
       if (to.sub && !mm.sound) ko = 0;
       out.push({ id, mean, frac: mean / to.maxHp, ko: ko * acc, acc, pri: priorityOf(st, from, id), eff: rr.eff });
     }
@@ -2327,7 +2379,7 @@
     const fx = statusEffect(aiMove.id);
     if (fx && fx.status === 'slp' && !me.status && canStatus(st, me, 'slp', n, foe)) return true;
     const k = meta(myId).cat === 'P' ? 'atk' : 'spa';
-    if (fx && fx.foe && (fx.foe[k] || 0) < 0 && !['Clear Body', 'White Smoke', 'Full Metal Body'].includes(me.ability) && itemName(me) !== 'Clear Amulet') return true;
+    if (fx && fx.foe && (fx.foe[k] || 0) < 0 && !dropBlocked(me, k) && !abilityStops(foe, me, fm)) return true;
     return false;
   }
   /** (v102) A move that hits on a later turn: Dig, Fly, Dive, Bounce, Phantom Force and Shadow Force (a turn out of
@@ -2481,10 +2533,11 @@
       const parts = [st.weather || '', st.terrain || '', st.trickRoom ? 1 : 0];
       for (const s of ['p', 'a']) {
         const t = st[s];
-        parts.push(t.active, JSON.stringify(t.hazards), t.screens.reflect ? 1 : 0, t.screens.light ? 1 : 0);
+        parts.push(t.active, JSON.stringify(t.hazards), t.screens.reflect ? 1 : 0, t.screens.light ? 1 : 0, t.screens.veil ? 1 : 0);
         // who just left (a switch straight back costs more), and whether the one out came in by a switch last turn
         const cur = t.team[t.active];
-        parts.push((t.lastOut && st.turn - (t.lastOutTurn || 0) <= 2 ? t.lastOut : '') + (cur && justSwitched(st, s, cur) ? '!' : ''));
+        parts.push((t.lastOut && st.turn - (t.lastOutTurn || 0) <= 2 ? t.lastOut : '') + (cur && justSwitched(st, s, cur) ? '!' : '')
+          + (cur ? (cur.sub ? 's' : '') + (cur.destinyBond ? 'd' : '') + (cur.cursed ? 'c' : '') + (cur.flashFire ? 'f' : '') : ''));   // (v136)
         for (const m of t.team) parts.push(m.fainted ? 'x' : [Math.round(20 * m.hp / m.maxHp), m.status, STATS5.map(k => m.boosts[k]).join(''), m.item || 0, m.charging || 0, m.lock || 0].join(':'));
       }
       return side + parts.join('|');
@@ -2533,7 +2586,7 @@
           if (e.type !== 'move' || e.side !== foeSide || meta(e.move).cat === 'X') continue;
           const foe = s2[foeSide].team.find(x => x.key === e.user);
           if (!foe) continue;
-          const dist = E.damageDist(specNow(foe), Object.assign(specNow(me0), { hpPct: 100 * hpBefore / me0.maxHp }), e.move, s2.weather, Math.max(1, hpBefore));
+          const dist = E.damageDist(specNow(foe), Object.assign(specNow(me0), { hpPct: 100 * hpBefore / me0.maxHp }), e.move, s2.weather, Math.max(1, hpBefore), fieldOpts(s2, side));
           alive *= 1 - dist[Math.max(1, hpBefore)];
         }
         if (me0.fainted || !isActive(s2, me0) || !(me0.rampage && me0.lock)) { turns++; break; }
@@ -2551,7 +2604,7 @@
           const fd = bestDamage(s2, foeNow, me0).reduce((x, y) => (y.mean > x.mean ? y : x), { mean: 0 });
           if (fd.id) {
             const hpEnd = Math.max(1, Math.round(me0.maxHp * mu.hpLeftPct / 100));
-            const dist = E.damageDist(specNow(foeNow), Object.assign(specNow(me0), { hpPct: mu.hpLeftPct || 1 }), fd.id, s2.weather, hpEnd);
+            const dist = E.damageDist(specNow(foeNow), Object.assign(specNow(me0), { hpPct: mu.hpLeftPct || 1 }), fd.id, s2.weather, hpEnd, fieldOpts(s2, side));
             after.risk = after.risk + (1 - after.risk) * pLose * (dist[hpEnd] || 0);
           }
         }
@@ -2574,7 +2627,7 @@
         const hits = bestDamage(st, b, me);
         const best = hits.reduce((x, y) => (y.mean > x.mean ? y : x), { mean: 0 });
         if (!best.id) continue;
-        const dist = E.damageDist(specNow(b), specNow(me), best.id, st.weather, Math.max(1, me.hp));
+        const dist = E.damageDist(specNow(b), specNow(me), best.id, st.weather, Math.max(1, me.hp), fieldOpts(st, side));
         const one = dist[Math.max(1, me.hp)] || 0;
         const two = Math.min(1, one + (1 - one) * (best.mean * 2 >= me.hp ? 0.9 : best.mean * 2 >= me.hp * 0.8 ? 0.4 : 0));
         if (pSw * two > out.p) { out.p = pSw * two; out.who = b.name; }
@@ -2614,7 +2667,7 @@
       const acc = hitChance(st, me, foe, mm);
       const mean = rr.rolls.reduce((a, b) => a + b, 0) / rr.rolls.length;
       let koP = rr.rolls.filter(x => x >= foe.hp).length / rr.rolls.length;
-      if (foe.hp === foe.maxHp && (foe.ability === 'Sturdy' || itemName(foe) === 'Focus Sash')) koP = 0;
+      if (foe.hp === foe.maxHp && (sturdyHolds(me, foe, id) || itemName(foe) === 'Focus Sash')) koP = 0;
       koP *= acc;
       const flinches = (n === 'Upper Hand' || n === 'Fake Out') && foe.ability !== 'Inner Focus' && !foe.sub;
       const hitBack = flinches ? 0 : theirHit.ko;   // a hit that doesn't flinch: they still attack this turn
@@ -2764,7 +2817,7 @@
           // (v97) Caitlin: Leer on a Contrary Spinda raised its Defense. A stat drop on Contrary, Defiant or Competitive
           // helps the foe, and Mirror Armor bounces it back: never a reason to use the move
           const backfire = fx.foe && ['Contrary', 'Defiant', 'Competitive', 'Mirror Armor'].includes(foe.ability);
-          const foeHit = fx.foe && !backfire && !foe.sub && !['Clear Body', 'White Smoke', 'Full Metal Body'].includes(foe.ability) && itemName(foe) !== 'Clear Amulet';
+          const foeHit = fx.foe && !backfire && !foe.sub && !abilityStops(me, foe, mm) && anyDrop(foe, fx.foe);
           const conf = fx.conf && !foe.confused && foe.ability !== 'Own Tempo' && !foe.sub;
           if (up || foeHit || conf) {
             const foeDmg = bestDamage(st, foe, me);
@@ -3901,7 +3954,7 @@
     const rolls = (b, hp) => E.rawRolls(specNow(foe), Object.assign(specNow(b), { hpPct: 100 * hp / b.maxHp }), ai.id, Object.assign({ hits: mm.multihit ? 3 : 0 }, fo));
     const rr = rolls(me, me.hp);
     if (!rr || !rr.rolls.length || Math.min(...rr.rolls) < me.hp || hitChance(st, foe, me, mm) < 0.9) return a;
-    if (me.hp === me.maxHp && (me.ability === 'Sturdy' || itemName(me) === 'Focus Sash')) return a;
+    if (me.hp === me.maxHp && (sturdyHolds(foe, me, ai.id) || itemName(me) === 'Focus Sash')) return a;
     const stuck = (me.status === 'slp' && (me.sleep || 0) > 0) || me.status === 'frz';
     if (!stuck && !firstMover(st, foe, me, priorityOf(st, foe, ai.id), priorityOf(st, me, a.id))) return a;
     for (const x of pl.evaluate(st, side)) {
@@ -4631,5 +4684,5 @@
     return { winner: st.winner, turns, faints, totalTurns: st.turn, order, faces };
   }
 
-  return { meta, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, planFightTwice, routeOdds, catchOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, fieldOpts, muField, act, canSwitch, lockInfo, cancelLock, fromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers, learnedFirst, optionFeatures };
+  return { meta, abilityStops, dropBlocked, mayCause, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, planFightTwice, routeOdds, catchOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, fieldOpts, muField, act, canSwitch, lockInfo, cancelLock, fromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers, learnedFirst, optionFeatures };
 });

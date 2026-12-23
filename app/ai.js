@@ -304,7 +304,7 @@
         if (rr && rr.defOut != null && !rr.immune && rr.eff !== 0) rec = { def: rr.defOut, spd: rr.spdOut };
         // (v116) capped one short of the target's HP when Sturdy or a Focus Sash would hold against it (full HP, one hit):
         // against a Sturdy Skarmory the game rates the tower Marowak's two-hit Bonemerang above a stronger Fire Punch
-        const holds = to.hp === to.maxHp && !mm.multihit && mm.eff !== 44 && ((to.ability === 'Sturdy' && !MOLD.has(from.ability)) || itemName(to) === 'Focus Sash');
+        const holds = to.hp === to.maxHp && !mm.multihit && mm.eff !== 44 && ((to.ability === 'Sturdy' && !E.breaksMold(from.ability, id)) || itemName(to) === 'Focus Sash');
         const d = valueOf(rr), dc = Math.min(d, holds ? to.hp - 1 : to.hp);
         let keep = true;
         if (dc > hd) { best = id; hd = dc; bestAcc = 0; }
@@ -352,7 +352,7 @@
       if (!d) return false;
       // (v116) a two-hit move (effect 44) breaks Sturdy and a Focus Sash too: the game's AI counts the tower Marowak's
       // Bonemerang as a knockout on a full-HP Sturdy Skarmory (tools/game_ai.py)
-      if (n === 1 && to.hp === to.maxHp && !mm.multihit && mm.eff !== 44 && ((to.ability === 'Sturdy' && !mold) || itemName(to) === 'Focus Sash')) return false;
+      if (n === 1 && to.hp === to.maxHp && !mm.multihit && mm.eff !== 44 && ((to.ability === 'Sturdy' && !E.breaksMold(from.ability, id)) || itemName(to) === 'Focus Sash')) return false;
       return d * n >= to.hp;
     }
     const moves = m => (m === me || m === foe ? usable(m, st) : m.moves);
@@ -869,7 +869,7 @@
   const fullHpGuard = (c, id) => {
     const { me, foe } = c;
     if (foe.hp !== foe.maxHp) return false;
-    return itemName(foe) === 'Focus Sash' || foe.ability === 'Sturdy' || (foe.ability === 'Multiscale' && !MOLD.has(me.ability)) || foe.ability === 'Shadow Shield';
+    return itemName(foe) === 'Focus Sash' || (foe.ability === 'Sturdy' && !MOLD.has(me.ability)) || (foe.ability === 'Multiscale' && !MOLD.has(me.ability)) || foe.ability === 'Shadow Shield';
   };
   /** CanKnockOutWithoutMove (ignoring Future Sight and Doom Desire, which can't knock out now). */
   const koWithout = (c, id) => c.attacks(c.me).some(x => x !== id && meta(x).eff !== 148 && c.kos(c.me, c.foe, x, 1));
@@ -1367,7 +1367,7 @@
         const d = c.dmg(me, f, id) * (spread && foes.length > 1 ? 0.75 : 1);
         if (d <= 0) return;
         score += 4;
-        const ko = d >= f.hp && !(f.hp === f.maxHp && (f.ability === 'Sturdy' || itemName(f) === 'Focus Sash') && !meta(id).multihit);
+        const ko = d >= f.hp && !(f.hp === f.maxHp && ((f.ability === 'Sturdy' && !E.breaksMold(me.ability, id)) || itemName(f) === 'Focus Sash') && !meta(id).multihit);
         if (ko) score += f.destinyBond ? 0 : 2;
         else if (c.strongest(me, f) === id) score += 1;
       });
@@ -1504,7 +1504,7 @@
       const mSpe = speed(st, m), fSpe = speed(st, foe);
       if (st.trickRoom ? mSpe <= fSpe : mSpe >= fSpe) { score += SW.OUTSPEEDS; flags |= F.OUTSPEEDS; }
       const myAtk = m.moves.filter(id => meta(id).cat !== 'X');
-      const koMoves = myAtk.filter(id => ctx.dmg(m, foe, id, 96) >= foe.hp && !(foe.hp === foe.maxHp && (foe.ability === 'Sturdy' || itemName(foe) === 'Focus Sash') && !meta(id).multihit));
+      const koMoves = myAtk.filter(id => ctx.dmg(m, foe, id, 96) >= foe.hp && !(foe.hp === foe.maxHp && ((foe.ability === 'Sturdy' && !E.breaksMold(m.ability, id)) || itemName(foe) === 'Focus Sash') && !meta(id).multihit));
       if (koMoves.length) {
         score += SW.KO; flags |= F.KO;
         if (MOXIE.has(m.ability) || TRAPPERS.has(m.ability)) { score += SW.REVENGE; flags |= F.REVENGE; }

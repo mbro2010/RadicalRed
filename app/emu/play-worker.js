@@ -9,7 +9,7 @@ self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v135';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v136';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -223,7 +223,7 @@ const LA = {
   PARTY: 0x02024284, ENEMY: 0x0202402C, MONS: 0x02023BE4, BATTLERS_N: 0x02023BCC, PARTY_IDX: 0x02023BCE, OUTCOME: 0x02023E8A,
   OPP: 0x020386AE, WEATHER: 0x02023F1C, TERRAIN: 0x0203E028, SIDES: 0x02023DDE, TEXT: 0x0202298C, FIELD_TEXT: 0x02021D18,
   STATUS3: 0x02023DFC, POCKETS: 0x0203988C, TRIAL_FLAGS: 0x0203B25C,
-  LAST_MOVES: 0x02023D98, DISABLE: 0x02023E0C, BSTRUCT_PTR: 0x02023FE8, NEWBS_PTR: 0x0203E038,
+  LAST_MOVES: 0x02023D98, DISABLE: 0x02023E0C, BSTRUCT_PTR: 0x02023FE8, NEWBS_PTR: 0x0203E038, RES_PTR: 0x02023FF4,
 };
 const BOX_BYTES = 4 + 14 * 30 * 80;
 function fnv(b) { let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); return h >>> 0; }
@@ -270,7 +270,7 @@ function tmCaseIds() {
  *  instead of switching (ai.goodToPivot, one bit each) and the Pokemon each one means to pivot to (ai.pivotTo, 4 x u8,
  *  6 = none). Each part is left at 0 while its pointer isn't in RAM. */
 function battleExtras() {
-  const out = new Uint8Array(0x28 + 0x70 + 8 + 4 + 0x20 + 6);
+  const out = new Uint8Array(0x28 + 0x70 + 8 + 4 + 0x20 + 6 + 4);
   out.set(rd(LA.LAST_MOVES, 0x28), 0);
   out.set(rd(LA.DISABLE, 0x70), 0x28);
   const p = rd32(LA.BSTRUCT_PTR);
@@ -279,6 +279,9 @@ function battleExtras() {
   if (n >= 0x02000000 && n + 0x1CD + 4 <= 0x02040000) out.set(rd(n + 0x1CD, 4), 0xA0);
   if (n >= 0x02000000 && n + 0x20E + 0x20 <= 0x02040000) out.set(rd(n + 0x20E, 0x20), 0xA4);
   if (n >= 0x02000000 && n + 0x1C4 + 6 <= 0x02040000) out.set(rd(n + 0x1C4, 6), 0xC4);
+  // (v136) gBattleResources->flags: bit 0 of each battler's word is Flash Fire, set off by a Fire move
+  const r = rd32(LA.RES_PTR), fl = r >= 0x02000000 && r + 8 <= 0x02040000 ? rd32(r + 4) : 0;
+  if (fl >= 0x02000000 && fl + 0x10 <= 0x02040000) for (let k = 0; k < 4; k++) out[0xCA + k] = rd(fl + 4 * k, 1)[0];
   return out;
 }
 /** One look at the game after a frame. The battle's text every frame (each message is there for a moment; the evolution
