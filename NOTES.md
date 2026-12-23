@@ -1299,7 +1299,7 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
-**v138 (built 2026-12-23, not live): an empty TM Case is believed.** Reported by the player: a new run's plan taught TMs
+**v138 (live since 2026-12-23 at the player's word: `1798058168-4cc7`, from 03f525b; v137 `1798049114-f8b0` is the version to go back to): an empty TM Case is believed.** Reported by the player: a new run's plan taught TMs
 they didn't have. `onLive` only passed the TM Case on when it held something (`st.tmCase.size`), so until the first TM was in
 it, every free TM lying where the run had been (`tmsAuto`) counted as yours, "in your case". Since v86. Now:
 - An empty case counts while the Coach follows the game and it's on the map or in a battle (`follow.js`); on the title
@@ -1370,9 +1370,9 @@ Files: `sim.js`, `engine.js`, `ai.js`, `advice.js`, `live.js`, `coach/live.js`, 
 (356 tests, none skipped), `tests/v136.test.js` (14, all failing on v135), the phone check upright and sideways.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v137 is live since 2026-12-23 at the player's word:
-  version `1798049114-f8b0`, from a576957, 6 files over v136; v136, `1798033665-c984`, from 885e35d, is the version to go
-  back to. v135 was `1798000794-d61d`, from 756418b. v133 was `1797977485-81cf`, from 5c87b05. v132 was `1797967957-0613`, from b3510b1. v119 to v132 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v138 is live since 2026-12-23 at the player's word:
+  version `1798058168-4cc7`, from 03f525b, 6 files over v137; v137, `1798049114-f8b0`, from a576957, is the version to go
+  back to. v136 was `1798033665-c984`, from 885e35d. v135 was `1798000794-d61d`, from 756418b. v133 was `1797977485-81cf`, from 5c87b05. v132 was `1797967957-0613`, from b3510b1. v119 to v132 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
   `next/signal.js`, `play.js`, `emu/play-worker.js`). Every served
   file matches the repo's `app/`, except `emu/hands.js`, which the page doesn't load and was never sent. v117 was
   `1797690037-0823`, from 646c468, 5 files over v116 (`ai.js`, `sim.js`, `coach/live.js`, `play.js`,
