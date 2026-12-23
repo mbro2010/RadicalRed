@@ -158,16 +158,19 @@
   }
   /** (v86) The game's TM Case while it runs is the truth, as a save's is when you load one (coach/extras.js): every TM in
    *  it counts as yours, and a TM the Coach thought you'd picked up on the way but the case doesn't have is one you
-   *  missed. inCase: a Set of TM indexes (not empty). Saves the run only when something changed. */
+   *  missed. inCase: a Set of TM indexes (v138: empty too). Saves the run only when something changed. */
   let TMCASE_SIG = null;
   function syncTMCase(inCase) {
-    const sig = [...inCase].sort((a, b) => a - b).join('.');
+    // (v138) and again when the Coach would count another TM as picked up (a new place reached) or the run is another one:
+    // the case hadn't changed, so those guesses stayed
+    const auto = [...tmsAuto()], sig = [S.run.no || 1, [...inCase].sort((a, b) => a - b).join('.'), auto.sort((a, b) => a - b).join('.')].join('|');
     if (sig === TMCASE_SIG) return false;
     TMCASE_SIG = sig;
+    S.run.tmCaseAt = Date.now();
     const tms = [...new Set((S.run.tms || []).concat([...inCase]))].sort((x, y) => x - y);
-    const no = [...tmsAuto()].filter(t => !inCase.has(t)).concat((S.run.tmNo || []).filter(t => !inCase.has(t))).filter((t, k, a) => a.indexOf(t) === k).sort((x, y) => x - y);
+    const no = auto.filter(t => !inCase.has(t)).concat((S.run.tmNo || []).filter(t => !inCase.has(t))).filter((t, k, a) => a.indexOf(t) === k).sort((x, y) => x - y);
     if (tms.join('.') === (S.run.tms || []).join('.') && no.join('.') === (S.run.tmNo || []).join('.')) return false;
-    S.run.tms = tms; S.run.tmNo = no; S.run.tmCaseAt = Date.now();
+    S.run.tms = tms; S.run.tmNo = no;
     try { store.saveRun(); } catch (e) { /* saved with the next change */ }
     return true;
   }
@@ -188,7 +191,7 @@
     const x = FLOW ? tmSources(runProgress().current).get(t) : null;
     if (!x || x.via != null) return '';
     const area = x.area || '';
-    return x.how === 'shop' ? `buy it${area ? ' in ' + area : ''}` : x.how === 'gift' ? `a gift${area ? ' in ' + area : ''}` : `pick it up${area ? ' in ' + area : ''}`;
+    return x.how === 'shop' ? `buy it${area ? ' in ' + area : ''}` : x.how === 'gift' ? `a gift${area ? ' in ' + area : ''}` : `pick it up${area ? (/^Route \d/.test(area) ? ' on ' : ' in ') + area : ''}`;
   }
   /** (v66) When a TM you can't get yet opens: "opens after Misty", or after the optional fight it waits on.
    *  '' when you can get it now or the world data doesn't say. */

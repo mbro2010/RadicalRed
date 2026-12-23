@@ -68,7 +68,9 @@
       if (st.area) { if (st.area !== GL.area) { GL.area = st.area; now = true; } GL.inArea = true; } else GL.inArea = false;
     }
     if (m.st && st.balls > 0 && !S.run.balls) noteBalls();
-    if (m.st && st.tmCase && st.tmCase.size && typeof syncTMCase === 'function') syncTMCase(st.tmCase);   // (v86) coach/team.js
+    // (v86) coach/team.js. (v138) An empty TM Case counts too, once you're in the game (not on the title screen): before, a
+    // new run's free TMs along the way counted as yours until the first one was picked up
+    if (m.st && st.tmCase && (st.tmCase.size || (following() && (st.phase === 'overworld' || st.phase === 'battle'))) && typeof syncTMCase === 'function') syncTMCase(st.tmCase);
     if (st.phase === 'battle' && !GL.battle) { startBattle(); now = true; }
     if (m.text) {
       const s = GL.textNow = LIVE.text(new Uint8Array(m.text));

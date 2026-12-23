@@ -456,7 +456,7 @@
         const gm = g ? g.mv || [] : [];
         const tch = (x.teach || []).length ? x.teach : x.mv.filter(id => !x.mvFrom.includes(id)).map(id => ({ id }));
         for (const t of tch) items.push({ ok: !!g && gm.includes(t.id) && (t.forget == null || !gm.includes(t.forget)), txt: `${nm(m)} learns <b>${esc(mvName(t.id))}</b>${t.forget != null ? ` over ${esc(mvName(t.forget))}` : ''}${t.tm != null || t.lv != null || t.tutor || t.up ? ` <small>(${esc(teachHow(t))})</small>` : ''}`,
-          short: `${nm(m)} learns ${esc(mvName(t.id))}` });
+          short: `${nm(m)} learns ${esc(mvName(t.id))}${t.tm != null && !tmsHave().includes(t.tm) ? ` (${esc(teachHow(t))})` : ''}` });
       }
     }
     // (v119) the ones the plan levelled to the cap: a step of their own ("Set up my party" gives the Rare Candies), with

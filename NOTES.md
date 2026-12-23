@@ -1299,6 +1299,22 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
+**v138 (built 2026-12-23, not live): an empty TM Case is believed.** Reported by the player: a new run's plan taught TMs
+they didn't have. `onLive` only passed the TM Case on when it held something (`st.tmCase.size`), so until the first TM was in
+it, every free TM lying where the run had been (`tmsAuto`) counted as yours, "in your case". Since v86. Now:
+- An empty case counts while the Coach follows the game and it's on the map or in a battle (`follow.js`); on the title
+  screen, or when the case can't be read (null), nothing changes.
+- `syncTMCase` runs again when the Coach would count another TM as picked up or the run is another one: before, a new
+  place's free TMs were guessed as yours until the case next changed, later in a run too.
+- `teachHow` reads the case as it is now, not as saved with the plan, so a plan already made is put right without
+  planning again; the card's next step says where to pick the TM up ("TM44, pick it up on Route 2").
+- A plan can still ask for a TM you can get right now (found, given or sold), as since v66.
+- Not changed: importing a save whose bag has no TMs still keeps the guesses (`extras.js`).
+
+Checked: 4 new tests (`v138.test.js`; 3 fail on v137, the fourth guards the unread case), the ROM worker test (a new
+game's case reads as empty, and a TM put in it is seen), the full suite with `RR_ROM` (42 files, 364 passed), the phone
+check on both layouts (no errors).
+
 **v137 (live since 2026-12-23 at the player's word: `1798049114-f8b0`, from a576957; v136 `1798033665-c984` is the version to go back to): Think harder searches new teams.** Item 4 of the upgrade plans. Before, it went over
 the plan's own search again (the same start, the same dice, three swaps at most instead of two) with more battles, and
 mostly came back with the same plan. Now (`planHarder`, sim.js; only with a bench to pick from, otherwise the old way,

@@ -189,6 +189,14 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
   assert(rd32(ADDR.CB2) === CB2.OVERWORLD && loc[0] === 3 && loc[1] === 19, `on Route 1 (map ${loc[0]}.${loc[1]})`);
   const firstCheck = w.box.posted.find(m => m.type === 'pc');
   assert(firstCheck && !firstCheck.fixed, 'a new game\'s PC is checked and left alone');
+  // v138: a new game's TM Case reads as empty (not as one that can't be read), and a TM put in it is seen at once
+  assert(JSON.stringify(w.get('tmCaseIds()')) === '[]', 'the TM Case is empty: ' + JSON.stringify(w.get('tmCaseIds()')));
+  {
+    const e0 = core.ewram(), tm = +Object.keys(D.items).find(k => D.items[k].n === 'TM44'), at = rd32(ADDR.POCKETS + 8 * 3) - 0x02000000, was = Array.from(e0.slice(at, at + 4));
+    e0.set([tm & 0xFF, tm >> 8, 1, 0], at);
+    assert(w.get('tmCaseIds()').join() === String(tm), 'TM44 in it');
+    e0.set(was, at);
+  }
 
   // v55: Rare Candies up to a level, pressed by the game thread from the map (Start, Bag, the Items pocket, Rare Candy,
   // Use, the starter, again, then back out to the map), each candy checked by the level; 5 put in the bag for it

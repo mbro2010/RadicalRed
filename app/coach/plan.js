@@ -278,7 +278,8 @@
   }
   /** Where a move the plan teaches comes from, in words. */
   function teachHow(x) {
-    if (x.tm != null) return `${tmName(x.tm)}${x.have ? ', in your case' : x.where ? ', ' + x.where : ''}`;
+    // (v138) as your TM Case is now, not as it was when the plan was made
+    if (x.tm != null) { const have = tmsHave().includes(x.tm), where = have ? '' : tmOnWay(x.tm) || x.where; return `${tmName(x.tm)}${have ? ', in your case' : where ? ', ' + where : ', not in your case yet'}`; }
     if (x.up) return `offered at Lv ${x.up} on the way to the cap`;
     if (x.lv != null) return hasRelearner() === false ? 'the Move Relearner, once you win his trial in Cerulean' : 'Move Relearner, in your party menu';
     if (x.tutor) return 'a move tutor';
