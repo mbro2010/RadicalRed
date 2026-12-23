@@ -1299,6 +1299,30 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
+**v137 (built 2026-12-23, not live): Think harder searches new teams.** Item 4 of the upgrade plans. Before, it went over
+the plan's own search again (the same start, the same dice, three swaps at most instead of two) with more battles, and
+mostly came back with the same plan. Now (`planHarder`, sim.js; only with a bench to pick from, otherwise the old way,
+`PLAN_HARDER`) it runs two searches on dice the plan hasn't seen, up to six swaps each: one from the plan's six, one
+starting over. The second one's final battles settle both picks and the plan you have (`opts.keep`, `opts.also`), all on
+the same battles; yours stays unless a new one is clearly ahead (z 2). Without a plan the second builds on the first.
+
+Measured on 13 saved boss boxes whose plan still loses Pokémon, each result on 1,500 fresh battles:
+
+| | utility | wins | without a loss | Pokémon lost | found a new plan | time |
+|---|---|---|---|---|---|---|
+| the plan | 0.743 | 95.6% | 50.2% | 1.09 | | 1.0× |
+| v136's Think harder | 0.768 | 96.2% | 54.3% | 1.00 | 3 of 13 | 1.8× |
+| v137's | 0.800 | 96.4% | 58.9% | 0.84 | 7 of 13 | 2.4× |
+
+- v137 against v136: +0.032 ± 0.020 a box: better on 5 (most of it from 2), level on 5, worse on 3. Likely better, not
+  proven. Never worse than the plan it started from on any of the 13.
+- Tried and left out: starting from a six with none, or half, of the plan's Pokémon (mostly worse, sometimes far worse).
+  Not measured: v137 with twice the battles for each choice (longer still, stopped).
+- Times are from four threads on a computer, not the phone.
+
+Checked: 4 new tests (`v137.test.js`), the full suite with `RR_ROM` (41 files, 360 passed), the phone check on both
+layouts (no errors).
+
 **v136 (live since 2026-12-23 at the player's word: `1798033665-c984`, from 885e35d; v135 `1798000794-d61d` is the version to go back to): battle rules the Coach had wrong.** Each was first
 asked of the game's own code (`tools/game_rules.py` in the CPU emulator, `tools/battle_scripts.py` for the move scripts).
 

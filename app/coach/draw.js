@@ -431,7 +431,7 @@ ${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t 
       lockPlan(+b.dataset.bi);   // (v93) this is the fight the cards and the Nature Change stay on until it's done
       const key = planKey();
       // (v106) Plan again keeps the plan when nothing it was worked out from has changed, else races it against the new
-      // pick (planAgain). (v103) Think harder: planned again with the longer search (about twice as long)
+      // pick (planAgain). (v103) Think harder: planned again with the longer search (two to three times as long)
       Promise.resolve(what === 'plan' ? runPlan(key, true) : planAgain(key, 'card', what === 'harder', true)).then(() => paintSoon(true));
       S.planBoss = keep;   // runPlan read it before its first wait
       paintSoon(true);

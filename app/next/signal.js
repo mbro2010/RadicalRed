@@ -226,7 +226,7 @@
     const setup = can ? `<button class="btn primary nx-act" data-nx="setup" data-bi="${b.i}">${stop ? 'Carry on setting up' : 'Set up my party like this'}</button>` : '';
     const stopLine = stop ? `The set-up stopped: ${esc(stop.txt)} (${stop.done} of ${stop.of} changes done)` : '';
     const redo = st.redo ? `<button class="btn primary nx-act" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button>` : '';
-    // (v103) a plan that still loses Pokémon can be planned again with the longer search (about twice as long)
+    // (v103) a plan that still loses Pokémon can be planned again with the longer search (two to three times as long)
     const harder = !st.redo && !res.harder && res.odds.pNoLoss < 0.9 ? `<button class="btn nx-act ghost" data-pc="harder" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Think harder</button>` : '';
     const nIt = items.filter(x => !x.info).length;
     // (v132) what to fix first always shows: in the warning, or on its own line when something else has that place
