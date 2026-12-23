@@ -1272,7 +1272,7 @@ Seen on the way: another seed picks a different six on 17 of 20 boxes, with abou
 Files: `sim.js`, `engine.js`, `play.js`, `emu/play-worker.js`. Checked: the full suite with the ROM (324 tests, none skipped), `tests/v134.test.js` (4).
 
 **v135 (live since 2026-12-23 at the player's word: `1798000794-d61d`, from 756418b, with v134 in it; v133 `1797977485-81cf` is the version to go back to): what a
-line-by-line read of the code found.** Each was shown on the old code first; the battle rules it found are for v136.
+line-by-line read of the code found.** Each was shown on the old code first; the battle rules it found are in v136.
 - **A plan could hang** (`worker.js`): a batch a helper failed on may only be played on the planning thread, which took
   none while two or more helpers were ready. It takes those now.
 - **A save's backup is tried again** (`play.js` `backupNew`, `backupLater`): it counted as backed up before anything had kept it. Now it counts once
@@ -1298,6 +1298,36 @@ skipped), `tests/v135.test.js` (18, all failing on v134), the phone check uprigh
 resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
+
+**v136 (built 2026-12-23, NOT live; v135 `1798000794-d61d` is the version to go back to): battle rules the Coach had wrong.** Each was first
+asked of the game's own code (`tools/game_rules.py` in the CPU emulator, `tools/battle_scripts.py` for the move scripts).
+
+| Rule | What the game does | Where the evidence is |
+| --- | --- | --- |
+| Destiny Bond | off as soon as its user acts again; fails the turn after it worked | attack canceler; DestinyBondCounters |
+| Sturdy | doesn't hold against Mold Breaker and moves that ignore abilities; a Focus Sash does | 192 damage through it, 29 without |
+| Flash Fire | a Fire move into it, Will-O-Wisp too, makes its Fire moves 1.5 times as strong until it leaves | flag bit 0 in `gBattleResources->flags`; 61 against 41 |
+| Status moves into absorbing abilities | Thunder Wave into Volt Absorb, Sleep Powder or Leech Seed into Sap Sipper...: no effect, and the ability goes off. Soundproof and Overcoat too | the ability routine |
+| Sheer Force and Life Orb | only the moves Sheer Force boosts (184, `moveLists.sheerForce`) are free of Life Orb and lose their added effects | item routine; in saved fights 7 of 7 other hits cost HP, 0 of 12 boosted ones |
+| Kicks that crash (effect 45: Jump Kick, High Jump Kick, Axe Kick, Supercell Slam) | half max HP on a miss, into Protect and into a Ghost; not with Magic Guard | the move script |
+| Hyper Cutter | a foe can't lower its Attack; its other stats fall | the stat command |
+| Bad Company | no drops from effects 182 and 204 (Close Combat, Superpower, Overheat, Leaf Storm, Draco Meteor...); Shell Smash still drops | the move scripts |
+| A Ghost's Curse | half its own max HP, then a quarter of the foe's every turn; fails (no cost) into a Substitute or a second time | the move script, end of turn |
+| Refresh | cures its user only, not sleep (the line had slipped into a comment and it ran Heal Bell) | the move script |
+| Substitute | keeps Charm and the like, Strength Sap, Leech Seed and Intimidate off (not sounds, not Infiltrator) | the move scripts |
+
+**Solar Power costs no HP in the sun here** (0 lost; Dry Skin, run the same way, loses an eighth), so the simulator was right: don't add it.
+Also: the worker sends Flash Fire's flag, and Destiny Bond and Curse are read from `status2`, so a live battle starts from them; the duel after a
+locked-in move counts screens and terrain (`fieldOpts`); your Intimidate in a matchup respects Clear Body and the like; the planner's memory of a
+position tells a Substitute, Aurora Veil and these states apart; Axe Kick may confuse.
+**What it does to picks** (whole plans on 20 boxes, seed 11, each six on 1000 battles with new dice): 15 of 20 sixes and leads the same. For 17 of
+the 20 the v135 six scores the same under either rules (within 0.1 points); three were promised too much (no-loss odds 4, 5 and 10 points
+lower with the right rules). Of the five new sixes two are clearly better (no-loss 50 to 69%, 24 to 75%), three about level. Those two are
+as good under the old rules too, so the search found them by playing different battles; another seed changes sixes as well. On 38 later
+bosses with a Pokémon these rules touch, one six each: win odds move 2 points at most.
+Not done: Rest with a Chesto or Lum Berry, Mental Herb being used up.
+Files: `sim.js`, `engine.js`, `ai.js`, `advice.js`, `live.js`, `coach/live.js`, `play.js`, `emu/play-worker.js`. Checked: the full suite with the ROM
+(356 tests, none skipped), `tests/v136.test.js` (14, all failing on v135), the phone check upright and sideways.
 
 **Publishing the page.**
 - The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v135 is live since 2026-12-23 at the player's word:

@@ -1759,7 +1759,7 @@
     const idx = ownPick(st, side, slot, () => pol.replace(st, side, rng, 'pivot', slot || 0));
     if (idx == null || st[side].slots.includes(idx)) return;
     if (out && how === 'Baton Pass') st.passOn = { side, baton: { boosts: Object.assign({}, out.boosts), sub: out.sub || 0, confused: out.confused || 0, focus: !!out.focus, seeded: !!out.seeded, seededBy: out.seededBy || null, perish: out.perish != null ? out.perish : null,
-      ingrain: !!out.ingrain, aquaRing: !!out.aquaRing, magnetRise: out.magnetRise || 0, healBlock: out.healBlock || 0, lockOn: out.lockOn || null } };
+      ingrain: !!out.ingrain, aquaRing: !!out.aquaRing, magnetRise: out.magnetRise || 0, healBlock: out.healBlock || 0, lockOn: out.lockOn || null, cursed: !!out.cursed } };
     if (out && how === 'Shed Tail') st.passOn = { side, sub: Math.floor(out.maxHp / 4) };
     switchIn(st, side, idx, rng, 'pivot', slot || 0);
     st.passOn = null;
