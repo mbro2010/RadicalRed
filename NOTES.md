@@ -1255,6 +1255,22 @@ none skipped), `tests/v133.test.js` (9 of them), and the phone check upright and
   battles with new dice. `--app` times another build. Node is slower than the phone: compare builds, not seconds with the phone.
 - Both are for logs kept elsewhere; `tests/scorecard.test.js` uses made-up ones.
 
+**v134 (built 2026-12-23, NOT live: waiting for the player's word; v133 `1797977485-81cf` stays live and is the version to go back to): faster plans.**
+- **Helpers used from the first battles** (`simulateAsync`): the six search's first round is one small batch for each of up to a hundred
+  swaps, and a single batch was played on the planning thread with the helpers idle. Picking the six took 1148 s of 2708 s
+  on the benchmark; now 328.
+- **A battle costs about a third less** (`engine.js`: short numbers for the damage cache's keys, stats and calculator lookups kept on the
+  spec; `sim.js`: `specNow`, and the planner builds each newcomer's specs once). Results are the same to the last battle.
+- **First look** (`race()`, option `firstLook`, on; off in Think harder, where it wasn't measured): with more than three options, half a round for all,
+  then the better half (three at least) play on. A seventh fewer battles.
+Measured with `tools/plan_bench.js` on 20 boxes with two seeds. Seed 11 against v133: 2708 s to 1314 s in all, median 139 to 65, the slowest tenth
+219 to 110; every six the same. First look against none, both seeds: 39 of 40 sixes and leads the same, held-out
+odds the same (mean difference 0.0001). In Chromium two boxes went from 122 to 56 s and 236 to 122 s. The aim was three
+times as fast: it's about two. All cores are busy now, so the rest would have to come from fewer or cheaper battles.
+Weighing each Pokémon is only 3% of a plan, so keeping its result between plans isn't worth building.
+Seen on the way: another seed picks a different six on 17 of 20 boxes, with about the same held-out odds (v133 did too).
+Files: `sim.js`, `engine.js`, `play.js`, `emu/play-worker.js`. Checked: the full suite with the ROM (324 tests, none skipped), `tests/v134.test.js` (4).
+
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
 **Publishing the page.**

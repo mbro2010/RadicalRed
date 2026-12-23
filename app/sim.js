@@ -4165,7 +4165,7 @@
     return pick;
   }
 
-  const PLAN_HARDER = { screenRuns: 24, leadRuns: 48, finalRuns: 400, passes: 3 };
+  const PLAN_HARDER = { screenRuns: 24, leadRuns: 48, finalRuns: 400, passes: 3, firstLook: false };
   /** Pick six, their moves, held items and natures, and a lead for one boss, then simulate the plan.
    *  Every option is played on the same dice (battle k of each meets the same luck). Options that are clearly worse
    *  drop out early, close ones get more battles, and the ones still too close to call come back as toss-ups.
@@ -4183,7 +4183,7 @@
    *  clearly better on the same battles is kept. baseOdds: the six as they are, with their best lead, same battles. */
   async function planFight(roster, bossSpecs, opts) {
     // (v103) harder: the "Think harder" button, twice the battles for each choice and a third pass (about twice the time)
-    const o = Object.assign({ screenRuns: 8, leadRuns: 16, finalRuns: 200, seed: 11, z: 2, passes: 2, keepFirst: 1 / 3, keepLater: 1 / 3, contenders: 0, ready: true }, opts || {},
+    const o = Object.assign({ screenRuns: 8, leadRuns: 16, finalRuns: 200, seed: 11, z: 2, passes: 2, keepFirst: 1 / 3, keepLater: 1 / 3, contenders: 0, ready: true, firstLook: true }, opts || {},
       opts && opts.harder ? PLAN_HARDER : {});
     if (o.closeRuns == null) o.closeRuns = Math.round(1.5 * o.finalRuns);
     const progress = o.onProgress || (() => {});
@@ -4266,7 +4266,7 @@
     async function race(list, first, step, max, keep) {
       let alive = list.slice(), n = Math.min(first, max);
       const rank = new Map(list.map((x, i) => [x, i]));
-      if (o.firstLook && list.length > 3) {   // (v134) half a round for everyone; the better half (three at least) play on
+      if (o.firstLook && list.length > 3) {   // (v134) half a round for everyone; the better half (three at least) play on.
         const h = Math.ceil(n / 2);
         await extendAll(alive, h);
         alive.sort(cmpAt(h, rank));
