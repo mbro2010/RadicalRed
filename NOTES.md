@@ -1271,7 +1271,7 @@ Weighing each Pokémon is only 3% of a plan, so keeping its result between plans
 Seen on the way: another seed picks a different six on 17 of 20 boxes, with about the same held-out odds (v133 did too).
 Files: `sim.js`, `engine.js`, `play.js`, `emu/play-worker.js`. Checked: the full suite with the ROM (324 tests, none skipped), `tests/v134.test.js` (4).
 
-**v135 (live since 2026-12-23 at the player's word: `1798000794-d61d`, from 756418b, with v134 in it; v133 `1797977485-81cf` is the version to go back to): what a
+**v135 (live 2026-12-23: `1798000794-d61d`, from 756418b, with v134 in it; v133 `1797977485-81cf` is the version to go back to): what a
 line-by-line read of the code found.** Each was shown on the old code first; the battle rules it found are in v136.
 - **A plan could hang** (`worker.js`): a batch a helper failed on may only be played on the planning thread, which took
   none while two or more helpers were ready. It takes those now.
@@ -1299,7 +1299,7 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
-**v136 (built 2026-12-23, NOT live; v135 `1798000794-d61d` is the version to go back to): battle rules the Coach had wrong.** Each was first
+**v136 (live since 2026-12-23 at the player's word: `1798033665-c984`, from 885e35d; v135 `1798000794-d61d` is the version to go back to): battle rules the Coach had wrong.** Each was first
 asked of the game's own code (`tools/game_rules.py` in the CPU emulator, `tools/battle_scripts.py` for the move scripts).
 
 | Rule | What the game does | Where the evidence is |
@@ -1330,9 +1330,9 @@ Files: `sim.js`, `engine.js`, `ai.js`, `advice.js`, `live.js`, `coach/live.js`, 
 (356 tests, none skipped), `tests/v136.test.js` (14, all failing on v135), the phone check upright and sideways.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v135 is live since 2026-12-23 at the player's word:
-  version `1798000794-d61d`, from 756418b, 16 files over v133; v133, `1797977485-81cf`, from 5c87b05, is the version to go
-  back to. v132 was `1797967957-0613`, from b3510b1. v119 to v132 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v136 is live since 2026-12-23 at the player's word:
+  version `1798033665-c984`, from 885e35d, 8 files over v135; v135, `1798000794-d61d`, from 756418b, is the version to go
+  back to. v133 was `1797977485-81cf`, from 5c87b05. v132 was `1797967957-0613`, from b3510b1. v119 to v132 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
   `next/signal.js`, `play.js`, `emu/play-worker.js`). Every served
   file matches the repo's `app/`, except `emu/hands.js`, which the page doesn't load and was never sent. v117 was
   `1797690037-0823`, from 646c468, 5 files over v116 (`ai.js`, `sim.js`, `coach/live.js`, `play.js`,
