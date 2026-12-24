@@ -193,3 +193,10 @@ test('v141 fight: the pad’s keys stand out on every colour of the panel (3 to 
   }
   assert(/--pad-edge: var\(--fs-ink\)/.test(css) && /--pad-on: var\(--fs-ink\); --pad-on-ink: var\(--fs-bg\)/.test(css), 'the outline and a pressed key are the ink');
 });
+
+test('v141 fight: folded, nothing reaches past the box (it faded the line out)', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../app/next/next.css'), 'utf8');
+  const px = (re, what) => { const m = re.exec(css); assert(m, what); return +m[1]; };
+  const pad = px(/\.nx-folded\.nx-fs-on \.nx-box \{ padding-block: (\d+)px; \}/, 'its padding'), out = px(/\.nx-folded\.nx-fs-on \.nx-head::before \{ inset: -(\d+)px/, 'its target'), h = px(/\.nx-folded\.nx-fs-on \.nx-head \{ min-height: (\d+)px; \}/, 'its line');
+  assert(out <= pad && h >= 32, JSON.stringify({ pad, out, h }));
+});

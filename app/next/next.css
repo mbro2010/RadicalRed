@@ -396,6 +396,10 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-fs-on .nx-box.nx-more::after { background: linear-gradient(transparent, var(--fs-bg)); }
 .nx-fs-on .nx-head { font: 400 15px/1.2 "Sofia Sans", var(--font-body); min-height: 24px; }
 .nx-fs-on .nx-head::before { inset: -2px -8px -18px; }   /* still a 44 px target to fold it */
+/* folded: the line's own room back, and its target inside the box, or the box counts it as more to scroll to and fades the line */
+.nx-folded.nx-fs-on .nx-box { padding-block: 4px; }
+.nx-folded.nx-fs-on .nx-head { min-height: 32px; }
+.nx-folded.nx-fs-on .nx-head::before { inset: -4px -8px; }
 /* the keys on the colour, outlined in the panel's ink so their shapes stand out on it (sideways the left ones lie over the
    game and keep their own); a pressed one fills with the ink */
 .play.nx-fs-on { --pad-key: var(--fs-key); --pad-edge: var(--fs-ink); --pad-ink: var(--fs-ink); --pad-on: var(--fs-ink); --pad-on-ink: var(--fs-bg); --pad-ab: var(--fs-ink); --pad-ab-edge: var(--fs-ink); }
