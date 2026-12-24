@@ -1341,8 +1341,10 @@ resume points came back (on v134 neither did).
 **The second check (32229ad): berries and "all set up" right, and five faults, fixed after it:**
 - **Weaker plans with TMs in the bag** (nobody faints: Caitlin 97 to 83%, Tucker 89 to 84%, Dana 65 to 81%). Not the TMs: the search picks the six with each Pokemon at its own best and items as if you had one each,
   then works out the moves, items and lead of that team, and never asked again whether another one would do better in it. Any small change to what it starts from (one TM fewer, other dice) lands it on another first good
-  team. `planFight` now looks at the six again at the end (`polish`, step 4: every swap with the bench, up to twice), and a set of four with a move that knocks out its own user is always played against the same without
-  it (`info.alts`). The saved boxes hold no TMs, so the gate can't see this: `v142.test.js` has a made-up box with TMs in the bag, and checks that what the plan asks for is what its odds were played with.
+  team. `planFight` now looks at the six again at the end (`polish`, step 4: every swap with the bench, then once more the swaps that came close), in singles only (in one of two doubles it came out worse, in
+  nearly twice the time), and a set of four with a move that knocks out its own user is always played against the same without
+  it (`info.alts`). Measured on live's simulator, 400 to 600 battles each: of the 8 saved singles 3 lose nobody clearly more often (8, 13 and 24 points) and none less; with made-up bags of 15 TMs 4 of 14 hard tries clearly better, none worse.
+  About a sixth more battles a plan over the 12 saved ones. Other dice can still land on another six: steadier, not certain. The saved boxes hold no TMs, so the gate can't see what a TM does: `v142.test.js` has a made-up box with TMs in the bag, and checks that what the plan asks for is what its odds were played with.
 - The Boss tab's own row says which item ran out, with no tick, and there's no set-up button when nothing is left to press. Look up's "My six" says it too (`nxIndexHTML`).
 - A stopped set-up always has Carry on. A half-finished party's lower odds no longer ask for a new plan (`planStanding`); a real drop shows both.
 - Eevee is offered Bite and Swift at the same level: after the first pick the game asks for the second at once, and `forgetKeys` took that screen for a refusal. It now ends with `next`, and the page picks the second by its

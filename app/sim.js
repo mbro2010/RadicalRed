@@ -4568,16 +4568,19 @@
     // search happened to stand (one TM more or less, other dice): between two bags of TMs the chance nobody faints moved by
     // up to 30 points, in either's favour. Each of the six is tried for each on the bench (at its best, with an item that's free
     // or the one the other gives up) on the same battles; a better one gets its lead raced, and the final battles settle
-    // it against the pick from before.
+    // it against the pick from before. Singles only: a double takes most of twice as long with it, and of the two saved
+    // ones where it ran one came out 4 points better and one 9 worse.
     const before = [];
-    if (many && ready && o.polish) {
+    if (many && ready && o.polish && !o.doubles) {
       const countsOf = ctxs.length && ctxs[0].su.counts ? ctxs[0].su.counts : null, away = x => x.res.u.slice(0, x.res.runs).every(v => v === 1);
       const infoFor = (x, k) => (x.info && x.info[k]) || (sp => ({ key: sp.key, nat: sp.nat, it: sp.it || null, mv: (sp.mv || []).slice(), natFrom: sp.nat, itFrom: sp.it || null, mvFrom: (sp.mv || []).slice(), teach: [], gNat: 0, gIt: 0, gMv: 0 }))(roster[x.idxs[k]]);
+      let close = null;   // the second time only the swaps that came close the first time
       for (let pass = 0; pass < o.polish && !away(pick); pass++) {
         const list = [pick], bench = roster.map((_, i) => i).filter(i => !pick.idxs.includes(i));
         const used = new Map(); for (const sp of pick.specs) if (sp.it) used.set(sp.it, (used.get(sp.it) || 0) + 1);
         const tries = [];
         pick.idxs.forEach((out, k) => bench.forEach(b => {
+          if (close && !close.has(out + '>' + b)) return;
           const r = ready[b], own = roster[b].keepItem ? roster[b].it || null : undefined, gives = pick.specs[k].it || null;
           const free = id => id != null && (!countsOf || countsOf[id] == null || (used.get(id) || 0) - (gives === id ? 1 : 0) < countsOf[id]);
           const it = own !== undefined ? own : free(r.it) ? r.it : gives, sp = Object.assign({}, r, { it });
@@ -4586,11 +4589,13 @@
           info[k] = Object.assign({}, readyInfo[b] || {}, { key: sp.key, nat: sp.nat, it, mv: sp.mv.slice(), natFrom: roster[b].nat, itFrom: roster[b].it || null, mvFrom: (roster[b].mv || []).slice() });
           tries.push({ idxs, specs, info, k, g: score(b) - score(out) });
         }));
+        if (!tries.length) break;
         const at0 = new Map();
         tries.sort((p, q) => q.g - p.g).forEach(t => { const y = opt(t.idxs, t.specs, leadIn(t.idxs, pick.lead), 'some', t.info); list.push(y); at0.set(y, t.k); });
         stage('Looking at your six once more', at[3] + (at[4] - at[3]) / 2, at[4], list.length * sixRounds[0] * 2);
         const r = await halve(list, sixRounds);
         if (r.best === pick) break;
+        close = new Set((r.cut || []).filter(x => at0.has(x)).map(x => pick.idxs[at0.get(x)] + '>' + x.idxs[at0.get(x)]));
         let next = (await leadRace(r.best, at[3] + (at[4] - at[3]) / 2, at[4])).best;
         // the one that came in: its other sets of four, in this team
         const k = at0.get(r.best), more = [next];
@@ -4600,11 +4605,6 @@
           more.push(opt(next.idxs, specs, next.lead, 'some', info));
         }
         if (more.length > 1 && !away(next)) next = (await race(more, lr, lr, 3 * lr)).best;
-        // it goes on only when it's still ahead on more battles; the final battles settle the rest
-        const n = Math.max(next.res.runs, Math.min(pick.res.runs, 3 * lr));
-        await extendAll([next, pick], n);
-        const d = paired(next.res.u, pick.res.u, n);
-        if (!(d.mean > 0)) break;
         before.push(pick); pick = next;
       }
     }
