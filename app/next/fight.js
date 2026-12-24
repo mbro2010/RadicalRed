@@ -9,7 +9,7 @@
   const NX_LOOK_KEY = 'rrcoach:fight-look';
   const NXF = { look: 'new', ctx: null, html: '', tone: '' };
   try { if (localStorage.getItem(NX_LOOK_KEY) === 'old') NXF.look = 'old'; } catch (e) { /* this device only */ }
-  const nxLookNew = () => NXF.look === 'new';
+  const nxLookNew = () => NXF.look === 'new' || nxNoTabs();   // (v143) without tabs there is only this one (moment.js)
   function nxSetLook(v) {
     NXF.look = v === 'old' ? 'old' : 'new';
     try { localStorage.setItem(NX_LOOK_KEY, NXF.look); } catch (e) { /* this device only */ }
@@ -48,7 +48,7 @@
   /** The fight screen for this signal and view, or null when the panel draws as it did. Text only, nothing escaped yet:
    *  { tone, head, think, verb, name, risk, why, lines, alt, teams, halves }. */
   function nxFight(s, v) {
-    if (!nxLookNew() || NXP.tab !== 'coach' || !s.B || (s.mode !== 'battle' && s.mode !== 'wild')) return null;
+    if (!nxLookNew() || (NXP.tab !== 'coach' && !nxNoTabs()) || !s.B || (s.mode !== 'battle' && s.mode !== 'wild')) return null;
     const B = s.B, adv = B.adv, words = [v.sub, v.pred].map(nxPlain).filter(Boolean), head = nxPlain(v.head).replace(/^vs /, '').replace(/ · /g, ', ').replace(/^[a-z]/, c => c.toUpperCase());
     const M = { tone: 'plain', head, think: false, verb: '', name: '', risk: '', why: '', lines: [], alt: '', teams: true, halves: null };
     const plain = () => Object.assign(M, { name: nxPlain(v.big), lines: [nxPlain(v.warn)].concat(words).filter(Boolean) });
@@ -99,12 +99,12 @@
     if (!mine.length || !theirs.length) return '';
     return `<div class="nx-sides"><span aria-label="Yours: ${up(mine)}">Yours${nxPips(mine)}</span><span aria-label="Theirs: ${up(theirs)}">Theirs${nxPips(theirs)}</span></div>`;
   }
-  const nxCallHTML = (x, think) => `${x.verb ? `<span class="nx-verb${x.verb === 'Use' ? ' nx-use' : ''}">${esc(x.verb)}</span>` : ''}<span class="nx-call${think ? ' nx-hollow' : ''}" data-t="${esc(x.name)}">${esc(x.name)}</span>`;
+  const nxCallHTML = (x, think, say) => `${x.verb ? `<span class="nx-verb${x.verb === 'Use' ? ' nx-use' : ''}">${esc(x.verb)}</span>` : ''}<span class="nx-call${think ? ' nx-hollow' : ''}${say ? ' nx-say' : ''}" data-t="${esc(x.name)}">${esc(x.name)}</span>`;
   function nxFightHTML(M) {
     const why = M.why ? `<p>${esc(M.why)}</p>` : '', lines = M.lines.map((t, i) => `<p class="nx-ln${i === (M.halves ? 0 : M.lines.length - 1) ? ' nx-last' : ''}">${esc(t)}</p>`).join(''), alt = M.alt ? `<p class="nx-alt">${esc(M.alt)}</p>` : '';
     if (M.halves) return `<div class="nx-halves">${M.halves.map(x => `<div class="nx-half"><p>${esc(x.who)}${x.verb ? `: ${x.verb.toLowerCase()}` : ''}</p>${nxCallHTML({ name: x.name }, M.think)}</div>`).join('')}</div>${M.think ? '<p class="nx-risk">Not final. This can still change.</p>' : ''}${lines}`;
     // at high risk the way out comes before the reasons, so it's in view without scrolling
-    return `${nxCallHTML(M, M.think)}${M.risk ? `<p class="nx-risk">${esc(M.risk)}</p>` : ''}${M.tone === 'bad' ? alt + why + lines : why + lines + alt}${M.teams ? nxFightTeams() : ''}`;
+    return `${nxCallHTML(M, M.think, M.moment)}${M.risk ? `<p class="nx-risk">${esc(M.risk)}</p>` : ''}${M.tone === 'bad' ? alt + why + lines : why + lines + alt}${M.teams ? nxFightTeams() : ''}`;
   }
   /** The biggest type for a pick in w by h: on one line, or on two when that makes it clearly bigger. width(text) is its
    *  width set at 100 px. Returns { lines, size }. */
@@ -138,6 +138,7 @@
   function nxFightFit() {
     const el = NXP.fs, box = NXP.box; if (!el || el.hidden || !box.clientHeight) return;
     const calls = [...el.querySelectorAll('.nx-call')]; if (!calls.length) return;
+    if (calls[0].classList.contains('nx-say')) { nxSayFit(el, box, calls[0]); return; }
     const w = calls[0].clientWidth - 4;
     for (const c of calls) c.style.fontSize = '0px';
     const roomAt = k => { el.dataset.tight = k; return (box.clientHeight - (el.offsetTop + el.offsetHeight) - 4) / calls.length; };
@@ -148,12 +149,24 @@
       c.innerHTML = F.lines.map(esc).join('<br>');
     }
   }
-  /** Draw it, or put the panel back (M null). Called with every paint: only what changed is touched. */
-  function nxFightPaint(M) {
+  /** (v143) A moment's line (moment.js), with its body under it: as big as the room left, 40 px at least; a line too long
+   *  for two lines at 34 px wraps like any other text. */
+  function nxSayFit(el, box, c) {
+    el.dataset.tight = 0; c.style.fontSize = '0px'; c.style.whiteSpace = '';
+    const body = NXP.parts.body, last = body && body.offsetHeight ? body : el;
+    const room = box.clientHeight - (last.offsetTop + last.offsetHeight) - 6, F = nxFitCall(c.dataset.t, c.clientWidth - 4, Math.min(118, Math.max(44, room)), nxWidth, 96);
+    const wrap = F.size < 34; if (wrap) c.style.whiteSpace = 'normal';
+    c.style.fontSize = (wrap ? 34 : F.size) + 'px';
+    c.innerHTML = wrap ? esc(c.dataset.t) : F.lines.map(esc).join('<br>');
+  }
+  /** Draw it, or put the panel back (M null). Called with every paint: only what changed is touched. look: a screen you
+   *  opened without tabs, which has the panel's plain dark colour. */
+  function nxFightPaint(M, look, again) {
     const h = document.getElementById('play'); if (!NXP.fs || !h) return;
-    const tone = M ? M.tone : '', html = M ? nxFightHTML(M) : '';
-    if (tone !== NXF.tone) { NXF.tone = tone; h.classList.toggle('nx-fs-on', !!M); if (M) h.dataset.nxTone = tone; else delete h.dataset.nxTone; }
-    if (html === NXF.html) return;
+    const tone = M ? M.tone : look ? 'look' : '', html = M ? nxFightHTML(M) : '';
+    if (tone !== NXF.tone) { NXF.tone = tone; h.classList.toggle('nx-fs-on', !!tone); if (tone) h.dataset.nxTone = tone; else delete h.dataset.nxTone; }
+    h.classList.toggle('nx-mo', !!(M && M.moment));
+    if (html === NXF.html) { if (again && html) nxFightFit(); return; }
     NXF.html = html; NXP.fs.hidden = !html; NXP.fs.innerHTML = html;
     if (html) nxFightFit();
   }

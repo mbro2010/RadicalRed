@@ -452,3 +452,71 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-fs:is([data-tight="3"], [data-tight="4"]) .nx-ln:not(.nx-last) { display: none; }
 .nx-fs:is([data-tight="3"], [data-tight="4"]) .nx-use { display: none; }
 .nx-fs[data-tight="4"] .nx-ln { display: none; }
+
+/* ---------------- no tabs (v143, moment.js): the panel says the moment in the fight screen's look, Look up the rest ----------------
+   #play.nx-nt; nx-mo: a moment that isn't a fight (its body shows under the line); nx-bar-on: the bar is up. "Back to the
+   tabs" in Settings leaves all of this out. */
+.play.nx-fs-on[data-nx-tone="gone"] { --fs-bg: #111318; --fs-key: #33363d; }
+.play.nx-fs-on[data-nx-tone="look"] { --fs-bg: #0b1733; --fs-key: #26375c; }
+.nx-nt .nx-tabs { display: none; }
+.nx-nt .nx-panel > * { grid-column: 1; }   /* the bar and the box share a row: without this the box would be moved beside it */
+.nx-nt .nx-panel .nx-box, .nx-nt .nx-panel .nx-plan { grid-row: 1 / 3; }
+.nx-nt.nx-bar-on .nx-panel .nx-plan { grid-row: 2; }
+/* the body under a moment's line: the encounters, the checklist, the party, in the panel's ink */
+.nx-fs-on.nx-mo .nx-box > .nx-body:not(:empty) { display: grid; font: 400 15px/1.35 "Sofia Sans", var(--font-body); }
+.nx-mo .nx-panel { --safe: var(--fs-ink); --lose: var(--fs-ink); --accent: var(--fs-ink); --accent-ink: var(--fs-bg); --chip: var(--fs-key); }
+.nx-mo .nx-hp { background: color-mix(in srgb, var(--fs-ink) 28%, transparent); border-color: transparent; }
+.nx-mo .nx-hp b, .nx-mo .nx-hp b.mid, .nx-mo .nx-hp b.lo { background: var(--fs-ink); }
+.nx-mo .nx-line { font-size: 14.5px; }
+.nx-mo .nx-body .small, .nx-mo .nx-body small { color: var(--fs-ink); }
+.nx-say { font-size: 40px; }
+/* the bar: the moment now, over whatever is open, and the way to it. On the moment itself it lies over the top line, so
+   nothing under it moves */
+.nx-nb { grid-row: 1; grid-column: 1; z-index: 2; align-self: start; display: flex; align-items: stretch; min-width: 0; min-height: 40px; border-bottom: 2px solid var(--nb-ink); background: var(--nb-bg); color: var(--nb-ink); --nb-ink: #fff; --nb-bg: #13294f;
+  font: 400 15px/1.15 "Sofia Sans", var(--font-body); }
+.nx-nb[data-tone="safe"] { --nb-bg: #1546c9; }
+.nx-nb[data-tone="care"] { --nb-bg: #ffc400; --nb-ink: #111; }
+.nx-nb[data-tone="bad"] { --nb-bg: #c81d2c; }
+.nx-nb[data-tone="wait"] { --nb-bg: #2b2f37; }
+.nx-nb[data-tone="gone"] { --nb-bg: #111318; }
+.nx-nb button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.nx-nb button:focus-visible { outline: 3px solid var(--nb-ink); outline-offset: -4px; }
+.nx-nb-go { flex: 1; min-width: 0; min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 10px; text-align: left; }
+.nx-nb-go b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-nb-go i { flex: none; font-style: normal; }
+.nx-nb-go span { flex: none; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.nx-nb .nx-nb-stop { flex: none; min-width: 60px; padding: 0 12px; border-left: 2px solid var(--nb-ink); font-weight: 700; }
+.nx-folded .nx-nb { display: none; }
+/* a screen you opened: dark, whatever the page's theme, so the panel's colour is always the moment's */
+.nx-nt .nx-plan { --bg: #0b1733; --bg-stripe: #0b1733; --surface: #14233f; --surface-2: #1c2e52; --ink: #f0f3f9; --muted: #b3bfd4; --line: #3a4d7c; --box-edge: #8ea6c4; --box-inner: #22365f; --chip: #22365f;
+  --accent: #ff9a8f; --accent-ink: #1a0d0b; --accent-soft: #3a2a3c; --btn-shadow: #060d1e; --cursor: #f0f3f9; --bar-edge: #8ea6c4; --risky: #f0b65c; --risky-soft: #3a2f26; --safe: #74d49d; --safe-soft: #173a36; --ok: #86c9e4; --ok-soft: #173650; --lose: #ff9d95; --lose-soft: #40283a;
+  --up: #74d49d; --down: #ff9d95; --hp-track: #060d1e; color-scheme: dark; padding: 4px 8px 12px; background: var(--bg); border: 0; box-shadow: none; border-radius: 0; color: var(--ink); }
+.nx-nt .nx-plan .btn { color: var(--ink); }
+.nx-nt .nx-plan .btn.primary { background: #f0f3f9; border-color: #f0f3f9; color: #0b1733; }
+.nx-lh { display: none; }
+.nx-nt .nx-lh { display: flex; align-items: center; gap: 8px; min-height: 40px; margin-bottom: 6px; }
+.nx-lh h2 { flex: 1; min-width: 0; margin: 0; font: 800 34px/1 "Sofia Sans Extra Condensed", "Arial Narrow", sans-serif; }
+.nx-keep { flex: none; min-height: 40px; padding: 0 14px; border: 2px solid var(--ink); border-radius: 20px; background: var(--bg); color: var(--ink); font: 700 14px/1 "Sofia Sans", var(--font-body); }
+.nx-keep[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.nx-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.nx-tile { min-width: 0; min-height: 60px; padding: 8px 12px; border: 0; border-radius: 12px; background: #22345c; color: var(--ink); text-align: left; font: 400 14px/1.2 "Sofia Sans", var(--font-body); }
+.nx-tile b { display: block; font-size: 19px; line-height: 1.15; }
+.nx-tile span { display: block; overflow-wrap: break-word; }
+.nx-rows { display: grid; }
+.nx-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 5px 2px; border: 0; border-top: 1px solid var(--line); background: var(--bg); color: var(--ink); text-align: left; font: 400 15px/1.2 "Sofia Sans", var(--font-body); }
+.nx-row span { text-align: right; color: var(--muted); }
+.nx-tile:focus-visible, .nx-row:focus-visible, .nx-keep:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+.nx-nt .nx-plan .lc-sec { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.nx-nt .nx-plan .lc-sec h4, .nx-nt .nx-plan .lc-sec p { margin: 0; }
+.nx-nt .nx-plan .lc-check { display: flex; align-items: flex-start; gap: 8px; }
+.nx-nt .nx-plan .lc-log { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.nx-nt .nx-plan .lc-log li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* sideways the six fit without scrolling: the key that opened them says what they are */
+@media (orientation: landscape) and (pointer: coarse) {
+  .nx-nt .nx-lh[data-s="index"] { display: none; }
+  .nx-tile { min-height: 52px; padding: 5px 10px; font-size: 13.5px; }
+  .nx-tile b { font-size: 17px; }
+  .nx-lh h2 { font-size: 28px; }
+  .nx-nt .nx-lh { min-height: 36px; margin-bottom: 3px; }
+}
+.nx-nt .nx-menu-key { min-width: 76px; font: 700 15px/1 "Sofia Sans", var(--font-body); }

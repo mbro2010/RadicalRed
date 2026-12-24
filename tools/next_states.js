@@ -10,15 +10,18 @@
   const sp = n => D.species.find(x => x.n === n).i;
   const mv = n => D.moves.find(m => m.f === n || m.n === n).i;
   const mon = (n, lv, hp, max, more) => Object.assign({ pid: lv * 7 + n.length, s: sp(n), lv, hp, maxHp: max, status: '', mv: [], nat: 0 }, more);
+  let wasTabs = null;   // v143: a state that needs the tabs puts back what was there
   function reset(area, phase) {
     PLAY.hold(true); NXF.look = 'new';
+    if (wasTabs != null) { NXQ.tabs = wasTabs; wasTabs = null; nxLookKey(); }
+    if (nxNoTabs()) { nxHome(); NXQ.ev = []; NXQ.seen = null; Object.assign(nxQ(), { touch: -1e9, change: -1e9, keep: false }); }
     GL.st = { phase: phase || 'overworld', balls: 5 };
     GL.area = area; GL.inArea = !!area; GL.battle = null; GL.ask = null; GL.learn = null; GL.natureTalk = null; GL.notes = []; GL.enemy = []; GL.candy = null; GL.candyOffer = null; GL.setup = null;
     GL.party = [mon('Pikachu', 12, 33, 35), mon('Pidgey', 11, 30, 31), mon('Rattata', 11, 28, 30)];
     nxFold(false, true);
   }
   function show() {
-    if (NXP.tab !== 'coach') nxTab('coach');
+    if (nxNoTabs() ? !nxQ().open : NXP.tab !== 'coach') nxTab('coach');
     nxPaint(); nxFightFit();
     const t = s => (document.querySelector('#play .nx-' + s) || {}).innerText || '';
     return `${t('head-t')} | ${t('warn')} | ${t('big')} | ${t('sub')} | ${t('pred')}${t('fs') ? ' | fight screen: ' + t('fs').replace(/\s+/g, ' ') + ` (step ${NXP.fs.dataset.tight}${NXP.box.scrollHeight > NXP.box.clientHeight + 1 ? ', RUNS PAST ITS BOX' : ''})` : ''} | bar: ${t('acts').replace(/\s+/g, ' ')}`;
@@ -63,7 +66,7 @@
     },
     // v113: in a battle the tab row goes; a planning screen opened mid-battle (☰, Boss) brings it back
     fightplan() {
-      reset('Pewter City', 'battle'); trainer(0.08, 'Tackle'); show();
+      reset('Pewter City', 'battle'); wasTabs = NXQ.tabs; NXQ.tabs = true; nxLookKey(); nxBarPaint(''); trainer(0.08, 'Tackle'); show();
       const tabs = () => getComputedStyle(document.querySelector('#play .nx-tabs')).display !== 'none' ? 'tabs shown' : 'no tabs';
       const inFight = tabs(); go('fight');
       return `battle card: ${inFight}; Boss opened: ${tabs()}`;
@@ -76,6 +79,20 @@
       B.check = { sig: 'state', state: 'running', frac: 0.4, at: Date.now(), lead: { partial: true, round: 2, pick: o[1], list: [] } };
       return show();
     },
+    // v143: what just happened, as moments of their own
+    won() { reset('Route 3'); nxPaint(); addNote('Beat Hiker Marcos.', () => {}); return show(); },
+    badge() { reset('Route 3'); GL.party[1].hp = 11; nxPaint(); addNote('Beat Leader Brock: level cap 16 → <b>27</b>.', () => {}); return show(); },
+    caught() { reset('Route 3'); nxPaint(); addNote('Caught Pidgey on Route 3: logged as your encounter there.', () => {}); return show(); },
+    gone() { reset('Route 3'); nxPaint(); addNote('Beat Leader Brock: level cap 16 → <b>27</b>.', () => {}); addNote('Fletchinder fainted: marked as dead.', () => {}); return show(); },
+    // v143: a fight while a screen is kept open: it stays, the bar says the fight with its risk in words
+    kept() { reset('Pewter City', 'battle'); nxOpen('team'); NXQ.q = nxQKeep(nxQ()); nxTab('team'); trainer(0.52, 'Rock Tomb'); return show() + ' | bar on top: ' + document.querySelector('.nx-nb').innerText.replace(/\s+/g, ' '); },
+    // v143: a fight just after you touched the moment: nothing under the bar moves for 5 seconds
+    waits() { reset('Route 1'); show(); const was = document.querySelector('.nx-fs').innerText; nxQ().touch = Date.now(); GL.st.phase = 'battle'; trainer(0.02, 'Tackle'); const s = show();
+      return `${document.querySelector('.nx-fs').innerText === was ? 'the panel stayed' : 'THE PANEL MOVED'} | bar on top: ${document.querySelector('.nx-nb').innerText.replace(/\s+/g, ' ')} | ${s}`; },
+    // v143: the party being set up while My six is open: Stop on the bar
+    jobbar() { reset('Pewter City'); nxOpen('fight'); const b = D.bosses.find(x => x.n === 'Brock');
+      GL.setup = { res: { lineup: [], roster: [], lead: [], grid: [] }, bi: b.i, at: 1, steps: [{ op: 'take' }, { op: 'give' }], i: 1, done: 1 }; return show() + ' | bar on top: ' + document.querySelector('.nx-nb').innerText.replace(/\s+/g, ' '); },
+    lookup() { reset('Route 1'); nxOpen('index'); return show(); },
     // v141: a double battle with the check done: one half each, no faint chance
     doubles() {
       reset('Pewter City', 'battle');
@@ -94,7 +111,7 @@
     // v141: folded in a fight: the pick, with its risk in words
     foldfight() { reset('Pewter City', 'battle'); trainer(0.52, 'Rock Tomb'); nxFold(true, true); return show(); },
     // v141: the way back (☰ "Fight screen: old"): the same battle in the panel as it was; the next state's reset puts it back
-    oldlook() { reset('Pewter City', 'battle'); NXF.look = 'old'; trainer(0.08, 'Tackle'); return show(); },
+    oldlook() { reset('Pewter City', 'battle'); wasTabs = NXQ.tabs; NXQ.tabs = true; nxLookKey(); nxBarPaint(''); NXF.look = 'old'; trainer(0.08, 'Tackle'); return show(); },
     wild() {
       reset('Route 2', 'battle');
       GL.enemy = [{ s: sp('Caterpie'), lv: 4, hp: 17, maxHp: 17 }];

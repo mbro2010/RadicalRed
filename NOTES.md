@@ -1321,6 +1321,21 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
+**v143 (built 2026-12-24 on `claude/no-tabs-b` from d43ad87, not published; v141 `1798120237-f03b` is the version to go back to): no tabs.** Version B of the redesign the player lined up. (v142 is the set-up fix, on its own branch.) No battle math, plan or set-up code changed.
+- **One panel** (`next/moment.js`, new; styles at the end of `next.css`, under `#play.nx-nt`). Every view of `nxView` is said the fight screen's way (`nxMomentOf`): one big line, the panel's
+  colour (blue go on, yellow see to this first, navy neither, black one is gone), its body under it. What comes first is still `nxSignal`'s order.
+- **When it may change** (`nxQStep`, plain functions): at once when nobody has touched the Coach for 5 seconds; else the news waits in the bar on top and nothing under it moves. A screen you
+  opened gives way only to a fight, a wild Pokémon, a question, a new move or a loss, after the same 5 seconds. "Keep open" stops even that. Taps in the half second after it changed by itself are
+  dropped (the Coach's buttons only, never the pad). Pressing one of the moment's own buttons shows what came of it at once.
+- **Look up** takes the ☰ key's place in a game: My six, Catches, Party, What's next, Run, Settings. All of them, and side quests, quick check and past runs (in Settings), draw in the panel with the game
+  running; those three used to pause the game and cover it. Only "Saves and game settings" still does (play.js's own panel). The bar over an opened screen says the moment, a fight's risk in
+  words, and is the way back; a Rare Candy, set-up or "Let the Coach battle" job has its Stop there.
+- **What just happened** (`nxHappened`): a win, a catch, a faint and a new level cap are moments now, not only a 12-second note. They are read from the Coach's own notes (`addNote` in
+  `coach/follow.js`: `nxEventOf` matches their words, and a test holds the two together), so Undo works as before. A loss or a new cap stays until the next place or battle, a win or a catch 45 seconds.
+- **The way back**: Look up, Settings, "Back to the tabs" (`rrcoach:coach-look` on the device); in ☰ "Coach without tabs". The tabs look is v141's, with its own "Fight screen: old".
+- A redraw (`render()`) with a screen open leaves it open: `go('coach')` can't tell a redraw from a way back, so Look up, Settings and Run stay (`nxOwnScreen`); the panel's own way back is `nxHome`.
+Files: `next/moment.js`, `panel.js`, `shell.js`, `fight.js`, `next.css`, `index.html`, `play.js` and `emu/play-worker.js` (version). Tests: `v143.test.js`. Phone check: `MENU=1` walks Look up, `PLANTABS=1` the tabs, `TABS=1` runs it all with the tabs; new states `won`, `badge`, `caught`, `gone`, `kept`, `waits`, `jobbar`, `lookup`.
+
 **v141 (live since 2026-12-24 at the player's word: `1798120237-f03b`, from d3290a3; v140 `1798091196-df63` is the version to go back to): the fight screen, doubles show the checked pair, the boss card leads with the chance nobody faints.** Version A of the redesign the player asked to line up (B: no tabs; C: the plan as six cards; D: new numbers). No battle math changed: the picks and plans are v140's.
 - **Fight screen** (`next/fight.js`, new; styles at the end of `next.css`). In a battle the pick fills the panel, sized to its room (`nxFitCall`, measured on a canvas), and the
   panel's colour is its risk: blue under 5% to faint, yellow 5 to 35%, red above, with the word and the percent beside it. Grey, with only an outline of the pick and "Not final",

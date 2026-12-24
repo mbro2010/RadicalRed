@@ -89,7 +89,8 @@
       </nav>
       <div class="nx-menu-game">
         <button class="btn" data-nx="saves">Saves &amp; settings</button>
-        <button class="btn" data-nx="look" aria-pressed="${nxLookNew()}">Fight screen: ${nxLookNew() ? 'new' : 'old'}</button>
+        <button class="btn" data-nx="tabs-look">${nxNoTabs() ? 'Back to the tabs' : 'Coach without tabs'}</button>
+        ${nxNoTabs() ? '' : `<button class="btn" data-nx="look" aria-pressed="${nxLookNew()}">Fight screen: ${nxLookNew() ? 'new' : 'old'}</button>`}
         ${game ? `<button class="btn" data-nx="sound" aria-pressed="${!!PLAY.soundOn}">Sound ${PLAY.soundOn ? 'on' : 'off'}</button>
         ${document.fullscreenEnabled ? `<button class="btn" data-nx="full">${document.fullscreenElement ? 'Leave full screen' : 'Full screen'}</button>` : ''}
         <button class="btn" data-nx="quit">Stop playing</button>` : ''}
@@ -163,8 +164,9 @@
       if (NXS.others && box) box.scrollIntoView({ block: 'nearest', behavior: REDUCE ? 'auto' : 'smooth' });
     }
     else if (what === 'saves') { nxPlayBtn('saves'); nxMenu(false); }   // the saves panel first: it keeps the game paused
-    else if (what === 'sound') { nxPlayBtn('sound'); nxMenu(true); }
+    else if (what === 'sound') { nxPlayBtn('sound'); if (NXP.tab === 'set') nxTab('set'); else nxMenu(true); }
     else if (what === 'look') { nxSetLook(nxLookNew() ? 'old' : 'new'); nxMenu(true); }   // (v141) the way back to the panel as it was
+    else if (what === 'tabs-look') { const menu = NXS.menu; nxSetTabs(nxNoTabs()); if (menu) nxMenu(!(PLAY && PLAY.inGame)); }   // (v143) tabs or none
     else if (what === 'full') { nxMenu(false); nxPlayBtn('full'); }
     else if (what === 'quit') { nxMenu(false); nxPlayBtn('quit'); }
   });
@@ -172,6 +174,7 @@
     if (e.key !== 'Escape') return;
     if (NXS.menu) nxMenu(false);
     else if (NXS.page) go('coach');
+    else if (nxNoTabs() && nxQ().open) nxHome();
   });
   // the menu holds the "Following your game" section: its Undo and checkbox are the coach's (data-pc)
   { const m = nxById('nx-menu'); if (m) { m.addEventListener('click', e => { if (e.target.closest('[data-pc]')) { onCoachClick(e); setTimeout(() => { if (NXS.menu) nxMenu(true); }, 50); } }); m.addEventListener('change', onCoachChange); } }
@@ -196,9 +199,16 @@
     },
     paint() { nxPaint(); },
     /** End run or New run (☰'s "Start a new run" in the game): the Run tab, asking first. */
-    endRun(k) { NXE.ask = k || 'new'; if (NXP.hidden) nxFold(false); nxClosePage(); S.screen = 'coach'; nxTab('end'); },
+    endRun(k) { NXE.ask = k || 'new'; if (nxNoTabs()) { nxClosePage(); nxOpen('end'); return; } if (NXP.hidden) nxFold(false); nxClosePage(); S.screen = 'coach'; nxTab('end'); },
     /** A screen from the menu (or the Coach itself: the panel, no screen). */
     render(scr) {
+      // (v143) without tabs every screen draws in the panel, the game running; a redraw leaves what you opened open
+      if (nxNoTabs() && PLAY && PLAY.inGame) {
+        nxClosePage();
+        const q = nxQ(), to = scr !== 'coach' && NX_TITLES[scr] ? scr : nxOwnScreen(q.open) ? q.open : null;
+        if (to) { if (q.open !== to) NXQ.q = nxQOpen(q, to, Date.now()); nxTab(to); } else { if (q.open) NXQ.q = nxQBack(q, Date.now()); nxTab('coach'); }
+        paintSoon(true); return;
+      }
       if (scr === 'coach' || !NX_TITLES[scr]) { nxClosePage(); nxTab('coach'); paintSoon(true); return; }
       // in the game, the planning screens draw in the panel (the game runs on); the rest open over the paused game
       if (PLAY && PLAY.inGame && nxIsTab(scr)) { nxClosePage(); nxTab(scr); return; }
@@ -208,6 +218,7 @@
     /** The game came up or went: the panel says what fits now; sideways, the d-pad shows for a moment. */
     onView(game) {
       document.body.classList.toggle('nx-game', !!game);
+      if (!game) { NXQ.q = nxQFresh(); NXQ.ev = []; NXQ.seen = null; nxBarPaint(''); }
       if (!game && NXP.tab && NXP.tab !== 'coach') { S.screen = 'coach'; nxTab('coach'); }
       if (!game && NXS.page) nxHold();
       paintSoon(true);

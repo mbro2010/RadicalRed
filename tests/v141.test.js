@@ -2,7 +2,9 @@
 // card leads with the chance nobody faints; the pick fills the panel and the panel's colour is its risk.
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { test, assert } = require('./lib');
-const { nextPage } = require('./page');
+const { nextPage: anyPage } = require('./page');
+/** The tabs look (v143 made it the one you go back to): what these tests are about. */
+const nextPage = () => { const p = anyPage(); p.run('NXQ.tabs = true'); return p; };
 const eq = (a, b, m) => assert(JSON.stringify(a) === JSON.stringify(b), `${m}: ${JSON.stringify(a)} is not ${JSON.stringify(b)}`);
 
 /** A double battle on the page: ago ms since its check started, and what the check has so far. */
@@ -187,7 +189,7 @@ test('v141 fight: the pad’s keys stand out on every colour of the panel (3 to 
   const lum = h => { const x = h.length === 4 ? [...h.slice(1)].map(c => c + c) : h.slice(1).match(/../g); const [r, g, b] = x.map(c => { const v = parseInt(c, 16) / 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
   const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
   const base = /\.play\.nx-fs-on \{ --fs-bg: (#\w+); --fs-ink: (#\w+); --fs-key: (#\w+); \}/.exec(css), tones = [...css.matchAll(/data-nx-tone="(\w+)"\] \{([^}]*)\}/g)];
-  assert(tones.length === 4, 'four tones and the plain one');
+  assert(tones.length === 6, 'six tones and the plain one');
   for (const [name, bg, ink, key] of [['plain', ...base.slice(1)], ...tones.map(([, n, b]) => { const g = k => (new RegExp(`--fs-${k}: (#\\w+)`).exec(b) || [])[1]; return [n, g('bg'), g('ink') || base[2], g('key')]; })]) {
     assert(ratio(ink, bg) >= 4.5 && ratio(ink, key) >= 4.5, `${name}: words ${ratio(ink, bg).toFixed(1)}, on a key ${ratio(ink, key).toFixed(1)}`);
   }
