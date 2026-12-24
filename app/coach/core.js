@@ -62,6 +62,8 @@
     return M;
   }
   const habitKey = (mode, tid) => (mode === 'normal' ? 'normal' : 'hardcore') + ':' + tid;
+  /** (v139) Whether a trainer has the same team in both difficulties (route trainers, and a boss with no Normal team). */
+  const oneTeam = tid => { const b = D && D.bosses ? D.bosses.find(x => x.id === tid && !x.route) : null; return !!(D && D.bosses) && !(b && b.np && b.np.length); };
   /** One miss: trainer tid's Pokémon mon used move when the model guessed another. */
   function noteHabit(mode, tid, mon, move, when) {
     if (tid == null || tid === '' || !mon || !move) return;
@@ -77,11 +79,14 @@
   /** The tally for one trainer's Pokémon ({move name: misses}), or null. */
   function habitTally(mode, tid, mon) {
     const M = S.run.memo; if (!M || !M.habits || tid == null) return null;
-    const T = M.habits[habitKey(mode, tid)]; if (!T) return null;
+    // (v139) a trainer with one team in both difficulties: up to v138 its habits were kept under Hardcore whatever your
+    // game was on, so both are read
+    const all = (oneTeam(tid) ? ['normal', 'hardcore'] : [mode]).map(x => M.habits[habitKey(x, tid)]).filter(Boolean);
+    if (!all.length) return null;
     // (v135) kept under the name the battle text gave ("Marowak"), asked for by the Coach's ("Marowak-Alola"): either finds it
-    const at = Object.keys(T).filter(k => E.sameMon(k, mon));
-    if (at.length < 2) return at.length ? T[at[0]] : null;
-    const out = {}; for (const k of at) for (const [mv, n] of Object.entries(T[k])) out[mv] = Math.min(9, (out[mv] || 0) + n);
+    const at = all.flatMap(T => Object.keys(T).filter(k => E.sameMon(k, mon)).map(k => T[k]));
+    if (at.length < 2) return at[0] || null;
+    const out = {}; for (const H of at) for (const [mv, n] of Object.entries(H)) out[mv] = Math.min(9, (out[mv] || 0) + n);
     return out;
   }
   /** Once: what the battle logs already saved say (runs before v87), so the memory doesn't start empty. */

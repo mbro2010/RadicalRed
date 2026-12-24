@@ -1321,6 +1321,20 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
+**v139 (built 2026-12-24, not live yet): a trainer with one team says nothing about the difficulty.** The Coach asked whether the game was
+on Hardcore at a boss whose only team is the same in both difficulties. `modeOfParty` (`follow.js`) read a match on that team as Hardcore.
+- It answers "can't tell" now for a trainer without a Normal team of their own: Lass Anne and every route trainer. Their battles were also
+  filed as Hardcore in the battle logs, and are filed under your own difficulty from here on (old logs keep what they say).
+- The Hardcore team is read from `b.hp` once a difficulty is set. `b.party` is then the team of the difficulty the Coach is on, so with the
+  Coach on Normal a game that really is on Hardcore was never noticed. No saved boss battle matches a Hardcore team only, so no new false
+  question comes from it.
+- Habits (`habitTally`, `core.js`): for a one-team trainer both the Normal and the Hardcore entry are read and added up, so nothing kept by
+  v138 or before is lost, and plans see them too (they only looked under your own difficulty). Nothing in the save is moved.
+- The gate compares what the page says even when two versions pick and plan with the same files (it took v138 and v139 for one version).
+  With the same files every pick and plan is the same, so `--held` has nothing to add for such a version.
+Files: `coach/follow.js`, `coach/core.js`, `play.js`, `emu/play-worker.js`. Tests: `v139.test.js` (both fail on v138). Gate against v138: nothing got
+worse, the false question is now right (its case is `fixed`), 8 known cases left.
+
 **v138 (live since 2026-12-23 at the player's word: `1798058168-4cc7`, from 03f525b; v137 `1798049114-f8b0` is the version to go back to): an empty TM Case is believed.** Reported by the player: a new run's plan taught TMs
 they didn't have. `onLive` only passed the TM Case on when it held something (`st.tmCase.size`), so until the first TM was in
 it, every free TM lying where the run had been (`tmsAuto`) counted as yours, "in your case". Since v86. Now:

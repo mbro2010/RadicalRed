@@ -240,7 +240,7 @@ async function run(set, o) {
   const read = f => { const p = path.join(set, f); return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : []; };
   const want = x => !o.only || String(x.id || x.fight).toLowerCase().includes(o.only.toLowerCase());
   const id = app => hash(['sim.js', 'ai.js', 'engine.js', 'advice.js', 'rrdata.json', 'worker.js', 'coach/live.js'].map(f => { const p = path.join(app, f); return fs.existsSync(p) ? hash(fs.readFileSync(p)) : ''; }).join() + MEASURE).slice(0, 12);
-  const ids = { [live]: id(live), [now]: id(now) }, dir = path.join(set, 'cache'), same = ids[live] === ids[now];
+  const ids = { [live]: id(live), [now]: id(now) }, dir = path.join(set, 'cache'), same = ids[live] === ids[now], alone = live === now;   // same: they pick and plan alike (a page-only change); alone: one version, nothing to compare
   fs.mkdirSync(dir, { recursive: true });
   const cached = async (key, make) => { const p = path.join(dir, hash(JSON.stringify(key)) + '.json'); if (fs.existsSync(p)) return JSON.parse(fs.readFileSync(p, 'utf8')); const v = await make(); fs.writeFileSync(p, JSON.stringify(v)); return v; };
   const jobs = crew(o.lanes), lanes = o.lanes, rep = { cases: [], turns: null, plans: [], blocks: [], notes: [] };
@@ -254,10 +254,10 @@ async function run(set, o) {
     if (parts.includes('cases')) for (const c of read('cases.json').filter(want)) {
       const f = { mode: caseMode, card: caseCard, learn: caseLearn, turn: caseTurn, plan: casePlan }[c.kind];
       if (!f) throw new Error(`case ${c.id}: no kind ${c.kind}`);
-      const a = await f(live, c, ctx), b = same ? a : await f(now, c, ctx), v = caseVerdict(c.status, a.ok, b.ok);
+      const onPage = c.kind === 'mode' || c.kind === 'card', a = await f(live, c, ctx), b = alone || (same && !onPage) ? a : await f(now, c, ctx), v = caseVerdict(c.status, a.ok, b.ok);
       rep.cases.push({ id: c.id, status: c.status, live: a, now: b, verdict: v });
       if (v === 'BLOCKS') rep.blocks.push(`case: ${c.id}`);
-      log(`case   ${v.padEnd(9)} ${c.id}\n         live ${a.ok ? 'right' : 'wrong'}: ${a.says}${same ? '' : `\n         new  ${b.ok ? 'right' : 'wrong'}: ${b.says}`}`);
+      log(`case   ${v.padEnd(9)} ${c.id}\n         live ${a.ok ? 'right' : 'wrong'}: ${a.says}${alone ? '' : `\n         new  ${b.ok ? 'right' : 'wrong'}: ${b.says}`}`);
     }
     const mine = l => l.filter(x => !!x.held === !!o.held && want(x));
     if (parts.includes('turns')) {
@@ -314,10 +314,11 @@ async function run(set, o) {
       else if (!same) rep.notes.push('plan times not compared: one side came from the cache');
     }
   } finally { jobs.close(); }
+  if (same && !alone) log('note   the two pick and plan with the same files, so every pick and plan is the same: only what the page says can differ');
   const known = rep.cases.filter(c => c.verdict === 'known').length;
   for (const n of rep.notes) log('note   ' + n);
   const full = !o.only && !o.quick && ['cases', 'turns', 'plans'].every(p => parts.includes(p));
-  log(rep.blocks.length ? `\nDON'T PUBLISH:\n  ${rep.blocks.join('\n  ')}` : same ? `\nOne version only: nothing to compare. ${known} known bad case${known === 1 ? '' : 's'}.` : `\nNothing got worse. ${known} known bad case${known === 1 ? '' : 's'} left.${full ? (o.held ? '' : ' Now run it with --held.') : ' (Only part of the gate ran.)'}`);
+  log(rep.blocks.length ? `\nDON'T PUBLISH:\n  ${rep.blocks.join('\n  ')}` : alone ? `\nOne version only: nothing to compare. ${known} known bad case${known === 1 ? '' : 's'}.` : `\nNothing got worse. ${known} known bad case${known === 1 ? '' : 's'} left.${full ? (o.held ? '' : ' Now run it with --held.') : ' (Only part of the gate ran.)'}`);
   return rep;
 }
 

@@ -255,11 +255,15 @@
   }
   /** Shiny: the game's own test on the personality value and the trainer ID. */
   function isShiny(m) { const p = m.pid >>> 0, o = (m.otid || 0) >>> 0; return (((o >>> 16) ^ (o & 0xFFFF) ^ (p >>> 16) ^ (p & 0xFFFF)) >>> 0) < 8; }
-  /** Which difficulty the game's trainer team matches: 'hardcore', 'normal' or null (can't tell). */
+  /** Which difficulty the game's trainer team matches: 'hardcore', 'normal' or null (can't tell).
+   *  (v139) A trainer with one team in both (route trainers, Lass Anne) says nothing about the difficulty: matching it
+   *  read as Hardcore, asked whether the game was on Hardcore and filed the battle there. The Hardcore team is b.hp once
+   *  the Coach has set a difficulty (core.js syncDifficulty: b.party is then the team of the one it's on). */
   function modeOfParty(b, enemy) {
+    if (!b.np || !b.np.length) return null;
     // (v64) in any order: a double with two trainers lists the partner's Pokemon after the first trainer's, the boss data leads with both
     const sp = l => (l || []).map(m => m.s).sort((x, y) => x - y).join(','), have = sp(enemy);
-    const hc = !!b.party && sp(b.party) === have, nm = !!b.np && sp(b.np) === have;
+    const hc = sp(b.hp || b.party) === have, nm = !!b.np && sp(b.np) === have;
     return hc && !nm ? 'hardcore' : nm && !hc ? 'normal' : null;
   }
   /** A line of battle text (from live.js battleLine): a new turn's prompt, or a message for the log. True: redraw now. */
