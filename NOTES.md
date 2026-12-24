@@ -1321,7 +1321,7 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
-**v142 (built 2026-12-24 on `claude/setup-that-finishes` from d3290a3, the fight screen; not published): the set-up finishes, "ready" is read from the game, plans use only the TMs you have.** The player asked for "a more reliable set up my team feature where it can accurately update my team". No battle math changed (`sim.js`, `ai.js`, `engine.js` are v140's).
+**v144 (built 2026-12-24 on `claude/setup-that-finishes`, first as v142, then on v143, the coach without tabs; not published): the set-up finishes, "ready" is read from the game, plans use only the TMs you have.** The player asked for "a more reliable set up my team feature where it can accurately update my team". No battle math changed (`sim.js`, `ai.js`, `engine.js` are v140's).
 
 - **All six against the game.** `planGoal` (`plan.js`) gives every one of the plan's six an entry in `setupBy`, from the six as their odds were played (`res.scored`), and `prepItems`, `setupSteps` and `setupNats` compare with the game as it is, not with the team when it was planned. Before, only what the plan changed was looked at: a kept berry eaten since left "all set up" standing. `setupState(res)` is the one answer for the card: `{ of, match, ready, busy, left }`, `left` naming each thing with its Pokémon. An item the odds counted on that has run out counts as not matching, with nothing to press. A plan with only natures or levels left now has its button (`setupCan`).
 - **It finishes.** All 15 set-ups of 20 steps or more from v119 to v124 ended at their first stop. A press is now one job in rounds (`setupRound`, `setup.js`): work out the steps from the game, press, read back, again. A step that stops the game thread's goal is noted (`at` in its answer), the game is backed out to the map (a goal with no steps), and the rest goes on; a step that failed twice waits for the end and gets one last try. At most 14 rounds. Your button (also between rounds), a battle, and a PC that shows something odd still end it at once. Before a set-up's answer the game thread sends the party and the PC afresh (`freshParty`), so a round never compares with an old read. A step has 120 s of game time, not 240.
@@ -1341,6 +1341,28 @@ resume points came back (on v134 neither did).
 Small changes in `next/signal.js`: the order above, the button's condition, what ran out, the tip line, the text between rounds. Tests: `v142.test.js` (a made-up game that takes the steps, with a fault put into any of them), and `coach.test.js`, `v119.test.js` for the rounds. To check in the running game: ten set-ups of 20 steps or more in a row; a TM, a relearned move, PC swaps with a full party; a button in the middle of the PC and then Carry on; an eaten berry; only natures left; levels; a double and the Silph Co. battle with Brendan.
 
 **v141 (built 2026-12-24 on `claude/fight-screen-a` from 7545450, not published; v140 `1798091196-df63` is the version to go back to): the fight screen, doubles show the checked pair, the boss card leads with the chance nobody faints.** Version A of the redesign the player asked to line up (B: no tabs; C: the plan as six cards; D: new numbers). No battle math changed: the picks and plans are v140's.
+**v143 (live since 2026-12-24 at the player's word: `1798144467-1e4b`, from 0d168d5; v141 `1798120237-f03b` is the version to go back to): no tabs.** Version B of the redesign the player lined up. (v142 is the set-up fix, on its own branch.) No battle math, plan or set-up code changed.
+- **One panel** (`next/moment.js`, new; styles at the end of `next.css`, under `#play.nx-nt`). Every view of `nxView` is said the fight screen's way (`nxMomentOf`): one big line, the panel's
+  colour (blue go on, yellow see to this first, navy neither, black one is gone), its body under it. What comes first is still `nxSignal`'s order.
+- **When it may change** (`nxQStep`, plain functions): at once when nobody has touched the Coach for 5 seconds; else the news waits in the bar on top and nothing under it moves. A screen you
+  opened gives way only to a fight, a wild Pokémon, a question, a new move or a loss, after the same 5 seconds. "Keep open" stops even that. Taps in the half second after it changed by itself are
+  dropped (the Coach's buttons only, never the pad). Pressing one of the moment's own buttons shows what came of it at once.
+- **Look up** takes the ☰ key's place in a game: My six, Catches, Party, What's next, Run, Settings. All of them, and side quests, quick check and past runs (in Settings), draw in the panel with the game
+  running; those three used to pause the game and cover it. Only "Saves and game settings" still does (play.js's own panel). The bar over an opened screen says the moment, a fight's risk in
+  words, and is the way back; a Rare Candy, set-up or "Let the Coach battle" job has its Stop there.
+- **What just happened** (`nxHappened`): a win, a catch, a faint and a new level cap are moments now, not only a 12-second note. They are read from the Coach's own notes (`addNote` in
+  `coach/follow.js`: `nxEventOf` matches their words, and a test holds the two together), so Undo works as before. A loss or a new cap stays until the next place or battle, a win or a catch 45 seconds.
+- **The way back**: Look up, Settings, "Back to the tabs" (`rrcoach:coach-look` on the device); in ☰ "Coach without tabs". The tabs look is v141's, with its own "Fight screen: old".
+- **A catch was "a dupe" of itself for half a second** (seen in the running game; in v141 too): it joins the run's list just before its battle ends, and `nxWildView` and `wildContext` asked `encounterCall` without the
+  caught one's id (`B.foePid`), which `endBattle` has passed since v54. Both pass it now. Words only: the catch was always logged right.
+- A redraw (`render()`) with a screen open leaves it open: `go('coach')` can't tell a redraw from a way back, so Look up, Settings and Run stay (`nxOwnScreen`); the panel's own way back is `nxHome`.
+- **A moment never has to scroll either** (after the first phone-size check, where five ran past the panel): `nxSayFit` sizes its big line by wrapping (`nxSayLines`) and lets the rest give way in five steps
+  (`NX_SAY`, `data-fit` in the css): smaller words and only what is still to do, no team pictures, facts or "Grab here", no side notes, no checklist and one row of encounters, no encounters. The big line, its warning,
+  "over it" and the tower Marowak's warning always stay, and the rest is in Look up. Look up's six fit sideways too, with their names alone while a note takes its room (`nx-noted`).
+  Over a moment the bar is as high as that moment's top line, with its target reaching below it.
+Files: `next/moment.js`, `panel.js`, `shell.js`, `fight.js`, `next.css`, `index.html`, `play.js` and `emu/play-worker.js` (version). Tests: `v143.test.js`. Phone check: `MENU=1` walks Look up, `PLANTABS=1` the tabs, `TABS=1` runs it all with the tabs; new states `won`, `badge`, `caught`, `gone`, `kept`, `waits`, `jobbar`, `lookup`, `lookupnote`, `cavenote`, `overcap`, `tower` (they say so when a tile is cut off, the bar covers the big line or a moment runs past its box).
+
+**v141 (2026-12-24: `1798120237-f03b`, from d3290a3; v140 `1798091196-df63` is the version to go back to): the fight screen, doubles show the checked pair, the boss card leads with the chance nobody faints.** Version A of the redesign the player asked to line up (B: no tabs; C: the plan as six cards; D: new numbers). No battle math changed: the picks and plans are v140's.
 - **Fight screen** (`next/fight.js`, new; styles at the end of `next.css`). In a battle the pick fills the panel, sized to its room (`nxFitCall`, measured on a canvas), and the
   panel's colour is its risk: blue under 5% to faint, yellow 5 to 35%, red above, with the word and the percent beside it. Grey, with only an outline of the pick and "Not final",
   while the check can still change it (`nxFight`: `think`). Navy when there is no risk to show (doubles, a send-in, a turn it can't read). The colour runs on behind the pad; no key moves.
@@ -1357,7 +1379,7 @@ Small changes in `next/signal.js`: the order above, the button's condition, what
 - Fonts: Sofia Sans and Sofia Sans Extra Condensed, from Google Fonts like the others; Arial Narrow without them.
 Files: `next/fight.js`, `signal.js`, `panel.js`, `shell.js`, `next.css`, `index.html`, `play.js` and `emu/play-worker.js` (version). Tests: `v141.test.js`, `tests/page.js` (the page's scripts in one scope), `tests/sofia.json` (the font's letter widths). Phone check states: `doubles`, `oldlook`, `lost` (the longest warning), `dbllate`, `foldfight`, and the fight ones show the new screen.
 
-**v140 (live since 2026-12-24 at the player's word: `1798091196-df63`, from c810583; v139 `1798080563-6859` is the version to go back to): every attack is played out, and one surprise is no longer a habit.**
+**v140 (2026-12-24, live until v141: `1798091196-df63`, from c810583): every attack is played out, and one surprise is no longer a habit.**
 - `candidateActions` (the turn check) adds every damaging move of the one that's out to the quick estimate's best four, not only those that rank. The
   estimate had put a 90% answer fifth, so it was never played out. The check's first round drops the weak ones: about 5 options a turn, was 4.3.
 - `habitFrom`: one wrong guess toward a move adds 1 to it (was 3), a second makes it 6, a third 8. Two more uses after the one surprise, called right,
@@ -1454,7 +1476,7 @@ Files: `sim.js`, `engine.js`, `ai.js`, `advice.js`, `live.js`, `coach/live.js`, 
 (356 tests, none skipped), `tests/v136.test.js` (14, all failing on v135), the phone check upright and sideways.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v140 is live since 2026-12-24 at the player's word: `1798091196-df63`, from c810583; before it v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v143 is live since 2026-12-24 at the player's word: `1798144467-1e4b`, from 0d168d5, 10 files over v141; before it v141 `1798120237-f03b`, from d3290a3, the version to go back to; before that v140 `1798091196-df63`, from c810583, v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
   version `1798058168-4cc7`, from 03f525b, 6 files over v137; v137, `1798049114-f8b0`, from a576957, is the version to go
   back to. v136 was `1798033665-c984`, from 885e35d. v135 was `1798000794-d61d`, from 756418b. v133 was `1797977485-81cf`, from 5c87b05. v132 was `1797967957-0613`, from b3510b1. v119 to v132 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
   `next/signal.js`, `play.js`, `emu/play-worker.js`). Every served

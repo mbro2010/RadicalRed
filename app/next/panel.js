@@ -94,7 +94,7 @@
       const close = () => closeRun(res, at, fresh);
       if (PLAY && PLAY.inGame && PLAY.resetToTitle) await PLAY.resetToTitle(close); else await close();
       NXE.ask = null; NXE.busy = false;
-      go('coach');
+      if (nxNoTabs()) nxHome(); else go('coach');
       flash(`Run #${S.run.no - 1} is in your history. Run #${S.run.no} starts empty: start a new save file on the title screen.`);
     } catch (e) {
       NXE.busy = false; nxTab('end');
@@ -104,11 +104,11 @@
   const nxIsTab = scr => NX_TABS.some(([k]) => k === scr);
   function nxTab(scr) {
     if (!NXP.el && !nxDock()) return;
-    const plan = NXP.plan, was = NXP.tab;
+    const plan = NXP.plan, was = NXP.tab, nt = nxNoTabs();
     NXP.tab = scr;
     NXP.el.querySelectorAll('.nx-tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === scr)));
     { const h = document.getElementById('play'), tabbed = scr !== 'coach'; if (h) h.classList.toggle('nx-tabbed', tabbed); }
-    if (scr !== 'coach') nxFightPaint(null);   // (v141) a planning screen opened mid-battle has the panel's own colours
+    if (scr !== 'coach') nxFightPaint(null, nt);   // (v141) a planning screen opened mid-battle has the panel's own colours
     if (scr === 'coach') {
       if (main.parentNode === plan) { main.innerHTML = ''; const pg = document.getElementById('nx-page'); if (pg) pg.appendChild(main); }
       plan.hidden = true; NXP.box.hidden = false;
@@ -118,7 +118,8 @@
     main.hidden = false;
     if (scr === 'areas' && was !== 'areas' && GL.area && D.areas.some(a => a.n === GL.area)) S.openArea = GL.area;   // the route you're on, open
     const keep = was === scr ? plan.scrollTop : 0;
-    if (scr === 'end') main.innerHTML = nxEndHTML(); else renderScreen(scr);
+    if (nt) { const lh = plan.querySelector('.nx-lh'); lh.dataset.s = scr; lh.innerHTML = nxLookHead(nxQ()); }   // (v143) its name and Keep open, over it
+    if (scr === 'end') main.innerHTML = nxEndHTML(); else if (scr === 'index') main.innerHTML = NXQ.idx = nxIndexHTML(); else if (scr === 'set') main.innerHTML = nxSetHTML(); else renderScreen(scr);
     if (scr === 'team' && typeof nxRunLine === 'function') main.insertAdjacentHTML('afterbegin', nxRunLine());   // the cap, the next boss
     NXP.box.hidden = true; plan.hidden = false;
     plan.scrollTop = keep;
@@ -135,6 +136,7 @@
     el.innerHTML = `<button class="nx-grip" role="separator" aria-orientation="horizontal" aria-label="Drag to size the Coach's panel" aria-valuemin="${100 * NX_SIZE.min}" aria-valuemax="${100 * NX_SIZE.max}" title="Drag to make the Coach's panel bigger or smaller"></button>
     <div class="nx-panel">
       <div class="nx-tabs" role="tablist" aria-label="The Coach">${NX_TABS.map(([k, t]) => `<button class="nx-tab" role="tab" data-nx="tab" data-t="${k}" aria-selected="${k === 'coach'}">${t}</button>`).join('')}</div>
+      <div class="nx-nb" hidden></div>
       <div class="nx-box" aria-live="polite">
         <button class="nx-head" data-nx="fold" aria-expanded="true" title="Swipe or tap to fold the Coach away">
           <span class="nx-ico" aria-hidden="true"></span><span class="nx-head-t"></span><span class="nx-fold" aria-hidden="true"></span>
@@ -146,7 +148,7 @@
         <div class="nx-body"></div>
         <span class="nx-cur" aria-hidden="true"></span>
       </div>
-      <div class="nx-plan" role="tabpanel" hidden></div>
+      <div class="nx-plan" role="tabpanel" hidden><div class="nx-lh"></div></div>
       <div class="nx-note" hidden></div>
       <div class="nx-bar">
         <div class="nx-acts"></div>
@@ -162,6 +164,7 @@
     const sel = G.querySelector('.pad-half.left [data-k="SELECT"]'), st = G.querySelector('.pad-half.right [data-k="START"]');
     if (sel && st) { const ss = document.createElement('div'); ss.className = 'pad-ss'; st.before(ss); ss.append(sel, st); }
     NXP.el = el;
+    NXP.bar = el.querySelector('.nx-nb');   // (v143) the bar of the look without tabs (moment.js)
     NXP.box = el.querySelector('.nx-box'); NXP.plan = el.querySelector('.nx-plan'); NXP.tab = 'coach';
     for (const k of ['warn', 'big', 'sub', 'pred', 'body', 'note']) NXP.parts[k] = el.querySelector('.nx-' + k);
     NXP.parts.ico = el.querySelector('.nx-ico'); NXP.parts.head = el.querySelector('.nx-head-t'); NXP.parts.acts = el.querySelector('.nx-acts');
@@ -172,6 +175,7 @@
     nxBindSwipe(NXP.box);
     nxFightDock(NXP.box);   // (v141) the fight screen's part (fight.js)
     nxBindGrip(el.querySelector('.nx-grip'));
+    nxQBind(el); nxLookKey();
     nxFold(NXP.hidden, true);
     return NXP;
   }
@@ -216,8 +220,9 @@
   }
   function nxPanelClick(e) {
     const b = e.target.closest('[data-pc],[data-nx]'); if (!b) return;
-    if (b.dataset.pc) { onCoachClick(e); return; }
+    if (b.dataset.pc) { if (nxNoTabs() && !nxQ().open) nxNow(); onCoachClick(e); if (NXP.tab === 'set') setTimeout(() => { if (NXP.tab === 'set') nxTab('set'); }, 50); return; }
     const what = b.dataset.nx;
+    if (nxMomentClick(what, b)) return;
     if (what === 'fold') nxFold(!NXP.hidden);
     else if (what === 'tab') { if (NXP.hidden) nxFold(false); if (b.dataset.t === 'end') { S.screen = 'coach'; nxTab('end'); } else go(b.dataset.t); }
     else if (what === 'note') {   // (v119) a note's details open and close; closing starts its 12 seconds again
@@ -231,6 +236,7 @@
     else if (what === 'end-go') nxEndGo();
     else if (what === 'setup') {
       const bi = +b.dataset.bi, res = nxPlanOf(D.bosses[bi]).res;
+      if (res && nxNoTabs()) { nxHome(); nxNow(); }   // what it does shows as it goes
       if (res) setupParty(res, bi).catch(err => flash(`The party set-up wasn’t saved (${esc((err && err.message) || String(err))}).`));
     }
   }
@@ -241,6 +247,7 @@
     const h = document.getElementById('play');
     if (!h || h.classList.contains('nx-fight') === on) return;
     h.classList.toggle('nx-fight', on);
+    if (nxNoTabs()) return;   // (v143) nxQStep says when a fight may close what you opened
     if (on && NXP.tab !== 'coach') setTimeout(() => go('coach'), 0);
   }
   /** Fold the box away to its first line (or open it again). */
@@ -288,8 +295,8 @@
   function nxPaint() {
     if (!NXP.el && !nxDock()) return;
     GL.lastPaint = Date.now();
-    let sig, v;
-    try { sig = nxSignal(); v = nxView(sig); }
+    let sig, v; const nt = nxNoTabs(), now = Date.now();
+    try { sig = nxSignal(); if (nt) sig = nxHappened(sig, now); v = sig.e ? nxHappenedView(sig) : nxView(sig); }
     catch (e) { sig = { mode: 'err', key: 'err', rank: 0 }; v = { ico: nxIco(null), head: 'The Coach', big: 'The Coach hit a snag', sub: esc(e && e.message || e) }; }
     // (v94) the run log: what the card tells you outside battle, each time that changes (the plan-again asks included)
     if (!GL.battle && sig.mode !== 'err') {
@@ -305,28 +312,35 @@
     box.dataset.tone = v.tone || ''; box.dataset.danger = sig.danger ? '1' : '';
     // folded away, the top line is the one thing to know (the big line), else what the box is about
     // (v141) in a battle, the fight screen (fight.js) takes the lines' place; folded away, its colour stays with the one line
-    let fs = null; try { fs = nxFight(sig, v); } catch (e) { console.error(e); }   // never without a pick: the old lines show
-    nxSet('ico', v.ico || ''); nxSet('head', NXP.hidden ? (fs ? esc(nxFoldLine(fs)) : (v.big || v.head || '').replace(/<br>/g, ' · ')) : fs ? esc(fs.head) : v.head || '');
-    nxSet('warn', v.warn ? `<b class="nx-bang" aria-hidden="true"></b><span>${v.warn}</span>` : '');
-    const bigChanged = nxSet('big', v.big || '');
-    nxSet('sub', v.sub || ''); nxSet('pred', v.pred || ''); nxSet('body', v.body || '');
-    nxSet('acts', v.act || '');
-    nxFightPaint(fs);
+    let fs = null; try { fs = nt ? nxMomentOf(sig, v) : nxFight(sig, v); } catch (e) { console.error(e); }   // never without a pick: the old lines show
+    // (v143) without tabs: a moment that has to wait leaves the panel as it is, with the news in the bar over it
+    const q = nt ? nxQPaint(sig, now) : null, wait = !!q && !q.open && q.news != null;
+    if (nt) nxBarPaint(fs ? nxBarHTML(fs, sig, q) : '', fs ? fs.tone : '');
+    let bigChanged = false;
+    if (!wait) {
+      nxSet('ico', v.ico || ''); nxSet('head', NXP.hidden ? (fs ? esc(nxFoldLine(fs)) : (v.big || v.head || '').replace(/<br>/g, ' · ')) : fs ? esc(fs.head) : v.head || '');
+      nxSet('warn', v.warn ? `<b class="nx-bang" aria-hidden="true"></b><span>${v.warn}</span>` : '');
+      bigChanged = nxSet('big', v.big || '');
+      nxSet('sub', v.sub || ''); nxSet('pred', v.pred || ''); const bodyChanged = nxSet('body', v.body || '');
+      nxSet('acts', q && q.open ? '' : v.act || '');
+      if (q && q.open) nxFightPaint(null, true); else nxFightPaint(fs, false, bodyChanged);
+    }
     // a note from following the game (logged a catch, a faint…) with its Undo, for a few seconds
     // (v119) a note stays one or two lines: its details (one per line) open on a tap, and an open note stays until it's
     // closed (then fades 12 seconds later); the coach box keeps its room, so the plan is never covered
     const note = nxNoteNow();
     nxSet('note', note ? nxNoteHTML(note) : '');
+    { const h = document.getElementById('play'); if (h) h.classList.toggle('nx-noted', !!note); }   // (v143) Look up's six make room for it
     if (NXP.parts.note) NXP.parts.note.classList.toggle('nx-open', !!(note && note.open));
     if (note && !note.open && !NXP.noteT) NXP.noteT = setTimeout(() => { NXP.noteT = 0; paintSoon(true); }, 12100 - (Date.now() - note.at));
-    const kind = nxPopKind(NXP.key ? { key: NXP.key, danger: NXP.danger } : null, sig, bigChanged);
+    const kind = wait ? '' : nxPopKind(NXP.key ? { key: NXP.key, danger: NXP.danger } : null, sig, bigChanged);
     if (kind) nxPop(kind);
     // a fight, a wild Pokémon, a question or danger brings Now back over a planning tab
-    if (kind === 'pop' && NXP.tab !== 'coach' && (sig.danger || ['battle', 'wild', 'ask', 'learn'].includes(sig.mode))) setTimeout(() => go('coach'), 0);
+    if (!nt && kind === 'pop' && NXP.tab !== 'coach' && (sig.danger || ['battle', 'wild', 'ask', 'learn'].includes(sig.mode))) setTimeout(() => go('coach'), 0);
     // the whole box scrolls (v54): with a long top line the body had no height left, and the odds row was out of reach
-    if (sig.key !== NXP.key) box.scrollTop = 0;
+    if (!wait && sig.key !== NXP.key) box.scrollTop = 0;
     nxMore(box);
-    NXP.key = sig.key; NXP.danger = !!sig.danger;
+    if (!wait) { NXP.key = sig.key; NXP.danger = !!sig.danger; }
     nxPaintBar();
     { const cb = document.querySelector('.play-screen .nx-candy'), t = candyBanner() || setupBanner(); if (cb) { cb.hidden = !t; if (cb.innerHTML !== t) cb.innerHTML = t; } }
     candyAuto();
@@ -338,7 +352,8 @@
   }
   /** (v119) The note to show: the newest, for 12 seconds, or for as long as its details are open. */
   function nxNoteNow() {
-    const n = !GL.ask && GL.notes[0];
+    const said = nxNoTabs() ? nxEventNotes() : null;   // (v143) one the panel says as a moment isn't a note too
+    const n = !GL.ask && (said ? GL.notes.find(x => !said.has(x.id)) : GL.notes[0]);
     if (!n) return null;
     if (n.open) return n;
     return Date.now() - n.at < 12000 ? n : null;

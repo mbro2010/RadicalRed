@@ -19,6 +19,8 @@
 //   PLANTABS=1                 (not old) clicks each planning tab in the panel (Now, Next, Boss, Catches, Party) and
 //                              shoots it; checks the game runs on and the left pad stays shown, also after a press
 //   ENDRUN=1                   (not old) Run tab, New run, Yes: the run closes and the game resets to the title screen
+//   TABS=1                     (not old) the look with the tabs (v143: "Back to the tabs") for all of the above; without
+//                              it, PLANTABS switches to them for its part, and MENU opens Look up and each thing in it
 //   STATES=1                   (not old) shoots the panel in each game state, from made-up states (tools/next_states.js)
 //   GRIP=1                     (not old, upright) drags the bar over the panel up, then down, and shoots each
 //   DARK=1                     the phone in dark mode
@@ -181,10 +183,21 @@ const srv = http.createServer((req, res) => {
         await page.waitForTimeout(2500);
         await shot('overworld');
       }
+      // v143: no tabs (the default) or, with TABS=1, the look with them; lookUp opens one of Look up's six, or a row of its Settings
+      const noTabs = () => page.evaluate(() => typeof nxNoTabs === 'function' && nxNoTabs());
+      const settle = () => page.waitForTimeout(650);   // the panel drops taps for half a second after it changed by itself
+      const lookUp = async (tile, row) => {
+        if (!(await page.evaluate(() => nxQ().open === 'index'))) { await settle(); await page.click('.nx-bar [data-nx="index"]'); }
+        if (tile) { await page.click(`.nx-tile[data-s="${tile}"]`); await page.waitForTimeout(300); }
+        if (row) { await page.click(`.nx-plan .nx-row${row}`); await page.waitForTimeout(300); }
+      };
+      if (NEXT && process.env.TABS) { await page.evaluate(() => nxSetTabs(true)); await settle(); }
+      const NT = NEXT && await noTabs();
       if (process.env.SAVES) {
         // the saves panel over the paused game (its list: Keep, swipe to delete), then closed again
         if (process.env.MSGOK) await page.click('.play-msg [data-p="dismiss"]').catch(() => {});
-        if (NEXT) { await page.click('.nx-bar [data-nx="menu"]'); await page.waitForTimeout(400); await page.click('#nx-menu [data-nx="saves"]'); }
+        if (NT) await lookUp('set', '[data-nx="saves"]');
+        else if (NEXT) { await page.click('.nx-bar [data-nx="menu"]'); await page.waitForTimeout(400); await page.click('#nx-menu [data-nx="saves"]'); }
         else await page.click('.play-bar [data-p="saves"]');
         await page.waitForTimeout(1200);
         console.log(name, 'saves panel:', await page.evaluate(() => `${document.querySelectorAll('.play-panel .play-saves li').length} backups, ${document.querySelectorAll('.play-panel .play-keep').length} Keep buttons`));
@@ -192,7 +205,23 @@ const srv = http.createServer((req, res) => {
         await page.click('.play-panel [data-p="close"]');
         await page.waitForTimeout(400);
       }
-      if (NEXT && process.env.MENU) {
+      if (NT && process.env.MENU) {
+        // v143: Look up, its six, and the screens in Settings: all in the panel, the game running, with the bar on top
+        const see = async k => {
+          const r = await page.evaluate(() => ({ open: nxQ().open, held: document.querySelector('#play').classList.contains('paused'), page: !document.getElementById('nx-page').hidden,
+            bar: document.querySelector('.nx-nb').innerText.replace(/\s+/g, ' '), txt: document.getElementById('main').innerText.replace(/\s+/g, ' ').slice(0, 110) }));
+          console.log('  look up', k, r.held || r.page ? '(PAUSED OR OVER THE GAME)' : '(in the panel, game running)', `bar "${r.bar}"`, '->', r.txt);
+          console.log('     fit:', await page.evaluate(FIT));
+          await shot('look-' + k);
+        };
+        await lookUp(); await see('index');
+        for (const k of await page.$$eval('.nx-tile', bs => bs.map(b => b.dataset.s))) { await lookUp(k); await page.waitForTimeout(1200); await see(k); }
+        for (const k of ['side', 'check', 'runs']) { await lookUp('set', `[data-go="${k}"]`); await page.waitForTimeout(1200); await see(k); }
+        // the bar goes back to the moment
+        await page.click('.nx-nb-go'); await page.waitForTimeout(400);
+        console.log(name, 'the bar goes back:', await page.evaluate(() => (nxQ().open || document.querySelector('.nx-box').hidden ? 'NO' : 'yes')));
+      }
+      if (NEXT && !NT && process.env.MENU) {
         await page.click('.nx-bar [data-nx="menu"]');
         await page.waitForTimeout(500);
         console.log(name, 'menu version line:', await page.evaluate(() => { const v = document.querySelector('#nx-menu .nx-ver'); return v ? v.textContent : '(none)'; }));
@@ -220,6 +249,7 @@ const srv = http.createServer((req, res) => {
           return `left pad ${cs.opacity === '1' && cs.visibility === 'visible' && r.width > 0 ? 'shown' : 'HIDDEN'} (opacity ${cs.opacity}, ${cs.visibility}, ${Math.round(r.width)}x${Math.round(r.height)})`;
         });
         console.log(name, 'start:', await pad());
+        if (NT) { await page.evaluate(() => nxSetTabs(true)); await settle(); }
         // the see-through fast-forward key cycles 1× → 2× → 3× → 1× (v54)
         { const sp = []; for (let i = 0; i < 3; i++) { await page.click('.play-screen .nx-ff'); await page.waitForTimeout(200); sp.push(await page.evaluate(() => `${PLAY.speed}× ${document.querySelector('.nx-ff').getAttribute('aria-pressed')} "${document.querySelector('.nx-ff').textContent}"`)); } console.log(name, 'fast-forward taps:', sp.join(' | ')); }
         // v54: where the keys are: fast-forward on the game's top edge, L above-left of the d-pad, Select beside Start
@@ -244,12 +274,13 @@ const srv = http.createServer((req, res) => {
         const d = await page.$('#play .pad-half.left .dpad');
         if (d) { const b = await d.boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height * 0.2); await page.waitForTimeout(2500); }
         console.log(name, 'after a press:', await pad());
+        if (NT) { await page.evaluate(() => nxSetTabs(false)); await settle(); }
       }
       if (NEXT && process.env.ENDRUN) {
         // End run / New run on the play screen (v53): asks first, closes the run, resets the game to the title screen
         const state = () => page.evaluate(() => `run #${S.run.no}, ${S.roster.length} Pokémon, ${S.run.beaten.length} beaten, ${Object.keys(S.run.enc || {}).length} areas; history ${S.history.length}; following ${GL.decided}`);
         console.log(name, 'before:', await state());
-        await page.click('.nx-tab[data-t="end"]'); await page.waitForTimeout(500); await shot('run-tab');
+        if (NT) await lookUp('end'); else await page.click('.nx-tab[data-t="end"]'); await page.waitForTimeout(500); await shot('run-tab');
         await page.click('[data-nx="end-ask"][data-k="new"]'); await page.waitForTimeout(400); await shot('run-confirm');
         const t0 = Date.now();
         await page.click('[data-nx="end-go"]');
