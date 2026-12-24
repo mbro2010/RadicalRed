@@ -208,8 +208,9 @@
       let id = L ? L.id : null;
       if (id == null) {
         const at = movesAt(g.s, g.lv), evo = g.s !== C.s0 || (C.sSeen != null && C.sSeen !== g.s) ? movesAt(g.s, 0) : [];
-        const offered = [...new Set(at.concat(evo))].filter(m => !g.mv.includes(m));
-        if (offered.length === 1) id = offered[0];
+        // (v144) the ones it was already asked about at this level are answered; the game goes through the rest in its list's order
+        const offered = [...new Set(at.concat(evo))].filter(m => !g.mv.includes(m) && !(C.asked && C.asked.at === g.s + ':' + g.lv && C.asked.ids.includes(m)));
+        if (offered.length === 1 || (offered.length && C.asked && C.asked.at === g.s + ':' + g.lv && !evo.length)) id = offered[0];
       }
       C.sSeen = g.s;
       if (id == null) return candyManual(C, null, 'the Coach couldn’t tell which move the game is offering');
@@ -222,6 +223,8 @@
       if (!adv || adv.err) return candyManual(C, id, 'the Coach’s advice didn’t come');
       const slot = adv.learn ? g.mv.indexOf(adv.forget) : MOVE_KEEP;
       if (slot < 0) return candyManual(C, id, 'the move the Coach would forget isn’t one it knows');
+      if (!C.asked || C.asked.at !== g.s + ':' + g.lv) C.asked = { at: g.s + ':' + g.lv, ids: [] };
+      C.asked.ids.push(id);
       C.pick = { id, slot, forget: slot < MOVE_KEEP ? g.mv[slot] : null, mvBefore: g.mv.slice(), adv, L, s: g.s, lv: g.lv, at: Date.now() };
       // (v121) the strip's own ending of this move (it may see the game's line first) says it was the Coach's pick
       if (L) { L.auto = true; L.adv = adv; }
@@ -303,6 +306,11 @@
     flash('The Coach couldn’t start levelling your Pokémon. It asks again in a minute.');
     paintSoon(true);
   }
+  /** (v144) The level Rare Candies can reach: your run's cap, or the game's own when it stopped one lower (a badge the
+   *  Coach counted that the game doesn't). Forgotten once you've beaten someone else, or the cap changes. */
+  const lvlRefKey = () => `${capNow()}:${(S.run.beaten || []).length}`;
+  function lvlRefuse(lv) { const R = GL.lvlRefused, key = lvlRefKey(); GL.lvlRefused = { key, lv: R && R.key === key ? Math.max(R.lv, lv) : lv }; }
+  function lvlTop() { const cap = capNow(), R = GL.lvlRefused; return R && R.key === lvlRefKey() ? Math.min(cap, R.lv) : cap; }
   /** Who is under the cap: { party, pc, unknown } (unknown: PC Pokémon your run has no record of, left alone). */
   function lvlWho(cap) {
     const rec = pid => S.roster.find(x => x.pid === pid) || null;
@@ -321,7 +329,7 @@
   function lvlAsk() {
     if (GL.ask || GL.lvl || GL.candy || GL.setup || GL.setupLvl || GL.battle || !PLAY || !PLAY.inGame || !following() || !GL.st || GL.st.phase !== 'overworld' || !GL.pc) return;
     if ((GL.learn && !GL.learn.done) || S.example || (GL.lvlAskHold && Date.now() < GL.lvlAskHold)) return;
-    const to = capNow(); if (S.run.lvlAsked === to) return;
+    const to = lvlTop(); if (S.run.lvlAsked === to || S.run.lvlAsked === capNow()) return;
     const who = lvlWho(to), n = who.party.length + who.pc.length;
     if (!n) return;
     if (!GL.lvlAskWait || GL.lvlAskWait.to !== to) { GL.lvlAskWait = { to, at: Date.now() }; return; }
@@ -347,7 +355,7 @@
     const cant = (why, msg) => { lvlNote('cant', { why }); S.run.lvlAsked = null; GL.lvlAskHold = Date.now() + 60000; store.saveRun(); addNote(msg, null); flash(msg); paintSoon(true); };
     if (!PLAY || !PLAY.inGame || GL.battle) { cant(GL.battle ? 'battle' : 'nogame', 'The Coach levels your Pokémon on the map, out of battle. It asks again in a minute.'); return; }
     if (GL.candy || GL.setup || GL.lvl) { cant('busy', 'One thing at a time: the Coach is already pressing the game’s buttons. It asks again in a minute.'); return; }
-    const to = capNow(), who = lvlWho(to), total = who.party.length + who.pc.length;
+    const to = lvlTop(), who = lvlWho(to), total = who.party.length + who.pc.length;
     lvlNote('start', { to, party: who.party.length, pc: who.pc.length, unknown: who.unknown, inParty: GL.party.filter(Boolean).length });
     if (!total) { addNote(`Everyone is at the level cap (${to}) already.`, null); return; }
     const sp0 = new Map(GL.party.filter(Boolean).concat(GL.pc || []).map(g => [g.pid, g.s]));
@@ -362,6 +370,7 @@
   function lvlAfterCandy(C, why) {
     const V = GL.lvl; if (!V) return;
     V.used += C.used || 0; V.picked += C.picked || 0;
+    if (why === 'cap') { const g = candyMon(C.pid); if (g && g.lv < capNow()) lvlRefuse(g.lv); }
     lvlNote('candied', { s: C.s0, why, used: C.used || 0 });
     // (v80) the game was busy (a scene, someone talking: Start did nothing): wait a moment and try that one again
     if (why === 'busy' && !C.used && (V.busyTries || 0) < 6) {

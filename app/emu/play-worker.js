@@ -631,7 +631,9 @@ function summaryPick(q, slot, press, fail) {
 function forgetKeys(p, g, press) {
   const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f);
   if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
-  const back = () => { const slot = partySlotOf(g.pid); pilotEnd(true, 'done', { moves: slot >= 0 ? partyMoves(slot) : null }); return 0; };
+  const movesNow = () => { const slot = partySlotOf(g.pid); return slot >= 0 ? partyMoves(slot) : null; };
+  const back = more => { pilotEnd(true, 'done', Object.assign({ moves: movesNow() }, more)); return 0; };
+  if (p.mv0 === undefined) { const m = movesNow(); p.mv0 = m ? m.join('.') : null; }
   if (!p.chosen) {
     if (!CA.CB2_SUMMARY.includes(cb2)) {
       // (v121) started at "Delete a move to make room for ...?" (the candy goal stops there): keeping the four is No,
@@ -639,7 +641,7 @@ function forgetKeys(p, g, press) {
       if (cb2 === PA.CB2_PARTY && CA.T_PROMPT.some(has)) {
         p.out = 0;
         if (!has(PM.T_YESNO)) { if ((p.texts = (p.texts || 0) + 1) > 40) { pilotEnd(false, 'stuck'); return 0; } return press(K.A, 24); }
-        if (g.slot === MOVE_NEW) { p.chosen = true; p.saidNo = true; return press(K.B, 24); }
+        if (g.slot === MOVE_NEW) { p.chosen = true; p.saidNo = true; p.askUp = true; return press(K.B, 24); }
         if (rd(CA.MENU_CUR, 1)[0] !== 0) { if (++p.moves > 12) { pilotEnd(false, 'stuck'); return 0; } return press(K.UP, 10); }
         if ((p.yes = (p.yes || 0) + 1) > 6) { pilotEnd(false, 'stuck'); return 0; }
         p.moves = 0;
@@ -655,6 +657,15 @@ function forgetKeys(p, g, press) {
     p.pk2 = p.pk2 || {};
     return summaryPick(p.pk2, MOVE_NEW, press, (why, more) => pilotEnd(false, why, more));
   }
+  // (v144) two moves at one level (Eevee's Bite and Swift at 17): after the first the game asks about the second straight
+  // away. A answered that Yes too, so the summary screen came up again and was taken for a no (seen twice in the game).
+  // Now this pick is done there, and the page picks for the next move from its question. It's the next move's question once
+  // the pick shows in the Pokémon's moves, or, when the four stay, after "Stop trying to teach ...?" has been answered
+  const asks = has(PM.T_YESNO) && cb2 === PA.CB2_PARTY;
+  if (asks && !p.askUp) p.asked = (p.asked || 0) + 1;
+  p.askUp = asks;
+  const took = () => { if (g.slot === MOVE_NEW) return (p.asked || 0) > 1; const m = movesNow(); return !!m && p.mv0 != null && m.join('.') !== p.mv0; };
+  if (asks && CA.T_PROMPT.some(has) && took()) return back({ next: true });
   // picked: the screen should close; back on it means the game said no (an HM, say): stop there for you
   if (CA.CB2_SUMMARY.includes(cb2)) { pilotEnd(false, 'pickodd', { again: true }); return 0; }
   if (cb2 === CA.CB2_EVO) return press(K.A, 30);

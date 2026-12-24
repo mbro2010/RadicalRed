@@ -568,10 +568,12 @@
     const diffs = planDiffs(res), c = res.check, pc = v => Math.round(100 * v) + '%';
     // (v127) your six as set up, played again: well under the plan's odds asks to plan again; else the card says so
     const rl = realNow(res);
-    if (rl && rl.low) return { warn: `Your six as you’ve set them up: you win ${pc(rl.odds.pWin)} and lose nobody ${pc(rl.odds.pNoLoss)} of the time, under the plan’s ${pc(res.odds.pWin)} and ${pc(res.odds.pNoLoss)}. Plan again.`, note: '', redo: true, real: rl };
+    // (v144) while the set-up can still finish the team, that comes first: a party half set up plays worse than the plan
+    const half = rl && rl.low && setupInGame() && GL.setupTried !== planBossOf(res) && setupLeft(res) && setupCan(res);
+    if (rl && rl.low && !half) return { warn: `Your six as you’ve set them up: you win ${pc(rl.odds.pWin)} and lose nobody ${pc(rl.odds.pNoLoss)} of the time, under the plan’s ${pc(res.odds.pWin)} and ${pc(res.odds.pNoLoss)}. Plan again.`, note: '', redo: true, real: rl };
     if (c && c.drop) return { warn: `Your odds dropped to ${pc(c.odds.pWin)} (the plan had ${pc(res.odds.pWin)})${c.why ? ` after: ${c.why}` : ''}. Plan again.`, note: '', redo: true };
     if (diffs.length) return { warn: `Not in the plan: ${diffs.join('; ')}.${c && c.sig ? ` The odds still hold at ${pc(c.odds.pWin)}.` : ' Checking the odds again…'}`, note: '', redo: false };
-    if (rl) return { warn: '', note: `Your six as set up, played again: you win ${pc(rl.odds.pWin)} and lose nobody ${pc(rl.odds.pNoLoss)} of the time.`, redo: false, real: rl };
+    if (rl && !half) return { warn: '', note: `Your six as set up, played again: you win ${pc(rl.odds.pWin)} and lose nobody ${pc(rl.odds.pNoLoss)} of the time.`, redo: false, real: rl };
     if (c) return { warn: '', note: `Your team changed since this plan${c.why ? ` (${c.why})` : ''}; checked again, you win ${pc(c.odds.pWin)}.`, redo: false };
     return { warn: '', note: '', redo: false };
   }
@@ -940,6 +942,7 @@
     const evenLead = (res.odds && res.odds.pWin > 0.01 && res.odds.pNoLoss < 0.99 && (res.close || []).find(c => c.kind === 'lead' && c.lead != null)) || null;
     const evenNames = evenLead ? listAnd([].concat(evenLead.lead).map(i => { const r = res.roster[i], m = r && live.get(r.key); return m ? planShort(m, res) : '?'; })) : '';
     const cap = capNow(), src = res.sources || {}, gives = res.gives || {};
+    const gone = new Map(prepItems(res).filter(x => x.gone).map(x => [x.k, x]));
     const rows = order.map((k, j) => {
       const m = live.get(k); if (!m) return '';
       const x = set[k] || { nat: m.nat, natFrom: m.nat, it: m.it || null, itFrom: m.it || null };
@@ -955,7 +958,9 @@
       const noneTxt = bagKnown
         ? `nothing. You have no healing item in your bag${nh ? `; the next one is ${esc(nh[0])}, at ${esc(nh[1])}` : ''}.${up}`
         : nh ? `nothing to spare yet. ${esc(nh[0])} comes ${esc(nh[1])}; until then any Oran or Sitrus Berry you tick under Menu → Pokémon → Bag goes here` : 'nothing to spare: tick any Oran or Sitrus Berry you have under Menu → Pokémon → Bag, and it goes here';
-      if ((x.it || null) === (x.itFrom || null)) item = x.it ? `<span>Hold: keep <b>${esc(E.itemName(x.it))}</b></span>` : `<span>Hold: <span class="muted">${noneTxt}</span></span>`;
+      const out = gone.get(k);   // (v144) what the odds counted on ran out: said on its own row, no tick
+      if (!out && (x.it || null) === (x.itFrom || null)) item = x.it ? `<span>Hold: keep <b>${esc(E.itemName(x.it))}</b></span>` : `<span>Hold: <span class="muted">${noneTxt}</span></span>`;
+      else if (out && now === (x.it || null)) item = `<span>Hold: ${x.it ? `<b>${esc(E.itemName(x.it))}</b>` : 'nothing'} <span class="lc-warn">(${out.short})</span></span>`;
       else if (now === (x.it || null)) item = `<span>Hold: ${x.it ? `<b>${esc(E.itemName(x.it))}</b>` : 'nothing'} <span class="done">✓</span>${x.heal && better ? `<span class="muted">${better}</span>` : ''}</span>`;
       else if (x.it) item = `<span>Hold: <b>${esc(E.itemName(x.it))}</b> <span class="muted">(${esc(src[k] || 'from your bag')}${now ? `; instead of ${esc(E.itemName(now))}` : ''})</span>${healWhy}</span><button class="btn small" data-bpgive="${esc(k)}" data-v="${x.it}">Give it</button>`;
       else item = `<span>Hold: nothing <span class="muted">(its ${esc(E.itemName(now))} ${gives[k] && live.get(gives[k]) ? 'goes to ' + esc(monShort(live.get(gives[k]))) : 'comes off'})</span></span><button class="btn small" data-bpgive="${esc(k)}" data-v="0">Took it</button>`;
@@ -977,10 +982,12 @@
         <div class="lu-top"><b>${esc(planName(m, res))}</b><span class="small muted">Lv ${m.lv}</span>${tags}</div>
         <div class="small">${job}</div>${capLine ? `<div class="lu-line small">${esc(capLine)}</div>` : ''}${moves ? `<div class="lu-line small">${moves}</div>` : ''}<div class="lu-line small">${item}</div><div class="lu-line small">${nat}</div></div></li>`;
     }).join('');
-    const done = partyMatches(res);
+    const done = partyMatches(res), open = done ? null : prepOpen(prepItems(res));
+    // (v144) no button when there's nothing left it could do
+    const can = !done && (!setupInGame() || setupCan(res) || !!GL.battle);
     return `<div class="card lineup-card"><div class="lbl">Bring ${order.length === 6 ? 'these six' : 'these'}, in this order</div><ol class="lu">${rows}</ol>
-      ${done ? '<p class="small" style="margin:0"><span class="done">✓</span> Your party is set up like this.</p>' : '<div class="row"><button class="btn primary" id="bp-setup">Set up my party like this</button></div>'}
-      <p class="note" style="margin:0">${res.ally ? `You bring ${res.lineup.length}, and ${esc(allyName(planBossOf(res)) || 'your partner')} brings their own three: the game’s AI picks their moves. Your lead goes in beside their first.` : res.doubles ? 'Your first two lead.' : 'The lead goes first in your party.'} After a faint you pick who comes in: this is the order of the most likely battle, and the Battle step re-plans every turn if it goes another way.${done ? '' : ' The button sets this up here in the Coach (the rest go to your box); do the same in the game.'}</p>
+      ${done ? '<p class="small" style="margin:0"><span class="done">✓</span> Your party is set up like this.</p>' : can ? '<div class="row"><button class="btn primary" id="bp-setup">Set up my party like this</button></div>' : `<p class="small" style="margin:0">${open.next ? 'The rest is yours to do: the Coach can’t press it' : `As close to the plan as it gets: ${open.short}`}.</p>`}
+      <p class="note" style="margin:0">${res.ally ? `You bring ${res.lineup.length}, and ${esc(allyName(planBossOf(res)) || 'your partner')} brings their own three: the game’s AI picks their moves. Your lead goes in beside their first.` : res.doubles ? 'Your first two lead.' : 'The lead goes first in your party.'} After a faint you pick who comes in: this is the order of the most likely battle, and the Battle step re-plans every turn if it goes another way.${!can ? '' : ' The button sets this up here in the Coach (the rest go to your box); do the same in the game.'}</p>
       <p class="note" style="margin:0">Moves change only where it helps this fight, and a move that does nothing (Splash) always goes: old moves come back free from the Move Relearner, and TMs are reusable. Natures change only where it matters (Radical Red's Nature Change service is free). ${liveBag() ? 'Items come from what’s in your bag in the game right now.' : `Items come from what you have${S.run.care ? ', care package so far included' : ''}: tick yours under Menu → Pokémon → Bag.`}</p></div>`;
   }
   /** The plan against the alternatives on the same battles: your Pokemon as they are, changes it tried and dropped,

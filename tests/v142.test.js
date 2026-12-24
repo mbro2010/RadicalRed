@@ -357,3 +357,86 @@ test('v142 odds as you are: one asked for while another is running, or for anoth
   W.run('__go[0]()'); await first; await new Promise(r => setImmediate(r));
   t.splice(0).forEach(f => f()); assert(W.run('__asked.length') === 2, 'asked again for the party as it is now: ' + W.run('__asked.length'));
 });
+
+// ---------------- what the second check found (v144) ----------------
+/** The game thread's forget goal against a made-up game that asks about one move after another at the same level. offers: move
+ *  ids; stops where a real one would: "Delete a move ...?", the summary screen, "Stop trying ...?", then the next offer. */
+function forgetGame(offers) {
+  const box = { console, setTimeout, clearTimeout, performance: { now: () => 0 }, RRCore: { GBACore: class {}, W: 240, H: 160 }, postMessage: m => box.posts.push(m), importScripts() {}, posts: [] };
+  box.self = box; const ctx = vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(APP, 'emu/play-worker.js'), 'utf8'), ctx, { filename: 'play-worker.js' });
+  const get = src => vm.runInContext(src, ctx), ew = new Uint8Array(0x40000), iw = new Uint8Array(0x8000), CA = get('CA'), PM = get('PM'), PA = get('PA'), LA = get('LA'), K = PA.K;
+  const at = a => (a >= 0x03000000 ? [iw, a - 0x03000000] : [ew, a - 0x02000000]), w = (a, v, n) => { const [m, i] = at(a); for (let k = 0; k < n; k++) m[i + k] = v >>> (8 * k); };
+  const G = { state: 'ask', n: 0, cur: 0, mv: [10, 11, 12, 13], t: 0, CUR: 0x02011111, get, box, log: [] };
+  const P0 = LA.PARTY; w(P0, 777, 4); w(LA.PARTY_N != null ? LA.PARTY_N : 0x02024029, 1, 1);
+  const draw = () => {
+    w(LA.CB2, G.state === 'sum' ? CA.CB2_SUMMARY[0] : PA.CB2_PARTY, 4);
+    const tasks = G.state === 'ask' || G.state === 'stop' ? [CA.T_PROMPT[0], PM.T_YESNO] : G.state === 'msg' ? [CA.T_PROMPT[1]] : G.state === 'pick' ? [CA.T_PICK] : [];
+    for (let i = 0; i < 16; i++) { w(CA.TASKS + 40 * i, tasks[i] || 0, 4); w(CA.TASKS + 40 * i + 4, tasks[i] ? 1 : 0, 1); }
+    w(CA.MENU_CUR, 0, 1); w(G.CUR, G.cur, 1); w(CA.PARTY_ACTION, 3, 1); G.mv.forEach((m, i) => w(P0 + 44 + 2 * i, m, 2));
+  };
+  const next = () => { G.n++; G.state = 'msg'; G.after = G.n < offers.length ? 'ask' : 'pick'; };
+  G.key = k => { if (!k) return; G.log.push(G.state + ':' + (k === K.A ? 'A' : k === K.B ? 'B' : '^v'));
+    if (G.state === 'msg') { if (k === K.A) G.state = G.after; }
+    else if (G.state === 'ask') { if (k === K.A) { G.state = 'sum'; G.cur = 0; } else if (k === K.B) { G.state = 'msg'; G.after = 'stop'; } }
+    else if (G.state === 'stop') { if (k === K.A) next(); else if (k === K.B) { G.state = 'msg'; G.after = 'ask'; } }
+    else if (G.state === 'sum') { if (k === K.DOWN) G.cur = Math.min(4, G.cur + 1); else if (k === K.UP) G.cur = Math.max(0, G.cur - 1);
+      else if (k === K.A) { if (G.cur === 4) { G.state = 'msg'; G.after = 'stop'; } else { G.mv[G.cur] = offers[G.n]; next(); } } } };
+  box.__core = { read: (a, n) => { const [m, i] = at(a); return m.slice(i, i + n); } }; box.__G = G;
+  get('core = __core; partySlotOf = pid => (pid === 777 ? 0 : -1); live = null;');
+  /** One goal, a press at a time (each held off for as many frames as it asks). */
+  G.goal = slot => { box.posts.length = 0; box.__g = { kind: 'forget', pid: 777, slot }; get('pilot = { id: 1, goal: __g, moves: 0, out: 0, presses: 0 }; __p = pilot; __gap = 0');
+    for (let f = 0; f < 4000 && !box.posts.length; f++) { draw(); const k = get('__gap > 0 ? (__gap--, 0) : pilot ? forgetKeys(__p, __g, (k, gap) => { __gap = gap; return k; }) : 0'); G.key(k); }
+    return box.posts[0]; };
+  return G;
+}
+test('v144 levels: two moves offered at one level (Eevee\'s Bite and Swift at 17) are two picks, not a screen that failed', () => {
+  for (const [first, second] of [[1, 2], [4, 1], [1, 4], [4, 4]]) {
+    const G = forgetGame([44, 129]), want = [10, 11, 12, 13];
+    const a = G.goal(first); if (first < 4) want[first] = 44;
+    assert(a && a.ok && a.next === true && G.n === 1 && G.state === 'ask' && a.moves.join() === want.join(), `${first}: done at the next move's question: ${JSON.stringify(a)} ${G.log.join(' ')}`);
+    const b = G.goal(second); if (second < 4) want[second] = 129;
+    assert(b && b.ok && !b.next && G.state === 'pick' && b.moves.join() === want.join(), `then ${second}: ${JSON.stringify(b)} ${G.log.slice(-12).join(' ')}`);
+  }
+  const G = forgetGame([44]), r = G.goal(4); assert(r.ok && !r.next && G.state === 'pick' && r.moves.join() === '10,11,12,13', 'one move kept out: "Stop trying ...?" isn\'t taken for a second one: ' + JSON.stringify(r));
+});
+test('v144 levels: the page picks the second move by its place in the list when the game\'s words weren\'t caught', async () => {
+  const { run, box } = pageScope(), bite = mid('Bite'), swift = mid('Swift'), eevee = sid('Eevee'), four = M('Covet', 'Growl', 'Headbutt', 'Quick Attack');
+  box.__g = []; run(`PLAY = { inGame: true, speed: 3, setSpeed() {}, pilot: g => { __g.push(g); return __g.length; } }; capNow = () => 28; GL.party = [{ pid: 9, s: ${eevee}, lv: 17, hp: 9, nat: 0, mv: ${JSON.stringify(four)} }]; S.roster = [{ key: 'e', pid: 9, s: ${eevee}, lv: 17, box: 'party', mv: [] }];
+    GL.setupLvl = { res: { setupBy: { e: { mv: [${four[0]}, ${four[1]}, ${four[2]}, ${bite}] } } }, queue: [], levelled: [], refused: [], failed: [], again: new Set(), used: 0 }; __c = () => GL.candy = Object.assign(GL.candy || { pid: 9, name: 'Eevee', s0: ${eevee}, from: 5, to: 28, moves: true, setup: true }, { paused: 'choose', pausedAt: 0 });`);
+  await run('candyChoose(__c())');
+  assert(box.__g.length === 0 && run('GL.candy.manual') === true, 'two at once and no words for either: still yours the first time');
+  run(`GL.candy = null; __c(); GL.learn = { pid: 9, id: ${bite}, done: null }`); await run('candyChoose(GL.candy)');
+  assert(box.__g[0].slot === 3 && run('GL.candy.pick.id') === bite, 'Bite over Quick Attack, by the plan');
+  run(`GL.learn = null; GL.party[0].mv = [${four[0]}, ${four[1]}, ${four[2]}, ${bite}]; __c()`); await run('candyChoose(GL.candy)');
+  assert(box.__g[1] && box.__g[1].slot === 4 && run('GL.candy.pick.id') === swift, 'then Swift, which the plan doesn\'t have: ' + JSON.stringify(box.__g));
+});
+test('v144 levels: "Level up Pokémon?" isn\'t asked for a level the game itself won\'t allow, until you beat someone', () => {
+  const { run } = pageScope();
+  run(`capNow = () => 28; GL.party = [{ pid: 1, s: 1, lv: 15, hp: 9 }, { pid: 2, s: 4, lv: 15, hp: 9 }]; GL.pc = []; S.roster = [];`);
+  assert(run('lvlWho(lvlTop()).party.length') === 2, 'both under your run\'s cap'); run('lvlRefuse(15)');
+  assert(run('lvlTop()') === 15 && run('lvlWho(lvlTop()).party.length') === 0, 'the game stops at 15: nobody to ask about');
+  run('GL.party[1].lv = 12'); assert(run('lvlWho(lvlTop()).party.length') === 1, 'one under that still can');
+  run('S.run.beaten.push(3)'); assert(run('lvlTop()') === 28, 'and after a win it\'s open again');
+});
+test('v144 plan page: a berry that ran out is on its own row with no tick, and there\'s no set-up button with nothing left to press', async () => {
+  const sit = item('Sitrus Berry'), juice = item('Berry Juice'), W = world({ want: w => { w[1].it = sit; } }); W.G.bag.set(sit, 1); W.sync(); W.run('RES.heal = null; healFill(RES)');
+  assert(/bp-setup/.test(W.run('lineupHTML(RES)')), 'before: the button'); await W.press(); assert(/Your party is set up like this/.test(W.run('lineupHTML(RES)')), 'set up');
+  W.at(101).it = 0; W.G.bag.set(sit, 0); W.G.bag.set(juice, 1); W.sync(); W.state();
+  assert(/bp-setup/.test(W.run('lineupHTML(RES)')), 'the Berry Juice still to give: the button'); await W.press();
+  const h = W.run('lineupHTML(RES)'), row = h.slice(h.indexOf('data-lu="k1"'), h.indexOf('</li>', h.indexOf('data-lu="k1"')));
+  assert(/Hold: <b>Berry Juice<\/b> <span class="lc-warn">\(no Sitrus Berry left/.test(row) && !/Berry Juice<\/b> <span class="done">/.test(row), row);
+  assert(!/bp-setup/.test(h) && !/set up like this/.test(h) && /As close to the plan as it gets: no Sitrus Berry left/.test(h), h.slice(-900));
+});
+test('v144 card: a set-up you stopped shows Carry on, not "Plan again" over the half-finished party\'s odds', async () => {
+  let on = true; const W = world({ fault: s => (on && s.op === 'relearn' ? 'you' : null) }), bi = D.bosses.findIndex(b => b.id === 414);
+  W.run(`planNowFor = planNow = () => RES; planKeyFor = () => 'x'; planKey = () => 'x'; planFits = () => true; planDiffs = () => []; keepPlan = () => {}; S.plans = { x: RES }; planTeam = () => [{ lv: 15 }]; REAL.busy = false; __n = 0; inWorker = async () => { __n++; return { runs: 200, pWin: 0.9, pNoLoss: 0.4 }; };`);
+  await W.press(); await W.run(`planReal(${bi})`);
+  const act = () => W.run(`nxBossView({ fight: D.bosses[${bi}], a: null }).act`);
+  assert(W.run('__n') === 0 && W.run('planStanding(RES).redo') === false && /Carry on setting up/.test(act()) && !/replan/.test(act()), 'half finished: its odds aren\'t worked out: ' + act());
+  // odds kept from before (a reload) don't take its place either
+  W.run(`RES.real = { sig: realSig(realSpecs(RES), ${bi}), odds: { pWin: 0.9, pNoLoss: 0.4, runs: 200 }, low: true }`);
+  assert(W.run('planStanding(RES).redo') === false && /Carry on/.test(act()), 'nor old ones');
+  W.run('RES.check = { drop: true, sig: 1, odds: { pWin: 0.5 } }'); assert(/^<button class="btn primary nx-act" data-nx="setup"/.test(act()) && /replan/.test(act()), 'a real drop: both, Carry on first'); W.run('RES.check = null');
+  on = false; await W.press(); await W.run(`planReal(${bi})`);
+  assert(W.run('__n') === 1 && W.run('planStanding(RES).redo') === true && /replan/.test(act()), 'all done and still lower: then it asks to plan again');
+});

@@ -360,7 +360,9 @@
     if (why !== 'done' && why !== 'left') addNote(`The party set-up stopped (${esc(txt)}).`, null);
     setTimeout(() => {
       let st = null; try { st = setupState(J.res); } catch (e) { st = null; }
-      GL.setupTried = J.bi; if (typeof planRealSoon === 'function') planRealSoon(J.bi);   // the odds for the six as they stand now
+      // (v144) the odds of a half-finished party aren't yours to go in with: only once the set-up has done all it can
+      if (why === 'done' || why === 'left') GL.setupTried = J.bi; else if (GL.setupTried === J.bi) GL.setupTried = null;
+      if (typeof planRealSoon === 'function') planRealSoon(J.bi);   // the odds for the six as they stand now
       const b = D.bosses[J.bi];
       runLog('setupEnd', { f: b ? b.n : null, why, rounds: J.round, secs: Math.round((Date.now() - J.at) / 1000), match: st ? `${st.match} of ${st.of}` : undefined, left: st && st.left.length ? st.left.map(x => x.short) : undefined, skipped: J.skip.size ? [...J.skip].map(([k, w]) => k.split(':')[0] + ' ' + w) : undefined });
       setupAfter(J.res, why === 'done' || why === 'left' ? J.done : -1, J.missed, { steps: J.steps, pre: J.pre, census: J.census }, J.nolearn);
@@ -441,9 +443,9 @@
   // plan teaches from the Move Relearner and the TM Case are put right on the evolved Pokémon.
   /** The six's personalities in your party under the cap, the plan's levelled ones first. */
   function setupLvlWho(res) {
-    const cap = capNow(), byKey = new Map(S.roster.map(m => [m.key, m]));
+    const cap = lvlTop(), byKey = new Map(S.roster.map(m => [m.key, m]));
     return planOrder(res).map(k => byKey.get(k)).filter(m => m && m.pid && m.box !== 'dead').map(m => GL.party.find(g => g && g.pid === m.pid))
-      .filter(g => g && g.hp !== 0 && g.lv < cap && !(GL.lvlRefused && GL.lvlRefused.get(g.pid) === cap)).map(g => g.pid);
+      .filter(g => g && g.hp !== 0 && g.lv < cap).map(g => g.pid);
   }
   /** Starts the Rare Candies after the set-up's steps (true), or there's nobody to level (false). */
   function setupLvlStart(U) {
@@ -463,7 +465,7 @@
     // (v121) nobody left: the party menu the Rare Candies left open is closed first
     if (pid == null) { if (GL.candyOpen) candyClose(() => { if (GL.setupLvl === V) setupLvlEnd('done'); }); else setupLvlEnd('done'); return; }
     const g = GL.party.find(x => x && x.pid === pid);
-    if (!g || g.lv >= capNow()) { setupLvlNext(); return; }
+    if (!g || g.lv >= lvlTop()) { setupLvlNext(); return; }
     candyStart(pid, true, { moves: true, setup: true, stay: true });
     if (!GL.candy) setupLvlMiss(pid, 'odd');
   }
@@ -486,7 +488,7 @@
       // went in, so it isn't levelled, and it isn't tried again until the cap changes
       const g = GL.party.find(x => x && x.pid === C.pid);
       if (C.used > 0 || (g && g.lv > C.from)) V.levelled.push(C.pid);
-      if (why === 'cap' && g && g.lv < capNow()) { V.refused.push([C.pid, g.lv]); (GL.lvlRefused = GL.lvlRefused || new Map()).set(C.pid, capNow()); }
+      if (why === 'cap' && g && g.lv < capNow()) { V.refused.push([C.pid, g.lv]); lvlRefuse(g.lv); }
       setTimeout(setupLvlNext, 600); return;
     }
     if (['you', 'stop', 'battle', 'gone', 'nocandy', 'replaced'].includes(why)) { setupLvlEnd(why); return; }
