@@ -30,3 +30,16 @@ test('v141 doubles: the card shows the checked pair, not the first idea', () => 
   // no check to wait for (one choice only): the planner's pair
   assert(/Bo: Dig/.test(view(`Object.assign(dbl('done', pair1), { check: null })`).big), 'the planner’s pair when there is nothing to check');
 });
+
+test('v141 boss card: the chance nobody faints leads, and is never called sure', () => {
+  const { run } = nextPage();
+  const card = (win, clean) => JSON.parse(run(`(() => { const keep = [S.roster, planNowFor], b = bossesHere('Route 22')[0];
+    S.roster = [{ key: 'a', s: 25, lv: 6, pid: 1, box: 'party' }]; planNowFor = () => ({ odds: { pWin: ${win}, pNoLoss: ${clean}, causes: {} }, lineup: [0], lead: 0, roster: [{ key: 'a' }], grid: [[]], setupBy: {}, sources: {}, before: {} });
+    try { GL.battle = null; GL.area = 'Route 22'; GL.inArea = true; const v = nxBossView({ fight: b }); return JSON.stringify({ big: v.big, sub: v.sub, tone: v.tone || '' }); } finally { S.roster = keep[0]; planNowFor = keep[1]; } })()`));
+  const a = card(1, .72);
+  assert(/^Nobody faints: 72%/.test(a.big) && /You win over 99%/.test(a.sub), JSON.stringify(a));
+  assert(a.tone !== 'go', 'a 28% chance to lose one isn’t green');
+  assert(/over 99%/.test(card(1, 1).big) && !/100%/.test(card(1, 1).big + card(1, 1).sub), 'never 100%');
+  assert(card(1, .95).tone === 'go', 'a safe one is');
+  assert(/Don’t fight yet: you win 42%/.test(card(.42, .1).big), 'too low to fight says so first');
+});

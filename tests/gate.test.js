@@ -60,8 +60,8 @@ test('gate: a made-up set, run on the app against a worse copy of it', async () 
     // a change to the page alone: its picks are the same, but what the page says is still checked on both
     const pg = path.join(dir, 'page'), sig = path.join(pg, 'next/signal.js'); fs.cpSync(APP, pg, { recursive: true, filter: f => !/sprites/.test(f) });
     fs.writeFileSync(path.join(set, 'cases.json'), JSON.stringify([{ id: 'card', kind: 'card', status: 'known', win: 1, clean: 0.72 }]));
-    fs.writeFileSync(sig, fs.readFileSync(sig, 'utf8').replace('`You win ${nxPct(w)}`', '`You win ${nxPct(w)} (72% nobody faints)`'));
-    eq((await G.run(set, Object.assign({}, o, { now: pg, parts: ['cases'] }))).cases[0].verdict, 'now right', 'a page-only change');
+    fs.writeFileSync(sig, fs.readFileSync(sig, 'utf8').replace('top = !hold && clean != null', 'top = false'));   // as before v141, the live side here
+    eq((await G.run(set, Object.assign({}, o, { live: pg, now: APP, parts: ['cases'] }))).cases[0].verdict, 'now right', 'a page-only change');
     fs.writeFileSync(path.join(set, 'cases.json'), JSON.stringify([{ id: 'the strong move', kind: 'turn', status: 'fixed', by: 'win', tries: 2, pos }]));
     const same = await G.run(set, Object.assign({}, o, { now: APP }));
     eq([same.blocks, same.turns.changed, same.cases[0].verdict], [[], 0, 'ok'], 'the app against itself passes');
