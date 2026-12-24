@@ -70,7 +70,7 @@
     if (!st) return { l1: PLAY && PLAY.inGame ? 'Your Coach follows along once the game is going.' : '🎮 Start your game: the Coach follows along.', l2: 'Where you are and your encounter there, the fight ahead and its plan, the best move in every battle.', sheet: () => overworldSheet(null) };
     if (st.phase === 'title') return { l1: 'Your Coach is ready.', l2: 'Load your game: it follows where you go, who you meet and every battle.' };
     // a move on offer comes first (in a battle it comes once their Pokémon has fainted: nothing else to decide then)
-    if (GL.learn && (!GL.learn.done || Date.now() - GL.learn.doneAt < 8000)) return learnContext(GL.learn);
+    if (GL.learn && !(GL.setup && !GL.battle) && (!GL.learn.done || Date.now() - GL.learn.doneAt < 8000)) return learnContext(GL.learn);
     if (GL.battle) return GL.battle.kind === 'wild' ? wildContext(GL.battle) : trainerContext(GL.battle);
     if (GL.natureTalk && Date.now() - GL.natureTalk.at < (GL.natureTalk.kind === 'done' ? 10000 : 180000)) return natureTalkContext();
     return overworldContext();
@@ -91,11 +91,11 @@
     if (S.planning && S.planning.key === pkey) bits.push(`planning ${Math.round(100 * (S.planning.frac || 0))}%`);
     else if (pres && pres.odds) {
       const lead = S.roster.find(r => r.key === planOrder(pres)[0]);
-      const left = prepItems(pres).filter(x => !x.ok && !x.info), todo = left.length;
+      const O = prepOpen(prepItems(pres)), todo = O.todo.length;
       // (Dec 13) the first thing to set up, named (not just a count)
-      const first = left[0] ? left[0].short || left[0].txt : '';
+      const first = O.next ? `next: ${O.next.short || O.next.txt}` : O.short;
       const all = prepItems(pres).filter(x => !x.info).length, st = planStanding(pres);
-      bits.push(`win ${Math.round(100 * oddsNow(pres).pWin)}%${lead ? ` · lead ${esc(monShort(lead))}` : ''}${todo ? ` · ${all - todo} of ${all} done, next: ${first}` : ' · all set up'}`);
+      bits.push(`win ${Math.round(100 * oddsNow(pres).pWin)}%${lead ? ` · lead ${esc(monShort(lead))}` : ''}${todo ? ` · ${all - todo} of ${all} done, ${first}` : ' · all set up'}`);
       if (st.redo) bits.push('<b class="lc-warn">odds dropped: plan again</b>');
     }
     bits.push(top > cap ? `<b class="lc-warn">over the level cap (${cap})</b>` : `cap ${cap}`);
@@ -122,14 +122,14 @@
     if (S.planning && S.planning.key === pkey) return { kicker: `Next: ${fname}`, big: `Planning the fight… ${Math.round(100 * (S.planning.frac || 0))}%`, small: 'Your team as it is now, at the level cap.' };
     if (pres && pres.odds) {
       const st = planStanding(pres);
-      const items = prepItems(pres).filter(x => !x.info), todo = items.filter(x => !x.ok), p = oddsNow(pres).pWin, win = `you win ${Math.round(100 * p)}%`;
+      const items = prepItems(pres).filter(x => !x.info), O = prepOpen(items), todo = O.todo, p = oddsNow(pres).pWin, win = `you win ${Math.round(100 * p)}%`;
       if (st.redo) return { kicker: `${fname}: plan again`, big: 'Your odds dropped since this plan', tone: 'warn', small: esc(st.warn) };
-      if (todo.length) return { kicker: `Get ready for ${fname} · ${items.length - todo.length} of ${items.length} done`, big: `Next: ${todo[0].txt}`, small: `${st.warn ? esc(st.warn) + ' ' : ''}Set up as the plan says, ${win}.${holdOff(p) ? ' Even then don’t fight yet: ' + esc(fixFirst(pres, fight.i)) + '.' : ''} Each step ticks itself off when your game shows it.` };
+      if (O.next) return { kicker: `Get ready for ${fname} · ${items.length - todo.length} of ${items.length} done`, big: `Next: ${O.next.txt}`, small: `${st.warn ? esc(st.warn) + ' ' : ''}Set up as the plan says, ${win}.${holdOff(p) ? ' Even then don’t fight yet: ' + esc(fixFirst(pres, fight.i)) + '.' : ''} Each step ticks itself off when your game shows it.` };
       if (holdOff(p)) {
         return { kicker: `${fname}: you win only ${Math.round(100 * p)}%`, big: 'Don’t fight yet', tone: 'warn', small: `${esc(fixFirst(pres, fight.i))}. Then plan again.` };
       }
       const lead = S.roster.find(r => r.key === planOrder(pres)[0]);
-      return { kicker: `Ready for ${fname}`, big: `Go fight ${fname}${at ? ` <small>(${esc(at)})</small>` : ''}`, small: `${win}${lead ? ` · lead with ${esc(monShort(lead))}` : ''}`, tone: 'go' };
+      return { kicker: `Ready for ${fname}`, big: `Go fight ${fname}${at ? ` <small>(${esc(at)})</small>` : ''}`, small: `${win}${lead ? ` · lead with ${esc(monShort(lead))}` : ''}${O.short ? ` · ${O.short}` : ''}`, tone: 'go' };
     }
     return { kicker: 'Next fight', big: `${fname}${at ? ` <small>(${esc(at)})</small>` : ''}`, small: 'Open Fights to plan it.' };
   }

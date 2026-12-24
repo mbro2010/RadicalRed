@@ -231,7 +231,7 @@ test('v119 levels: a party Pokémon under the cap is planned, named and checked 
 test('v119 levels: after its own steps the set-up gives the plan\'s Pokémon under the cap Rare Candies, then runs once more for the moves', () => {
   const run = pageScope();
   const phanpy = sid('Phanpy'), donphan = sid('Donphan');
-  run(`capNow = () => 27; __goals = []; __t = [];
+  run(`capNow = () => 27; healFill = r => r; __goals = []; __t = [];
     PLAY = { inGame: true, speed: 1, setSpeed(v) { this.speed = v; }, pilot(g) { if (g) __goals.push(g); return g ? __goals.length : 0; } };
     setTimeout = (f, ms) => { __t.push([f, ms]); return __t.length; }; following = () => true;
     S.roster = [{ key: 'p', pid: 4, s: ${phanpy}, lv: 22, box: 'party', mv: [1, 2, 3, 4] }, { key: 'm', pid: 5, s: 1, lv: 27, box: 'party', mv: [1, 2, 3, 4] }];

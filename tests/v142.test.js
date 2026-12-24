@@ -86,7 +86,7 @@ function world(o = {}) {
     run('healFill(RES)');
     return JSON.parse(run('JSON.stringify(setupState(RES))'));
   };
-  return { run, box, G, sync, at, press, state: () => JSON.parse(run('healFill(RES); JSON.stringify(setupState(RES))')), end: () => G.log.filter(e => e.k === 'setupEnd').pop() };
+  return { run, box, G, sync, at, press, play, state: () => JSON.parse(run('healFill(RES); JSON.stringify(setupState(RES))')), end: () => G.log.filter(e => e.k === 'setupEnd').pop() };
 }
 
 test('v142 set-up: from two in the PC, wrong items, a nature, a move and the wrong order to all six as planned, and it says ready', async () => {
@@ -118,7 +118,7 @@ test('v142 set-up: a step that never works is left for the end, everything else 
   assert(W.G.tries.get(`relearn:100::${mid('Scratch')}`) === 3, 'twice, and once more at the end: ' + JSON.stringify([...W.G.tries]));
   assert(W.G.party[0] === 107 && W.at(103).it === item('Oran Berry'), 'the order and items are done all the same');
   assert(W.end().match === '5 of 6' && W.end().skipped.some(x => /relearn relearnodd/.test(x)), 'in the log: ' + JSON.stringify(W.end()));
-  assert(/5 of 6 match the plan; 1 thing left for you/.test(W.run('GL.notes[0].html')), W.run('GL.notes[0].html'));
+  assert(/5 of 6 match the plan; 1 thing left/.test(W.run('GL.notes[0].html')), W.run('GL.notes[0].html'));
 });
 
 test('v142 set-up: told done when it isn\'t so in the game, it is not believed, and it ends', async () => {
@@ -249,4 +249,111 @@ test('v142 log: each press ends in one line with how many match and what\'s left
   assert(/\(round 2\): done after 1 of 1/.test(txt) && /for Ann over after 3 rounds, 20 s: 5 of 6 match the plan; left: Pidgey learns Gust; gave up on: relearn relearnodd/.test(txt) && /Fight: Ann · plan fits · 5 of 6 as planned \(Pidgey learns Gust\)/.test(txt), txt);
   const s = require('../tools/scorecard.js').score([{ run: 1, page: 0, ev }], { moves: require('../tools/scorecard.js').moveTable(D) }).all.setups;
   assert(JSON.stringify([s.jobs, s.fought]) === JSON.stringify([{ n: 3, matched: 1, named: 2 }, { n: 2, asPlanned: 1 }]), JSON.stringify([s.jobs, s.fought]));
+});
+
+// ---------------- what the check in the running game found (Dec 24) ----------------
+/** The game thread's worker with its bag in a made-up memory: pockets is { pocket: [[item, count], ...] }, [0, 0] an empty slot. */
+function bagWorker(pockets) {
+  const box = { console, setTimeout, clearTimeout, performance: { now: () => 0 }, RRCore: { GBACore: class {}, W: 240, H: 160 }, postMessage() {}, importScripts() {} };
+  box.self = box; const ctx = vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(APP, 'emu/play-worker.js'), 'utf8'), ctx, { filename: 'play-worker.js' });
+  const mem = new Uint8Array(0x40000), w32 = (a, v) => { for (let i = 0; i < 4; i++) mem[a - 0x02000000 + i] = v >>> (8 * i); }, base = vm.runInContext('CA.POCKETS', ctx);
+  let at = 0x02030000;
+  for (let k = 0; k < 5; k++) { const L = pockets[k] || [], size = 20; w32(base + 8 * k, at); w32(base + 8 * k + 4, size); L.forEach(([id, n], i) => w32(at + 4 * i, id | n << 16)); at += 4 * size; }
+  box.__core = { read: (a, n) => mem.slice(a - 0x02000000, a - 0x02000000 + n) }; vm.runInContext('core = __core', ctx);
+  return src => JSON.parse(vm.runInContext(`JSON.stringify(${src})`, ctx));
+}
+test('v142 bag: a slot left empty by the last berry of a kind doesn\'t hide the ones after it, nor does one in the other pockets', () => {
+  const oran = item('Oran Berry'), sit = item('Sitrus Berry'), run = bagWorker({ 0: [[0, 0], [68, 7]], 1: [[360, 1], [0, 0], [364, 1], [365, 1]], 3: [[289, 1], [0, 0], [291, 1]], 4: [[0, 0], [oran, 3], [0, 0], [sit, 1]] });
+  assert(JSON.stringify(run(`[itemWhere(${oran}), itemWhere(${sit}), bagFind(4, ${sit}).n]`)) === '[{"pocket":4,"at":1},{"pocket":4,"at":3},1]', 'both berries: ' + JSON.stringify(run(`[itemWhere(${oran}), itemWhere(${sit})]`)));
+  assert(run('bagFind(0, CA.RARE_CANDY).n') === 7 && run('bagFind(1, PM.BERRY_POUCH).at') === 3 && run('pocketIds(1).includes(TC.CASE)') && JSON.stringify(run('pocketIds(3)')) === '[289,291]', 'the Rare Candies, the Berry Pouch, the TM Case, the TMs');
+  assert(run('itemWhere(999)') === null && run('bagFind(4, 0).n') === 0, 'one you don\'t have still isn\'t there');
+});
+
+test('v142 ready: every screen says the same when an item ran out for a worse one: 5 of 6, what\'s missing, never "set up"', async () => {
+  const sit = item('Sitrus Berry'), juice = item('Berry Juice');
+  const W = world({ want: w => { w[1].it = sit; } }); W.G.bag.set(sit, 1); W.sync(); W.run('RES.heal = null; healFill(RES)');
+  assert((await W.press()).ready && W.at(101).it === sit, 'set up with it');
+  W.run(`planNowFor = planNow = () => RES; planKeyFor = () => 'x'; planFits = () => true; S.plans = { x: RES }; planBoss = () => D.bosses[planBossOf(RES)]; capNow = () => 15;`);
+  const says = () => W.run(`(() => { const b = D.bosses[planBossOf(RES)], v = nxBossView({ fight: b, a: null }), w = nxWalkView({ a: null }), o = overworldContext(); return [v.sub, w.big + ' / ' + w.sub, o.l2, bossBlock(b, true), partyMatches(RES) ? 'set up like this' : ''].join(String.fromCharCode(10)); })()`);
+  assert(/all set up/.test(says()) && /set up like this/.test(says()) && /Go fight/.test(says()), 'all of them say so when it is: ' + says());
+  W.at(101).it = 0; W.G.bag.set(sit, 0); W.G.bag.set(juice, 1); W.sync();   // eaten, none left: Berry Juice is what there is
+  W.state(); await W.press(); const st = W.state();
+  const t = says();
+  assert(!/all set up|set up like this|set up for this plan/i.test(t) && (t.match(/no (<b>)?Sitrus Berry/g) || []).length >= 4, 'none of them says ready, each says why: ' + t);
+  assert(W.at(101).it === juice && st.match === 5 && !st.ready && st.left.length === 1 && st.left[0].gone === sit && /no Sitrus Berry left for .+, so it gets Berry Juice/.test(st.left[0].short), JSON.stringify(st));
+  assert(/Go fight/.test(t) && !/Next: /.test(t.split('\n')[1]), 'and nothing you can\'t do is put to you as the next step: ' + t);
+  assert(/5 of 6 match the plan; no Sitrus Berry left/.test(W.run('GL.notes[0].html')) && !/already matches/.test(W.run('GL.notes[0].html')), W.run('GL.notes[0].html'));
+});
+
+test('v142 words: a press that changes nothing says "already matches" only when it does', async () => {
+  const W = world(); await W.press(); await W.press();
+  assert(W.run('GL.notes[0].html') === 'Your party already matches the plan.', W.run('GL.notes[0].html'));
+  const X = world({ tms: [], teach: { tm: 3 }, want: w => { for (const m of w) { m.it = null; m.nat = nat('Bold'); } } }); await X.press(); await X.press();
+  const n = X.run('GL.notes[0].html'); assert(/^Nothing more the Coach could change\. 5 of 6 match the plan; 1 thing left/.test(n), n);
+});
+
+/** The Rare Candies' part of a set-up, answered by hand: the first of the plan's six under the cap 28. */
+function levelling() {
+  const W = world(); W.run('RES.capped = {}; capNow = () => 28; candyClose = then => { if (then) then({ ok: true, why: "done" }); return false; }');
+  W.G.mons.forEach((m, i) => { if (i !== 7) m.lv = 28; }); W.sync();
+  return W;
+}
+const settle = async (W, on) => { for (let k = 0; k < 60; k++) { await new Promise(r => setImmediate(r)); if (on && on()) return; const seen = W.G.answered || 0;
+  if (W.G.goals.length > seen) { const g = W.G.goals[seen]; if (g.kind !== 'party') return; W.box.__m = W.play(g, seen + 1); W.G.answered = seen + 1; W.run('onSetup(__m)'); continue; }
+  const t = W.G.t.splice(0); if (!t.length) return; t.forEach(f => f()); } };
+test('v142 levels: a game cap under the run\'s levels nobody, says so and doesn\'t try again; the set-up and its Stop show throughout', async () => {
+  const W = levelling(); W.run('setupParty(RES, 0)');
+  W.run(`GL.learn = { pid: 107, id: 5, who: 'Gyarados', at: 0 }; GL.ask = { kind: 'lvl', html: '', buttons: [] }; GL.st.phase = 'overworld'; GL.area = 'x'`);
+  await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
+  assert(W.run('!!GL.setup') && W.run('nxSignal().mode') === 'setup' && /setup-stop/.test(W.run('nxView(nxSignal()).act')), 'over a move and a question: ' + W.run('nxSignal().mode'));
+  await settle(W, () => W.run('!!GL.setupLvl && !GL.candy'));
+  assert(W.run('nxSignal().mode') === 'setup' && /setup-stop/.test(W.run('nxView(nxSignal()).act')) && /Setting up/.test(W.run('setupBanner()')), 'between two Rare Candies: ' + W.run('nxSignal().mode'));
+  await settle(W);
+  assert(W.G.goals[W.G.goals.length - 1].kind === 'candy' && W.run('nxSignal().mode') === 'candy', 'the Rare Candies, still not the move or the question');
+  W.G.answered = W.G.goals.length; W.run(`onCandy({ id: ${W.G.goals.length}, ok: true, why: 'cap', used: 0 })`);
+  await settle(W);
+  const n = W.run(`GL.notes[0].html + ' ' + (GL.notes[0].more || []).join(' ')`);
+  assert(!/levelled/i.test(n) && /game’s own level cap stopped Gyarados at Lv 15, under your run’s 28/.test(n), n);
+  assert(W.run('setupLvlWho(RES).length') === 0 && W.run('setupCan(RES)') === false, 'not offered again under this cap');
+  W.run('capNow = () => 32'); assert(W.run('setupLvlWho(RES).length') > 0, 'under a new cap it is');
+});
+
+test('v142 levels: a move screen left open after them is backed out of and the rest looked at again, never closed as done over an open menu', async () => {
+  for (const stuck of [false, true]) {
+    const W = levelling(); W.run('setupParty(RES, 0)'); await settle(W);
+    // it hands the move over, then fails twice; the game is still in a menu
+    for (let k = 0; k < 2; k++) { W.G.answered = W.G.goals.length; W.run(`onCandy({ id: ${W.G.goals.length}, ok: false, why: 'stuck', used: 2 })`); await settle(W, () => W.run('!!GL.setup')); if (!k) await settle(W); }
+    const n0 = W.G.goals.length;
+    if (stuck) { for (let k = 0; k < 12 && W.run('!!GL.setup'); k++) { const seen = W.G.answered; if (W.G.goals.length > seen) { W.G.answered = seen + 1; W.run(`onSetup({ id: ${seen + 1}, ok: false, why: 'stuck', done: 0, at: 0 })`); } else W.G.t.splice(0).forEach(f => f()); } }
+    await settle(W); await settle(W);
+    assert(W.G.goals.slice(n0 - 1).some(g => g.kind === 'party' && !g.steps.length), 'back to the map first');
+    const e = W.end(); assert(e && e.why === (stuck ? 'stuck' : 'left'), JSON.stringify(e));
+    assert(W.run('setupStopped(0).why') === e.why, 'the card says it isn\'t finished, with Carry on');
+  }
+});
+
+test('v142 levels: your button or Stop between two Rare Candies, or before the moves after them, ends it', async () => {
+  for (const how of ['onKeys()', 'setupStop()']) for (const when of ['!!GL.setupLvl && !GL.candy', '!!GL.setup && GL.setup.job.open']) {
+    const W = levelling(); W.run('setupParty(RES, 0)'); await settle(W, () => W.run(when));
+    if (!W.run(when)) { W.G.answered = W.G.goals.length; W.G.mons[7].lv = 28; W.sync(); W.run(`onCandy({ id: ${W.G.goals.length}, ok: true, why: 'done', used: 13 })`); await settle(W, () => W.run(when)); }
+    assert(W.run(when), when); W.run(how); const n = W.G.goals.length;
+    assert(!W.run('!!(GL.setup || GL.setupLvl)'), `${how} ${when}: over`); await settle(W); assert(W.G.goals.length === n && W.end().why === (how === 'onKeys()' ? 'you' : 'stop'), JSON.stringify(W.end()));
+  }
+});
+
+test('v142 set-up: a button that doesn\'t name the fight still belongs to the plan\'s own', async () => {
+  const W = world(); W.run('setupParty(RES)'); await settle(W);
+  assert(W.end().f === D.bosses.find(b => b.id === 414).n && W.G.log.filter(e => e.k === 'setup').every(e => e.f), JSON.stringify(W.end()));
+});
+
+test('v142 odds as you are: one asked for while another is running, or for another fight, is still worked out', async () => {
+  const W = world(); await W.press(); const bi = D.bosses.findIndex(b => b.id === 414), t = [];
+  W.box.__t2 = (f, ms) => { t.push(f); return t.length; };
+  W.run(`setTimeout = __t2; delete planRealSoon; __asked = []; __go = []; inWorker = m => { __asked.push(m); return new Promise(r => __go.push(() => r({ runs: 200, pWin: 0.9, pNoLoss: 0.5 }))); }; planFits = () => true; keepPlan = () => {}; S.plans = { x: RES }; planKey = () => 'x'; planTeam = () => [{ lv: 15 }]; REAL.busy = false; REAL.wait = null;`);
+  const S0 = fs.readFileSync(path.join(APP, 'coach/plan.js'), 'utf8'), a = S0.indexOf('  function planRealSoon(bi) {'); W.run(`planRealSoon = ${S0.slice(a, S0.indexOf('  async function planReal(', a)).trim()}`);
+  const first = W.run(`planReal(${bi})`); assert(W.run('__asked.length') === 1, 'one running');
+  W.at(103).nat = nat('Jolly'); W.sync(); W.run(`GL.setupTried = ${bi}; planReal(${bi}); planRealSoon(${bi + 1})`);
+  assert(t.length === 2, 'both wait their turn');
+  W.run('__go[0]()'); await first; await new Promise(r => setImmediate(r));
+  t.splice(0).forEach(f => f()); assert(W.run('__asked.length') === 2, 'asked again for the party as it is now: ' + W.run('__asked.length'));
 });

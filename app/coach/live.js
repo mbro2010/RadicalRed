@@ -465,6 +465,15 @@
       // (v142) a move the plan keeps that it no longer knows
       if (g) for (const t of goalMoves(res, m)) if (t.back) items.push({ k: m.key, ok: false, txt: `${nm(m)} needs <b>${esc(mvName(t.id))}</b> back${t.forget != null ? ` over ${esc(mvName(t.forget))}` : ''}${t.tm != null || t.lv != null ? ` <small>(${esc(teachHow(t))})</small>` : ''}`, short: `${nm(m)} needs ${esc(mvName(t.id))} back` });
     }
+    // (v142) an item the odds counted on that you've run out of, with nothing as good in its place: nothing you can do about
+    // it now (gone), and not as planned either, so nothing that counts these lines says "all set up"
+    for (const m of six) {
+      const x = set[m.key], want = x && x.itPlan; if (want == null || x.it === want) continue;
+      const r = ADV.healRank(want, m.s), now = x.it == null ? -1 : ADV.healRank(x.it, m.s);
+      if (r >= 0 && now >= 0 && now <= r) continue;
+      const it = esc(E.itemName(want) || '?'), sw = x.it != null ? `, so it gets ${esc(E.itemName(x.it) || '?')}` : '';
+      items.push({ k: m.key, ok: false, gone: want, txt: `${nm(m)}: no <b>${it}</b> left${sw}. The odds counted on it`, short: `no ${it} left for ${nm(m)}${sw}` });
+    }
     // (v119) the ones the plan levelled to the cap: a step of their own ("Set up my party" gives the Rare Candies), with
     // what each evolves into on the way; the rest under the cap, as before, only said
     const cap = capNow(), lvOf = m => (inGame(m) || m).lv, capped = res.capped || {};
@@ -477,6 +486,12 @@
     const under = six.filter(m => lvOf(m) < cap && !lvlUp.includes(m));
     if (under.length) items.push({ info: true, txt: `Under the level cap (${cap}): ${under.map(m => `${nm(m)} Lv ${lvOf(m)}`).join(', ')}` });
     return items;
+  }
+  /** (v142) What's open on that list: { todo: everything not as planned, next: the first thing you or the set-up can still
+   *  do (null: none), short: what has run out, in words ('' when nothing has) }. */
+  function prepOpen(items) {
+    const todo = items.filter(x => !x.ok && !x.info), gone = todo.filter(x => x.gone);
+    return { todo, next: todo.find(x => !x.gone) || null, short: listAnd(gone.map(x => x.short)) };
   }
 
   // ---------------- each turn: the simulator's battle, built from the game ----------------
@@ -966,7 +981,7 @@
   }
   /** You pressed a button on the pad or the keyboard: the controls are yours again (not while it waits on a question of yours). */
   function onKeys() {
-    if (GL.setup && !GL.setup.busy) setupFinish('you');   // (v142) between two rounds of the set-up: the game thread, with no goal then, wouldn't say so
+    if (GL.setup ? !GL.setup.busy : GL.setupLvl && !GL.candy && !GL.candyClosing) setupStop('you');   // (v142) between two rounds of the set-up: the game thread, with no goal then, wouldn't say so
     const P = GL.pilot; if (!P || P.paused) return;
     pilotStop('You pressed a button, so the Coach stopped battling for you.');
   }

@@ -485,11 +485,14 @@
   }
   const realSig = (specs, bi) => JSON.stringify([modeNow(), bi, planTeam(bi).map(t => t.lv), specs.map(x => [x.key, x.s, x.lv, x.nat, x.it || null, x.mv, x.ab, x.iv || null, x.ev || null])]);
   function planRealSoon(bi) {
-    if (REAL.timer) clearTimeout(REAL.timer);
-    REAL.timer = setTimeout(() => { REAL.timer = 0; planReal(bi); }, 5000);
+    if (bi == null) return;
+    REAL.wait = REAL.wait || new Map();   // (v142) one wait a fight: another fight's no longer took its place
+    if (REAL.wait.get(bi)) clearTimeout(REAL.wait.get(bi));
+    REAL.wait.set(bi, setTimeout(() => { REAL.wait.delete(bi); planReal(bi); }, 5000));
   }
   async function planReal(bi) {
-    if (bi == null || REAL.busy || S.planning || S.example) return;
+    if (bi == null || S.example) return;
+    if (REAL.busy || S.planning) { planRealSoon(bi); return; }   // (v142) after the one that's running: before, nothing asked again
     if (typeof GL !== 'undefined' && GL.battle) { planRealSoon(bi); return; }
     const keep = S.planBoss; S.planBoss = bi;
     let key, res, specs, team, sig;
@@ -516,6 +519,7 @@
     } catch (e) { /* a failed check leaves the plan as it was */ }
     finally {
       REAL.busy = false;
+      if (res.real && !realNow(res)) planRealSoon(bi);   // (v142) your party changed while these were played
       if (typeof paintSoon === 'function') paintSoon(true);
       if (S.screen === 'run' || S.screen === 'fight') render();
     }
@@ -921,6 +925,7 @@
   function partyMatches(res) {
     const order = planOrder(res), p = party(), set = res.setupBy || {};
     if (p.length !== order.length || p.some((m, j) => m.key !== order[j])) return false;
+    if (GL.party.some(Boolean)) return setupState(res).ready;   // (v142) with the game up, what the card says: an item that ran out isn't "set up"
     const mvKey = l => (l || []).slice().sort((a, b) => a - b).join('.');
     return p.every(m => { const x = set[m.key]; return !x || (ADV.natSame(m.nat, x.nat) && (m.it || null) === (x.it || null) && (!x.mv || mvKey(m.mv) === mvKey(x.mv))); });
   }
@@ -1166,7 +1171,7 @@
       const m = S.roster.find(x => x.key === b.dataset.bpmv), x = (res.setupBy || {})[b.dataset.bpmv]; if (!m || !x || !x.mv) return;
       m.mv = x.mv.slice(); flash(`${monShort(m)} now knows ${m.mv.map(id => E.mv(id).f).join(', ')}.`); render(); await store.saveMon(m);
     });
-    const su = $('#bp-setup'); if (su) su.onclick = () => setupParty(res);
+    const su = $('#bp-setup'); if (su) su.onclick = () => setupParty(res, planBossOf(res));
   }
   /** One of the plan's six gets its item (or takes its item off); whoever the item came from gives it up. */
   async function giveFromPlan(res, key, id) {

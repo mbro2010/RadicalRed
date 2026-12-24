@@ -191,7 +191,7 @@ test('coach: "Set up my party like this" in the game (v56): items handed over ar
 test('coach: a party set-up that stops (v98) goes back to the map and on (v142), and keeps on the card and in the run log what ended it', () => {
   const run = coachScope();
   run(`D = __D; E = __E; ADV = __ADV; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
-    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {};
+    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {}; healFill = r => r;
     S.roster = 'abcdefg'.split('').map((key, i) => ({ key, pid: i + 1, s: 1 + i, lv: 10, box: i < 6 ? 'party' : 'box' }));
     GL.party = [1, 2, 3, 4, 5, 6].map(pid => ({ pid, s: pid, it: null }));
     GL.pc = [{ pid: 7, s: 7, it: 0, boxNo: 2, slot: 4 }];
@@ -226,7 +226,7 @@ test('coach: a party set-up that stops (v98) goes back to the map and on (v142),
 test('coach: the party set-up teaches the plan\'s Move Relearner moves in the game (v98), each over the move the plan drops, and says which it couldn\'t', () => {
   const run = coachScope();
   run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
-    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {}; hasRelearner = () => true;
+    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {}; healFill = r => r; hasRelearner = () => true;
     S.roster = [{ key: 'a', pid: 1, s: 1, lv: 20, box: 'party', mv: [33, 45, 22, 14] }, { key: 'b', pid: 2, s: 4, lv: 20, box: 'party', mv: [10, 45, 52, 43] }];
     GL.party = [{ pid: 1, s: 1, it: null, mv: [33, 45, 22, 14] }, { pid: 2, s: 4, it: null, mv: [10, 45, 52, 43] }];
     __goals = []; __log = []; __t = [];

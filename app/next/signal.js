@@ -43,6 +43,10 @@
     if (!st || st.phase === 'title' || !D || (st.phase === 'other' && !GL.area && !GL.party.some(Boolean))) return { mode: 'title', key: 'title', rank: 0 };
     const sig = (mode, key, more) => Object.assign({ mode, key: `${mode}:${key}`, rank: NX_RANK[mode] }, more);
     const L = GL.learn, B = GL.battle;
+    // (v142) the set-up at work comes first, with its Stop: the moves it teaches and the questions that can wait hid it. One
+    // of its Rare Candies' new moves that's yours to pick still shows
+    if (!B && GL.setup) return sig('setup', GL.setup.at, { U: GL.setup });
+    if (!B && GL.setupLvl && !(GL.candy && GL.candy.manual)) return GL.candy ? sig('candy', `${GL.candy.pid}:${GL.candy.paused || 'run'}`, { C: GL.candy }) : sig('setup', GL.setupLvl.at, { U: Object.assign({ steps: [] }, GL.setupLvl) });
     // (v97) a move to learn mid-battle still comes first; then the battle itself. An ask left open from before (e.g.
     // the level-to-cap question after Brock, still up when the game was reopened) waits until the battle is over, so it
     // no longer hides the battle card and its pick for a whole fight (Colton).
@@ -58,7 +62,6 @@
     if (GL.candy) return sig('candy', `${GL.candy.pid}:${GL.candy.paused || 'run'}`, { C: GL.candy });
     if (GL.lvl) return sig('candy', `lvl:${GL.lvl.n}:${GL.lvl.turn ? GL.lvl.turn.stage : ''}:${GL.lvl.waitUntil ? 'w' : ''}:${GL.lvl.backing ? 'b' : ''}:${GL.lvl.turn && /check$/.test(GL.lvl.turn.stage) && !GL.lvl.busy ? Math.floor((Date.now() - GL.lvl.turn.waitAt) / 3000) : ''}`, { V: GL.lvl });   // (v79) between Pokémon: the PC moves
     if (GL.candyOffer && !GL.candyOffer.auto && candyOfferOpen()) return sig('candy', `offer:${GL.candyOffer.pid}`, { O: GL.candyOffer });
-    if (GL.setup) return sig('setup', GL.setup.at, { U: GL.setup });   // the party set up in the game (coach/setup.js)
     const T = GL.natureTalk;
     if (T && Date.now() - T.at < (T.kind === 'done' ? 10000 : 180000)) return sig('nature', T.kind, { T });
     const a = nxArea(), here = a && GL.inArea;
@@ -159,14 +162,14 @@
     if (P.busy) return Object.assign(v, { big: `${S.planning && S.planning.harder ? 'Thinking harder about' : 'Planning'} ${esc(fight.n)}… ${nxPct(P.frac)}`, sub: 'Your team as it is now' });
     if (P.res) {
       const st = planStanding(P.res);
-      const items = prepItems(P.res).filter(x => !x.info), todo = items.filter(x => !x.ok), w = oddsNow(P.res).pWin;
+      const items = prepItems(P.res).filter(x => !x.info), O = prepOpen(items), todo = O.todo, w = oddsNow(P.res).pWin;
       // (v95) a real drop in the odds is the only thing that asks to plan again; a difference is named, the plan stands
       if (st.redo) { v.act = `<button class="btn primary nx-act" data-pc="replan" data-bi="${fight.i}"${S.planning ? ' disabled' : ''}>Plan again</button>` + v.act; return Object.assign(v, { big: `Plan ${esc(fight.n)} again`, sub: esc(st.warn), tone: 'warn' }); }
       if (st.warn) v.warn = esc(st.warn);
       if (holdOff(w)) return Object.assign(v, { big: `Don’t fight ${esc(fight.n)} yet`, sub: `You win ${nxPct(w)}. ${esc(fixFirst(P.res, fight.i))}`, tone: 'warn' });
-      if (todo.length) return Object.assign(v, { big: `Next: ${todo[0].txt.replace(/ ?<small>.*?<\/small>/g, '')}`, sub: `${items.length - todo.length} of ${items.length} done for ${fname}` });
+      if (O.next) return Object.assign(v, { big: `Next: ${O.next.txt.replace(/ ?<small>.*?<\/small>/g, '')}`, sub: `${items.length - todo.length} of ${items.length} done for ${fname}` });
       const lead = S.roster.find(r => r.key === planOrder(P.res)[0]);
-      return Object.assign(v, { big: `Go fight ${fname}`, sub: `${at ? esc(at) + ' · ' : ''}${oddsNow(P.res).pNoLoss != null ? `nobody faints ${nxOdds(oddsNow(P.res).pNoLoss)}, you win ${nxOdds(w)}` : `you win ${nxPct(w)}`}${lead ? ` · lead ${esc(monShort(lead))}` : ''}`, tone: 'go' });
+      return Object.assign(v, { big: `Go fight ${fname}`, sub: `${at ? esc(at) + ' · ' : ''}${oddsNow(P.res).pNoLoss != null ? `nobody faints ${nxOdds(oddsNow(P.res).pNoLoss)}, you win ${nxOdds(w)}` : `you win ${nxPct(w)}`}${lead ? ` · lead ${esc(monShort(lead))}` : ''}${O.short ? ` · ${O.short}` : ''}`, tone: 'go' });
     }
     // (v66) the plan waits for your yes
     v.act = `<button class="btn primary nx-act" data-pc="plan" data-bi="${fight.i}"${S.planning ? ' disabled' : ''}>Plan it</button><button class="btn nx-act" data-pc="fullplan" data-bi="${fight.i}">Full plan</button>` + swap;
@@ -219,7 +222,7 @@
       const make = `<button class="btn primary nx-act" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan it</button>`;
       return { ico, head, warn: heal, big: `Ready to plan for ${esc(b.n)}?`, sub: `${esc(b.n)} is here · your team as it is now`, body: foes, act: make + full };
     }
-    const res = P.res, st = planStanding(res), w = oddsNow(res).pWin, items = prepItems(res), todo = items.filter(x => !x.ok && !x.info);
+    const res = P.res, st = planStanding(res), w = oddsNow(res).pWin, items = prepItems(res), O = prepOpen(items), todo = O.todo;
     const lead = S.roster.find(r => r.key === planOrder(res)[0]), hold = holdOff(w);
     const list = `<ul class="nx-check">${items.map(x => `<li class="${x.info ? 'info' : x.ok ? 'ok' : ''}"><span aria-hidden="true">${x.info ? 'i' : x.ok ? '✓' : ''}</span><span>${x.txt}</span></li>`).join('')}</ul>`;
     const can = setupInGame() ? !GL.battle && setupCan(res) : todo.length > 0;   // in the game: the PC, order, items, relearns, natures, levels
@@ -237,7 +240,7 @@
     const clean = oddsNow(res).pNoLoss, top = !hold && clean != null;
     return { ico, head, tone: st.redo ? 'warn' : top && clean < 0.8 ? '' : nxTone(w),
       warn: other || fix,
-      big: hold ? `Don’t fight yet: you win ${nxPct(w)}` : top ? `Nobody faints: ${nxOdds(clean)}` : `You win ${nxPct(w)}`, sub: `${top ? `You win ${nxOdds(w)} · ` : ''}${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${nIt - todo.length} of ${nIt} done, next: ${todo[0].short || todo[0].txt.replace(/ ?<small>.*?<\/small>/g, '')}` : `${lead ? ' · ' : ''}all set up`}`,
+      big: hold ? `Don’t fight yet: you win ${nxPct(w)}` : top ? `Nobody faints: ${nxOdds(clean)}` : `You win ${nxPct(w)}`, sub: `${top ? `You win ${nxOdds(w)} · ` : ''}${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${nIt - todo.length} of ${nIt} done, ${O.next ? `next: ${O.next.short || O.next.txt.replace(/ ?<small>.*?<\/small>/g, '')}` : O.short}` : `${lead ? ' · ' : ''}all set up`}`,
       body: (fix && other ? `<p class="nx-line"><b>${fix}</b></p>` : '') + foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + [planWhyText(res), planEvenText(res), tmTipText(res)].filter(Boolean).map(x => `<p class="nx-line small">${esc(x)}</p>`).join('') + list,
       act: redo + (st.redo ? '' : setup) + harder + full };
   }

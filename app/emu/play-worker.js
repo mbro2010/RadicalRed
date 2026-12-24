@@ -491,13 +491,15 @@ function activeTasks() {
   for (let i = 0; i < 16; i++) if (b[40 * i + 4]) out.push((b[40 * i] | b[40 * i + 1] << 8 | b[40 * i + 2] << 16 | b[40 * i + 3] << 24) >>> 0);
   return out;
 }
-/** Where an item is in a pocket's list, and how many there are ({ at: -1 } when there are none). */
+/** Where an item is in a pocket's list, and how many there are ({ at: -1 } when there are none). (v142) An empty slot isn't
+ *  the end: giving the last berry of a kind leaves one, and the game only closes the gap when the pocket is opened. Before,
+ *  every berry after it counted as not there. The slot is read again each frame, so a gap closing is followed. */
 function bagFind(pocket, id) {
   const ptr = rd32(CA.POCKETS + 8 * pocket), size = rd16(CA.POCKETS + 8 * pocket + 4);
   if (ptr < 0x02000000 || ptr + 4 * size > 0x02040000) return { at: -1, n: 0 };
   const b = rd(ptr, 4 * size);
   for (let i = 0; i < size; i++) {
-    const it = b[4 * i] | b[4 * i + 1] << 8; if (!it) break;
+    const it = b[4 * i] | b[4 * i + 1] << 8;
     if (it === id) return { at: i, n: b[4 * i + 2] | b[4 * i + 3] << 8 };
   }
   return { at: -1, n: 0 };
@@ -999,12 +1001,12 @@ function relearnKeys(p, s, press, move, end, skip) {
 // so (a row for each TM in the pocket, each once), so another screen is never taken for it. Skipped and reported in
 // nolearn: 'notm' (not in the TM Case), 'tmodd' (the TM Case went a way the Coach didn't expect), 'nofit'.
 const TC = { CASE: 364, POCKET: 3, CLOSE: 0xFFFFFFFE, SETTLE: 14, PRESSES: 6, TRIES: 3, PARTY_USE: 3 };
-/** The item ids in a bag pocket, slot by slot (up to the first empty one), or null while the table isn't in RAM. */
+/** The item ids in a bag pocket, in order (v142: past an empty slot too, see bagFind), or null while the table isn't in RAM. */
 function pocketIds(pocket) {
   const ptr = rd32(CA.POCKETS + 8 * pocket), size = rd16(CA.POCKETS + 8 * pocket + 4);
   if (ptr < 0x02000000 || !size || size > 1000 || ptr + 4 * size > 0x02040000) return null;
   const b = rd(ptr, 4 * size), out = [];
-  for (let i = 0; i < size; i++) { const it = b[4 * i] | b[4 * i + 1] << 8; if (!it) break; out.push(it); }
+  for (let i = 0; i < size; i++) { const it = b[4 * i] | b[4 * i + 1] << 8; if (it) out.push(it); }
   return out;
 }
 /** The TM Case's list as the game has it: { at (the cursor's row), rows: [TM item id per row; 0 the last, Close] },

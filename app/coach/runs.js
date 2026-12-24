@@ -289,7 +289,7 @@
   async function closeRun(result, endedAt, fresh) {
     if (GL.pilot) pilotStop('');
     if (GL.candy) candyEnd('stop');
-    if (GL.setup) setupEnd('stop');
+    if (GL.setup || GL.setupLvl) setupStop();
     GL.candyOffer = null;
     resetLive(true);
     GL.area = null; GL.notes = []; GL.ask = null;
