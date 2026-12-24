@@ -1321,6 +1321,16 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
+**v145 (built 2026-12-24 on `claude/plan-six-cards` from 0067b40, not published; v143 `1798144467-1e4b` is the version to go back to): your six as cards.** Version C of the redesign. The player: "too much bloat in the plan screen... I just want to know who I'm bringing, items nature's, moves, and a more reliable set up my team feature". (v144 is the set-up fix, on its own branch.) Screens only: no plan, odds, set-up or battle code changed.
+- **My six** (`next/six.js`, new; styles under "your six" in `next.css`), in the game without tabs: a card for each of the six in the plan's order with nature, item and moves, what the game doesn't have yet in a
+  box (moves, item, nature, "In box 2", "To Lv 16"), the chance nobody faints in its title, and one button in the panel's bar: "Set up my team, 4 changes" / "Carry on" / "Stop" / "Done".
+- **Gone from it**: turn by turn, the watched battles, "What can go wrong", the threat check, the grids. They are in the long plan (`renderPlan`, unchanged): More, "Show the long plan", kept on the device (`rrcoach:coach-plan`), and "Six cards" over it leads back. The tabs look and the page outside a game keep the long plan. What's next shows a button to the six on a fight's plan step (`fightPanelHTML`).
+- **What still always shows**: a set-up that stopped and why, odds that dropped (Plan again), "Don't fight yet" with what to fix first, a gym rule someone breaks, who was left out for being over the cap.
+- **Under More**: their team, Think harder, Plan again, another fight, mark as beaten, why the plan was made again and its even calls.
+- **Where the set-up stands comes from one place**, `nxSixState(res)`: `setupState()`/`setupCan()` when coach/setup.js has them (the set-up branch does), else worked out from `prepItems` and the game's party. "All six are ready" is only said of a party read from the game, and here a kept item, nature or move the game has lost since counts too.
+- Not shown, on purpose: how far ahead of the next best six this one is (version D), which one is being changed during a set-up (the game thread doesn't say).
+Files: `next/six.js`, `moment.js` (names, Look up), `panel.js`, `next.css`, `coach/extras.js` (one line), `index.html`, version lines. Tests: `v145.test.js`. Phone check states: `six`, `sixready`, `sixleft`, `sixwork`, `sixmore`, `sixfoe`.
+
 **v143 (live since 2026-12-24 at the player's word: `1798144467-1e4b`, from 0d168d5; v141 `1798120237-f03b` is the version to go back to): no tabs.** Version B of the redesign the player lined up. (v142 is the set-up fix, on its own branch.) No battle math, plan or set-up code changed.
 - **One panel** (`next/moment.js`, new; styles at the end of `next.css`, under `#play.nx-nt`). Every view of `nxView` is said the fight screen's way (`nxMomentOf`): one big line, the panel's
   colour (blue go on, yellow see to this first, navy neither, black one is gone), its body under it. What comes first is still `nxSignal`'s order.

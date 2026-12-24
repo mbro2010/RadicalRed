@@ -131,9 +131,9 @@
   }
 
   // ---------------- Look up: everything else ----------------
-  const NX_LOOK = { index: 'Look up', fight: 'My six', areas: 'Catches', team: 'Party', run: 'What’s next', end: 'Run', set: 'Settings', side: 'Side quests', check: 'Quick check', runs: 'Past runs', more: 'More' };
+  const NX_LOOK = { index: 'Look up', fight: 'My six', areas: 'Catches', team: 'Party', run: 'What’s next', end: 'Run', set: 'Settings', side: 'Side quests', check: 'Quick check', runs: 'Past runs', more: 'More', foe: 'Their team', sixmore: 'More' };
   /** The screens the coach/ scripts don't know (their own go() never names them): a redraw leaves them open. */
-  const nxOwnScreen = scr => scr === 'index' || scr === 'set' || scr === 'end';
+  const nxOwnScreen = scr => scr === 'index' || scr === 'set' || scr === 'end' || scr === 'foe' || scr === 'sixmore';
   function nxIndexHTML() {
     const b = planBoss() || D.bosses[nextBoss()] || null, P = b ? nxPlanOf(b) : null, a = nxArea(), hurt = nxHurt().length, r = runSummary();
     let six = b ? `Not planned yet for ${esc(b.n)}` : 'No fight to plan';
@@ -159,7 +159,7 @@
     <p class="small muted">${esc(saved)}${store.note ? `. ${esc(store.note)}` : ''}${PLAY ? `<br>${esc(PLAY.versionLine)}` : ''}</p>${nxOldLink()}`;
   }
   /** Over an opened screen: its name, and Keep open. */
-  const nxLookHead = q => `<h2>${NX_LOOK[q.open] || ''}</h2>${q.open === 'index' ? '' : `<button class="nx-keep" data-nx="keep" aria-pressed="${q.keep}">${q.keep ? 'Kept open' : 'Keep open'}</button>`}`;
+  const nxLookHead = q => `<h2>${nxSixHead(q.open) || NX_LOOK[q.open] || ''}</h2>${q.open === 'foe' || q.open === 'sixmore' ? '<button class="nx-keep" data-nx="six">My six</button>' : q.open === 'fight' && !nxSixOn() ? '<button class="nx-keep" data-nx="six-long">Six cards</button>' : ''}${q.open === 'index' ? '' : `<button class="nx-keep" data-nx="keep" aria-pressed="${q.keep}">${q.keep ? 'Kept open' : 'Keep open'}</button>`}`;
 
   // ---------------- the panel's side of it (panel.js, shell.js) ----------------
   const nxQ = () => NXQ.q || (NXQ.q = nxQFresh());
@@ -211,6 +211,7 @@
     if (was.open && !q.open) { S.screen = 'coach'; nxTab('coach'); }
     clearTimeout(NXQ.timer);
     if (q.open === 'index') { const h = nxIndexHTML(); if (h !== NXQ.idx) { NXQ.idx = h; main.innerHTML = h; } }   // the six lines keep up
+    nxSixKeep(q);   // (v145) and your six cards
     const w = nxQWait(q, now); if (w != null) NXQ.timer = setTimeout(() => paintSoon(true), w + 30);
     return q;
   }
@@ -226,9 +227,10 @@
   function nxMomentClick(what, b) {
     const q = nxQ();
     if (what === 'index') { if (q.open === 'index') nxHome(); else nxOpen('index'); }
-    else if (what === 'open') nxOpen(b.dataset.s);
+    else if (what === 'open') { if (b.dataset.s === 'fight' && nxSixOn()) S.planBoss = S.planPicked = null; nxOpen(b.dataset.s); }   // (v145) My six is for the fight ahead
     else if (what === 'jump') nxHome();
     else if (what === 'keep') { NXQ.q = nxQKeep(q); b.parentNode.innerHTML = nxLookHead(NXQ.q); const k = NXP.plan.querySelector('.nx-keep'); if (k) k.focus({ preventScroll: true }); paintSoon(true); }
+    else if (nxSixClick(what, b)) { /* (v145) six.js */ }
     else if (what === 'ev-ok') { NXQ.ev.shift(); nxNow(); paintSoon(true); }
     else return false;
     return true;

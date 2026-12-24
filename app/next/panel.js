@@ -119,7 +119,7 @@
     if (scr === 'areas' && was !== 'areas' && GL.area && D.areas.some(a => a.n === GL.area)) S.openArea = GL.area;   // the route you're on, open
     const keep = was === scr ? plan.scrollTop : 0;
     if (nt) { const lh = plan.querySelector('.nx-lh'); lh.dataset.s = scr; lh.innerHTML = nxLookHead(nxQ()); }   // (v143) its name and Keep open, over it
-    if (scr === 'end') main.innerHTML = nxEndHTML(); else if (scr === 'index') main.innerHTML = NXQ.idx = nxIndexHTML(); else if (scr === 'set') main.innerHTML = nxSetHTML(); else renderScreen(scr);
+    if (scr === 'end') main.innerHTML = nxEndHTML(); else if (scr === 'index') main.innerHTML = NXQ.idx = nxIndexHTML(); else if (scr === 'set') main.innerHTML = nxSetHTML(); else if (nxSixScreen(scr)) nxSixDraw(scr); else renderScreen(scr);
     if (scr === 'team' && typeof nxRunLine === 'function') main.insertAdjacentHTML('afterbegin', nxRunLine());   // the cap, the next boss
     NXP.box.hidden = true; plan.hidden = false;
     plan.scrollTop = keep;
@@ -220,7 +220,7 @@
   }
   function nxPanelClick(e) {
     const b = e.target.closest('[data-pc],[data-nx]'); if (!b) return;
-    if (b.dataset.pc) { if (nxNoTabs() && !nxQ().open) nxNow(); onCoachClick(e); if (NXP.tab === 'set') setTimeout(() => { if (NXP.tab === 'set') nxTab('set'); }, 50); return; }
+    if (b.dataset.pc) { if (nxNoTabs() && !nxQ().open) nxNow(); onCoachClick(e); if (nxQ().open === 'sixmore') nxOpen('fight'); if (NXP.tab === 'set') setTimeout(() => { if (NXP.tab === 'set') nxTab('set'); }, 50); return; }
     const what = b.dataset.nx;
     if (nxMomentClick(what, b)) return;
     if (what === 'fold') nxFold(!NXP.hidden);
@@ -236,7 +236,7 @@
     else if (what === 'end-go') nxEndGo();
     else if (what === 'setup') {
       const bi = +b.dataset.bi, res = nxPlanOf(D.bosses[bi]).res;
-      if (res && nxNoTabs()) { nxHome(); nxNow(); }   // what it does shows as it goes
+      if (res && nxNoTabs() && !(nxQ().open === 'fight' && nxSixOn())) { nxHome(); nxNow(); }   // what it does shows as it goes
       if (res) setupParty(res, bi).catch(err => flash(`The party set-up wasn’t saved (${esc((err && err.message) || String(err))}).`));
     }
   }
@@ -322,7 +322,7 @@
       nxSet('warn', v.warn ? `<b class="nx-bang" aria-hidden="true"></b><span>${v.warn}</span>` : '');
       bigChanged = nxSet('big', v.big || '');
       nxSet('sub', v.sub || ''); nxSet('pred', v.pred || ''); const bodyChanged = nxSet('body', v.body || '');
-      nxSet('acts', q && q.open ? '' : v.act || '');
+      nxSet('acts', q && q.open ? (q.open === 'fight' && nxSixOn() ? nxSixActs() : '') : nxSixWord(v.act || ''));
       if (q && q.open) nxFightPaint(null, true); else nxFightPaint(fs, false, bodyChanged);
     }
     // a note from following the game (logged a catch, a faint…) with its Undo, for a few seconds

@@ -1,0 +1,82 @@
+// v145: the plan as six cards (redesign, version C): who, item, nature, moves, what still has to change in a box, one line
+// of odds, one set-up button. Where the set-up stands comes from one place. The long plan is one switch away.
+const fs = require('fs'), path = require('path');
+const { test, assert } = require('./lib');
+const { nextPage } = require('./page');
+const eq = (a, b, m) => assert(JSON.stringify(a) === JSON.stringify(b), `${m}: ${JSON.stringify(a)} is not ${JSON.stringify(b)}`);
+const read = f => fs.readFileSync(path.join(__dirname, '../app', f), 'utf8');
+const text = h => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** A page with a plan of three for the first boss: one to take out of the PC with a new move, one to hold a berry with
+ *  another nature, one left as it is. */
+function planned() {
+  const P = nextPage();
+  P.run(`var sp = n => D.species.find(x => x.n === n).i, mv = n => D.moves.find(m => m.f === n || m.n === n).i, berry = +Object.keys(D.items).find(k => E.itemName(+k) === 'Oran Berry');
+    var SR0 = [['a', 'Pikachu', ['Thunder Shock', 'Quick Attack']], ['b', 'Mankey', ['Karate Chop', 'Low Kick']], ['c', 'Squirtle', ['Water Gun', 'Tackle']]];
+    capNow = () => 16; lockDone = () => false; following = () => true; PLAY.nature = () => {};
+    S.roster = SR0.map(([key, n, m], i) => ({ key, pid: 10 + i, s: sp(n), lv: 16, nat: 0, ab: E.sp(sp(n)).a[0], it: null, mv: m.map(mv), box: key === 'c' ? 'box' : 'party', ord: i }));
+    var game = m => ({ pid: m.pid, s: m.s, lv: m.lv, hp: 30, maxHp: 30, status: '', nat: m.nat, it: m.it, mv: m.mv.slice() });
+    GL.party = S.roster.slice(0, 2).map(game); GL.pc = [Object.assign(game(S.roster[2]), { it: 0, boxNo: 2, slot: 0, full: true })];
+    var bi = D.bosses.findIndex(b => !b.route), ice = mv('Icy Wind');
+    var RES = { odds: { pWin: 0.96, pNoLoss: 0.71, runs: 200, expLosses: 0.3, causes: { 'x': 9 } }, lineup: [2, 0, 1], lead: 2, roster: S.roster.map(m => ({ key: m.key, s: m.s, nick: '' })), grid: [[], [], []], script: { order: [], turns: [], faces: {} }, close: [], sources: { a: 'in your bag' }, gives: {}, capped: {},
+      before: Object.fromEntries(S.roster.map(m => [m.key, { it: null, nat: 0, mv: m.mv.slice() }])), scored: S.roster.map(m => ({ key: m.key, it: null, nat: 0, mv: m.mv.slice() })),
+      setupBy: { a: { key: 'a', nat: 3, natFrom: 0, it: berry, itFrom: null }, c: { key: 'c', nat: 0, natFrom: 0, it: null, itFrom: null, mv: [S.roster[2].mv[0], ice], mvFrom: S.roster[2].mv.slice(), teach: [{ id: ice, forget: S.roster[2].mv[1], lv: 15 }] } } };
+    planNowFor = () => RES; healFill = r => r; planStanding = () => STAND; var STAND = { warn: '', note: '', redo: false }; S.planBoss = bi;`);
+  return P;
+}
+const say = run => JSON.parse(run(`(() => { const x = nxSixSay(); return JSON.stringify({ title: x.title, odds: x.odds, left: x.st.left.length, ready: x.st.ready, can: x.st.can, match: x.st.match, html: nxSixHTML(), acts: nxSixActs() }); })()`));
+/** The game now has the plan's team. */
+const done = `GL.party = [2, 0, 1].map(i => { const m = S.roster[i], x = RES.setupBy[m.key] || {}; return Object.assign(game(m), { nat: x.nat || 0, it: x.it || null, mv: x.mv ? x.mv.slice() : m.mv.slice() }); }); S.roster.forEach(m => Object.assign(m, { box: 'party' }, (({ nat, it, mv }) => ({ nat, it, mv: mv.slice() }))(GL.party.find(g => g.pid === m.pid))));`;
+
+test('v145 six: a card each with what the plan wants, a box round what has to change and nothing else, one button', () => {
+  const { run } = planned(), x = say(run), cards = [...x.html.matchAll(/<li class="nx-card">([\s\S]*?)<\/li>/g)].map(m => m[1]), boxed = h => [...h.matchAll(/<mark>(.*?)<\/mark>/g)].map(m => m[1]);
+  eq(cards.length, 3, 'one card each');
+  assert(/Squirtle/.test(cards[0]) && /Lead/.test(cards[0]), 'the lead first: ' + text(cards[0]));
+  eq(boxed(cards[0]), ['In box 2', 'Icy Wind'], 'what changes on it'); eq(boxed(cards[1]), [run('D.natures[3].n'), 'Oran Berry'], 'an item and a nature'); eq(boxed(cards[2]), [], 'left as it is');
+  eq(x.odds, 'Nobody faints 71%, you win 96%', 'one line of odds');
+  assert(/data-nx="setup"/.test(x.acts) && x.acts.includes(`Set up my team, ${x.left} changes`) && /sixmore/.test(x.acts), 'the button counts them: ' + text(x.acts));
+  assert(!/Turn by turn|can go wrong|simulated|undefined|NaN|null/i.test(text(x.html)), text(x.html));
+});
+
+test('v145 six: "ready" only when the game itself has all of it, a berry eaten or a move lost since included', () => {
+  const { run } = planned(); run(done);
+  let x = say(run); eq([x.ready, x.match, x.left, x.title], [true, 3, 0, 'All 3 are ready'], 'all of it'); assert(!/<mark>/.test(x.html) && /Done/.test(x.acts), x.acts);
+  run('GL.party[2].mv = GL.party[2].mv.slice(1)'); x = say(run);
+  eq([x.ready, x.match, x.left], [false, 2, 1], 'a move the plan kept is gone'); assert(/Mankey needs/.test(text(x.html)) && /<mark>Karate Chop/.test(x.html), text(x.html));
+  run(done + 'GL.party[1].it = null'); x = say(run); eq([x.ready, x.match], [false, 2], 'the berry is eaten');
+  run(done + 'GL.party = []'); x = say(run); eq([x.ready, x.match], [false, 0], 'nothing read from the game: never ready'); assert(/Waiting for your party/.test(x.html), text(x.html));
+});
+
+test('v145 six: where the set-up stands is asked in one place, and coach/setup.js’s own answer wins once it has one', () => {
+  const { run } = planned();
+  run(`setupState = () => ({ of: 3, match: 2, ready: false, busy: false, left: [{ txt: 'its word', short: 'its word' }] }); setupCan = () => false;`);
+  const x = say(run); eq([x.match, x.left, x.can, x.title], [2, 1, false, '2 of 3 are ready'], 'its numbers'); assert(/Left for you: its word/.test(text(x.html)) && !/data-nx="setup"/.test(x.acts), text(x.html));
+  const six = read('next/six.js').replace(/^ ?\/?\*.*$/gm, ''), body = six.slice(six.indexOf('function nxSixState'), six.indexOf('// ---------------- the words'));
+  assert(six.split(/setupState\(|prepItems\(|setupSteps\(|setupNats\(/).length === body.split(/setupState\(|prepItems\(|setupSteps\(|setupNats\(/).length, 'nothing outside nxSixState asks');
+});
+
+test('v145 six: what must not be missed still shows: a stop, odds that dropped, a fight to put off; Set up waits for a battle', () => {
+  const { run } = planned();
+  run(`GL.setupLast = { bi, why: 'stuck', txt: 'the cursor didn’t move', done: 1, of: 4, at: Date.now() }`); let x = say(run);
+  assert(/The set-up stopped: the cursor didn’t move/.test(x.html) && /Carry on/.test(x.acts), text(x.html));
+  run(`GL.setupLast = null; STAND = { warn: 'Your odds dropped to 60%. Plan again.', note: '', redo: true }; RES.odds.pWin = 0.6; fixFirst = () => 'First: catch help'`); x = say(run);
+  assert(/Your odds dropped to 60%/.test(x.html) && /Don’t fight yet\. First: catch help/.test(x.html) && /data-pc="replan"/.test(x.acts), text(x.html));
+  run(`STAND = { warn: '', note: '', redo: false }; GL.battle = { kind: 'wild' }`); x = say(run); assert(!/data-nx="setup"/.test(x.acts) && /waits until this battle/.test(x.html), text(x.acts));
+  run(`GL.battle = null; GL.setup = { at: 1, bi, steps: [], res: RES }`); x = say(run); assert(/^Setting up, \d of 3$/.test(x.title) && /setup-stop/.test(x.acts), x.title);
+  run(`GL.setup = null; RES.odds.pNoLoss = 1; RES.odds.pWin = 1`); eq(say(run).odds, 'Nobody faints over 99%', 'never 100%, and no second number for the same thing');
+});
+
+test('v145 the long plan: one switch away, kept on the device; the tabs and the page outside a game keep it', () => {
+  const { run, kept } = planned();
+  eq([run('nxSixOn()'), run(`nxSixScreen('fight')`)], [true, true], 'the cards to begin with');
+  assert(/data-nx="six-long"/.test(run('nxSixMoreHTML()')) && /Their team/.test(run('nxSixMoreHTML()')) && /Mark as beaten/.test(run('nxSixMoreHTML()')) && /Think harder/.test(run('nxSixMoreHTML()')), 'under More');
+  run('nxSixLong(true)'); eq([run('nxSixOn()'), kept['rrcoach:coach-plan']], [false, 'long'], 'the long plan'); assert(/Six cards/.test(run(`nxLookHead(nxQOpen(nxQFresh(), 'fight', 0))`)), 'and the way back over it');
+  run('nxSixLong(false)'); eq([run('nxSixOn()'), kept['rrcoach:coach-plan']], [true, 'six'], 'the cards again');
+  run('NXQ.tabs = true'); eq(run('nxSixOn()'), false, 'the tabs keep the long plan'); run('NXQ.tabs = false; PLAY.inGame = false'); eq(run('nxSixOn()'), false, 'so does the page outside a game');
+});
+
+test('v145 What’s next: a fight’s plan step leads to the six instead of the long plan', () => {
+  const { run } = planned(); run(`readyHTML = () => ''; battlePlanHTML = () => 'LONG'; howTheyFightHTML = prepHTML = theaterHTML = () => ''`);
+  const six = run(`fightPanelHTML('k', 'plan', bi, 16, '')`); assert(/data-nx="six"/.test(six) && !/LONG/.test(six), text(six));
+  run('nxSixLong(true)'); assert(/LONG/.test(run(`fightPanelHTML('k', 'plan', bi, 16, '')`)), 'the long plan when that’s on');
+});
