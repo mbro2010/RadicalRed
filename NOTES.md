@@ -1328,12 +1328,15 @@ resume points came back (on v134 neither did).
   The next best pick comes from the finished check's own list. HP bars for both teams replace the six team icons during a fight.
 - `nxFight(signal, view)` is text only and picks nothing: it re-says what `nxView` gives, so the old lines are still drawn (hidden) and the way back is a class: ☰ "Fight screen: old"
   (`rrcoach:fight-look` on the device). If it ever throws, the old lines show.
-- **It never has to scroll**: a hard turn's warning drops what the screen says already (`nxShortWarn`), and when the pick still has no room the words give way in three steps
-  (`nxTight`, `NX_ROOM`, `data-tight` in the css): smaller text and no HP bars, then no damage line, then no guess at their move. The pick, its risk, the warning and the way out stay.
+- **It never has to scroll**: a hard turn's warning drops what the screen says already (`nxShortWarn`), and when the pick still has no room the words give way in four steps
+  (`nxTight`, `NX_ROOM`, `data-tight` in the css): smaller text with the HP bars on one line, no bars, no damage line, no guess at
+  their move. The pick, its risk, the warning and the way out stay. Measured in Chromium: the panel is 218 px high inside on a 900x396 screen held sideways.
+- Folded away, the line left is the pick and its risk in words (`nxFoldLine`). The pad's keys are outlined in the panel's ink, since their own fill is close to the panel's colour.
+- A double battle's pick is kept after 8 to 14 seconds even if the check is still running; the line under it then says so (`nxDblLine`) instead of "Playing the battle out".
 - **Doubles**: `nxBattleView` drew the planner's first pair (`adv.recs`) and never `dblRecs(B)`, so the check's better pair didn't reach the player, and nothing was locked or logged as shown.
 - **Boss card**: "Nobody faints: 72%", then "You win over 99%". Never 100% (`nxOdds`). Green only from 80% nobody faints.
 - Fonts: Sofia Sans and Sofia Sans Extra Condensed, from Google Fonts like the others; Arial Narrow without them.
-Files: `next/fight.js`, `signal.js`, `panel.js`, `shell.js`, `next.css`, `index.html`, `play.js` and `emu/play-worker.js` (version). Tests: `v141.test.js`, `tests/page.js` (the page's scripts in one scope), `tests/sofia.json` (the font's letter widths). Phone check states: `doubles`, `oldlook`, `lost` (the longest warning), and the fight ones show the new screen.
+Files: `next/fight.js`, `signal.js`, `panel.js`, `shell.js`, `next.css`, `index.html`, `play.js` and `emu/play-worker.js` (version). Tests: `v141.test.js`, `tests/page.js` (the page's scripts in one scope), `tests/sofia.json` (the font's letter widths). Phone check states: `doubles`, `oldlook`, `lost` (the longest warning), `dbllate`, `foldfight`, and the fight ones show the new screen.
 
 **v140 (live since 2026-12-24 at the player's word: `1798091196-df63`, from c810583; v139 `1798080563-6859` is the version to go back to): every attack is played out, and one surprise is no longer a habit.**
 - `candidateActions` (the turn check) adds every damaging move of the one that's out to the quick estimate's best four, not only those that rank. The

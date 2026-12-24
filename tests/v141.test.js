@@ -146,8 +146,50 @@ test('v141 fight: a hard turn’s warning (the Coach’s own words) says once wh
 
 test('v141 fight: the words give way step by step, only as far as the pick needs', () => {
   const { run } = nextPage();
-  eq(JSON.parse(run(`JSON.stringify([[90, 0, 0, 0], [30, 41, 0, 0], [-20, 5, 34, 60], [-90, -40, 0, 20]].map(r => nxTight(k => r[k])))`)), [0, 1, 2, 3], 'the first step with room');
+  eq(JSON.parse(run(`JSON.stringify([[90, 0, 0, 0, 0], [30, 41, 0, 0, 0], [-20, 5, 36, 60, 80], [-20, 0, 9, 31, 40], [-90, -40, 0, 9, 20]].map(r => nxTight(k => r[k])))`)), [0, 1, 2, 3, 4], 'the first step with room');
   // what each step drops is never the pick, the risk, the warning or the way out
   const css = fs.readFileSync(path.join(__dirname, '../app/next/next.css'), 'utf8'), gone = css.split('\n').filter(l => /data-tight/.test(l) && /display: none/.test(l)).join(' ');
   assert(gone && !/nx-(call|risk|alt|why)/.test(gone), gone);
+});
+
+test('v141 fight: folded away, the pick still has its risk in words', () => {
+  const { run } = screenOf();
+  const line = src => run(`(() => { GL.battle = ${src}; const s = nxSignal(); return nxFoldLine(nxFight(s, nxView(s))); })()`);
+  eq(line(`sgl(.52, 'done', 'm:84')`), 'Thunder Shock. High risk: 52% to faint', 'a move');
+  eq(line(`sgl(.52, 'done', 's:1')`), 'Switch to Rattata. Low risk: 2% to faint', 'a switch');
+  assert(/^Not final: Switch to Rattata$/.test(line(`sgl(.5, 'running', 's:1')`)), 'no risk claimed before the pick is final');
+  run(`var logged, __log, dbl, pair1; ${DBL}`);
+  eq(line(`dbl('done', pair1)`), 'Ann: Cut on Geodude, Bo: switch to Cy', 'a double battle');
+  assert(/hidden \? \(fs \? esc\(nxFoldLine\(fs\)\)/i.test(fs.readFileSync(path.join(__dirname, '../app/next/panel.js'), 'utf8')), 'and the panel shows it');
+});
+
+test('v141 doubles: a pick kept while the check still runs is called final once, with no "still playing it out" under it', () => {
+  const { run } = nextPage(); run(`var logged, __log, dbl, pair1; ${DBL} NXP.tab = 'coach';`);
+  const at = src => JSON.parse(run(`(() => { GL.battle = ${src}; const s = nxSignal(), v = nxView(s), m = nxFight(s, v); return JSON.stringify({ head: m.head, think: m.think, text: m.lines.join(' '), sub: v.sub }); })()`));
+  const early = at(`(() => { const B = dbl('running', null, 5000); B.check.lead = pair1; return B; })()`);
+  assert(/Still checking/.test(early.head) && early.think && /Playing the battle out/.test(early.text), JSON.stringify(early));
+  const late = at(`(() => { const B = dbl('running', null, 9000); B.check.lead = pair1; return B; })()`);
+  assert(/Final pick/.test(late.head) && !late.think && /Picked with the check 40% done\. It won’t change this turn\./.test(late.text) && !/Playing the battle out/.test(late.text + late.sub), JSON.stringify(late));
+  const none = at(`dbl('running', null, 15000)`);
+  assert(/Final pick/.test(none.head) && /ran out of time, so this is the Coach’s first idea\. It won’t change/.test(none.text), JSON.stringify(none));
+});
+
+test('v141 doubles: a long pick breaks before its target, never inside the move', () => {
+  const { run } = nextPage();
+  const W = JSON.stringify(require('./sofia.json')), at = (t, w, h) => JSON.parse(run(`(() => { const W = ${W}; return JSON.stringify(nxFitCall(${JSON.stringify(t)}, ${w}, ${h}, t => [...t].reduce((n, c) => n + (W[c] || 45), 0))); })()`)).lines;
+  eq(at('Thunder Punch on Omanyte', 250, 120), ['Thunder Punch', 'on Omanyte'], 'two lines');
+  eq(at('Thunder Punch on Omanyte', 380, 40), ['Thunder Punch on Omanyte'], 'one where it fits');
+  for (const w of [180, 240, 300, 380]) for (const h of [30, 60, 90, 140]) assert(/^(Thunder Punch on Omanyte|Thunder Punch\|on Omanyte)$/.test(at('Thunder Punch on Omanyte', w, h).join('|')), w + 'x' + h);
+});
+
+test('v141 fight: the pad’s keys stand out on every colour of the panel (3 to 1), pressed or not', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../app/next/next.css'), 'utf8');
+  const lum = h => { const x = h.length === 4 ? [...h.slice(1)].map(c => c + c) : h.slice(1).match(/../g); const [r, g, b] = x.map(c => { const v = parseInt(c, 16) / 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  const base = /\.play\.nx-fs-on \{ --fs-bg: (#\w+); --fs-ink: (#\w+); --fs-key: (#\w+); \}/.exec(css), tones = [...css.matchAll(/data-nx-tone="(\w+)"\] \{([^}]*)\}/g)];
+  assert(tones.length === 4, 'four tones and the plain one');
+  for (const [name, bg, ink, key] of [['plain', ...base.slice(1)], ...tones.map(([, n, b]) => { const g = k => (new RegExp(`--fs-${k}: (#\\w+)`).exec(b) || [])[1]; return [n, g('bg'), g('ink') || base[2], g('key')]; })]) {
+    assert(ratio(ink, bg) >= 4.5 && ratio(ink, key) >= 4.5, `${name}: words ${ratio(ink, bg).toFixed(1)}, on a key ${ratio(ink, key).toFixed(1)}`);
+  }
+  assert(/--pad-edge: var\(--fs-ink\)/.test(css) && /--pad-on: var\(--fs-ink\); --pad-on-ink: var\(--fs-bg\)/.test(css), 'the outline and a pressed key are the ink');
 });

@@ -242,6 +242,12 @@
       act: redo + (st.redo ? '' : setup) + harder + full };
   }
   /** A trainer battle: death risk first, their likely move, then your best move and its damage. */
+  /** (v141) The line under a double battle's pick. The pick is kept for the turn after 8 to 14 seconds (dblRecs) while the
+   *  check may still be running: then it says so, where dblCheckLine alone would say the battle is still being played out. */
+  function nxDblLine(B) {
+    const j = B.check; if (!j || !j.dbl || j.state !== 'running' || j.sig !== B.adv.sig) return dblCheckLine(B);
+    return `${j.lead ? `Picked with the check ${nxPct(j.frac || 0)} done` : 'The check ran out of time, so this is the Coach’s first idea'}. It won’t change this turn.`;
+  }
   function nxBattleView(s) {
     const B = s.B, adv = B.adv, t = B.t ? B.t.b : null;
     const head = `vs ${t ? esc(t.n) : B.scripted ? esc(B.scripted) : 'a trainer'}${B.turn ? ` · turn ${B.turn}` : ''}`;
@@ -257,7 +263,7 @@
       const recs = dblRecs(B), mate = adv.partnerOut ? `${esc(adv.partnerOut.join(' and '))}: your partner picks` : '';
       if (adv.preds && adv.preds.length) v.pred = predsLine(adv);
       if (!recs) return Object.assign(v, { big: 'Thinking through this turn…', sub: [dblCheckLine(B), mate].filter(Boolean).join('<br>') });
-      return Object.assign(v, { recs, big: recs.map(x => `${esc(x.who)}: ${esc(x.label.replace(/^Use /, ''))}`).join('<br>'), sub: [esc(dblCheckLine(B)), mate].filter(Boolean).join('<br>') });
+      return Object.assign(v, { recs, big: recs.map(x => `${esc(x.who)}: ${esc(x.label.replace(/^Use /, ''))}`).join('<br>'), sub: [esc(nxDblLine(B)), mate].filter(Boolean).join('<br>') });
     }
     const pick = s.pick;
     if (!pick && adv && adv.opts && adv.opts[0]) return Object.assign(v, { big: 'Thinking through this turn…', sub: 'The Coach plays the battle out from here before it picks' });   // (v92)

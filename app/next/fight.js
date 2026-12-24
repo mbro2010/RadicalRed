@@ -86,6 +86,12 @@
     return M;
   }
 
+  /** Folded away, the one line left: the pick, and its risk in words, since the colour alone would have to say it. */
+  function nxFoldLine(M) {
+    const one = x => [x.who ? x.who + ':' : '', x.who && x.verb ? x.verb.toLowerCase() : x.verb === 'Use' ? '' : x.verb, x.name].filter(Boolean).join(' ');
+    return `${M.think ? 'Not final: ' : ''}${M.halves ? M.halves.map(one).join(', ') : one(M)}${M.risk && !M.think ? `. ${M.risk}` : ''}`;
+  }
+
   // ---------------- how it looks ----------------
   const nxPips = l => `<span class="nx-pips">${l.map(g => `<i><b style="width:${g.maxHp ? Math.max(g.hp > 0 ? 6 : 0, Math.round(100 * g.hp / g.maxHp)) : 0}%"></b></i>`).join('')}</span>`;
   function nxFightTeams() {
@@ -105,7 +111,8 @@
   function nxFitCall(text, w, h, width, max) {
     const top = max || 132, fit = (l, k) => Math.min(top, 100 * w / Math.max(1, ...l.map(width)), h / k / 0.92);
     let best = { lines: [text], size: fit([text], 1) };
-    for (let i = text.indexOf(' '); i > 0; i = text.indexOf(' ', i + 1)) {
+    const at = text.indexOf(' on ');   // a double battle's "Thunder Punch on Omanyte" breaks before its target, never inside the move
+    for (let i = at > 0 ? at : text.indexOf(' '); i > 0; i = at > 0 ? -1 : text.indexOf(' ', i + 1)) {
       const l = [text.slice(0, i), text.slice(i + 1)], size = fit(l, 2);
       if (size > 1.15 * best.size || (best.lines.length === 2 && size > best.size)) best = { lines: l, size };
     }
@@ -120,9 +127,10 @@
     } catch (e) { /* no canvas: about right */ }
     return 42 * t.length;
   }
-  // the height each pick needs before the rest gives way, by step (next.css, data-tight): 1 smaller words and no HP bars, 2 no
-  // damage line, 3 smaller still and no guess at their move. The pick, its risk, the warning and the way out always stay
-  const NX_ROOM = [46, 40, 34, 28];
+  // the height each pick needs before the rest gives way, by step (next.css, data-tight): 1 smaller words, the HP bars on
+  // one line, 2 no bars, 3 no damage line and smaller still, 4 no guess at their move. The pick, its risk, the warning and
+  // the way out always stay
+  const NX_ROOM = [46, 40, 36, 30, 28];
   /** The first step at which every pick has its room, asked from the roomiest; the last when none does. */
   const nxTight = roomAt => { const i = NX_ROOM.findIndex((need, k) => roomAt(k) >= need); return i < 0 ? NX_ROOM.length - 1 : i; };
   /** Size the picks: the room the box has once everything else in it is counted, shared out between them. The words give
@@ -151,7 +159,7 @@
   }
   /** The part it draws in, and when it has to be sized again. */
   function nxFightDock(box) {
-    const el = document.createElement('div'); el.className = 'nx-fs'; el.hidden = true;
+    const el = document.createElement('div'); el.className = 'nx-fs'; el.hidden = true; el.dataset.tight = 0;
     box.querySelector('.nx-head').after(el); NXP.fs = el;
     if (typeof ResizeObserver === 'function') new ResizeObserver(() => nxFightFit()).observe(box); else window.addEventListener('resize', nxFightFit);
     try { document.fonts.load(`800 40px ${NX_CALL_FONT}`).then(nxFightFit, () => {}); } catch (e) { /* sized with what's there */ }

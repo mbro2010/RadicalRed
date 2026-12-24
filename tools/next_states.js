@@ -11,7 +11,7 @@
   const mv = n => D.moves.find(m => m.f === n || m.n === n).i;
   const mon = (n, lv, hp, max, more) => Object.assign({ pid: lv * 7 + n.length, s: sp(n), lv, hp, maxHp: max, status: '', mv: [], nat: 0 }, more);
   function reset(area, phase) {
-    PLAY.hold(true);
+    PLAY.hold(true); NXF.look = 'new';
     GL.st = { phase: phase || 'overworld', balls: 5 };
     GL.area = area; GL.inArea = !!area; GL.battle = null; GL.ask = null; GL.learn = null; GL.natureTalk = null; GL.notes = []; GL.enemy = []; GL.candy = null; GL.candyOffer = null; GL.setup = null;
     GL.party = [mon('Pikachu', 12, 33, 35), mon('Pidgey', 11, 30, 31), mon('Rattata', 11, 28, 30)];
@@ -26,8 +26,8 @@
   const trainer = (risk, pred) => {
     GL.enemy = [{ s: sp('Geodude'), lv: 12, hp: 30, maxHp: 34 }];
     GL.battle = { kind: 'trainer', started: Date.now(), turn: 2, t: { b: D.bosses.find(b => b.n === 'Brock') }, mode: modeNow(),
-      adv: { opts: [{ type: 'move', id: mv('Thunder Shock'), label: 'Use Thunder Shock', risk, dmg: { lo: 18, hi: 22, pKO: 0, none: false } },
-        { type: 'switch', id: 1, label: 'Switch to Rattata', risk: 0.02, entryPct: 14 }], me: { name: 'Pikachu' }, predName: pred, predAlts: [{ name: 'Rock Throw', p: 0.3 }] } };
+      adv: { opts: [{ type: 'move', id: mv('Thunder Shock'), key: 'm:' + mv('Thunder Shock'), label: 'Use Thunder Shock', risk, dmg: { lo: 18, hi: 22, pKO: 0, none: false } },
+        { type: 'switch', id: 1, to: 1, key: 's:1', label: 'Switch to Rattata', risk: 0.02, entryPct: 14 }], me: { name: 'Pikachu' }, predName: pred, predAlts: [{ name: 'Rock Throw', p: 0.3 }] } };
   };
   // v132: the run just before a fight, put back after the picture's text is read (the next state sets its own)
   const before = (id, f) => { const b = D.bosses.find(x => x.id === id && !x.route), keep = S.run.beaten; S.run.beaten = D.bosses.filter(x => !x.route && x.i < b.i).map(x => x.i); try { return f(b); } finally { setTimeout(() => { S.run.beaten = keep; }, 1500); } };
@@ -55,7 +55,7 @@
     // v141: the longest warning: asleep, faints whatever is picked, and every line loses. It has to fit without scrolling
     lost() {
       reset('Pewter City', 'battle'); trainer(0.97, 'Rock Tomb');
-      const B = GL.battle, o = B.adv.opts; o[0].key = 'm:' + o[0].id; o[1].key = 's:1'; o[1].to = 1;
+      const B = GL.battle, o = B.adv.opts; 
       Object.assign(B.adv, { sig: 'l', me: { name: 'Crabominable', asleep: 2 }, sleepWhy: 'switching only sends Rattata into a hit (88% it faints), so staying in costs least', lost: { save: 'Pidgey' } });
       const list = o.map(x => ({ key: x.key, label: x.label, n: 96, pWin: 0.01, pNoLoss: 0, expLosses: 3 }));
       B.check = { sig: 'l', state: 'done', frac: 1, at: Date.now(), keys: o.map(x => x.key), res: { pick: list[0], list } };
@@ -72,21 +72,29 @@
     checking() {
       reset('Pewter City', 'battle'); trainer(0.08, 'Tackle');
       const B = GL.battle, o = B.adv.opts;
-      o[0].key = 'm:' + o[0].id; o[1].key = 's:1'; o[1].to = 1; B.adv.sig = 'state';
+      B.adv.sig = 'state';
       B.check = { sig: 'state', state: 'running', frac: 0.4, at: Date.now(), lead: { partial: true, round: 2, pick: o[1], list: [] } };
       return show();
     },
     // v141: a double battle with the check done: one half each, no faint chance
     doubles() {
       reset('Pewter City', 'battle');
-      GL.enemy = [{ s: sp('Geodude'), lv: 12, hp: 30, maxHp: 34 }, { s: sp('Weezing'), lv: 12, hp: 30, maxHp: 34 }];
-      const pair = [{ who: 'Pikachu', label: 'Thunder Shock on Weezing' }, { who: 'Pidgey', label: 'switch to Rattata' }], res = { pick: { rank: 0, key: 'k0' }, list: [{ key: 'k0', n: 32, pWin: .81 }] };
+      GL.enemy = [{ s: sp('Geodude'), lv: 12, hp: 30, maxHp: 34 }, { s: sp('Omanyte'), lv: 12, hp: 30, maxHp: 34 }];
+      const pair = [{ who: 'Pikachu', label: 'Thunder Punch on Omanyte' }, { who: 'Pidgey', label: 'switch to Rattata' }], res = { pick: { rank: 0, key: 'k0' }, list: [{ key: 'k0', n: 32, pWin: .81 }] };
       GL.battle = { kind: 'trainer', double: true, started: Date.now(), turn: 2, t: null, prompt: { at: Date.now() }, adv: { turn: 2, sig: 'd', recs: pair, preds: [{ mon: 'Geodude', name: 'Tackle' }] },
         check: { dbl: true, sig: 'd', state: 'done', at: Date.now(), res, keys: ['k0'], recsOf: [pair] } };
       return show();
     },
-    // v141: the way back (☰ "Fight screen: old"): the same battle in the panel as it was; put back after the picture
-    oldlook() { NXF.look = 'old'; setTimeout(() => { NXF.look = 'new'; }, 1500); reset('Pewter City', 'battle'); trainer(0.08, 'Tackle'); return show(); },
+    // v141: the doubles pick kept for the turn while the check is still at work: the top line and the one below agree
+    dbllate() {
+      this.doubles(); const j = GL.battle.check;
+      GL.battle.lockedD = null; Object.assign(j, { state: 'running', frac: 0.6, at: Date.now() - 9000, lead: j.res, res: null });
+      return show();
+    },
+    // v141: folded in a fight: the pick, with its risk in words
+    foldfight() { reset('Pewter City', 'battle'); trainer(0.52, 'Rock Tomb'); nxFold(true, true); return show(); },
+    // v141: the way back (☰ "Fight screen: old"): the same battle in the panel as it was; the next state's reset puts it back
+    oldlook() { reset('Pewter City', 'battle'); NXF.look = 'old'; trainer(0.08, 'Tackle'); return show(); },
     wild() {
       reset('Route 2', 'battle');
       GL.enemy = [{ s: sp('Caterpie'), lv: 4, hp: 17, maxHp: 17 }];

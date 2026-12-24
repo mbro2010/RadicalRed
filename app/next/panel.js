@@ -306,7 +306,7 @@
     // folded away, the top line is the one thing to know (the big line), else what the box is about
     // (v141) in a battle, the fight screen (fight.js) takes the lines' place; folded away, its colour stays with the one line
     let fs = null; try { fs = nxFight(sig, v); } catch (e) { console.error(e); }   // never without a pick: the old lines show
-    nxSet('ico', v.ico || ''); nxSet('head', NXP.hidden ? (fs && fs.think ? 'Still checking: ' : '') + (v.big || v.head || '').replace(/<br>/g, ' · ') : fs ? esc(fs.head) : v.head || '');
+    nxSet('ico', v.ico || ''); nxSet('head', NXP.hidden ? (fs ? esc(nxFoldLine(fs)) : (v.big || v.head || '').replace(/<br>/g, ' · ')) : fs ? esc(fs.head) : v.head || '');
     nxSet('warn', v.warn ? `<b class="nx-bang" aria-hidden="true"></b><span>${v.warn}</span>` : '');
     const bigChanged = nxSet('big', v.big || '');
     nxSet('sub', v.sub || ''); nxSet('pred', v.pred || ''); nxSet('body', v.body || '');
