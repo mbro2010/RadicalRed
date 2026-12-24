@@ -9,7 +9,7 @@ self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v141';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v142';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -288,6 +288,12 @@ function battleExtras() {
  *  scene after a level-up writes there too), the overworld's and party menu's message every 4 frames (it stays up until
  *  you press a button: Rare Candy and TM moves, the Nature Change); the rest every 8 frames; the PC every 4 seconds or
  *  so. force: send everything now. */
+/** (v142) The status, the party and the PC sent again now, changed or not. */
+function freshParty() {
+  for (const k of ['st', 'party', 'pcb']) delete live.sent[k];
+  live.n = 239;   // the next sample is one of those that read everything
+  liveSample(false);
+}
 function liveSample(force) {
   const L = live;
   if (force) L.sent = {};
@@ -378,7 +384,10 @@ function replayKeys(p, g) {
 function pilotEnd(ok, why, more) {
   const p = pilot; if (!p) return;
   pilot = null;
-  post(Object.assign({ type: 'pilot', id: p.id, ok, why: why || null, presses: p.presses, lv: p.lvSeen != null ? p.lvSeen : null, used: p.used || 0, done: p.stepsDone || 0, missed: p.missed || [] }, more));
+  // (v142) a set-up's answer comes after the party and the PC as they are now, so the page compares the plan with this
+  // and not with a read from before the last step; at: the step it was on when it ended
+  if (p.goal && p.goal.kind === 'party' && live && core) freshParty();
+  post(Object.assign({ type: 'pilot', id: p.id, ok, why: why || null, at: p.si || 0, presses: p.presses, lv: p.lvSeen != null ? p.lvSeen : null, used: p.used || 0, done: p.stepsDone || 0, missed: p.missed || [] }, more));
 }
 /** One step on a grid of two columns toward `want`: the column first, then the row. */
 function gridKey(at, want) {
@@ -411,7 +420,7 @@ function pilotKeys() {
   // (25 steps for Terry, Dec 20) ran past four minutes of game time in all and stopped 'slow' with its TMs not taught
   const prog = `${p.si || 0}|${p.stepsDone || 0}|${p.lvSeen == null ? '' : p.lvSeen}`;
   if (prog !== p.progAt) { p.progAt = prog; p.frames = 0; }
-  if (p.frames > 60 * (g.kind === 'candy' || g.kind === 'party' || g.kind === 'forget' ? 240 : 30)) { pilotEnd(false, 'slow', { done: p.stepsDone }); return 0; }
+  if (p.frames > 60 * (g.kind === 'candy' || g.kind === 'forget' ? 240 : g.kind === 'party' ? 120 : 30)) { pilotEnd(false, 'slow', { done: p.stepsDone }); return 0; }
   const press = (k, gap) => { p.key = k; p.hold = 2; p.gap = gap || 8; p.presses++; return k; };
   if (g.kind === 'candy') return candyKeys(p, g, press);
   if (g.kind === 'forget') return forgetKeys(p, g, press);

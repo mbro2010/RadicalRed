@@ -265,8 +265,10 @@
   /** The moves each Pokemon can have for the fight you're planning: what it knows, the level-up moves it has passed
    *  (from the Move Relearner, once you've won it in Cerulean), the TMs you have or can get right now (v66: none
    *  that only open further along) and move tutors if you asked for them. { key: [{ id, how, lv, tm, tutor, have, where }] } */
-  function movePools(roster) {
-    const tms = tmsByFight(S.planBoss), have = new Set(tmsHave()), rl = hasRelearner() !== false, out = {};
+  function movePools(roster, all) {
+    // (v142) only the TMs you have: a plan that counted one still lying on Route 2 could never be set up, and its odds
+    // were for a team you didn't have. One worth fetching is said on its own (tmTip)
+    const tms = all ? tmsByFight(S.planBoss) : tmsHave(), have = new Set(tmsHave()), rl = hasRelearner() !== false, out = {};
     for (const m0 of roster) {
       // (v67) a box Pokémon under the cap: as it will be at the cap (capForm), with the moves it learns on the way
       const m = capForm(m0), known = new Set(m.mv || []), up = new Map((m.capUp || []).map(x => [x.id, x.lv]));
@@ -275,6 +277,32 @@
           : up.has(x.id) && !(rl && x.lv <= m0.lv) ? Object.assign({}, x, { up: up.get(x.id) }) : Object.assign({}, x)));
     }
     return out;
+  }
+  /** (v142) A TM you can get now but don't have that would clearly help this plan's six (res.tmTip), looked for once after a
+   *  plan that still loses Pokémon: the plan itself uses only what you have. */
+  function tmTipSoon(bi, res) { setTimeout(() => { if (!S.planning && !GL.battle) tmTip(bi, res); }, 2500); }
+  async function tmTip(bi, res) {
+    if (!res || !res.odds || !(res.odds.pNoLoss < 0.95) || !Array.isArray(res.scored) || res.tmTip !== undefined || S.example) return;
+    const keep = S.planBoss; S.planBoss = bi; let input, opts;
+    try {
+      const have = tmsHave(), six = res.scored; if (!tmsByFight(bi).some(t => !have.includes(t))) return;
+      const recs = six.map(x => S.roster.find(m => m.key === x.key)); if (!recs.every(Boolean)) return;
+      const by = new Map(planInputs().specs.map(x => [x.key, x])), fo = fightOpts(bi), at = i => res.lineup.indexOf(i), l = [].concat(res.lead).map(at);
+      input = { six: six.map(x => Object.assign({}, by.get(x.key) || {}, x)), team: planTeam(bi), moves: movePools(recs, true), have };
+      opts = Object.assign({ lead: fo.doubles && !fo.ally ? l : l[0] }, fo);
+    } catch (e) { return; } finally { S.planBoss = keep; }
+    res.tmTip = null;
+    try {
+      const { tip } = await inWorker({ kind: 'tmtip', input, opts: Object.assign({}, opts, { mode: modeNow(), cleared: !!S.run.postgame }) }, null, async () => ({ tip: await ADV.tmWorth(input, opts) }));
+      if (tip) { res.tmTip = tip; keepPlan(bi, res); if (typeof runLog === 'function') runLog('tmTip', { f: (D.bosses[bi] || {}).n || null, tm: tmName(tip.tm), move: (E.mv(tip.id) || {}).f, clean: Math.round(100 * tip.clean), was: Math.round(100 * tip.was.clean) }); if (typeof paintSoon === 'function') paintSoon(true); }
+    } catch (e) { /* only a tip */ }
+  }
+  /** (v142) The tip in a line ('' when there's none, or you have the TM by now: planning again uses it). */
+  function tmTipText(res) {
+    const t = res && res.tmTip, m = t && S.roster.find(r => r.key === t.key); if (!m) return '';
+    const pc = v => Math.round(100 * v) + '%';
+    if (tmsHave().includes(t.tm)) return `You have ${tmName(t.tm)} now: plan again to use it.`;
+    return `Worth fetching: ${tmName(t.tm)} (${(E.mv(t.id) || {}).f}) for ${planShort(m, res)}, ${tmOnWay(t.tm) || 'not in your case yet'}. ${t.win - t.was.win > t.clean - t.was.clean ? `You win ${pc(t.win)} with it, ${pc(t.was.win)}` : `Nobody faints ${pc(t.clean)} with it, ${pc(t.was.clean)}`} without.`;
   }
   /** Where a move the plan teaches comes from, in words. */
   function teachHow(x) {
@@ -450,9 +478,10 @@
   function realSpecs(res) {
     const keys = res.lineup.map(i => (res.roster[i] || {}).key), p = party();
     if (!keys.every(k => p.some(m => m.key === k))) return null;
+    const few = keys.length < p.length && res.ally;   // (v142) with a partner you go in with your few, not the whole party
     const slots = GL.party.filter(Boolean).map(g => g.pid), slot = m => (m.pid ? slots.indexOf(m.pid) : -1);
     const order = p.every(m => slot(m) >= 0) ? null : planOrder(res), at = m => (order ? (order.includes(m.key) ? order.indexOf(m.key) : 99) : slot(m));
-    return p.slice().sort((a, b) => at(a) - at(b)).map(m => specOf(m, { label: planName(m, res), keepItem: keepsItem(m) || undefined }));
+    return p.filter(m => !few || keys.includes(m.key)).sort((a, b) => at(a) - at(b)).map(m => specOf(m, { label: planName(m, res), keepItem: keepsItem(m) || undefined }));
   }
   const realSig = (specs, bi) => JSON.stringify([modeNow(), bi, planTeam(bi).map(t => t.lv), specs.map(x => [x.key, x.s, x.lv, x.nat, x.it || null, x.mv, x.ab, x.iv || null, x.ev || null])]);
   function planRealSoon(bi) {
@@ -464,12 +493,17 @@
     if (typeof GL !== 'undefined' && GL.battle) { planRealSoon(bi); return; }
     const keep = S.planBoss; S.planBoss = bi;
     let key, res, specs, team, sig;
-    try { key = planKey(); res = S.plans[key]; if (!planFits(res) || res.doubles) return; specs = realSpecs(res); if (!specs) return; team = planTeam(bi); sig = realSig(specs, bi); }
+    try { key = planKey(); res = S.plans[key]; if (!planFits(res)) return; specs = realSpecs(res); if (!specs) return; team = planTeam(bi); sig = realSig(specs, bi); }
     finally { S.planBoss = keep; }
     if (res.real && res.real.sig === sig) return;
-    if (setupLeft(res)) return;   // (v132) half set up isn't the team you'd fight with
+    // (v132) half set up isn't the team you'd fight with. (v142) What's left that the set-up can't do is: then these are
+    // the odds you'd go in with
+    if (setupBusy() || (setupLeft(res) && setupCan(res) && GL.setupTried !== bi)) return;
     REAL.busy = true;
-    const opts = { runs: Math.max(200, (res.odds && res.odds.runs) || 200), seed: REAL.seed, from: 0, lead: 0 };
+    // (v142) doubles too: your first two lead (one beside a partner trainer's)
+    const fo = fightOpts(bi), opts = { runs: Math.max(200, (res.odds && res.odds.runs) || 200), seed: REAL.seed, from: 0, lead: fo.doubles && !fo.ally && specs.length > 1 ? [0, 1] : 0 };
+    if (fo.doubles) opts.doubles = true;
+    if (fo.ally) opts.ally = fo.ally;
     try {
       const r = await inWorker({ kind: 'odds', specs, team, opts: Object.assign({}, opts, { mode: modeNow(), cleared: !!S.run.postgame }) }, null, () => SIM.simulateAsync(specs, team, opts));
       if (S.plans[key] !== res) return;
@@ -729,10 +763,28 @@
     }
     return res;
   }
+  /** (v142) What each of the plan's six should be, for all of them and not only the ones it changes: one it leaves as it
+   *  is gets an entry too (asIs), from the six exactly as their odds were played (res.scored), so the checklist and the
+   *  set-up compare the whole team with the game. */
+  function planGoal(res) {
+    if (!res || !res.lineup || !res.roster || !Array.isArray(res.scored) || !res.before) return res;
+    const set = res.setupBy = res.setupBy || {}, by = new Map(res.scored.map(x => [x.key, x]));
+    for (const i of res.lineup) {
+      const k = (res.roster[i] || {}).key, s = by.get(k), was = res.before[k];
+      if (!s || !was || set[k]) continue;
+      const c = (res.capped || {})[k], mv = (s.mv || []).slice();
+      set[k] = { key: k, asIs: true, nat: s.nat, natFrom: was.nat, it: s.it || null, itFrom: was.it || null, mv, mvFrom: ((c && c.mv) || was.mv || mv).slice(), teach: [], gIt: 0, gNat: 0, gMv: 0 };
+    }
+    return res;
+  }
+  /** (v142) What a Pokémon of yours holds now (your run follows the game), or what it held when the plan was made. */
+  function holdsNow(res, k) { const m = S.roster.find(x => x.key === k); return (m ? m.it : ((res.before || {})[k] || {}).it) || null; }
   function healFill(res) {
     if (!res || !res.lineup || !res.roster) return res;
+    planGoal(res);
     natFix(res);
-    const sig = healSig();
+    // (v142) who of the six holds what counts too: a berry eaten in a battle leaves the bag as it was
+    const sig = healSig() + '|' + res.lineup.map(i => holdsNow(res, (res.roster[i] || {}).key) || 0).join(',');
     if (res.heal === sig) return res;
     res.heal = sig;
     res.setupBy = res.setupBy || {};
@@ -775,7 +827,7 @@
     const slots = keys.filter(k => {
       const m = live.get(k), x = set[k], it = x ? x.it : holds(k);
       if (keepsItem(m)) return false;
-      if (x && !x.made && x.itPlan != null && x.it === x.itPlan) return false;
+      if (x && !x.made && !x.asIs && x.itPlan != null && x.it === x.itPlan) return false;
       return it == null || isHeal(it, m.s);   // an item that isn't for healing (one the plan picked to win more) stays
     });
     for (const k of slots) { const x = set[k], it = x ? x.it : holds(k); if (it != null) left.set(it, (left.get(it) || 0) + 1); }
@@ -851,15 +903,15 @@
       for (const id of S.run.bag || []) if (!free.has(id)) free.set(id, { n: 1, where: 'in your bag' });
     }
     // Pokemon that give up an item: ones you don't bring first, then any of the six the plan gives something else
-    const giving = res.roster.filter(m => { const was = (res.before[m.key] || {}).it; return was && (!sixKeys.has(m.key) || (set[m.key] || {}).it !== was); })
+    const giving = res.roster.filter(m => { const was = holdsNow(res, m.key); return was && (!sixKeys.has(m.key) || (set[m.key] || {}).it !== was); })
       .sort((a, b) => (sixKeys.has(a.key) ? 1 : 0) - (sixKeys.has(b.key) ? 1 : 0));
     const sources = {}, gives = {};
     for (const i of res.lineup) {
       const k = res.roster[i].key, x = set[k];
-      if (!x || !x.it || x.it === x.itFrom) continue;
+      if (!x || !x.it || holdsNow(res, k) === x.it) continue;   // (v142) as it is now, not as it was when planned
       const f = free.get(x.it);
       if (f && f.n > 0) { f.n--; sources[k] = f.where; continue; }
-      const g = giving.findIndex(m => (res.before[m.key] || {}).it === x.it);
+      const g = giving.findIndex(m => holdsNow(res, m.key) === x.it);
       if (g >= 0) { const m = giving[g]; sources[k] = `take it from ${monShort(m)}${sixKeys.has(m.key) ? '' : m.box === 'party' ? ' (you don’t bring it)' : ' (in your box)'}`; gives[m.key] = k; giving.splice(g, 1); }
       else sources[k] = 'one of your Pokémon holds it';
     }
@@ -1340,6 +1392,7 @@
       S.plans[key] = res;
       if (typeof catchSoon === 'function' && holdOff((res.odds || {}).pWin)) catchSoon(pbi);   // (v132) what could still raise it
       keepPlan(pbi, res);   // (v95) saved with the run: a reload keeps it
+      tmTipSoon(pbi, res);
       if (!quiet) S.autoWatch = key;
       // (v94) the run log: the plan as made, its six and every change it asks for
       try {
@@ -1365,7 +1418,7 @@
   }
   function movesetSection(P) {
     const p = party(); if (!p.length) return '';
-    const pools = movePools(p), dbl = !!D.bosses[S.planBoss].dbl;
+    const pools = movePools(p, true), dbl = !!D.bosses[S.planBoss].dbl;
     const label = x => (x.tm != null ? teachHow(x) : x.lv != null ? `${x.how}, Move Relearner` : x.tutor ? 'Move Tutor' : x.how);
     return `<details class="more"><summary>Best moves for this fight</summary><div class="section" style="margin-top:8px">${p.map(m => {
       const known = (m.mv || []).filter(id => E.mv(id));

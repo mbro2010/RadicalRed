@@ -239,23 +239,24 @@ test('v119 levels: after its own steps the set-up gives the plan\'s Pokémon und
   const res = `({ lineup: [0, 1], roster: [{ key: 'p' }, { key: 'm' }], lead: 0, gives: {}, before: {}, setupBy: { p: { mv: [1, 2, 3, ${mid('Knock Off')}] } } })`;
   run(`__res = ${res}; setupParty(__res, 0)`);
   assert(run('__goals.length') === 1 && run('__goals[0].kind') === 'party', 'its own steps first (the order)');
-  run(`onSetup({ id: 1, ok: true, why: 'done', done: 1 })`);
+  run(`GL.party.reverse(); onSetup({ id: 1, ok: true, why: 'done', done: 1 })`);
+  run(`__t.splice(0).forEach(([f]) => f())`);   // (v142) the next round: compared with the game, nothing left to press
   assert(run('!!GL.setupLvl && GL.setupLvl.queue.join()') === '4', 'then the one under the cap is queued for Rare Candies');
   run(`__t.splice(0).forEach(([f]) => f())`);
   assert(run('GL.candy && GL.candy.pid') === 4 && run('GL.candy.setup') === true && run('__goals[1].kind') === 'candy', 'its Rare Candies, the plan\'s');
   // the plan decides the moves offered on the way: one it has is learned over one it doesn't keep; any other skipped
-  run('GL.party[1].mv = [1, 2, 3, 4]');
-  assert(run(`JSON.stringify(setupLvlPick(GL.party[1], ${mid('Knock Off')}))`) === JSON.stringify({ learn: true, forget: 4, plan: true, why: 'the plan’s moves' }), 'the plan\'s move: learned over the one it drops');
-  assert(run(`setupLvlPick(GL.party[1], ${mid('Slam')}).learn`) === false, 'another: skipped');
+  run('GL.party[0].mv = [1, 2, 3, 4]');
+  assert(run(`JSON.stringify(setupLvlPick(GL.party[0], ${mid('Knock Off')}))`) === JSON.stringify({ learn: true, forget: 4, plan: true, why: 'the plan’s moves' }), 'the plan\'s move: learned over the one it drops');
+  assert(run(`setupLvlPick(GL.party[0], ${mid('Slam')}).learn`) === false, 'another: skipped');
   // levelled and evolved: the set-up runs once more (its moves), and the note says what happened
-  run(`GL.party[1].s = ${donphan}; GL.party[1].lv = 27; GL.candy.used = 5; candyEnd('done')`);
+  run(`GL.party[0].s = ${donphan}; GL.party[0].lv = 27; GL.candy.used = 5; candyEnd('done')`);
   run(`__t.splice(0).forEach(([f]) => f())`);   // the next one: nobody left
   run(`__t.splice(0).forEach(([f]) => f())`);   // the set-up once more
   assert(run('GL.setupLvl') === null, 'the levelling is over');
   const last = JSON.parse(run('JSON.stringify(__goals[__goals.length - 1])'));
   assert(last.kind === 'party' || run('GL.notes.length') > 0, 'the set-up ran once more (or had nothing left to press)');
   if (run('GL.setup')) run(`onSetup({ id: __goals.length, ok: true, why: 'done', done: 0 })`);
-  run(`__t.splice(0).forEach(([f]) => f())`);
+  for (let k = 0; k < 4 && !run('GL.notes.length'); k++) run(`__t.splice(0).forEach(([f]) => f())`);   // (v142) one more look at the game, then the note
   const n = JSON.parse(run('JSON.stringify(GL.notes[0])'));
   assert(/1 levelled to the cap/.test(n.html) && n.more.some(x => /Levelled to 27: /.test(x)) && n.more.some(x => /Evolved: Phanpy into Donphan/.test(x)), 'the note: levelled and evolved: ' + JSON.stringify(n));
   assert(run('PLAY.speed') === 1, 'the speed as it was');

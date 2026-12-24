@@ -129,6 +129,8 @@ self.onmessage = async ev => {
       self.postMessage({ id, result: { runs: r.runs, pWin: r.pWin, pNoLoss: r.pNoLoss, expLosses: r.expLosses } });
       return;
     }
+    // (v142) whether a TM you could fetch would clearly help the plan's six
+    if (kind === 'tmtip') { self.postMessage({ id, result: { tip: await ADV.tmWorth(input, opts) } }); return; }
     // (v132) what each catch still open would do for the plan's six, each at its best for the fight
     if (kind === 'catches') {
       const res = await SIM.catchOdds(ADV.readyCatches(input), Object.assign({}, opts, { onProgress: (frac, text) => self.postMessage({ id, progress: frac, text }), stop: () => stopped.has(id) }));

@@ -1424,5 +1424,28 @@
     return { six: input.six, lead: input.lead, team: input.team, cands };
   }
 
-  return { readyCatches, tmWantsFor, NATURE_CHANGE, natSame, natAsk, natureAdvice, movePlan, runMoves, learnAdvice, available, bestSet, fourFor, filler, upcomingMajor, setOrder, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue, deadMove, weighable, healRank, bestHeal, HEAL_ITEMS, atFight, horizon, movesValue, fightValue, roleOf, setupOf, hitCost, setupFx, setupFits, setupSide, sweepOf, antiSetup, threatCheck, teamFit };
+  /** (v142) A TM you could get now but don't have: does teaching it to one of the plan's six clearly win more? Plans use only
+   *  what you have, so this is asked on its own. input: { six (as planned), team, moves (with those TMs in), have: [tm] };
+   *  opts: lead, doubles, ally as for the battles. Up to four of planSetup's own ideas on 100 battles each, the best one
+   *  again on 300 it hasn't seen; null unless it's clearly better there (two standard errors, and 0.03). */
+  async function tmWorth(input, opts) {
+    const o = Object.assign({ seed: 4801, runs: 300, screen: 100, atLeast: 0.03 }, opts || {}), have = new Set(input.have || []);
+    const six = input.six, base = { lead: o.lead || 0, doubles: !!o.doubles, ally: o.ally || null };
+    const su = planSetup(six, input.team, [], { moves: input.moves, doubles: !!o.doubles });
+    const list = [];
+    su.info.forEach((x, k) => { for (const t of x.teach || []) {
+      if (t.tm == null || have.has(t.tm) || list.length >= 4) continue;
+      const mv = t.forget != null ? six[k].mv.map(id => (id === t.forget ? t.id : id)) : six[k].mv.concat(t.id).slice(0, 4);
+      if (mv.includes(t.id)) list.push({ key: six[k].key, id: t.id, tm: t.tm, forget: t.forget != null ? t.forget : null, specs: six.map((s, i) => (i === k ? Object.assign({}, s, { mv }) : s)) });
+    } });
+    if (!list.length) return null;
+    const play = (specs, runs, seed) => SIM.simulateAsync(specs, input.team, Object.assign({ runs, seed }, base)), sum = r => r.u.reduce((a, b) => a + b, 0);
+    let best = null;
+    for (const c of list) { const r = await play(c.specs, o.screen, o.seed); if (!best || sum(r) > best.v) best = { c, v: sum(r) }; }
+    const a = await play(best.c.specs, o.runs, o.seed + 77), b = await play(six, o.runs, o.seed + 77), d = SIM.paired(a.u, b.u);
+    if (!(d.mean > 2 * d.se && d.mean >= o.atLeast)) return null;
+    const { specs, ...c } = best.c;
+    return Object.assign(c, { clean: a.pNoLoss, win: a.pWin, was: { clean: b.pNoLoss, win: b.pWin }, runs: o.runs });
+  }
+  return { readyCatches, tmWantsFor, tmWorth, NATURE_CHANGE, natSame, natAsk, natureAdvice, movePlan, runMoves, learnAdvice, available, bestSet, fourFor, filler, upcomingMajor, setOrder, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue, deadMove, weighable, healRank, bestHeal, HEAL_ITEMS, atFight, horizon, movesValue, fightValue, roleOf, setupOf, hitCost, setupFx, setupFits, setupSide, sweepOf, antiSetup, threatCheck, teamFit };
 });

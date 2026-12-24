@@ -1,0 +1,252 @@
+// v142: a set-up that finishes, and says so only when it's true. From the player's runs: all 15 party set-ups of 20 steps or
+// more from v119 to v124 ended at their first stop with the rest left undone, "all set up" stood with a kept berry eaten,
+// and plans counted a TM still lying on a route. A made-up game here takes the set-up's steps the way the game thread
+// does, with a fault put into any of them.
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { test, assert, D, E, ADV, SIM, sid, mid, nat, mon, bossSpecs } = require('./lib');
+const APP = path.join(__dirname, '../app');
+const item = n => +Object.keys(D.items).find(k => D.items[k].n === n);
+
+function pageScope() {
+  const files = [...fs.readFileSync(path.join(APP, 'index.html'), 'utf8').matchAll(/<script src="((?:coach|next)\/[^"]+\.js)"><\/script>/g)].map(m => m[1]);
+  const any = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), set: () => true, apply: () => any, construct: () => any });
+  const box = { console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, requestAnimationFrame: () => 0, document: any, navigator: any, location: any,
+    localStorage: { getItem: () => null, setItem: () => {} }, sessionStorage: any, matchMedia: any, fetch: () => new Promise(() => {}), getComputedStyle: any, performance: any, history: any, screen: any,
+    innerWidth: 400, innerHeight: 800, devicePixelRatio: 3, CSS: any, addEventListener: () => {}, removeEventListener: () => {} };
+  box.window = box; box.self = box; box.globalThis = box;
+  const ctx = vm.createContext(box);
+  for (const f of files.filter(f => f !== 'coach/runs.js').concat('coach/runs.js')) vm.runInContext(fs.readFileSync(path.join(APP, f), 'utf8'), ctx, { filename: f });
+  Object.assign(box, { __D: D, __E: E, __ADV: ADV, __SIM: SIM, __FLOW: require('../app/flow.js') });
+  const run = src => vm.runInContext(src, ctx);
+  run(`D = __D; E = __E; ADV = __ADV; SIM = __SIM; FLOW = __FLOW(D); store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon', 'savePlan']) store[k] = async () => {};
+    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {}; hasRelearner = () => true; following = () => true;`);
+  return { run, box };
+}
+
+const NAMES = ['Charmander', 'Tentacool', 'Patrat', 'Phanpy', 'Morelull', 'Numel', 'Mightyena', 'Gyarados'];
+const M = (...n) => n.map(mid);
+/** A run, a plan for six of eight (two in the PC, items, order and moves to change) and a made-up game that plays the
+ *  set-up's goals. fault(step, tries) may answer why the goal stops there (or { nolearn } / 'missed'). */
+function world(o = {}) {
+  const { run, box } = pageScope(), berry = item('Oran Berry'), ice = item('Nevermeltice'), magnet = item('Magnet');
+  const G = { bag: new Map([[berry, 3], [ice, 1], [magnet, 1]]), log: [], goals: [], tries: new Map(), t: [], mons: NAMES.map((n, i) => ({ pid: 100 + i, s: sid(n), lv: 15, hp: 40, maxHp: 40, nat: nat('Bold'), it: i === 1 ? berry : 0, mv: M('Tackle', 'Growl', 'Ember', 'Bite') })) };
+  G.party = G.mons.slice(0, 6).map(m => m.pid); G.pc = [106, 107];
+  const at = pid => G.mons.find(m => m.pid === pid);
+  const roster = () => G.mons.map((m, i) => ({ key: 'k' + i, pid: m.pid, s: m.s, lv: m.lv, nat: m.nat, ab: E.sp(m.s).a[0], it: m.it || null, mv: m.mv.slice(), box: G.party.includes(m.pid) ? 'party' : 'box', ord: i, iv: [31, 31, 31, 31, 31, 31], ev: [0, 0, 0, 0, 0, 0] }));
+  // what the page knows, read from the game (the game thread sends it before each answer)
+  const sync = () => { box.__r = roster(); box.__p = G.party.map(at).map(m => Object.assign({}, m, { mv: m.mv.slice(), it: m.it || 0 })); box.__c = G.pc.map(at).map(m => Object.assign({}, m, { mv: m.mv.slice(), boxNo: 1 })); box.__b = new Map(G.bag); box.__tm = new Set(o.tms || []);
+    run('S.roster = __r; GL.party = __p; GL.pc = __c; GL.st = { bag: new Map([...__b]), tmCase: new Set([...__tm]), phase: "overworld" }; S.run.tms = [...__tm]'); };
+  const give = (m, it) => { if (m.it) G.bag.set(m.it, (G.bag.get(m.it) || 0) + 1); m.it = it; if (it) G.bag.set(it, G.bag.get(it) - 1); };
+  function play(g, id) {
+    const out = { id, missed: [], nolearn: [], done: 0, at: 0, why: 'done' };
+    for (const s of g.steps) {
+      const m = at(s.pid), k = [s.op, s.pid, s.item || '', s.move || ''].join(':'), n = (G.tries.get(k) || 0) + 1; G.tries.set(k, n);
+      const f = o.fault ? o.fault(s, n, G) : null;
+      if (f && f.nolearn) { out.nolearn.push({ pid: s.pid, move: s.move, why: f.nolearn }); out.at++; continue; }
+      if (f === 'lie') { out.done++; out.at++; continue; }   // said done, and it isn't
+      if (f) { out.why = f; break; }
+      if (!G.party.includes(s.pid) && s.op !== 'withdraw') { out.why = 'nomon'; break; }
+      if (s.op === 'deposit') { G.party = G.party.filter(p => p !== s.pid); G.pc.push(s.pid); }
+      else if (s.op === 'withdraw') { if (G.party.length >= 6) { out.why = 'full'; break; } G.pc = G.pc.filter(p => p !== s.pid); G.party.push(s.pid); }
+      else if (s.op === 'take') give(m, 0);
+      else if (s.op === 'give') { if (m.it !== s.item) { if (!(G.bag.get(s.item) > 0)) { out.missed.push(s.item); out.at++; continue; } give(m, s.item); } }
+      else if (s.op === 'swap') { const a = G.party.indexOf(s.pid), b = G.party.indexOf(s.with); [G.party[a], G.party[b]] = [G.party[b], G.party[a]]; }
+      else { const d = m.mv.includes(s.forget) ? s.forget : m.mv.find(x => !s.keep.includes(x)); m.mv = m.mv.map(x => (x === d ? s.move : x)); }
+      out.done++; out.at++;
+    }
+    out.ok = out.why === 'done'; sync(); return out;
+  }
+  box.__pilot = g => { if (!g) return 0; G.goals.push(JSON.parse(JSON.stringify(g))); return G.goals.length; };
+  box.__time = (f, ms) => { G.t.push(f); return G.t.length; };
+  box.__nat = async (pid, n) => { const m = at(pid); if (o.natFault && o.natFault(G)) return { ok: false, why: 'map' }; m.nat = n; sync(); return { ok: true, pid }; };
+  box.__log = (k, d) => G.log.push(Object.assign({ k }, d));
+  run('PLAY = { inGame: true, speed: 1, setSpeed(v) { this.speed = v; }, pilot: g => __pilot(g), nature: (p, n) => __nat(p, n) }; setTimeout = __time; clearTimeout = () => {}; runLog = __log; capNow = () => 15; planRealSoon = () => {};');
+  sync();
+  // the plan: Mightyena and Gyarados in for Patrat and Numel, Gyarados leads; the Tentacool keeps its berry
+  const six = [7, 0, 1, 3, 4, 6], was = roster(), want = was.map(m => ({ key: m.key, s: m.s, lv: 15, nat: m.nat, ab: m.ab, it: m.it, mv: m.mv.slice() }));
+  Object.assign(want[7], { it: ice, mv: M('Tackle', 'Growl', 'Ember', 'Bite') }); Object.assign(want[0], { it: magnet, mv: M('Scratch', 'Growl', 'Ember', 'Bite'), nat: nat('Jolly') });
+  Object.assign(want[3], { it: berry }); Object.assign(want[4], { it: berry }); Object.assign(want[6], { it: berry });
+  if (o.want) o.want(want);
+  const setup = six.map(i => ({ key: 'k' + i, nat: want[i].nat, natFrom: was[i].nat, it: want[i].it, itFrom: was[i].it, mv: want[i].mv, mvFrom: was[i].mv, teach: want[i].mv.filter(x => !was[i].mv.includes(x)).map((x, j) => Object.assign({ id: x, forget: was[i].mv.filter(y => !want[i].mv.includes(y))[j] }, o.teach || { lv: 1 })) }));
+  box.__res = { lineup: six, lead: 7, odds: { pWin: 1, pNoLoss: 0.8, runs: 300 }, roster: was, before: Object.fromEntries(was.map(m => [m.key, { nat: m.nat, it: m.it, mv: m.mv.slice() }])), grid: was.map(() => []), script: null, close: [],
+    setupBy: o.none ? {} : Object.fromEntries(setup.map(x => [x.key, x])), scored: six.map(i => Object.assign({}, want[i])), capped: {}, inputs: `["normal",${D.bosses.findIndex(b => b.id === 414)},` };
+  run('RES = __res; Object.assign(RES, setupSources(RES)); healFill(RES)');
+  /** The button, then every timer and answer until it's over. */
+  const press = async () => {
+    run(`setupParty(RES, ${D.bosses.findIndex(b => b.id === 414)})`);
+    let seen = G.answered || 0;
+    for (let k = 0; k < 400; k++) {
+      await new Promise(r => setImmediate(r));
+      if (G.goals.length > seen) { box.__m = play(G.goals[seen], ++seen); G.answered = seen; run('onSetup(__m)'); continue; }
+      const t = G.t.splice(0); if (!t.length) { if (!run('!!GL.setup')) break; continue; } t.forEach(f => f());
+    }
+    G.answered = seen;
+    run('healFill(RES)');
+    return JSON.parse(run('JSON.stringify(setupState(RES))'));
+  };
+  return { run, box, G, sync, at, press, state: () => JSON.parse(run('healFill(RES); JSON.stringify(setupState(RES))')), end: () => G.log.filter(e => e.k === 'setupEnd').pop() };
+}
+
+test('v142 set-up: from two in the PC, wrong items, a nature, a move and the wrong order to all six as planned, and it says ready', async () => {
+  const W = world(), before = W.state();
+  assert(!before.ready && before.match < 6, 'not ready before: ' + JSON.stringify(before));
+  assert(W.run('setupCan(RES)') === true, 'there is something to press');
+  const st = await W.press();
+  assert(st.ready && st.match === 6 && !st.left.length, 'all six: ' + JSON.stringify(st));
+  assert(W.G.party[0] === 107 && W.at(107).it === item('Nevermeltice') && W.at(100).nat === nat('Jolly') && W.at(100).mv.includes(mid('Scratch')) && W.at(101).it === item('Oran Berry'), 'and in the game: the lead, items, nature, move, the berry kept');
+  assert(W.end().why === 'done' && W.end().match === '6 of 6' && W.run('PLAY.speed') === 1 && W.run('setupStopped(' + W.run('GL.setupTried') + ')') === null, 'logged, the speed as it was, nothing on the card');
+  assert(/All 6 match the plan/.test(W.run('GL.notes[0].html')), 'the note says so');
+  assert(W.run('setupCan(RES)') === false, 'nothing left to press');
+});
+
+for (const op of ['deposit', 'withdraw', 'take', 'give', 'swap', 'relearn', 'tm']) for (const why of ['stuck', 'slow', 'pickodd', 'full']) {
+  test(`v142 set-up: ${op} stopping once ('${why}') doesn't stop the rest`, async () => {
+    let hit = 0;
+    const W = world({ tms: op === 'tm' ? [3] : [], teach: op === 'tm' ? { tm: 3 } : { lv: 1 }, want: op === 'take' ? w => { w[1].it = null; w[7].it = item('Oran Berry'); } : null, fault: s => (s.op === op && !hit++ ? why : null) });
+    if (op === 'take') { W.G.bag.set(item('Oran Berry'), 3); W.run('RES.gives = { k1: "k7" }'); }
+    const st = await W.press();
+    if (op !== 'take') assert(hit > 0, 'the fault was met');
+    assert(st.ready, `ready after all: ${JSON.stringify(st.left)} ${JSON.stringify(W.G.log)}`);
+  });
+}
+
+test('v142 set-up: a step that never works is left for the end, everything else is done, and it is named', async () => {
+  const W = world({ fault: s => (s.op === 'relearn' ? 'relearnodd' : null) }), st = await W.press();
+  assert(!st.ready && st.match === 5 && st.left.length === 1 && /learns Scratch/.test(st.left[0].short) && st.left[0].k === 'k0', 'five of six, and which: ' + JSON.stringify(st));
+  assert(W.G.tries.get(`relearn:100::${mid('Scratch')}`) === 3, 'twice, and once more at the end: ' + JSON.stringify([...W.G.tries]));
+  assert(W.G.party[0] === 107 && W.at(103).it === item('Oran Berry'), 'the order and items are done all the same');
+  assert(W.end().match === '5 of 6' && W.end().skipped.some(x => /relearn relearnodd/.test(x)), 'in the log: ' + JSON.stringify(W.end()));
+  assert(/5 of 6 match the plan; 1 thing left for you/.test(W.run('GL.notes[0].html')), W.run('GL.notes[0].html'));
+});
+
+test('v142 set-up: told done when it isn\'t so in the game, it is not believed, and it ends', async () => {
+  const W = world({ fault: s => (s.op === 'give' && s.pid === 107 ? 'lie' : null) }), st = await W.press();
+  assert(!st.ready && st.match === 5 && st.left.some(x => x.k === 'k7'), 'the item that isn\'t there is named: ' + JSON.stringify(st));
+  assert(W.G.goals.length < 8, 'without going round and round: ' + W.G.goals.length);
+});
+
+test('v142 set-up: every step failing still ends, well inside its limit', async () => {
+  const W = world({ fault: s => 'stuck' }), st = await W.press();
+  assert(!st.ready && W.run('GL.setup') === null && W.G.goals.length <= 30, `${W.G.goals.length} goals`);
+  assert(W.run('PLAY.speed') === 1, 'the speed as it was');
+});
+
+test('v142 set-up: your button, a battle and an odd PC still stop it at once; pressing again carries on', async () => {
+  for (const why of ['you', 'battle', 'pcodd', 'busy']) {
+    let on = true; const W = world({ fault: s => (on && s.op === (why === 'pcodd' ? 'withdraw' : 'give') ? why : null) });
+    let st = await W.press(); const n = W.G.goals.length;
+    assert(!st.ready && n === 1 && W.end().why === why, `${why}: one goal and no more (${n})`);
+    assert(W.run('setupStopped(GL.setupTried).why') === why, 'said on the card');
+    on = false; st = await W.press();
+    assert(st.ready && W.run('GL.setupLast') === null, `${why}: the next press finishes it`);
+  }
+});
+
+test('v142 set-up: no PC on the menu yet leaves the PC steps and does what it can for the ones in the party', async () => {
+  const W = world({ fault: s => (s.op === 'deposit' || s.op === 'withdraw' ? 'nopc' : null) }), st = await W.press();
+  assert(!st.ready && /out of your PC/.test(st.left[0].short) && W.at(100).it === item('Magnet') && W.at(103).it === item('Oran Berry') && W.at(100).mv.includes(mid('Scratch')), JSON.stringify(st.left));
+});
+
+test('v142 set-up: a Pokémon that can\'t be put away leaves no room for one from the PC, which isn\'t tried', async () => {
+  const W = world({ fault: s => (s.op === 'deposit' && s.pid === 102 ? 'pickodd' : null) }), st = await W.press();
+  assert(!st.ready && W.G.party.length === 6 && !W.G.party.includes(106) && ![...W.G.tries.keys()].some(k => /^withdraw:106/.test(k)) && W.at(100).mv.includes(mid('Scratch')), JSON.stringify([...W.G.tries]));
+});
+
+test('v142 set-up: a nature that couldn\'t be changed with a menu open is changed once the game is back on the map', async () => {
+  const W = world({ natFault: G => G.goals.length === 0 }), st = await W.press();
+  assert(st.ready && W.at(100).nat === nat('Jolly'), JSON.stringify(st.left));
+});
+
+test('v142 ready: what the plan keeps counts too, a berry eaten, a move or a nature gone, and one press puts it back', async () => {
+  for (const none of [false, true]) {
+    const W = world({ none }); if (!none) assert((await W.press()).ready, 'set up'); else { W.run('RES.setupBy = {}; healFill(RES)'); await W.press(); }
+    assert(W.state().ready, 'all as planned (' + (none ? 'a plan that changes nothing' : 'set up') + '): ' + JSON.stringify(W.state().left));
+    W.at(101).it = 0; W.G.bag.set(item('Oran Berry'), 0); W.sync();   // eaten in a battle on the way, and it was the last
+    assert(!W.state().ready && W.state().match === 5 && /no Oran Berry left/.test(W.state().left[0].short) && W.run('setupCan(RES)') === false, 'none left: not "ready", and nothing to press: ' + JSON.stringify(W.state()));
+    W.G.bag.set(item('Oran Berry'), 1); W.sync();
+    let st = W.state();
+    assert(!st.ready && st.match === 5 && st.left[0].k === 'k1' && /holds Oran Berry/.test(st.left[0].short), 'the eaten berry shows: ' + JSON.stringify(st));
+    assert(W.run('setupCan(RES)') === true && (await W.press()).ready && W.at(101).it === item('Oran Berry'), 'and another from the bag goes on');
+    W.at(103).mv = M('Tackle', 'Growl', 'Leer', 'Bite'); W.sync(); st = W.state();
+    assert(!st.ready && /needs Ember back/.test(st.left[0].short), 'a kept move gone: ' + JSON.stringify(st));
+    W.at(103).mv = M('Tackle', 'Growl', 'Ember', 'Bite'); W.at(103).nat = nat('Jolly'); W.sync(); st = W.state();
+    assert(!st.ready && W.run('setupSteps(RES).length') === 0 && W.run('setupCan(RES)') === true, 'only a nature left: the button is there (it wasn\'t)');
+    assert((await W.press()).ready && W.at(103).nat === nat('Bold'), 'changed back');
+  }
+});
+
+test('v142 ready: the last berry eaten and none left gives way to what there is, never "ready" with a hole', async () => {
+  const W = world(); await W.press();
+  W.G.bag.set(item('Oran Berry'), 0); W.at(101).it = 0; W.G.bag.set(item('Sitrus Berry'), 1); W.sync();
+  assert(!W.state().ready, 'not ready'); const st = await W.press();
+  assert(st.ready && W.at(101).it === item('Sitrus Berry'), 'the Sitrus Berry in the bag goes on: ' + JSON.stringify(st.left));
+});
+
+test('v142 plan: only TMs in your case count; one you could fetch is asked about on its own', async () => {
+  const { run } = pageScope(), t = D.learn[sid('Patrat')].t[0];
+  run(`S.planBoss = 0; tmsHave = () => []; tmsByFight = () => [${t}]; S.roster = [{ key: 'p', s: ${sid('Patrat')}, lv: 15, nat: 0, ab: null, mv: [${mid('Tackle')}], box: 'party' }]; planCap = () => 15;`);
+  assert(run('movePools(S.roster).p.some(x => x.tm != null)') === false && run('movePools(S.roster, true).p.some(x => x.tm != null)') === true, 'the plan\'s pool has none, the question has it');
+});
+
+test('v142 tip: a TM you could fetch that clearly wins more is said, one you have or one that changes nothing isn\'t, and the plan\'s worker always answers', async () => {
+  const team = bossSpecs(414).slice(0, 3), six = [mon('Wartortle', 24, { moves: ['Tackle', 'Tail Whip'] }), mon('Rattata', 24, { moves: ['Tackle'] }), mon('Pidgey', 24, { moves: ['Gust'] })];
+  const tm = D.tms.indexOf(mid('Surf')), moves = Object.fromEntries(six.map((s, i) => [s.key, s.mv.map(id => ({ id })).concat(i ? [] : [{ id: mid('Surf'), tm }])])), o = { runs: 60, screen: 20, lead: 0 };
+  const r = await ADV.tmWorth({ six, team, moves, have: [] }, o);
+  assert(r && r.tm === tm && r.key === six[0].key && r.win > r.was.win + 0.5, 'Surf against rocks: ' + JSON.stringify(r));
+  assert(await ADV.tmWorth({ six, team, moves, have: [tm] }, o) === null, 'one you have is no detour');
+  // the plan's worker: an answer the page's own handling takes as one, also when there's no tip (a bare null left the job
+  // open for good, and the page then took its worker for broken)
+  const posts = [], box = { console, setTimeout, clearTimeout, fetch: async () => ({ json: async () => D }), importScripts() {}, createEngine: () => E, createSim: () => SIM, createAdvice: () => ADV, calc: {}, postMessage: m => posts.push(m) };
+  box.self = box; vm.runInContext(fs.readFileSync(path.join(APP, 'worker.js'), 'utf8'), vm.createContext(box), { filename: 'worker.js' });
+  try { await box.onmessage({ data: { id: 3, kind: 'tmtip', input: { six, team, moves, have: [tm] }, opts: Object.assign({}, o, { mode: null, cleared: false }) } }); }
+  finally { SIM.setRunner(null); }
+  const last = posts[posts.length - 1]; assert(last.id === 3 && last.result && last.result.tip === null, JSON.stringify(last));
+  // on the plan: said while you don't have it, and "plan again" once you do
+  const { run, box: b } = pageScope(); b.__t = r;
+  run(`S.roster = [{ key: 'Wartortle', s: ${sid('Wartortle')}, lv: 24, mv: [], box: 'party' }]; tmsHave = () => []; tmOnWay = () => 'on Route 2'; __t = Object.assign({}, __t, { key: 'Wartortle' })`);
+  assert(/Worth fetching: [TH]M\d+ \(Surf\) for Wartortle, on Route 2\. You win \d+% with it, \d+% without\./.test(run('tmTipText({ tmTip: __t })')), run('tmTipText({ tmTip: __t })'));
+  run(`tmsHave = () => [${tm}]`); assert(/plan again to use it/.test(run('tmTipText({ tmTip: __t })')) && run('tmTipText({})') === '' && run('tmTipText({ tmTip: null })') === '', 'once you have it');
+});
+
+test('v142 odds as you are: worked out also when something is left that the set-up can\'t do, never halfway through it, and for doubles with both leads', async () => {
+  const W = world({ fault: s => (s.op === 'relearn' ? 'relearnodd' : null) });
+  W.run(`__asked = []; inWorker = async m => { __asked.push(JSON.parse(JSON.stringify(m))); return { runs: 200, pWin: 0.9, pNoLoss: 0.5 }; }; planFits = () => true; keepPlan = () => {}; S.plans = { x: RES }; planKey = () => 'x'; planTeam = () => [{ lv: 15 }]; REAL.busy = false;`);
+  const bi = D.bosses.findIndex(b => b.id === 414);
+  await W.run(`planReal(${bi})`); assert(W.run('__asked.length') === 0, 'nothing set up yet: not the team you\'d go in with');
+  const st = await W.press(); assert(!st.ready, 'one move left');
+  await W.run(`planReal(${bi})`); const a = W.run('__asked')[0];
+  assert(a && a.kind === 'odds' && a.specs.length === 6 && a.specs[0].key === 'k7' && !a.specs.find(x => x.key === 'k0').mv.includes(mid('Scratch')) && a.opts.lead === 0, 'the six as they are, without the move it couldn\'t learn');
+  const dbl = D.bosses.findIndex(b => b.dbl && !b.ally); W.run(`__asked = []; RES.real = null; GL.setupTried = ${dbl}`);
+  await W.run(`planReal(${dbl})`); const d = W.run('__asked')[0];
+  assert(d && d.opts.doubles === true && JSON.stringify(d.opts.lead) === '[0,1]', 'doubles: ' + JSON.stringify(d && d.opts));
+});
+
+test('v142 worker: a set-up\'s answer says which step it stopped at, and the party and PC as they are now come first', () => {
+  const src = fs.readFileSync(path.join(APP, 'emu/play-worker.js'), 'utf8'), posts = [];
+  const box = { console, setTimeout, clearTimeout, performance: { now: () => 0 }, RRCore: { GBACore: class {}, W: 240, H: 160 } };
+  box.self = box; box.postMessage = m => posts.push(m); box.importScripts = () => {};
+  const ctx = vm.createContext(box); vm.runInContext(src, ctx, { filename: 'play-worker.js' });
+  box.__core = { read: (a, n) => new Uint8Array(n), frameCount: () => 1 };
+  vm.runInContext('core = __core; live = { n: 5, sent: {} }; liveSample(true);', ctx); posts.length = 0;
+  vm.runInContext(`pilot = { id: 9, goal: { kind: 'party', steps: [{}, {}, {}] }, si: 2, stepsDone: 2, presses: 0 }; pilotEnd(false, 'stuck');`, ctx);
+  assert(posts.length === 2 && posts[0].type === 'live' && posts[0].party && posts[0].st && posts[1].type === 'pilot' && posts[1].at === 2 && posts[1].why === 'stuck', JSON.stringify(posts.map(p => [p.type, p.at, p.why])));
+});
+
+test('v142 set-up: a button you press between two rounds stops it too', () => {
+  const W = world(); W.run(`setupParty(RES, 0, { natDone: true }); GL.setup.busy = null; onKeys()`);
+  assert(W.run('GL.setup') === null && W.run('setupStopped(0).why') === 'you' && W.run('PLAY.speed') === 1, 'stopped by you');
+  const n = W.G.goals.length; W.G.t.splice(0).forEach(f => f());
+  assert(W.G.goals.length === n, 'and no round after it');
+});
+
+test('v142 log: each press ends in one line with how many match and what\'s left, a fight says how the six went in, and the scorecard counts both', () => {
+  const { run, box } = pageScope(), ev = [{ k: 'setup', f: 'Brock', ops: 'dw', of: 2, done: 1, why: 'stuck', round: 1, at: 1000 }, { k: 'setup', f: 'Brock', ops: 'w', of: 1, done: 1, why: 'done', round: 2, at: 2000 },
+    { k: 'setupEnd', f: 'Brock', why: 'done', rounds: 2, secs: 9, match: '6 of 6', at: 3000 }, { k: 'setupEnd', f: 'Ann', why: 'done', rounds: 3, secs: 20, match: '5 of 6', left: ['Pidgey learns Gust'], skipped: ['relearn relearnodd'], at: 4000 }, { k: 'setupEnd', f: 'Bo', why: 'you', rounds: 1, secs: 2, at: 4500 },
+    { k: 'fight', f: 'Brock', plan: 'fits', match: '6 of 6', team: [], at: 5000 }, { k: 'fight', f: 'Ann', plan: 'fits', match: '5 of 6', off: ['Pidgey learns Gust'], team: [], at: 6000 }, { k: 'fight', f: 'Wild', plan: 'none', team: [], at: 7000 }];
+  box.__ev = ev; const txt = run('runLogText(__ev, 1)');
+  assert(/\(round 2\): done after 1 of 1/.test(txt) && /for Ann over after 3 rounds, 20 s: 5 of 6 match the plan; left: Pidgey learns Gust; gave up on: relearn relearnodd/.test(txt) && /Fight: Ann · plan fits · 5 of 6 as planned \(Pidgey learns Gust\)/.test(txt), txt);
+  const s = require('../tools/scorecard.js').score([{ run: 1, page: 0, ev }], { moves: require('../tools/scorecard.js').moveTable(D) }).all.setups;
+  assert(JSON.stringify([s.jobs, s.fought]) === JSON.stringify([{ n: 3, matched: 1, named: 2 }, { n: 2, asPlanned: 1 }]), JSON.stringify([s.jobs, s.fought]));
+});

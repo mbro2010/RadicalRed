@@ -120,7 +120,7 @@
     const line = e => {
       switch (e.k) {
         case 'open': return `Coach opened (${e.v || '?'})`;
-        case 'fight': return `Fight: ${e.f}${e.area ? ' on ' + e.area : ''}${e.plan ? ' · plan ' + e.plan : ''}\n    team: ${(e.team || []).join(' | ')}`;
+        case 'fight': return `Fight: ${e.f}${e.area ? ' on ' + e.area : ''}${e.plan ? ' · plan ' + e.plan : ''}${e.match ? ` · ${e.match} as planned` : ''}${e.off ? ` (${e.off.join('; ')})` : ''}\n    team: ${(e.team || []).join(' | ')}`;
         case 'fightEnd': return e.trial || trialFoe(e.f) ? `Fight over: ${e.f} · ${e.res} in ${e.turns} turn${e.turns === 1 ? '' : 's'} · trial fight with lent Pokémon (not part of your run)` : `Fight over: ${e.f} · ${e.res} in ${e.turns} turn${e.turns === 1 ? '' : 's'}${(e.faints || []).length ? ' · fainted: ' + e.faints.join(', ') : ''}`;
         case 'team': return `Team${e.inBattle ? ' (in battle)' : ''}: ${(e.d || []).join(' · ')}`;
         case 'order': return `Party order: ${e.party}`;
@@ -137,7 +137,9 @@
         case 'lock': return `Plan locked on ${e.f}${e.from ? ' (was ' + e.from + ')' : ''}`;
         case 'unlock': return `Plan lock on ${e.f} let go: ${e.why}`;
         case 'card': return `Card: ${e.says}`;
-        case 'setup': return `Party set-up${e.f ? ' for ' + e.f : ''}${e.retry ? ' (second try)' : ''}: ${e.why === 'done' ? 'done' : 'stopped (' + ((typeof SETUP_WHY !== 'undefined' && SETUP_WHY[e.why]) || e.why) + ')'} after ${e.done} of ${e.of} changes${e.ops ? ' [' + e.ops + ']' : ''}${e.missed ? ' · ' + e.missed + ' item' + (e.missed === 1 ? '' : 's') + ' not in the bag' : ''}${e.nolearn ? ' · moves not taught (' + e.nolearn.split(',').map(w => ({ locked: 'no Move Relearn yet', nolist: 'not in its list', nofit: 'nothing to replace', notm: 'TM not in the case', tmodd: 'the TM Case went another way' })[w] || w).join(', ') + ')' : ''}`;
+        case 'setup': return `Party set-up${e.f ? ' for ' + e.f : ''}${e.retry ? ' (second try)' : ''}${e.round > 1 ? ` (round ${e.round})` : ''}: ${e.why === 'done' ? 'done' : 'stopped (' + ((typeof SETUP_WHY !== 'undefined' && SETUP_WHY[e.why]) || e.why) + ')'} after ${e.done} of ${e.of} changes${e.ops ? ' [' + e.ops + ']' : ''}${e.missed ? ' · ' + e.missed + ' item' + (e.missed === 1 ? '' : 's') + ' not in the bag' : ''}${e.nolearn ? ' · moves not taught (' + e.nolearn.split(',').map(w => ({ locked: 'no Move Relearn yet', nolist: 'not in its list', nofit: 'nothing to replace', notm: 'TM not in the case', tmodd: 'the TM Case went another way' })[w] || w).join(', ') + ')' : ''}`;
+        case 'setupEnd': return `Party set-up${e.f ? ' for ' + e.f : ''} over after ${e.rounds} round${e.rounds === 1 ? '' : 's'}, ${e.secs} s${e.why !== 'done' ? ` (${(typeof SETUP_WHY !== 'undefined' && SETUP_WHY[e.why]) || e.why})` : ''}: ${e.match || '?'} match the plan${e.left ? `; left: ${e.left.join('; ')}` : ''}${e.skipped ? `; gave up on: ${e.skipped.join(', ')}` : ''}`;
+        case 'tmTip': return `Worth fetching for ${e.f}: ${e.tm} (${e.move}), nobody faints ${e.clean}% with it, ${e.was}% without`;
         case 'setupLvl': return e.why ? `Rare Candies for the plan: ${e.why === 'done' ? 'done' : 'stopped (' + e.why + ')'}, ${e.levelled} levelled with ${e.used} Rare Cand${e.used === 1 ? 'y' : 'ies'}` : `Rare Candies for the plan: ${e.n} to level to ${e.to}`;
         case 'worker': return e.broken ? `The planner's background thread failed twice: ${e.jobs} job${e.jobs === 1 ? '' : 's'} ran on the page` : `The planner's background thread went quiet and was started again (${e.jobs} job${e.jobs === 1 ? '' : 's'} sent again)`;
         default: return `${e.k}: ${JSON.stringify(e)}`;

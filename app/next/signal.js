@@ -222,7 +222,7 @@
     const res = P.res, st = planStanding(res), w = oddsNow(res).pWin, items = prepItems(res), todo = items.filter(x => !x.ok && !x.info);
     const lead = S.roster.find(r => r.key === planOrder(res)[0]), hold = holdOff(w);
     const list = `<ul class="nx-check">${items.map(x => `<li class="${x.info ? 'info' : x.ok ? 'ok' : ''}"><span aria-hidden="true">${x.info ? 'i' : x.ok ? '✓' : ''}</span><span>${x.txt}</span></li>`).join('')}</ul>`;
-    const can = setupInGame() ? !GL.battle && setupSteps(res).length > 0 : todo.length > 0;   // in the game: the PC, order, items, relearns
+    const can = setupInGame() ? !GL.battle && setupCan(res) : todo.length > 0;   // in the game: the PC, order, items, relearns, natures, levels
     // (v98) a set-up that stopped says why on the card, and the button carries on from where the game is
     const stop = can && typeof setupStopped === 'function' ? setupStopped(b.i) : null;
     const setup = can ? `<button class="btn primary nx-act" data-nx="setup" data-bi="${b.i}">${stop ? 'Carry on setting up' : 'Set up my party like this'}</button>` : '';
@@ -238,7 +238,7 @@
     return { ico, head, tone: st.redo ? 'warn' : top && clean < 0.8 ? '' : nxTone(w),
       warn: other || fix,
       big: hold ? `Don’t fight yet: you win ${nxPct(w)}` : top ? `Nobody faints: ${nxOdds(clean)}` : `You win ${nxPct(w)}`, sub: `${top ? `You win ${nxOdds(w)} · ` : ''}${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${nIt - todo.length} of ${nIt} done, next: ${todo[0].short || todo[0].txt.replace(/ ?<small>.*?<\/small>/g, '')}` : `${lead ? ' · ' : ''}all set up`}`,
-      body: (fix && other ? `<p class="nx-line"><b>${fix}</b></p>` : '') + foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + [planWhyText(res), planEvenText(res)].filter(Boolean).map(x => `<p class="nx-line small">${esc(x)}</p>`).join('') + list,
+      body: (fix && other ? `<p class="nx-line"><b>${fix}</b></p>` : '') + foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + [planWhyText(res), planEvenText(res), tmTipText(res)].filter(Boolean).map(x => `<p class="nx-line small">${esc(x)}</p>`).join('') + list,
       act: redo + (st.redo ? '' : setup) + harder + full };
   }
   /** A trainer battle: death risk first, their likely move, then your best move and its damage. */
@@ -378,7 +378,7 @@
   function nxSetupView(s) {
     const U = s.U, b = D.bosses[U.bi], lead = S.roster.find(m => m.key === planOrder(U.res)[0]);
     return { ico: nxIco(lead ? lead.s : null), head: 'Party set-up', big: b ? `Setting up for ${esc(b.n)}` : 'Setting up your party', tone: 'go',
-      sub: `${listAnd([U.steps.some(x => x.op === 'withdraw') ? 'the PC' : '', U.steps.some(x => x.op === 'swap') ? 'order' : '', U.steps.some(x => x.op === 'take' || x.op === 'give') ? 'held items' : '', U.steps.some(x => x.op === 'relearn') ? 'moves from the Move Relearner' : ''].filter(Boolean)).replace(/^./, c => c.toUpperCase()) || 'Your party'}: ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}, pressed on fast-forward and checked in the game. Tap the banner or any button to stop.`,
+      sub: `${listAnd([U.steps.some(x => x.op === 'withdraw') ? 'the PC' : '', U.steps.some(x => x.op === 'swap') ? 'order' : '', U.steps.some(x => x.op === 'take' || x.op === 'give') ? 'held items' : '', U.steps.some(x => x.op === 'relearn') ? 'moves from the Move Relearner' : ''].filter(Boolean)).replace(/^./, c => c.toUpperCase()) || 'Your party'}: ${U.steps.length ? `${U.steps.length} change${U.steps.length === 1 ? '' : 's'}, pressed on fast-forward and checked in the game` : 'checked against the plan'}. Tap the banner or any button to stop.`,
       act: '<button class="btn nx-act" data-pc="setup-stop">Stop</button>' };
   }
   function nxView(s) {
