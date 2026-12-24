@@ -1321,7 +1321,7 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
-**v143 (built 2026-12-24 on `claude/no-tabs-b` from d43ad87, not published; v141 `1798120237-f03b` is the version to go back to): no tabs.** Version B of the redesign the player lined up. (v142 is the set-up fix, on its own branch.) No battle math, plan or set-up code changed.
+**v143 (live since 2026-12-24 at the player's word: `1798144467-1e4b`, from 0d168d5; v141 `1798120237-f03b` is the version to go back to): no tabs.** Version B of the redesign the player lined up. (v142 is the set-up fix, on its own branch.) No battle math, plan or set-up code changed.
 - **One panel** (`next/moment.js`, new; styles at the end of `next.css`, under `#play.nx-nt`). Every view of `nxView` is said the fight screen's way (`nxMomentOf`): one big line, the panel's
   colour (blue go on, yellow see to this first, navy neither, black one is gone), its body under it. What comes first is still `nxSignal`'s order.
 - **When it may change** (`nxQStep`, plain functions): at once when nobody has touched the Coach for 5 seconds; else the news waits in the bar on top and nothing under it moves. A screen you
@@ -1342,7 +1342,7 @@ resume points came back (on v134 neither did).
   Over a moment the bar is as high as that moment's top line, with its target reaching below it.
 Files: `next/moment.js`, `panel.js`, `shell.js`, `fight.js`, `next.css`, `index.html`, `play.js` and `emu/play-worker.js` (version). Tests: `v143.test.js`. Phone check: `MENU=1` walks Look up, `PLANTABS=1` the tabs, `TABS=1` runs it all with the tabs; new states `won`, `badge`, `caught`, `gone`, `kept`, `waits`, `jobbar`, `lookup`, `lookupnote`, `cavenote`, `overcap`, `tower` (they say so when a tile is cut off, the bar covers the big line or a moment runs past its box).
 
-**v141 (live since 2026-12-24 at the player's word: `1798120237-f03b`, from d3290a3; v140 `1798091196-df63` is the version to go back to): the fight screen, doubles show the checked pair, the boss card leads with the chance nobody faints.** Version A of the redesign the player asked to line up (B: no tabs; C: the plan as six cards; D: new numbers). No battle math changed: the picks and plans are v140's.
+**v141 (2026-12-24: `1798120237-f03b`, from d3290a3; v140 `1798091196-df63` is the version to go back to): the fight screen, doubles show the checked pair, the boss card leads with the chance nobody faints.** Version A of the redesign the player asked to line up (B: no tabs; C: the plan as six cards; D: new numbers). No battle math changed: the picks and plans are v140's.
 - **Fight screen** (`next/fight.js`, new; styles at the end of `next.css`). In a battle the pick fills the panel, sized to its room (`nxFitCall`, measured on a canvas), and the
   panel's colour is its risk: blue under 5% to faint, yellow 5 to 35%, red above, with the word and the percent beside it. Grey, with only an outline of the pick and "Not final",
   while the check can still change it (`nxFight`: `think`). Navy when there is no risk to show (doubles, a send-in, a turn it can't read). The colour runs on behind the pad; no key moves.
@@ -1456,7 +1456,7 @@ Files: `sim.js`, `engine.js`, `ai.js`, `advice.js`, `live.js`, `coach/live.js`, 
 (356 tests, none skipped), `tests/v136.test.js` (14, all failing on v135), the phone check upright and sideways.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v141 is live since 2026-12-24 at the player's word: `1798120237-f03b`, from d3290a3, 8 files over v140; before it v140 `1798091196-df63`, from c810583, the version to go back to; before that v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v143 is live since 2026-12-24 at the player's word: `1798144467-1e4b`, from 0d168d5, 10 files over v141; before it v141 `1798120237-f03b`, from d3290a3, v140 `1798091196-df63`, from c810583, the version to go back to; before that v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
   version `1798058168-4cc7`, from 03f525b, 6 files over v137; v137, `1798049114-f8b0`, from a576957, is the version to go
   back to. v136 was `1798033665-c984`, from 885e35d. v135 was `1798000794-d61d`, from 756418b. v133 was `1797977485-81cf`, from 5c87b05. v132 was `1797967957-0613`, from b3510b1. v119 to v132 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
   `next/signal.js`, `play.js`, `emu/play-worker.js`). Every served
