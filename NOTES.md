@@ -1333,6 +1333,8 @@ resume points came back (on v134 neither did).
 - **What just happened** (`nxHappened`): a win, a catch, a faint and a new level cap are moments now, not only a 12-second note. They are read from the Coach's own notes (`addNote` in
   `coach/follow.js`: `nxEventOf` matches their words, and a test holds the two together), so Undo works as before. A loss or a new cap stays until the next place or battle, a win or a catch 45 seconds.
 - **The way back**: Look up, Settings, "Back to the tabs" (`rrcoach:coach-look` on the device); in ☰ "Coach without tabs". The tabs look is v141's, with its own "Fight screen: old".
+- **A catch was "a dupe" of itself for half a second** (seen in the running game; in v141 too): it joins the run's list just before its battle ends, and `nxWildView` and `wildContext` asked `encounterCall` without the
+  caught one's id (`B.foePid`), which `endBattle` has passed since v54. Both pass it now. Words only: the catch was always logged right.
 - A redraw (`render()`) with a screen open leaves it open: `go('coach')` can't tell a redraw from a way back, so Look up, Settings and Run stay (`nxOwnScreen`); the panel's own way back is `nxHome`.
 - **A moment never has to scroll either** (after the first phone-size check, where five ran past the panel): `nxSayFit` sizes its big line by wrapping (`nxSayLines`) and lets the rest give way in five steps
   (`NX_SAY`, `data-fit` in the css): smaller words and only what is still to do, no team pictures, facts or "Grab here", no side notes, no checklist and one row of encounters, no encounters. The big line, its warning,

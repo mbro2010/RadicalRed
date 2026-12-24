@@ -262,7 +262,7 @@ ${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t 
   function wildContext(B) {
     const foe = GL.enemy[0];
     if (!foe) return { l1: 'A wild Pokémon…', l2: '' };
-    const call = encounterCall(B.area, foe.s, B.shiny, B.encOn);
+    const call = encounterCall(B.area, foe.s, B.shiny, B.encOn, B.foePid);
     const name = `Wild <b>${esc(spName(foe.s))}</b> Lv ${foe.lv}`;
     // knocked out: the battle still runs on (experience, level-ups, new moves) but there's nothing to catch
     if (foe.maxHp > 0 && foe.hp === 0) return { l1: `${name} · fainted`, l2: call.kind === 'first' || call.kind === 'shiny' ? 'That was your encounter here.' : '', icon: icon(foe.s), sheet: () => battleSheet(B),

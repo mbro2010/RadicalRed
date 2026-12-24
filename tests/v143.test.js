@@ -152,3 +152,15 @@ test('v143 a chip on a moment’s colour has that colour’s key and an outline,
   const mo = read('next/next.css').match(/\.nx-mo \.nx-panel \{[^}]*\}/)[0];
   for (const k of ['lose', 'safe', 'risky']) assert(mo.includes(`--${k}-soft: var(--fs-key)`), k);
 });
+
+test('v143 a catch isn’t a dupe of itself: it joins the run’s list a moment before its battle ends', () => {
+  const { run } = nextPage();
+  const say = older => JSON.parse(run(`(() => { const sp = n => D.species.find(x => x.n === n).i, B = { kind: 'wild', area: 'Route 1', shiny: false, encOn: true, foePid: 77, foeS: sp('Pidgey') };
+    GL.enemy = [{ s: sp('Pidgey'), lv: 4, hp: 3, maxHp: 17 }]; GL.battle = B;
+    S.roster = [{ key: 'a', pid: 77, s: sp('Pidgey'), lv: 4, box: 'party', mv: [] }]${older ? ".concat({ key: 'b', pid: 5, s: sp('Pidgeotto'), lv: 18, box: 'box', mv: [] })" : ''};
+    const v = nxWildView({ mode: 'wild', B }), o = wildContext(B); return JSON.stringify([v.head, v.big + ' ' + v.sub, JSON.stringify([o.l1, o.l2, o.next])]); })()`));
+  const now = say(false), had = say(true);
+  assert(/your encounter/.test(now[0]) && !/dupe/i.test(now[0] + now[1]), 'the panel: ' + now[0] + ', ' + now[1]);
+  assert(/your encounter here/.test(now[2]), 'the old layout: ' + now[2]);
+  assert(/dupe/i.test(had[1]) && /dupe/.test(had[2]), 'one of its family you had before still makes it one: ' + had);
+});

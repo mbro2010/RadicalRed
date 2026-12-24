@@ -295,7 +295,7 @@
   function nxWildView(s) {
     const B = s.B, foe = GL.enemy[0];
     if (!foe) return { ico: nxIco(null), head: 'A wild Pokémon', big: 'A wild Pokémon appeared', sub: '' };
-    const call = encounterCall(B.area, foe.s, B.shiny, B.encOn), mine = call.kind === 'first' || call.kind === 'shiny';
+    const call = encounterCall(B.area, foe.s, B.shiny, B.encOn, B.foePid), mine = call.kind === 'first' || call.kind === 'shiny';
     const head = `Wild ${esc(spName(foe.s))} Lv ${foe.lv}${mine ? (call.kind === 'shiny' ? ' · shiny!' : ' · your encounter') : ''}`;
     const v = { ico: nxIco(foe.s), head, tone: mine ? 'go' : '', act: nxPilot(), body: nxBattleTeam() };
     if (foe.maxHp > 0 && foe.hp === 0) return Object.assign(v, { big: 'It fainted', sub: mine ? 'That was your encounter here' : 'Not your encounter: nothing lost' });
