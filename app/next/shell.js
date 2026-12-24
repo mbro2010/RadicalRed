@@ -89,6 +89,7 @@
       </nav>
       <div class="nx-menu-game">
         <button class="btn" data-nx="saves">Saves &amp; settings</button>
+        <button class="btn" data-nx="look" aria-pressed="${nxLookNew()}">Fight screen: ${nxLookNew() ? 'new' : 'old'}</button>
         ${game ? `<button class="btn" data-nx="sound" aria-pressed="${!!PLAY.soundOn}">Sound ${PLAY.soundOn ? 'on' : 'off'}</button>
         ${document.fullscreenEnabled ? `<button class="btn" data-nx="full">${document.fullscreenElement ? 'Leave full screen' : 'Full screen'}</button>` : ''}
         <button class="btn" data-nx="quit">Stop playing</button>` : ''}
@@ -163,6 +164,7 @@
     }
     else if (what === 'saves') { nxPlayBtn('saves'); nxMenu(false); }   // the saves panel first: it keeps the game paused
     else if (what === 'sound') { nxPlayBtn('sound'); nxMenu(true); }
+    else if (what === 'look') { nxSetLook(nxLookNew() ? 'old' : 'new'); nxMenu(true); }   // (v141) the way back to the panel as it was
     else if (what === 'full') { nxMenu(false); nxPlayBtn('full'); }
     else if (what === 'quit') { nxMenu(false); nxPlayBtn('quit'); }
   });

@@ -18,9 +18,10 @@
     nxFold(false, true);
   }
   function show() {
-    nxPaint();
+    if (NXP.tab !== 'coach') nxTab('coach');
+    nxPaint(); nxFightFit();
     const t = s => (document.querySelector('#play .nx-' + s) || {}).innerText || '';
-    return `${t('head-t')} | ${t('warn')} | ${t('big')} | ${t('sub')} | ${t('pred')} | bar: ${t('acts').replace(/\s+/g, ' ')}`;
+    return `${t('head-t')} | ${t('warn')} | ${t('big')} | ${t('sub')} | ${t('pred')}${t('fs') ? ' | fight screen: ' + t('fs').replace(/\s+/g, ' ') : ''} | bar: ${t('acts').replace(/\s+/g, ' ')}`;
   }
   const trainer = (risk, pred) => {
     GL.enemy = [{ s: sp('Geodude'), lv: 12, hp: 30, maxHp: 34 }];
@@ -66,6 +67,17 @@
       B.check = { sig: 'state', state: 'running', frac: 0.4, at: Date.now(), lead: { partial: true, round: 2, pick: o[1], list: [] } };
       return show();
     },
+    // v141: a double battle with the check done: one half each, no faint chance
+    doubles() {
+      reset('Pewter City', 'battle');
+      GL.enemy = [{ s: sp('Geodude'), lv: 12, hp: 30, maxHp: 34 }, { s: sp('Weezing'), lv: 12, hp: 30, maxHp: 34 }];
+      const pair = [{ who: 'Pikachu', label: 'Thunder Shock on Weezing' }, { who: 'Pidgey', label: 'switch to Rattata' }], res = { pick: { rank: 0, key: 'k0' }, list: [{ key: 'k0', n: 32, pWin: .81 }] };
+      GL.battle = { kind: 'trainer', double: true, started: Date.now(), turn: 2, t: null, prompt: { at: Date.now() }, adv: { turn: 2, sig: 'd', recs: pair, preds: [{ mon: 'Geodude', name: 'Tackle' }] },
+        check: { dbl: true, sig: 'd', state: 'done', at: Date.now(), res, keys: ['k0'], recsOf: [pair] } };
+      return show();
+    },
+    // v141: the way back (☰ "Fight screen: old"): the same battle in the panel as it was; put back after the picture
+    oldlook() { NXF.look = 'old'; setTimeout(() => { NXF.look = 'new'; }, 1500); reset('Pewter City', 'battle'); trainer(0.08, 'Tackle'); return show(); },
     wild() {
       reset('Route 2', 'battle');
       GL.enemy = [{ s: sp('Caterpie'), lv: 4, hp: 17, maxHp: 17 }];

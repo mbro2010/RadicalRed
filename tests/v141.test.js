@@ -43,3 +43,89 @@ test('v141 boss card: the chance nobody faints leads, and is never called sure',
   assert(card(1, .95).tone === 'go', 'a safe one is');
   assert(/Don’t fight yet: you win 42%/.test(card(.42, .1).big), 'too low to fight says so first');
 });
+
+// ---------------- the fight screen (next/fight.js) ----------------
+/** A single battle: opts [label, risk], and the played-out check (its state, and the pick's key). */
+const SGL = `GL.st = { phase: 'battle', balls: 5 }; GL.enemy = [{ s: 74, lv: 12, hp: 30, maxHp: 34 }]; GL.party = [{ pid: 1, s: 25, lv: 12, hp: 30, maxHp: 35, status: '' }, { pid: 2, s: 19, lv: 11, hp: 0, maxHp: 30, status: '' }]; NXP.tab = 'coach';
+  sgl = (risk, state, key) => { const opts = [{ type: 'move', id: 84, key: 'm:84', label: 'Use Thunder Shock', risk, dmg: { lo: 18, hi: 22, pKO: 0 } }, { type: 'switch', id: 1, to: 1, key: 's:1', label: 'Switch to Rattata', risk: 0.02, entryPct: 14 }];
+    const row = k => ({ key: k, label: opts.find(o => o.key === k).label, n: 96, pWin: .9, pNoLoss: .8, expLosses: .1 }), other = key === 's:1' ? 'm:84' : 's:1', res = key && { pick: row(key), list: [row(key), row(other)] };
+    return { kind: 'trainer', started: 1, turn: 2, t: { b: { n: 'Brock' } }, mode: 'normal', prompt: { at: Date.now() }, adv: { turn: 2, sig: 'x', opts, me: { name: 'Pikachu' }, predName: 'Tackle', predAlts: [] },
+      check: state ? { sig: 'x', state, frac: .4, at: Date.now(), keys: ['m:84', 's:1'], lead: state === 'running' ? Object.assign({ partial: true, round: 2 }, res) : null, res: state === 'done' ? res : null } : null }; };`;
+const screenOf = () => {
+  const { run } = nextPage(); run(`var sgl; ${SGL}`);
+  return { run, at: src => JSON.parse(run(`(() => { GL.battle = ${src}; const s = nxSignal(), v = nxView(s), m = nxFight(s, v); return JSON.stringify(m && Object.assign({}, m, { html: nxFightHTML(m), big: v.big })); })()`)) };
+};
+
+test('v141 fight: the colour, the word and the percent say the same risk, at the panel’s own steps', () => {
+  const { at } = screenOf();
+  for (const [r, tone, word] of [[0, 'safe', 'Low risk'], [.049, 'safe', 'Low risk'], [.05, 'care', 'Some risk'], [.349, 'care', 'Some risk'], [.35, 'bad', 'High risk'], [1, 'bad', 'High risk']]) {
+    const m = at(`sgl(${r}, 'done', 'm:84')`);
+    eq([m.tone, m.verb, m.name, m.think], [tone, 'Use', 'Thunder Shock', false], 'risk ' + r);
+    assert(new RegExp(`^${word}: .*% to faint$`).test(m.risk) && m.html.includes(m.risk.replace('<', '&lt;')), m.risk);
+    assert(/Final pick/.test(m.head) && !/nx-hollow/.test(m.html), 'final, and solid');
+  }
+  const m = at(`sgl(.1, 'done', 's:1')`);
+  eq([m.verb, m.name, m.tone, m.risk], ['Switch to', 'Rattata', 'safe', 'Low risk: 2% to faint'], 'a switch, by its own risk');
+  assert(/^If not that: Thunder Shock, 10% to faint$/.test(m.alt), 'the next best: ' + m.alt);
+  assert(/Yours: 1 of 2 left/.test(m.html) && /Theirs: 1 of 1 left/.test(m.html), 'both sides');
+});
+
+test('v141 fight: while the check can still change its mind, it’s grey, outlined and says so', () => {
+  const { at } = screenOf();
+  for (const src of [`sgl(.5, 'running', 's:1')`, `Object.assign(sgl(.5, 'running', 's:1'), {}, { check: Object.assign(sgl(.5, 'running', 's:1').check, { lead: null }) })`]) {
+    const m = at(src);
+    eq([m.tone, m.think, m.risk], ['wait', true, 'Not final. This can still change.'], 'never the pick’s colour');
+    assert(/nx-hollow/.test(m.html) && /Still checking, 40% done/.test(m.head) && !/Final/.test(m.head), m.head);
+  }
+});
+
+test('v141 fight: a double battle has a half each, no made-up faint chance, and nothing final before the pair is', () => {
+  const { run } = nextPage(); run(`var logged, __log, dbl, pair1; ${DBL} NXP.tab = 'coach';`);
+  const at = src => JSON.parse(run(`(() => { GL.battle = ${src}; const s = nxSignal(), m = nxFight(s, nxView(s)); return JSON.stringify(Object.assign({}, m, { html: nxFightHTML(m) })); })()`));
+  const done = at(`dbl('done', pair1)`), wait = at(`dbl('running')`);
+  eq([done.tone, done.halves], ['plain', [{ who: 'Ann', verb: '', name: 'Cut on Geodude' }, { who: 'Bo', verb: 'Switch to', name: 'Cy' }]], 'the checked pair');
+  assert(!/to faint|[Rr]isk/.test(done.html), 'no faint chance is known in doubles');
+  assert(wait.think && wait.tone === 'wait' && /nx-hollow/.test(wait.html) && /Not final/.test(wait.html), 'the first idea only as an outline');
+});
+
+test('v141 fight: a send-in, a wild one, and a turn it can’t read', () => {
+  const { run, at } = screenOf();
+  run(`GL.enemy = [{ s: 10, lv: 4, hp: 17, maxHp: 17 }]`);
+  const wild = c => at(`({ kind: 'wild', started: 1, area: 'Route 2', encOn: true, shiny: false, adv: { catchMoves: ${JSON.stringify(c)} } })`);
+  const w = wild([{ name: 'Quick Attack', lo: 30, hi: 36, safe: true }]);
+  assert(w.tone !== 'bad' && w.name.length > 2 && !/<|undefined/.test(w.name), JSON.stringify([w.verb, w.name, w.tone]));
+  const e = at(`Object.assign(sgl(.1), { adv: { err: 'no team', opts: [] } })`);
+  assert(e.tone === 'plain' && !e.risk && e.name, 'no colour for a turn it can’t read: ' + JSON.stringify(e));
+  assert(at(`Object.assign(sgl(.1), { adv: null })`).tone === 'plain', 'nor before there is a pick');
+});
+
+test('v141 fight: "Fight screen: old" is the panel as it was, and the choice is kept', () => {
+  const { run, at, kept } = Object.assign(screenOf(), {});
+  assert(at(`sgl(.1, 'done', 'm:84')`), 'on to begin with');
+  run(`nxSetLook('old')`); assert(at(`sgl(.1, 'done', 'm:84')`) === null, 'off');
+  eq(run(`localStorage.getItem('rrcoach:fight-look')`), 'old', 'kept on the device');
+  run(`nxSetLook('new'); NXP.tab = 'boss'`); assert(at(`sgl(.1, 'done', 'm:84')`) === null, 'a planning screen opened mid-battle has its own colours');
+  run(`NXP.tab = 'coach'; GL.battle = null; GL.st.phase = 'overworld'`);
+  eq(run(`JSON.stringify(nxFight(nxSignal(), { big: '' }))`), 'null', 'only in a battle');
+});
+
+test('v141 fight: every move and Pokémon name fits its room, on a phone either way up', () => {
+  const { run } = nextPage();
+  const bad = JSON.parse(run(`(() => { const W = ${JSON.stringify(require('./sofia.json'))}, width = t => [...t].reduce((n, c) => n + (W[c] || 45), 0), out = [];
+    for (const [w, h] of [[340, 150], [250, 90], [230, 46], [300, 40]]) for (const n of new Set([...D.moves.map(m => m.f || m.n), ...D.species.map(s => spName(s.i))])) { if (!n) continue;
+      const F = nxFitCall(n, w, h, width);
+      if (F.lines.join(' ') !== n || F.lines.some(l => width(l) * F.size / 100 > w)) out.push(n + ' in ' + w + 'x' + h + ' at ' + F.size);
+      else if (F.size > 22 && F.lines.length * F.size * .92 > h + 1) out.push(n + ' is too tall'); }
+    return JSON.stringify(out); })()`));
+  assert(!bad.length, bad.length + ': ' + bad.slice(0, 5).join('; '));
+});
+
+test('v141 fight: it says the same pick as the panel did, for every move and Pokémon', () => {
+  const { run } = screenOf();
+  const bad = JSON.parse(run(`(() => { const out = []; let n = 0; const all = [...D.moves.map(m => 'Use ' + (m.f || m.n)), ...D.moves.slice(0, 40).map(m => 'Use Z-' + m.n + ' (your Z-Move)'), ...D.species.map(s => 'Switch to ' + spName(s.i))];
+    for (const label of all) { const B = GL.battle = sgl(.2, 'done', 'm:84'); B.adv.opts[0].label = label; B.check.res.pick.label = B.check.res.list[0].label = label;
+      const s = nxSignal(), v = nxView(s), m = nxFight(s, v); n++;
+      if (![m.name, m.verb + ' ' + m.name].includes(nxPlain(v.big).replace(/ \\(your Z-Move\\)$/, ''))) out.push([nxPlain(v.big), m.verb, m.name]); if (!label.includes(m.name)) out.push([label, m.name]); }
+    return JSON.stringify({ n, out: out.slice(0, 4), bad: out.length }); })()`));
+  assert(bad.n > 1500 && !bad.bad, JSON.stringify(bad));
+});

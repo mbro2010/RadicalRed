@@ -108,6 +108,7 @@
     NXP.tab = scr;
     NXP.el.querySelectorAll('.nx-tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === scr)));
     { const h = document.getElementById('play'), tabbed = scr !== 'coach'; if (h) h.classList.toggle('nx-tabbed', tabbed); }
+    if (scr !== 'coach') nxFightPaint(null);   // (v141) a planning screen opened mid-battle has the panel's own colours
     if (scr === 'coach') {
       if (main.parentNode === plan) { main.innerHTML = ''; const pg = document.getElementById('nx-page'); if (pg) pg.appendChild(main); }
       plan.hidden = true; NXP.box.hidden = false;
@@ -169,6 +170,7 @@
     el.addEventListener('click', nxPanelClick);
     el.addEventListener('change', onCoachChange);
     nxBindSwipe(NXP.box);
+    nxFightDock(NXP.box);   // (v141) the fight screen's part (fight.js)
     nxBindGrip(el.querySelector('.nx-grip'));
     nxFold(NXP.hidden, true);
     return NXP;
@@ -302,11 +304,14 @@
     box.dataset.mode = sig.mode;
     box.dataset.tone = v.tone || ''; box.dataset.danger = sig.danger ? '1' : '';
     // folded away, the top line is the one thing to know (the big line), else what the box is about
-    nxSet('ico', v.ico || ''); nxSet('head', NXP.hidden ? (v.big || v.head || '').replace(/<br>/g, ' · ') : v.head || '');
+    // (v141) in a battle, the fight screen (fight.js) takes the lines' place; folded away, its colour stays with the one line
+    let fs = null; try { fs = nxFight(sig, v); } catch (e) { console.error(e); }   // never without a pick: the old lines show
+    nxSet('ico', v.ico || ''); nxSet('head', NXP.hidden ? (fs && fs.think ? 'Still checking: ' : '') + (v.big || v.head || '').replace(/<br>/g, ' · ') : fs ? esc(fs.head) : v.head || '');
     nxSet('warn', v.warn ? `<b class="nx-bang" aria-hidden="true"></b><span>${v.warn}</span>` : '');
     const bigChanged = nxSet('big', v.big || '');
     nxSet('sub', v.sub || ''); nxSet('pred', v.pred || ''); nxSet('body', v.body || '');
     nxSet('acts', v.act || '');
+    nxFightPaint(fs);
     // a note from following the game (logged a catch, a faint…) with its Undo, for a few seconds
     // (v119) a note stays one or two lines: its details (one per line) open on a tap, and an open note stays until it's
     // closed (then fades 12 seconds later); the coach box keeps its room, so the plan is never covered

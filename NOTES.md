@@ -1321,6 +1321,18 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
+**v141 (built 2026-12-24 on `claude/fight-screen-a` from 7545450, not published; v140 `1798091196-df63` is the version to go back to): the fight screen, doubles show the checked pair, the boss card leads with the chance nobody faints.** Version A of the redesign the player asked to line up (B: no tabs; C: the plan as six cards; D: new numbers). No battle math changed: the picks and plans are v140's.
+- **Fight screen** (`next/fight.js`, new; styles at the end of `next.css`). In a battle the pick fills the panel, sized to its room (`nxFitCall`, measured on a canvas), and the
+  panel's colour is its risk: blue under 5% to faint, yellow 5 to 35%, red above, with the word and the percent beside it. Grey, with only an outline of the pick and "Not final",
+  while the check can still change it (`nxFight`: `think`). Navy when there is no risk to show (doubles, a send-in, a turn it can't read). The colour runs on behind the pad; no key moves.
+  The next best pick comes from the finished check's own list. HP bars for both teams replace the six team icons during a fight.
+- `nxFight(signal, view)` is text only and picks nothing: it re-says what `nxView` gives, so the old lines are still drawn (hidden) and the way back is a class: ☰ "Fight screen: old"
+  (`rrcoach:fight-look` on the device). If it ever throws, the old lines show.
+- **Doubles**: `nxBattleView` drew the planner's first pair (`adv.recs`) and never `dblRecs(B)`, so the check's better pair didn't reach the player, and nothing was locked or logged as shown.
+- **Boss card**: "Nobody faints: 72%", then "You win over 99%". Never 100% (`nxOdds`). Green only from 80% nobody faints.
+- Fonts: Sofia Sans and Sofia Sans Extra Condensed, from Google Fonts like the others; Arial Narrow without them.
+Files: `next/fight.js`, `signal.js`, `panel.js`, `shell.js`, `next.css`, `index.html`, `play.js` and `emu/play-worker.js` (version). Tests: `v141.test.js`, `tests/page.js` (the page's scripts in one scope), `tests/sofia.json` (the font's letter widths). Phone check states: `doubles`, `oldlook`, and the fight ones show the new screen.
+
 **v140 (live since 2026-12-24 at the player's word: `1798091196-df63`, from c810583; v139 `1798080563-6859` is the version to go back to): every attack is played out, and one surprise is no longer a habit.**
 - `candidateActions` (the turn check) adds every damaging move of the one that's out to the quick estimate's best four, not only those that rank. The
   estimate had put a 90% answer fifth, so it was never played out. The check's first round drops the weak ones: about 5 options a turn, was 4.3.
