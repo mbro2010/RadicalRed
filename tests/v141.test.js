@@ -129,3 +129,25 @@ test('v141 fight: it says the same pick as the panel did, for every move and Pok
     return JSON.stringify({ n, out: out.slice(0, 4), bad: out.length }); })()`));
   assert(bad.n > 1500 && !bad.bad, JSON.stringify(bad));
 });
+
+test('v141 fight: a hard turn’s warning (the Coach’s own words) says once what the screen shows already, and no more is lost', () => {
+  const { at } = screenOf();
+  const m = at(`sgl(.52, 'done', 'm:84')`);
+  assert(/^Planned loss, the cheapest choice\. Staying wins 90%, switching 90%\.$/.test(m.why), 'a planned loss: ' + m.why);
+  assert(/^If not that: switch to Rattata/.test(m.alt) && /52% to faint/.test(m.risk), 'with the rest beside it');
+  // asleep, lost, and every line loses: the longest there is
+  const long = at(`(() => { const B = sgl(.97, 'done', 'm:84'); Object.assign(B.adv, { me: { name: 'Pikachu', asleep: 2 }, sleepWhy: 'switching only sends Rattata into a hit (88% it faints), so staying in costs least', lost: { save: 'Pidgey' } }); for (const x of B.check.res.list) x.pWin = .01; return B; })()`);
+  eq(long.why, 'Pikachu is asleep (2 more turns) and can’t move. Pikachu faints whatever you pick, and switching only loses a second one. Keep Pidgey for after. From here every line likely loses the battle: hit as hard as you can, or reset', 'the advice stays');
+  assert(!long.alt, 'no other way out named when there is none');
+  // asleep and staying in, not lost: whole
+  const slp = at(`(() => { const B = sgl(.1, 'done', 'm:84'); Object.assign(B.adv, { me: { name: 'Pikachu', asleep: 2 }, sleepWhy: 'a switch costs more here, so staying in costs least' }); return B; })()`);
+  eq(slp.why, 'Pikachu is asleep (2 more turns) and can’t move: a switch costs more here, so staying in costs least', 'a reason given once is kept');
+});
+
+test('v141 fight: the words give way step by step, only as far as the pick needs', () => {
+  const { run } = nextPage();
+  eq(JSON.parse(run(`JSON.stringify([[90, 0, 0, 0], [30, 41, 0, 0], [-20, 5, 34, 60], [-90, -40, 0, 20]].map(r => nxTight(k => r[k])))`)), [0, 1, 2, 3], 'the first step with room');
+  // what each step drops is never the pick, the risk, the warning or the way out
+  const css = fs.readFileSync(path.join(__dirname, '../app/next/next.css'), 'utf8'), gone = css.split('\n').filter(l => /data-tight/.test(l) && /display: none/.test(l)).join(' ');
+  assert(gone && !/nx-(call|risk|alt|why)/.test(gone), gone);
+});

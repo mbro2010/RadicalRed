@@ -390,11 +390,12 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
   --btn-shadow: transparent; --ok-soft: var(--fs-key); --risky: var(--fs-ink); color: var(--fs-ink); }
 .nx-fs-on .nx-panel .btn.primary { background: var(--fs-ink); border-color: var(--fs-ink); color: var(--fs-bg); }
 .nx-fs-on .nx-panel .btn { color: var(--fs-ink); }
-.nx-fs-on .nx-box, .nx-fs-on .nx-box[data-tone] { padding-inline: 8px; background: none; border-color: transparent; box-shadow: none; }
+.nx-fs-on .nx-box, .nx-fs-on .nx-box[data-tone] { padding: 2px 8px 4px; background: none; border-color: transparent; box-shadow: none; }
 /* the old lines keep their words (the check reads them) but the fight screen says them */
 .nx-fs-on .nx-box > :not(.nx-head):not(.nx-fs), .nx-fs-on .nx-ico { display: none; }
 .nx-fs-on .nx-box.nx-more::after { background: linear-gradient(transparent, var(--fs-bg)); }
 .nx-fs-on .nx-head { font: 400 15px/1.2 "Sofia Sans", var(--font-body); min-height: 24px; }
+.nx-fs-on .nx-head::before { inset: -2px -8px -18px; }   /* still a 44 px target to fold it */
 /* the keys on the colour (sideways the left ones lie over the game and keep their own) */
 .play.nx-fs-on { --pad-key: var(--fs-key); --pad-edge: var(--fs-key); --pad-ink: var(--fs-ink); --pad-ab: var(--fs-ink); --pad-ab-edge: var(--fs-ink); }
 .nx-fs-on .pad-ab { color: var(--fs-bg); box-shadow: none; }
@@ -429,3 +430,13 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 @media (pointer: fine) and (min-width: 760px) {
   .play.ingame.nx-fs-on .play-game::before { grid-column: 2; grid-row: 1; margin: calc(-1 * var(--pt)) calc(-1 * var(--pr)) calc(-1 * var(--pb)) -7px; }
 }
+/* a long warning: the words give way before the box has to scroll (fight.js: nxFightFit, NX_ROOM) */
+.nx-fs:is([data-tight="1"], [data-tight="2"], [data-tight="3"]) { font-size: 14px; line-height: 1.2; gap: 2px; }
+.nx-fs:is([data-tight="1"], [data-tight="2"], [data-tight="3"]) .nx-risk { font-size: 16px; }
+.nx-fs:is([data-tight="1"], [data-tight="2"], [data-tight="3"]) .nx-alt { font-size: 14px; }
+.nx-fs:is([data-tight="1"], [data-tight="2"], [data-tight="3"]) .nx-verb { font-size: 22px; }
+.nx-fs:is([data-tight="1"], [data-tight="2"], [data-tight="3"]) .nx-sides { display: none; }
+.nx-fs:is([data-tight="2"], [data-tight="3"]) :is(.nx-ln:not(.nx-last), .nx-use) { display: none; }
+.nx-fs[data-tight="3"] { font-size: 13px; line-height: 1.15; }
+.nx-fs[data-tight="3"] .nx-alt { font-size: 13px; }
+.nx-fs[data-tight="3"] .nx-ln { display: none; }

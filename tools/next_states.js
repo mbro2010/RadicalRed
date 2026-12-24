@@ -21,7 +21,7 @@
     if (NXP.tab !== 'coach') nxTab('coach');
     nxPaint(); nxFightFit();
     const t = s => (document.querySelector('#play .nx-' + s) || {}).innerText || '';
-    return `${t('head-t')} | ${t('warn')} | ${t('big')} | ${t('sub')} | ${t('pred')}${t('fs') ? ' | fight screen: ' + t('fs').replace(/\s+/g, ' ') : ''} | bar: ${t('acts').replace(/\s+/g, ' ')}`;
+    return `${t('head-t')} | ${t('warn')} | ${t('big')} | ${t('sub')} | ${t('pred')}${t('fs') ? ' | fight screen: ' + t('fs').replace(/\s+/g, ' ') + ` (step ${NXP.fs.dataset.tight}${NXP.box.scrollHeight > NXP.box.clientHeight + 1 ? ', RUNS PAST ITS BOX' : ''})` : ''} | bar: ${t('acts').replace(/\s+/g, ' ')}`;
   }
   const trainer = (risk, pred) => {
     GL.enemy = [{ s: sp('Geodude'), lv: 12, hp: 30, maxHp: 34 }];
@@ -52,6 +52,15 @@
     boss() { reset('Route 22'); return show(); },
     battle() { reset('Pewter City', 'battle'); trainer(0.08, 'Tackle'); return show(); },
     danger() { reset('Pewter City', 'battle'); trainer(0.52, 'Rock Tomb'); return show(); },
+    // v141: the longest warning: asleep, faints whatever is picked, and every line loses. It has to fit without scrolling
+    lost() {
+      reset('Pewter City', 'battle'); trainer(0.97, 'Rock Tomb');
+      const B = GL.battle, o = B.adv.opts; o[0].key = 'm:' + o[0].id; o[1].key = 's:1'; o[1].to = 1;
+      Object.assign(B.adv, { sig: 'l', me: { name: 'Crabominable', asleep: 2 }, sleepWhy: 'switching only sends Rattata into a hit (88% it faints), so staying in costs least', lost: { save: 'Pidgey' } });
+      const list = o.map(x => ({ key: x.key, label: x.label, n: 96, pWin: 0.01, pNoLoss: 0, expLosses: 3 }));
+      B.check = { sig: 'l', state: 'done', frac: 1, at: Date.now(), keys: o.map(x => x.key), res: { pick: list[0], list } };
+      return show();
+    },
     // v113: in a battle the tab row goes; a planning screen opened mid-battle (☰, Boss) brings it back
     fightplan() {
       reset('Pewter City', 'battle'); trainer(0.08, 'Tackle'); show();

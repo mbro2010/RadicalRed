@@ -18,7 +18,7 @@
 
   // ---------------- what it says ----------------
   /** Panel words as plain text: no tags, the entities esc() makes back as characters. */
-  const nxPlain = h => String(h || '').replace(/<br\s*\/?>/g, ' ').replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const nxPlain = h => String(h || '').replace(/[.]?<br\s*\/?>/g, '. ').replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
   /** A pick's label in two parts, the small line and the big one: "Use Flare Blitz", "Switch to Bronzong", and a double
    *  battle's "switch to Cy" and "Cut on Geodude" (whose plain moves have no "Use"). */
   function nxCall(label) {
@@ -28,6 +28,14 @@
   /** A risk in words and colour: the same steps as the warning and the danger line (signal.js). */
   const nxRiskTone = r => (r == null ? 'plain' : r < NX_WARN ? 'safe' : r < NX_DANGER ? 'care' : 'bad');
   const nxRiskWord = r => (r < NX_WARN ? 'Low risk' : r < NX_DANGER ? 'Some risk' : 'High risk');
+  /** A hard turn's warning (live.js: hardTurnLine, sacrificeLine) without what the screen already says beside it: the faint
+   *  chance, what the switch costs ("If not that"), and a reason given twice. Its advice and odds stay word for word. */
+  function nxShortWarn(t) {
+    const played = /^Planned loss: .*, the cheapest choice\..*?(?:Played out: (\w)(.*))?$/.exec(t);
+    if (played) return `Planned loss, the cheapest choice.${played[1] ? ` ${played[1].toUpperCase()}${played[2]}` : ''}`;
+    if (!/faints whatever you pick/.test(t)) return t;
+    return t.replace(/( and can’t move): .*?, so staying in costs least\./, '$1.').replace(/( for after): it does best against this one/, '$1');
+  }
   /** The next best choice, from the played-out check when it's done (its own list, best first), else the planner's. */
   function nxSecond(B, pick) {
     const adv = B.adv, j = B.check, key = pick.key || actKey(pick);
@@ -38,11 +46,11 @@
     return { label: String(o.label || (q && q.label) || '').replace(/^Use /, '').replace(/^Switch/, 'switch'), risk };
   }
   /** The fight screen for this signal and view, or null when the panel draws as it did. Text only, nothing escaped yet:
-   *  { tone, head, think, verb, name, risk, lines, alt, teams, halves }. */
+   *  { tone, head, think, verb, name, risk, why, lines, alt, teams, halves }. */
   function nxFight(s, v) {
     if (!nxLookNew() || NXP.tab !== 'coach' || !s.B || (s.mode !== 'battle' && s.mode !== 'wild')) return null;
     const B = s.B, adv = B.adv, words = [v.sub, v.pred].map(nxPlain).filter(Boolean), head = nxPlain(v.head).replace(/^vs /, '').replace(/ · /g, ', ').replace(/^[a-z]/, c => c.toUpperCase());
-    const M = { tone: 'plain', head, think: false, verb: '', name: '', risk: '', lines: [], alt: '', teams: true, halves: null };
+    const M = { tone: 'plain', head, think: false, verb: '', name: '', risk: '', why: '', lines: [], alt: '', teams: true, halves: null };
     const plain = () => Object.assign(M, { name: nxPlain(v.big), lines: [nxPlain(v.warn)].concat(words).filter(Boolean) });
     const send = /^Send in (.+)$/.exec(nxPlain(v.big));
     if (send) return Object.assign(M, { verb: 'Send in', name: send[1], lines: words });
@@ -71,8 +79,9 @@
     if (r != null) M.risk = `${nxRiskWord(r)}: ${fmtPct(r)} to faint`;
     // the warning line, unless it only repeats the risk
     const warn = nxPlain(v.warn), own = `${nxPlain((adv.me || {}).name || 'Yours')} could faint: ${fmtPct(s.risk)}`;
-    M.lines = [warn === own ? '' : warn].concat(words).filter(Boolean);
-    const alt = nxSecond(B, pick);
+    M.why = warn === own ? '' : nxShortWarn(warn);
+    M.lines = words;
+    const alt = /faints whatever you pick/.test(M.why) ? null : nxSecond(B, pick);   // nothing saves it: no other way out to name
     if (alt && alt.label) M.alt = `If not that: ${alt.label}${alt.risk != null ? `, ${fmtPct(alt.risk)} to faint` : ''}`;
     return M;
   }
@@ -84,12 +93,12 @@
     if (!mine.length || !theirs.length) return '';
     return `<div class="nx-sides"><span aria-label="Yours: ${up(mine)}">Yours${nxPips(mine)}</span><span aria-label="Theirs: ${up(theirs)}">Theirs${nxPips(theirs)}</span></div>`;
   }
-  const nxCallHTML = (x, think) => `${x.verb ? `<span class="nx-verb">${esc(x.verb)}</span>` : ''}<span class="nx-call${think ? ' nx-hollow' : ''}" data-t="${esc(x.name)}">${esc(x.name)}</span>`;
+  const nxCallHTML = (x, think) => `${x.verb ? `<span class="nx-verb${x.verb === 'Use' ? ' nx-use' : ''}">${esc(x.verb)}</span>` : ''}<span class="nx-call${think ? ' nx-hollow' : ''}" data-t="${esc(x.name)}">${esc(x.name)}</span>`;
   function nxFightHTML(M) {
-    const lines = M.lines.map(t => `<p>${esc(t)}</p>`).join(''), alt = M.alt ? `<p class="nx-alt">${esc(M.alt)}</p>` : '';
+    const why = M.why ? `<p>${esc(M.why)}</p>` : '', lines = M.lines.map((t, i) => `<p class="nx-ln${i === (M.halves ? 0 : M.lines.length - 1) ? ' nx-last' : ''}">${esc(t)}</p>`).join(''), alt = M.alt ? `<p class="nx-alt">${esc(M.alt)}</p>` : '';
     if (M.halves) return `<div class="nx-halves">${M.halves.map(x => `<div class="nx-half"><p>${esc(x.who)}${x.verb ? `: ${x.verb.toLowerCase()}` : ''}</p>${nxCallHTML({ name: x.name }, M.think)}</div>`).join('')}</div>${M.think ? '<p class="nx-risk">Not final. This can still change.</p>' : ''}${lines}`;
     // at high risk the way out comes before the reasons, so it's in view without scrolling
-    return `${nxCallHTML(M, M.think)}${M.risk ? `<p class="nx-risk">${esc(M.risk)}</p>` : ''}${M.tone === 'bad' ? alt + lines : lines + alt}${M.teams ? nxFightTeams() : ''}`;
+    return `${nxCallHTML(M, M.think)}${M.risk ? `<p class="nx-risk">${esc(M.risk)}</p>` : ''}${M.tone === 'bad' ? alt + why + lines : why + lines + alt}${M.teams ? nxFightTeams() : ''}`;
   }
   /** The biggest type for a pick in w by h: on one line, or on two when that makes it clearly bigger. width(text) is its
    *  width set at 100 px. Returns { lines, size }. */
@@ -111,15 +120,22 @@
     } catch (e) { /* no canvas: about right */ }
     return 42 * t.length;
   }
-  /** Size the picks: the room the box has once everything else in it is counted, shared out between them. */
+  // the height each pick needs before the rest gives way, by step (next.css, data-tight): 1 smaller words and no HP bars, 2 no
+  // damage line, 3 smaller still and no guess at their move. The pick, its risk, the warning and the way out always stay
+  const NX_ROOM = [46, 40, 34, 28];
+  /** The first step at which every pick has its room, asked from the roomiest; the last when none does. */
+  const nxTight = roomAt => { const i = NX_ROOM.findIndex((need, k) => roomAt(k) >= need); return i < 0 ? NX_ROOM.length - 1 : i; };
+  /** Size the picks: the room the box has once everything else in it is counted, shared out between them. The words give
+   *  way before the box has to scroll (a long warning on a phone held sideways). */
   function nxFightFit() {
     const el = NXP.fs, box = NXP.box; if (!el || el.hidden || !box.clientHeight) return;
     const calls = [...el.querySelectorAll('.nx-call')]; if (!calls.length) return;
-    const two = calls.length > 1, w = calls[0].clientWidth - 4;
+    const w = calls[0].clientWidth - 4;
     for (const c of calls) c.style.fontSize = '0px';
-    const room = box.clientHeight - (el.offsetTop + el.offsetHeight) - 10;   // the box's own bottom padding
+    const roomAt = k => { el.dataset.tight = k; return (box.clientHeight - (el.offsetTop + el.offsetHeight) - 4) / calls.length; };
+    const k = nxTight(roomAt), room = Math.max(NX_ROOM[NX_ROOM.length - 1], roomAt(k));
     for (const c of calls) {
-      const F = nxFitCall(c.dataset.t, w, Math.max(two ? 34 : 46, room / calls.length), nxWidth);
+      const F = nxFitCall(c.dataset.t, w, room, nxWidth);
       c.style.fontSize = F.size + 'px';
       c.innerHTML = F.lines.map(esc).join('<br>');
     }
