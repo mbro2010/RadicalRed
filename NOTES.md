@@ -1321,7 +1321,7 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
-**v141 (built 2026-12-24 on `claude/fight-screen-a` from 7545450, not published; v140 `1798091196-df63` is the version to go back to): the fight screen, doubles show the checked pair, the boss card leads with the chance nobody faints.** Version A of the redesign the player asked to line up (B: no tabs; C: the plan as six cards; D: new numbers). No battle math changed: the picks and plans are v140's.
+**v141 (live since 2026-12-24 at the player's word: `1798120237-f03b`, from d3290a3; v140 `1798091196-df63` is the version to go back to): the fight screen, doubles show the checked pair, the boss card leads with the chance nobody faints.** Version A of the redesign the player asked to line up (B: no tabs; C: the plan as six cards; D: new numbers). No battle math changed: the picks and plans are v140's.
 - **Fight screen** (`next/fight.js`, new; styles at the end of `next.css`). In a battle the pick fills the panel, sized to its room (`nxFitCall`, measured on a canvas), and the
   panel's colour is its risk: blue under 5% to faint, yellow 5 to 35%, red above, with the word and the percent beside it. Grey, with only an outline of the pick and "Not final",
   while the check can still change it (`nxFight`: `think`). Navy when there is no risk to show (doubles, a send-in, a turn it can't read). The colour runs on behind the pad; no key moves.
@@ -1338,7 +1338,7 @@ resume points came back (on v134 neither did).
 - Fonts: Sofia Sans and Sofia Sans Extra Condensed, from Google Fonts like the others; Arial Narrow without them.
 Files: `next/fight.js`, `signal.js`, `panel.js`, `shell.js`, `next.css`, `index.html`, `play.js` and `emu/play-worker.js` (version). Tests: `v141.test.js`, `tests/page.js` (the page's scripts in one scope), `tests/sofia.json` (the font's letter widths). Phone check states: `doubles`, `oldlook`, `lost` (the longest warning), `dbllate`, `foldfight`, and the fight ones show the new screen.
 
-**v140 (live since 2026-12-24 at the player's word: `1798091196-df63`, from c810583; v139 `1798080563-6859` is the version to go back to): every attack is played out, and one surprise is no longer a habit.**
+**v140 (2026-12-24, live until v141: `1798091196-df63`, from c810583): every attack is played out, and one surprise is no longer a habit.**
 - `candidateActions` (the turn check) adds every damaging move of the one that's out to the quick estimate's best four, not only those that rank. The
   estimate had put a 90% answer fifth, so it was never played out. The check's first round drops the weak ones: about 5 options a turn, was 4.3.
 - `habitFrom`: one wrong guess toward a move adds 1 to it (was 3), a second makes it 6, a third 8. Two more uses after the one surprise, called right,
@@ -1435,7 +1435,7 @@ Files: `sim.js`, `engine.js`, `ai.js`, `advice.js`, `live.js`, `coach/live.js`, 
 (356 tests, none skipped), `tests/v136.test.js` (14, all failing on v135), the phone check upright and sideways.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v140 is live since 2026-12-24 at the player's word: `1798091196-df63`, from c810583; before it v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v141 is live since 2026-12-24 at the player's word: `1798120237-f03b`, from d3290a3, 8 files over v140; before it v140 `1798091196-df63`, from c810583, the version to go back to; before that v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
   version `1798058168-4cc7`, from 03f525b, 6 files over v137; v137, `1798049114-f8b0`, from a576957, is the version to go
   back to. v136 was `1798033665-c984`, from 885e35d. v135 was `1798000794-d61d`, from 756418b. v133 was `1797977485-81cf`, from 5c87b05. v132 was `1797967957-0613`, from b3510b1. v119 to v132 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
   `next/signal.js`, `play.js`, `emu/play-worker.js`). Every served
