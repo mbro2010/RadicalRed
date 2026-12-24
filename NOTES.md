@@ -1258,7 +1258,9 @@ none skipped), `tests/v133.test.js` (9 of them), and the phone check upright and
 **The gate: a new version against the live one, before every publish (2026-12-23, tools only: nothing served changes, so no version).**
 - **The rule:** no version is offered for publishing until `tools/gate.js` has run against the live one and nothing blocks. Get the live
   version's folder with `git archive <live commit> app | tar -x -C <folder>`, then
-  `node tools/gate.js run <set> --live <folder>/app` (`npm run gate -- run ...`), and once more with `--held` at the very end.
+  `node tools/gate.js run --live <folder>/app` (`npm run gate -- run ...`), and once more with `--held` at the very end.
+- **The player's own set and logs** are in the private repository `radicalred-run-data` (attach it to the session and clone it next to
+  this one; the gate looks there when no set is named, or in `RR_DATA`). Never copy from it into this repo. Commit its `set/` after a run.
 - **A set** is a folder kept outside the repo (play data; the tool refuses one inside it): `cases.json`, `turns.json` and `plans.json`.
   `node tools/gate.js make <logs> <set> --boxes boxes.json` makes the last two from the log export; cases are written by hand.
 - **Cases** are odd picks that were found, and right calls worth keeping. Add one for each odd pick reported BEFORE fixing it. A turn

@@ -1,12 +1,13 @@
 // The gate: a new version against the live one, on saved cases, boss boxes and logged turns, before it's published.
 //
 //   node tools/gate.js make <logs> <set> [--boxes boxes.json] [--turns 160]      picks the turns (and adds boxes) for a set
-//   node tools/gate.js run <set> --live <app folder> [--new <app folder>] [--parts cases,turns,plans] [--held] [--lanes 4]
+//   node tools/gate.js run [set] --live <app folder> [--new <app folder>] [--parts cases,turns,plans] [--held] [--lanes 4]
 //                      [--tries 4] [--only text] [--quick] [--out report.json]
 //
 // A set is a folder: cases.json (odd picks that were found, each with what counts as right), turns.json (positions from
 // battle logs), plans.json (boxes, as tools/plan_bench.js makes them). They are play data, so a set, its results and its
 // cache stay OUTSIDE this public repository (the tool refuses a folder inside it). tests/gate.test.js has a made-up set.
+// No set named: the private run-data repository's, cloned next to this one (or RR_DATA).
 // The live version is another copy of app/: git archive <commit> app | tar -x -C <folder>.
 //
 // What blocks (exit code 1):
@@ -24,6 +25,8 @@ const { engine, helpers } = require('./plan_bench.js');
 
 const MEASURE = 1;   // counts up when what is measured here changes: results kept from before are then left out
 const REPO = path.resolve(__dirname, '..');
+// where the player's own set is: the private run-data repository, cloned next to this one (RR_DATA names another place)
+const HOME_SET = path.join(process.env.RR_DATA || path.join(REPO, '../radicalred-run-data'), 'set');
 const hash = s => crypto.createHash('sha1').update(s).digest('hex');
 const mean = v => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0);
 const seOf = v => { if (v.length < 2) return 0; const m = mean(v); return Math.sqrt(v.reduce((a, x) => a + (x - m) * (x - m), 0) / (v.length - 1) / v.length); };
@@ -323,7 +326,8 @@ module.exports = { snapshot, restore, picks, played, actionsOf, positionsOf, pic
 if (isMainThread && require.main === module) (async () => {
   const args = process.argv.slice(2), opt = {}, pos = [];
   while (args.length) { const a = args.shift(); if (!a.startsWith('--')) pos.push(a); else if (['--held', '--quick'].includes(a)) opt[a.slice(2)] = true; else opt[a.slice(2)] = args.shift(); }
-  const set = pos[0] === 'make' ? pos[2] : pos[1];
+  const set = (pos[0] === 'make' ? pos[2] : pos[1]) || (pos[0] === 'run' ? HOME_SET : null);
+  if (pos[0] === 'run' && set && !fs.existsSync(set)) { console.log(`no set at ${set}: clone the private run-data repository next to this one, or name a set`); process.exit(2); }
   if (set && module.exports.inRepo(set)) { console.log('A set is play data and this repository is public: keep the set outside it.'); process.exit(2); }
   if (pos[0] === 'make' && set) {
     const X = engine(path.join(REPO, 'app')), d = require('./scorecard.js').load([pos[1]]); fs.mkdirSync(set, { recursive: true });
@@ -334,5 +338,5 @@ if (isMainThread && require.main === module) (async () => {
     const rep = await run(set, { live: opt.live, now: opt.new || path.join(REPO, 'app'), parts: opt.parts ? opt.parts.split(',') : null, held: opt.held, quick: opt.quick, only: opt.only, tries: +(opt.tries || 4), lanes: +(opt.lanes || 4) });
     if (opt.out) { if (module.exports.inRepo(opt.out)) console.log('report not written: keep it outside this repository'); else fs.writeFileSync(opt.out, JSON.stringify(rep, null, 1)); }
     process.exit(rep.blocks.length ? 1 : 0);
-  } else { console.log('usage: node tools/gate.js make <logs> <set> [--boxes boxes.json] | run <set> --live <app folder> [--new <app folder>] [--parts cases,turns,plans] [--held] [--quick] [--only text] [--out report.json]'); process.exit(2); }
+  } else { console.log('usage: node tools/gate.js make <logs> <set> [--boxes boxes.json] | run [set] --live <app folder> [--new <app folder>] [--parts cases,turns,plans] [--held] [--quick] [--only text] [--out report.json]'); process.exit(2); }
 })().catch(e => { console.error(e); process.exit(2); });
