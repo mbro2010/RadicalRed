@@ -4267,7 +4267,7 @@
   async function planFight(roster, bossSpecs, opts) {
     // (v103) harder: the "Think harder" button when there's no bench to pick from (else planHarder, v137): twice the
     // battles for each choice (about twice the time)
-    const o = Object.assign({ screenRuns: 8, leadRuns: 16, finalRuns: 200, seed: 11, z: 2, passes: 2, keepFirst: 1 / 3, keepLater: 1 / 3, contenders: 0, ready: true, firstLook: true }, opts || {},
+    const o = Object.assign({ screenRuns: 8, leadRuns: 16, finalRuns: 200, seed: 11, z: 2, passes: 2, keepFirst: 1 / 3, keepLater: 1 / 3, contenders: 0, ready: true, firstLook: true, polish: 2 }, opts || {},
       opts && opts.harder ? PLAN_HARDER : {});
     if (o.closeRuns == null) o.closeRuns = Math.round(1.5 * o.finalRuns);
     const progress = o.onProgress || (() => {});
@@ -4283,7 +4283,7 @@
     // 58%, 72% before one fight). Items there are counted as if you had one each; the six that wins then gets its real
     // changes (with the items as you have them) and the race against your Pokemon as they are, as before.
     const sameSpec = (a, b) => a === b || (a.nat === b.nat && (a.it || null) === (b.it || null) && (a.mv || []).join('.') === (b.mv || []).join('.'));
-    let ready = null;
+    let ready = null; const readyInfo = [];
     if (o.ready && o.setup && roster.length) {
       progress(0, 'Weighing each Pokémon’s best moves and items');
       ready = [];
@@ -4292,6 +4292,7 @@
         // moves can tip a close choice in a battle, and so the dice)
         const su = await o.setup([r], { fresh: true, bestNature: true });
         const sp = su && su.specs && su.specs[0];
+        readyInfo.push(su && su.info && su.info[0] ? su.info[0] : null);
         ready.push(sp ? Object.assign({}, sp, { mv: (sp.mv || []).slice().sort((a, b) => a - b) }) : r);
       }
     }
@@ -4561,6 +4562,52 @@
     let pickRace = { best: setupRace.best, close: [], n: 0 };
     if (setupRace.best !== plain && setupRace.best !== leadDone) pickRace = await leadRace(setupRace.best, at[3], at[4]);
     let pick = pickRace.best;
+    // 4) (v144) the six again, now that the moves, items and lead are settled. The search above picks the six with each
+    // Pokemon at its own best and items as if you had one each; what they really go in with is worked out after, and
+    // nobody asked again whether another one would do better in that team. So which plan came out hung on where the
+    // search happened to stand (one TM more or less, other dice): between two bags of TMs the chance nobody faints moved by
+    // up to 30 points, in either's favour. Each of the six is tried for each on the bench (at its best, with an item that's free
+    // or the one the other gives up) on the same battles; a better one gets its lead raced, and the final battles settle
+    // it against the pick from before.
+    const before = [];
+    if (many && ready && o.polish) {
+      const countsOf = ctxs.length && ctxs[0].su.counts ? ctxs[0].su.counts : null, away = x => x.res.u.slice(0, x.res.runs).every(v => v === 1);
+      const infoFor = (x, k) => (x.info && x.info[k]) || (sp => ({ key: sp.key, nat: sp.nat, it: sp.it || null, mv: (sp.mv || []).slice(), natFrom: sp.nat, itFrom: sp.it || null, mvFrom: (sp.mv || []).slice(), teach: [], gNat: 0, gIt: 0, gMv: 0 }))(roster[x.idxs[k]]);
+      for (let pass = 0; pass < o.polish && !away(pick); pass++) {
+        const list = [pick], bench = roster.map((_, i) => i).filter(i => !pick.idxs.includes(i));
+        const used = new Map(); for (const sp of pick.specs) if (sp.it) used.set(sp.it, (used.get(sp.it) || 0) + 1);
+        const tries = [];
+        pick.idxs.forEach((out, k) => bench.forEach(b => {
+          const r = ready[b], own = roster[b].keepItem ? roster[b].it || null : undefined, gives = pick.specs[k].it || null;
+          const free = id => id != null && (!countsOf || countsOf[id] == null || (used.get(id) || 0) - (gives === id ? 1 : 0) < countsOf[id]);
+          const it = own !== undefined ? own : free(r.it) ? r.it : gives, sp = Object.assign({}, r, { it });
+          const idxs = pick.idxs.slice(), specs = pick.specs.slice(), info = pick.idxs.map((_, j) => infoFor(pick, j));
+          idxs[k] = b; specs[k] = sp;
+          info[k] = Object.assign({}, readyInfo[b] || {}, { key: sp.key, nat: sp.nat, it, mv: sp.mv.slice(), natFrom: roster[b].nat, itFrom: roster[b].it || null, mvFrom: (roster[b].mv || []).slice() });
+          tries.push({ idxs, specs, info, k, g: score(b) - score(out) });
+        }));
+        const at0 = new Map();
+        tries.sort((p, q) => q.g - p.g).forEach(t => { const y = opt(t.idxs, t.specs, leadIn(t.idxs, pick.lead), 'some', t.info); list.push(y); at0.set(y, t.k); });
+        stage('Looking at your six once more', at[3] + (at[4] - at[3]) / 2, at[4], list.length * sixRounds[0] * 2);
+        const r = await halve(list, sixRounds);
+        if (r.best === pick) break;
+        let next = (await leadRace(r.best, at[3] + (at[4] - at[3]) / 2, at[4])).best;
+        // the one that came in: its other sets of four, in this team
+        const k = at0.get(r.best), more = [next];
+        for (const a of ((next.info[k] || {}).alts || [])) {
+          const specs = next.specs.slice(), info = next.info.slice();
+          specs[k] = Object.assign({}, specs[k], { mv: a.mv.slice() }); info[k] = Object.assign({}, info[k], { mv: a.mv.slice(), teach: a.teach || [], gMv: a.gMv || 0 });
+          more.push(opt(next.idxs, specs, next.lead, 'some', info));
+        }
+        if (more.length > 1 && !away(next)) next = (await race(more, lr, lr, 3 * lr)).best;
+        // it goes on only when it's still ahead on more battles; the final battles settle the rest
+        const n = Math.max(next.res.runs, Math.min(pick.res.runs, 3 * lr));
+        await extendAll([next, pick], n);
+        const d = paired(next.res.u, pick.res.u, n);
+        if (!(d.mean > 0)) break;
+        before.push(pick); pick = next;
+      }
+    }
     const plainRace = { close: sixClose.concat(leadClose) };
     // 5) final odds with more battles. The pick is settled against the best plan for your Pokemon as they are (and,
     // when the pick changes nothing, against the best plan with changes if that was a close call), all on the same
@@ -4569,7 +4616,8 @@
     const finals = [pick];
     if (pick !== plain) finals.push(plain);
     // (v100) the advice's changes as the whole-and-parts race picked them, when one Pokemon at a time changed that
-    if (whole && whole !== plain && whole.specs !== pick.specs && !finals.includes(whole)) finals.push(whole);
+    if (!before.length && whole && whole !== plain && whole.specs !== pick.specs && !finals.includes(whole)) finals.push(whole);
+    if (before.length) finals.push(...before.slice(0, 1).filter(x => !finals.includes(x)));   // (v144) the pick before the last look at the six
     if (pick.use === 'none') {
       // the best with changes, when it was a close call and some battle went differently
       const c = setupRace.close.filter(x => x.use !== 'none').sort(byMean)[0];

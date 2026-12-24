@@ -406,10 +406,13 @@
     const pc = U ? U.steps.filter(x => x.op === 'withdraw' || x.op === 'deposit') : [];
     if (pc.length) {
       const inParty = new Set(setupParty0().map(g => g.pid));
-      const outOk = pc.filter(x => x.op === 'withdraw' && inParty.has(x.pid)), inOk = pc.filter(x => x.op === 'deposit' && !inParty.has(x.pid));
+      // (v144) one taken out only for its item and put back again hasn't moved: where it began is its first step's word
+      const from = new Map(); for (const x of pc) if (!from.has(x.pid)) from.set(x.pid, x.op);
+      const outOk = pc.filter((x, i) => x.op === 'withdraw' && from.get(x.pid) === 'withdraw' && inParty.has(x.pid) && pc.findIndex(y => y.op === x.op && y.pid === x.pid) === i);
+      const inOk = pc.filter((x, i) => x.op === 'deposit' && from.get(x.pid) === 'deposit' && !inParty.has(x.pid) && pc.findIndex(y => y.op === x.op && y.pid === x.pid) === i);
       if (outOk.length) bits.push(`Out of the PC: ${listAnd(outOk.map(x => esc(nameOf(x.pid))))}.`);
       if (inOk.length) bits.push(`Into the PC: ${listAnd(inOk.map(x => esc(nameOf(x.pid))))}.`);
-      const notOut = pc.filter(x => x.op === 'withdraw' && !inParty.has(x.pid));
+      const notOut = pc.filter((x, i) => x.op === 'withdraw' && !inParty.has(x.pid) && !pc.slice(i + 1).some(y => y.op === 'deposit' && y.pid === x.pid));
       if (notOut.length) bits.push(`Still in the PC: ${listAnd(notOut.map(x => esc(nameOf(x.pid))))}.`);
     }
     if (U && U.census && pc.length) setupCensusCheck(U, 0);

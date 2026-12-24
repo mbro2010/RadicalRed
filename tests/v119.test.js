@@ -92,6 +92,11 @@ test('v119 note: the party set-up\'s note is one short line, its details one per
   assert(/^Party set up in the game: 9 changes\./.test(text) && text.length <= 140, 'one short line: ' + text);
   assert(Array.isArray(n.more) && n.more.length >= 4, 'its details, one per line: ' + JSON.stringify(n.more));
   assert(n.more.some(x => /^Out of the PC: /.test(x)) && n.more.some(x => /^Into the PC: /.test(x)) && n.more.filter(x => /^To do: /.test(x)).length >= 3, 'each change and each thing left on its own line: ' + JSON.stringify(n.more));
+  // (v144) one taken out of the PC only for its item and put back, and one that stepped aside for it: neither has moved
+  run(`setupAfter(${res}, 5, [], { steps: [{ op: 'deposit', pid: 2 }, { op: 'withdraw', pid: 7 }, { op: 'take', pid: 7 }, { op: 'deposit', pid: 7 }, { op: 'withdraw', pid: 2 }], census: null }, [])`);
+  const still = JSON.parse(run('JSON.stringify(GL.notes.map(x => x.more || []))')), latest = still.find(x => x.length && !x.some(y => /^Out of the PC: /.test(y)));
+  assert(latest && !latest.some(x => /the PC: |in the PC: /.test(x)), 'nobody moved: ' + JSON.stringify(still));
+  run('GL.notes = GL.notes.filter(x => (x.more || []).some(y => /^Out of the PC: /.test(y)))');
   // in the panel: the line and a Details key; open, the list; it stays until it's closed
   run('GL.notes[0].at = 0');
   assert(run('nxNoteNow()') === null, 'closed, it fades after 12 seconds');

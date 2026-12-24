@@ -1321,7 +1321,7 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
-**v144 (built 2026-12-24 on `claude/setup-that-finishes`, first as v142, then on v143, the coach without tabs; not published): the set-up finishes, "ready" is read from the game, plans use only the TMs you have.** The player asked for "a more reliable set up my team feature where it can accurately update my team". No battle math changed (`sim.js`, `ai.js`, `engine.js` are v140's).
+**v144 (built 2026-12-24 on `claude/setup-that-finishes`, first as v142, then on v143, the coach without tabs; not published): the set-up finishes, "ready" is read from the game, plans use only the TMs you have.** The player asked for "a more reliable set up my team feature where it can accurately update my team". No battle math changed; the planner's search did (`planFight` in `sim.js`, `planSetup` in `advice.js`, see the second check). `ai.js` and `engine.js` are v140's.
 
 - **All six against the game.** `planGoal` (`plan.js`) gives every one of the plan's six an entry in `setupBy`, from the six as their odds were played (`res.scored`), and `prepItems`, `setupSteps` and `setupNats` compare with the game as it is, not with the team when it was planned. Before, only what the plan changed was looked at: a kept berry eaten since left "all set up" standing. `setupState(res)` is the one answer for the card: `{ of, match, ready, busy, left }`, `left` naming each thing with its Pokémon. An item the odds counted on that has run out counts as not matching, with nothing to press. A plan with only natures or levels left now has its button (`setupCan`).
 - **It finishes.** All 15 set-ups of 20 steps or more from v119 to v124 ended at their first stop. A press is now one job in rounds (`setupRound`, `setup.js`): work out the steps from the game, press, read back, again. A step that stops the game thread's goal is noted (`at` in its answer), the game is backed out to the map (a goal with no steps), and the rest goes on; a step that failed twice waits for the end and gets one last try. At most 14 rounds. Your button (also between rounds), a battle, and a PC that shows something odd still end it at once. Before a set-up's answer the game thread sends the party and the PC afresh (`freshParty`), so a round never compares with an old read. A step has 120 s of game time, not 240.
@@ -1337,6 +1337,18 @@ resume points came back (on v134 neither did).
 - "Levelled" counts only those that took a candy; a game cap under the run's is said, and that one isn't offered again until the cap changes (`GL.lvlRefused`).
 - A press without a fight belongs to the plan's own (`planBossOf`). `planReal` waits its turn instead of being dropped, one wait a fight.
 - `nxSignal` shows the set-up, its Rare Candies included, before a move on offer or a question; Stop and your own button also work between two of its steps (`setupStop`).
+
+**The second check (32229ad): berries and "all set up" right, and five faults, fixed after it:**
+- **Weaker plans with TMs in the bag** (nobody faints: Caitlin 97 to 83%, Tucker 89 to 84%, Dana 65 to 81%). Not the TMs: the search picks the six with each Pokemon at its own best and items as if you had one each,
+  then works out the moves, items and lead of that team, and never asked again whether another one would do better in it. Any small change to what it starts from (one TM fewer, other dice) lands it on another first good
+  team. `planFight` now looks at the six again at the end (`polish`, step 4: every swap with the bench, up to twice), and a set of four with a move that knocks out its own user is always played against the same without
+  it (`info.alts`). The saved boxes hold no TMs, so the gate can't see this: `v142.test.js` has a made-up box with TMs in the bag, and checks that what the plan asks for is what its odds were played with.
+- The Boss tab's own row says which item ran out, with no tick, and there's no set-up button when nothing is left to press. Look up's "My six" says it too (`nxIndexHTML`).
+- A stopped set-up always has Carry on. A half-finished party's lower odds no longer ask for a new plan (`planStanding`); a real drop shows both.
+- Eevee is offered Bite and Swift at the same level: after the first pick the game asks for the second at once, and `forgetKeys` took that screen for a refusal. It now ends with `next`, and the page picks the second by its
+  place in the level's list (`C.asked`).
+- "Level up Pokemon?" isn't asked for a level the game itself won't allow (`lvlTop`), until you beat someone or the cap changes.
+- One taken out of the PC only for its item, and put back, isn't listed as moved.
 
 Small changes in `next/signal.js`: the order above, the button's condition, what ran out, the tip line, the text between rounds. Tests: `v142.test.js` (a made-up game that takes the steps, with a fault put into any of them), and `coach.test.js`, `v119.test.js` for the rounds. To check in the running game: ten set-ups of 20 steps or more in a row; a TM, a relearned move, PC swaps with a full party; a button in the middle of the PC and then Carry on; an eaten berry; only natures left; levels; a double and the Silph Co. battle with Brendan.
 

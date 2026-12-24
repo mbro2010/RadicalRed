@@ -426,6 +426,11 @@ test('v144 plan page: a berry that ran out is on its own row with no tick, and t
   const h = W.run('lineupHTML(RES)'), row = h.slice(h.indexOf('data-lu="k1"'), h.indexOf('</li>', h.indexOf('data-lu="k1"')));
   assert(/Hold: <b>Berry Juice<\/b> <span class="lc-warn">\(no Sitrus Berry left/.test(row) && !/Berry Juice<\/b> <span class="done">/.test(row), row);
   assert(!/bp-setup/.test(h) && !/set up like this/.test(h) && /As close to the plan as it gets: no Sitrus Berry left/.test(h), h.slice(-900));
+  // the coach without tabs says the same, in Look up and on the moment itself
+  const bi = D.bosses.findIndex(b => b.id === 414); W.run(`planBoss = () => D.bosses[${bi}]; nxPlanOf = () => ({ res: RES })`);
+  const look = W.run('nxIndexHTML()'), M = JSON.parse(W.run(`(() => { const s = { mode: 'boss', fight: D.bosses[${bi}], a: null }, v = nxBossView(s); return JSON.stringify({ M: nxMomentOf(s, v), act: v.act, body: v.body }); })()`));
+  assert(/Ready for [^<]+, but no Sitrus Berry left/.test(look) && !/ changes? before/.test(look), look);
+  assert(/no Sitrus Berry left/.test(M.M.lines.join(' ')) && !/data-nx="setup"/.test(M.act) && !/all set up/i.test(JSON.stringify(M)), JSON.stringify(M));
 });
 test('v144 card: a set-up you stopped shows Carry on, not "Plan again" over the half-finished party\'s odds', async () => {
   let on = true; const W = world({ fault: s => (on && s.op === 'relearn' ? 'you' : null) }), bi = D.bosses.findIndex(b => b.id === 414);
@@ -439,4 +444,37 @@ test('v144 card: a set-up you stopped shows Carry on, not "Plan again" over the 
   W.run('RES.check = { drop: true, sig: 1, odds: { pWin: 0.5 } }'); assert(/^<button class="btn primary nx-act" data-nx="setup"/.test(act()) && /replan/.test(act()), 'a real drop: both, Carry on first'); W.run('RES.check = null');
   on = false; await W.press(); await W.run(`planReal(${bi})`);
   assert(W.run('__n') === 1 && W.run('planStanding(RES).redo') === true && /replan/.test(act()), 'all done and still lower: then it asks to plan again');
+});
+
+// ---------------- (v144) the plan's search looks at its six again once their moves, items and lead are settled ----------------
+/** Eight made-up Pokémon against three, with TMs in the bag (the saved boxes hold none): what the page hands the planner. */
+function tmBox() {
+  const of = (n, lv, key) => { const m = mon(n, lv, {}); return Object.assign(m, { mv: D.learn[m.s].l.filter(x => x[0] <= lv).slice(-4).map(x => x[1]) }, key ? { key } : {}); };
+  const box = ['Meowth', 'Poliwhirl', 'Sandslash', 'Golbat', 'Kadabra', 'Machoke', 'Graveler', 'Mankey'].map(n => of(n, 26)), foe = ['Arbok', 'Magnemite', 'Staryu'].map(n => Object.assign(of(n, 32, 'b' + n), { ai: 7, fr: 255 }));
+  const tms = [...new Set(box.flatMap(m => D.learn[m.s].t || []))].filter((t, i) => i % 9 === 0).slice(0, 6), pool = [[item('Oran Berry'), 1], [item('Sitrus Berry'), 1], [item('Magnet'), 1]];
+  const moves = Object.fromEntries(box.map(m => [m.key, ADV.available(m, 26, tms)]));
+  return { box, foe, tms, pool, moves, setup: (six, o) => ADV.planSetup(six, foe, pool, Object.assign({ moves }, o)) };
+}
+test('v144 plan: with TMs in the bag, what the plan says to do is exactly the six its odds were played with, only from what you own', async () => {
+  const B = tmBox(), own = new Set(B.tms); let looked = false;
+  for (const seed of [11, 22]) {
+    const r = await SIM.planFight(B.box, B.foe, { setup: B.setup, screenRuns: 4, leadRuns: 6, finalRuns: 24, seed, onProgress: (f, t) => { if (/Looking at your six once more/.test(t)) looked = true; } });
+    const used = new Map();
+    r.lineup.forEach((i, k) => {
+      const m = B.box[i], s = r.scored[k], x = r.setup && r.setup[k];
+      assert(s.key === m.key, 'in lineup order'); if (s.it) used.set(s.it, (used.get(s.it) || 0) + 1);
+      if (!x) { assert(s.mv.join() === m.mv.join() && s.nat === m.nat, m.key + ': no changes, none played'); return; }
+      assert(x.key === s.key && x.nat === s.nat && (x.it || null) === (s.it || null) && x.mv.join() === s.mv.join(), `${m.key}: ${JSON.stringify(x)} against ${JSON.stringify(s)}`);
+      assert(x.natFrom === m.nat && (x.itFrom || null) === (m.it || null) && x.mvFrom.join() === m.mv.join(), m.key + ': from what it is now');
+      for (const id of s.mv) if (!m.mv.includes(id)) { const t = x.teach.find(y => y.id === id); assert(t && (t.tm == null || own.has(t.tm)), `${m.key} learns ${E.mv(id).f}: how, and only a TM you have: ${JSON.stringify(x.teach)}`); }
+    });
+    for (const [id, n] of used) assert(n <= (new Map(B.pool).get(id) || 0), `${n} of ${E.itemName(id)}`);
+    assert(r.lineup.includes([].concat(r.lead)[0]) && new Set(r.lineup).size === 6, 'a lead from its six');
+  }
+  assert(looked, 'it looked at its six again');
+});
+test('v144 plan: four moves with one that knocks out its own user are always weighed against the same without it', () => {
+  const m = mon('Primeape', 34, { moves: ['Low Kick'] }), foe = ['Gyarados', 'Starmie', 'Kadabra'].map(n => mon(n, 36, {})), ids = M('Low Kick', 'Final Gambit', 'Rock Slide', 'Karate Chop', 'Scratch');
+  const x = ADV.planSetup([m], foe, [], { moves: { [m.key]: ids.map(id => ({ id })) }, fresh: true }).info[0], boom = mid('Final Gambit');
+  if (x.mv.includes(boom)) assert((x.alts || []).some(a => !a.mv.includes(boom) && a.mv.length >= 3), JSON.stringify(x)); else assert(false, 'the made-up case should pick it: ' + JSON.stringify(x.mv.map(i => E.mv(i).f)));
 });

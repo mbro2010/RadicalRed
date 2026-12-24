@@ -1145,7 +1145,7 @@
     };
     // (v100) every set of four weighed along the way (the swaps, the move plan's four, the team pass): the plan plays
     // the ones not picked too (info.alts), and keeps whichever does best in its battles
-    const seen = specs.map(() => []);
+    const seen = specs.map(() => []), calm = [];
     const noteSet = (k, mv) => { if (mv && mv.length && !seen[k].some(x => x.join('.') === mv.join('.'))) seen[k].push(mv.slice()); };
     const record = (k, cur, curR) => {
       const sp = specs[k], from = (sp.mv || []).filter(id => E.mv(id));
@@ -1213,6 +1213,13 @@
         void keep;
         noteSet(k, mv);
         if (r.v - curR.v >= o.moveGain || (r.v >= curR.v - 0.05 && r.c > curR.c + 0.05)) { cur = mv; curR = r; }
+      }
+      // (v144) four with a move that knocks out its own user (Final Gambit, Explosion): the same kept without it is always one
+      // of the sets the plan plays too. One on one it looks like a win; in the battles it's a Pokemon gone for good. Of five
+      // plans with one, two lost fewer without it, two the same and one far more, so the battles decide
+      if (cur.some(selfKO)) {
+        const stay = cur.filter(id => !selfKO(id)), four = fourFor(at, foes, list.filter(x => !selfKO(x.id)), stay, dbl).map(x => x.id);
+        if (four.length) calm[k] = inSlots((specs[k].mv || []).filter(id => E.mv(id)), four);
       }
       if (o.fresh) cur = inSlots((specs[k].mv || []).filter(id => E.mv(id)), cur);
       record(k, cur, curR);
@@ -1326,7 +1333,7 @@
     // plan can hand items back and forth without giving out more than you have
     info.forEach((x, k) => {
       const from = (specs[k].mv || []).filter(id => E.mv(id)).join('.');
-      const alts = seen[k].filter(mv => mv.join('.') !== x.mv.join('.') && mv.join('.') !== from).slice(0, 3);
+      const alts = (calm[k] && x.mv.some(selfKO) ? [calm[k]] : []).concat(seen[k]).filter((mv, j, a) => a.findIndex(y => y.join('.') === mv.join('.')) === j).filter(mv => mv.join('.') !== x.mv.join('.') && mv.join('.') !== from).slice(0, 3);
       if (alts.length) x.alts = alts.map(mv => ({ mv, teach: teachOf(k, mv), gMv: rateMv(specs[k], mv).v - rateMv(specs[k], (specs[k].mv || []).filter(id => E.mv(id))).v }));
     });
     const counts = {};
