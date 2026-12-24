@@ -1321,6 +1321,18 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
+**v140 (built 2026-12-24, not live yet): every attack is played out, and one surprise is no longer a habit.**
+- `candidateActions` (the turn check) adds every damaging move of the one that's out to the quick estimate's best four, not only those that rank. The
+  estimate had put a 90% answer fifth, so it was never played out. The check's first round drops the weak ones: about 5 options a turn, was 4.3.
+- `habitFrom`: one wrong guess toward a move adds 1 to it (was 3), a second makes it 6, a third 8. Two more uses after the one surprise, called right,
+  make it 6 too. On 353 logged turns after a surprise the call was right 47% of the time with the old numbers, 54% with these (first surprise: 48% to
+  57%). The two-repeats rule rests on 7 turns: the gate caught a turn that needed it, and it changed no other call.
+- A decision takes about 10% longer (measured on 40 logged positions). Plans are the same and take the same time.
+- The gate's `positionsOf` stopped at the first turn where one couldn't act (fainted, flinched, slept: no action in the log), so it only knew the first
+  turns of most fights. It now goes on to the end, and leaves out a position whose HP or Pokémon out isn't the log's. The turn set was made again.
+- Gate against v139: no turn or plan worse, one case wrong to right. In one held-back turn the versions disagree about the foe; the log has v140's right.
+Files: `sim.js`, `ai.js` (a comment), `play.js`, `emu/play-worker.js`. Tests: `v140.test.js`, one more in `gate.test.js`.
+
 **v139 (live since 2026-12-24 at the player's word: `1798080563-6859`, from 115844e; v138 `1798058168-4cc7` is the version to go back to): a trainer with one team says nothing about the difficulty.** The Coach asked whether the game was
 on Hardcore at a boss whose only team is the same in both difficulties. `modeOfParty` (`follow.js`) read a match on that team as Hardcore.
 - It answers "can't tell" now for a trainer without a Normal team of their own: Lass Anne and every route trainer. Their battles were also

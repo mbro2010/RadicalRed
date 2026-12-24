@@ -226,17 +226,21 @@
     }
     return { hazards: hz, saltCured: cured };
   }
-  /** (v86) What a foe has been doing in this battle when the model guessed wrong: of its last four guesses, each miss adds
-   *  3 to the move it really used (8 at most). checks: the battle's {mon, predicted, actual, ok}; moves: its move ids.
+  /** (v86) What a foe has been doing in this battle when the model guessed wrong: of its last four guesses, the first
+   *  miss toward a move adds 1 to it and a second makes it 6 (8 at most). (v140) One miss added 3, which made most foes
+   *  a sure bet to do it again: on 301 logged turns after one surprise the call was right 48% of the time, 57% with 1,
+   *  and after two or more what it did before is as good as anything tried. Two more uses of the move after the one
+   *  surprise make it 6 too, even when called right: that's three in four turns. checks: the battle's {mon, predicted, actual, ok}; moves: its move ids.
    *  The AI adds this to the move's score, so a habit the model can't see wins the close calls. null when none. */
   function habitFrom(checks, name, moves) {
     const byName = new Map();
     for (const id of moves || []) { const mm = meta(id); if (mm) { byName.set(mm.name, id); if (mm.full) byName.set(mm.full, id); } }
-    const mine = (checks || []).filter(c => c && E.sameMon(c.mon, name)).slice(-4), out = {};
+    const mine = (checks || []).filter(c => c && E.sameMon(c.mon, name)).slice(-4), out = {}, again = {};
     for (const c of mine) {
-      if (c.ok) continue;
       const id = byName.get(c.actual);
-      if (id != null) out[id] = Math.min(8, (out[id] || 0) + 3);
+      if (id == null) continue;
+      if (!c.ok) out[id] = !out[id] ? 1 : out[id] === 1 ? 6 : 8;
+      else if (out[id] === 1 && (again[id] = (again[id] || 0) + 1) === 2) out[id] = 6;
     }
     return Object.keys(out).length ? out : null;
   }
@@ -3709,6 +3713,9 @@
     list.slice(0, o.top).forEach(add);
     add(list.find(x => x.type !== 'switch'));
     add(list.find(x => x.type === 'switch'));
+    // (v140) and every other attack of the one that's out: the quick estimate ranked a 90% answer fifth in a run, and it was
+    // never played out. The check's first round drops the weak ones
+    list.filter(x => x.type !== 'switch' && x.id != null && meta(x.id).cat !== 'X').forEach(add);
     // (Dec 14) staying in likely loses this Pokemon: play out every switch that isn't a sacrifice too (up to three), so
     // a switch the quick estimate got wrong (a paralyzed Gardevoir that drains back what it takes) still gets its battles
     const stay = list.find(x => x.type !== 'switch');

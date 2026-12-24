@@ -67,3 +67,14 @@ test('gate: a made-up set, run on the app against a worse copy of it', async () 
     eq([same.blocks, same.turns.changed, same.cases[0].verdict], [[], 0, 'ok'], 'the app against itself passes');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('gate: a turn where one couldn\'t act doesn\'t end the replay; a position that isn\'t as logged is left out', () => {
+  const sheet = (n, hp, mv) => ({ name: n, sp: n, lv: 20, nat: 'Hardy', ab: null, it: null, mv, hp });
+  const st = (p, a) => ({ p: [{ n: 'Geodude', hp: p }], a: [{ n: 'Pidgey', hp: a }] }), hp = (p, a) => ({ p: [p], a: [a] }), out = { p: [0], a: [0] };
+  const geo = mon('Geodude', 20, { moves: ['Tackle'] }), doc = { fight: 'Made up', mode: 'normal', wx: null, ai: 7, doubles: false, checks: [],
+    you: [sheet('Geodude', SIM.makeMon(geo).maxHp, ['Tackle'])], foe: [sheet('Pidgey', SIM.makeMon(mon('Pidgey', 20, { moves: ['Tackle'] })).maxHp, ['Tackle'])],
+    turns: [{ t: 1, you: ['Geodude: Tackle'], foe: [], start: st(100, 100), hp: hp(100, 70), out }, { t: 2, you: ['Geodude: Tackle'], foe: ['Pidgey: Tackle'], start: st(100, 70), hp: hp(95, 40), out },
+      { t: 3, you: ['Geodude: Tackle'], foe: ['Pidgey: Tackle'], start: st(95, 90), hp: hp(90, 10), out }] };
+  const r = G.positionsOf(doc, X);
+  eq([r.list.map(p => p.snap.top.turn + 1), r.all], [[1, 2], 3], 'turns 1 and 2, not 3, whose HP isn\'t the log\'s: ' + r.why);
+});

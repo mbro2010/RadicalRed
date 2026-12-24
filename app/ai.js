@@ -1457,8 +1457,8 @@
         const b = hasType(c.foe, 'Water') || hasType(c.foe, 'Steel') ? 9 : statusBonus(c, 3);
         if (b) { v += b; if (why) why.push(`+${b} salt cures it`); }
       }
-      // (v86) what this Pokémon has been doing in this battle when the model guessed wrong: each miss toward the move it
-      // really used adds 3 (8 at most), so a habit the model can't see wins the close calls (sim.js habitFrom)
+      // (v86) what this Pokémon has been doing in this battle when the model guessed wrong: misses toward the move it
+      // really used add to it (v140: 1 for one, 6 for two, 8 at most), so a habit the model can't see wins the close calls (sim.js habitFrom)
       const hb = me.habit && me.habit[id];
       if (hb) { v += hb; if (why) why.push(`+${hb} what it keeps doing this battle`); }
       return { id, score: v, why };

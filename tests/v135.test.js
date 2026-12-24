@@ -237,7 +237,7 @@ test('v135 names: the battle text’s "Marowak" and the Coach’s "Marowak-Alola
   const alola = D.species.find(s => s.n === 'Marowak-Alola'), bone = mid('Shadow Bone'), fire = mid('Flare Blitz');
   assert(alola.g === 'Marowak' && E.sameMon('Marowak', 'Marowak-Alola') && !E.sameMon('Marowak', 'Cubone') && E.sameMon('Bitey', 'bitey'), 'the names');
   const name = id => SIM.meta(id).name, miss = { mon: 'Marowak', predicted: name(fire), actual: name(bone), ok: false };
-  assert((SIM.habitFrom([miss], 'Marowak-Alola', [bone, fire]) || {})[bone] === 3, 'a miss this battle counts');
+  assert((SIM.habitFrom([miss], 'Marowak-Alola', [bone, fire]) || {})[bone] === 1, 'a miss this battle counts');
   const run = scope();
   run(`noteHabit('normal', 9, 'Marowak', 'Shadow Bone'); noteHabit('normal', 9, 'Marowak-Alola', 'Shadow Bone')`);
   for (const n of ['Marowak', 'Marowak-Alola']) assert(run(`JSON.stringify(habitTally('normal', 9, '${n}'))`) === '{"Shadow Bone":2}', n + ': ' + run(`JSON.stringify(habitTally('normal', 9, '${n}'))`));

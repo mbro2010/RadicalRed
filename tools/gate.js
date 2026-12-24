@@ -113,14 +113,23 @@ function crew(n) {
 
 // ---- making a set from logs ----
 /** The positions of a log's singles turns, replayed as app/replay.js does (each turn starts from what really happened). */
-function positionsOf(doc, X) {
-  const out = [], SIM = Object.assign({}, X.SIM); let last = -1;
+function positionsOf(doc0, X) {
+  // One that fainted, flinched or slept before it could act has no action in the log, and the replay stops there: most
+  // fights ended after a turn or two, so only their first turns were ever graded. It gets Splash (nothing happens); the
+  // turn's end is set from the log either way.
+  const idle = (l, st) => (l && l.length ? l : [`${((st || [])[0] || {}).n || '?'}: Splash`]);
+  const doc = Object.assign({}, doc0, { turns: (doc0.turns || []).map(t => Object.assign({}, t, { you: idle(t.you, (t.start || {}).p), foe: idle(t.foe, (t.start || {}).a) })) });
+  const starts = new Map(doc.turns.map(t => [t.t, t.start])), out = [], SIM = Object.assign({}, X.SIM); let last = -1;
   SIM.bossPolicy = (...a) => { const b = X.SIM.bossPolicy(...a), o = Object.assign({}, b); o.choose = (st, sd, ...r) => {
     if (st.turn !== last) { last = st.turn; out.push(snapshot(st, { mode: doc.mode === 'normal' ? 'normal' : 'hardcore', checks: (doc.checks || []).filter(c => c.t <= st.turn).map(c => ({ mon: c.mon, predicted: c.predicted, actual: c.actual, ok: !!c.ok })) })); }
     return b.choose(st, sd, ...r); }; return o; };
   X.E.setMode(doc.mode === 'normal' ? 'normal' : 'hardcore', false);
   const r = require(path.join(REPO, 'app/replay.js'))(X.E, SIM).check(doc, { samples: 1 });
-  return { list: out, why: r.why };
+  // only positions that stand as the log has them: who is out, and their HP
+  const fits = p => { const s = starts.get(p.snap.top.turn + 1); if (!s) return true;
+    return ['p', 'a'].every(sd => { const l = (s[sd] || [])[0]; if (!l) return true; const k = p.snap[sd].slots[0], m = p.snap[sd].team[k], sp = (sd === 'p' ? p.you : p.foe)[k];
+      return X.E.sameMon(l.n, sp.label) && (l.hp == null || Math.abs(100 * m.pct - l.hp) <= 3); }); };
+  return { list: out.filter(fits), all: out.length, why: r.why };
 }
 /** Up to `want` turns from boss fights, a few a fight, the same ones each time; a quarter held back, whole fights at a time. */
 function pickTurns(fights, X, want, perFight) {
