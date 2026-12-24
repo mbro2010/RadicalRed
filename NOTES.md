@@ -1321,7 +1321,7 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
-**v140 (built 2026-12-24, not live yet): every attack is played out, and one surprise is no longer a habit.**
+**v140 (live since 2026-12-24 at the player's word: `1798091196-df63`, from c810583; v139 `1798080563-6859` is the version to go back to): every attack is played out, and one surprise is no longer a habit.**
 - `candidateActions` (the turn check) adds every damaging move of the one that's out to the quick estimate's best four, not only those that rank. The
   estimate had put a 90% answer fifth, so it was never played out. The check's first round drops the weak ones: about 5 options a turn, was 4.3.
 - `habitFrom`: one wrong guess toward a move adds 1 to it (was 3), a second makes it 6, a third 8. Two more uses after the one surprise, called right,
@@ -1333,7 +1333,7 @@ resume points came back (on v134 neither did).
 - Gate against v139: no turn or plan worse, one case wrong to right. In one held-back turn the versions disagree about the foe; the log has v140's right.
 Files: `sim.js`, `ai.js` (a comment), `play.js`, `emu/play-worker.js`. Tests: `v140.test.js`, one more in `gate.test.js`.
 
-**v139 (live since 2026-12-24 at the player's word: `1798080563-6859`, from 115844e; v138 `1798058168-4cc7` is the version to go back to): a trainer with one team says nothing about the difficulty.** The Coach asked whether the game was
+**v139 (2026-12-24, live until v140: `1798080563-6859`, from 115844e): a trainer with one team says nothing about the difficulty.** The Coach asked whether the game was
 on Hardcore at a boss whose only team is the same in both difficulties. `modeOfParty` (`follow.js`) read a match on that team as Hardcore.
 - It answers "can't tell" now for a trainer without a Normal team of their own: Lass Anne and every route trainer. Their battles were also
   filed as Hardcore in the battle logs, and are filed under your own difficulty from here on (old logs keep what they say).
@@ -1418,7 +1418,7 @@ Files: `sim.js`, `engine.js`, `ai.js`, `advice.js`, `live.js`, `coach/live.js`, 
 (356 tests, none skipped), `tests/v136.test.js` (14, all failing on v135), the phone check upright and sideways.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v139 is live since 2026-12-24 at the player's word: `1798080563-6859`, from 115844e; before it v138, since 2026-12-23:
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v140 is live since 2026-12-24 at the player's word: `1798091196-df63`, from c810583; before it v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
   version `1798058168-4cc7`, from 03f525b, 6 files over v137; v137, `1798049114-f8b0`, from a576957, is the version to go
   back to. v136 was `1798033665-c984`, from 885e35d. v135 was `1798000794-d61d`, from 756418b. v133 was `1797977485-81cf`, from 5c87b05. v132 was `1797967957-0613`, from b3510b1. v119 to v132 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
   `next/signal.js`, `play.js`, `emu/play-worker.js`). Every served
