@@ -1,8 +1,10 @@
 // The gate (tools/gate.js): its verdicts on made-up numbers, and a made-up set run on the app as it is.
 const fs = require('fs'), os = require('os'), path = require('path');
-const { test, assert, E, SIM, ADV, D, mon, mid } = require('./lib');
+const { test, assert, mon, mid } = require('./lib');
 const G = require('../tools/gate.js');
-const X = { E, SIM, ADV, D }, APP = path.join(__dirname, '../app');
+const APP = path.join(__dirname, '../app');
+// its own copy of the engine: setting up a saved position sets the difficulty, and the tests after this one share lib's
+const X = require('../tools/plan_bench.js').engine(APP), { SIM } = X;
 const eq = (a, b, what) => assert(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`);
 
 /** A made-up fight a few turns in: HP, a status, boosts, hazards, a fainted Pokémon and a second one out. */
