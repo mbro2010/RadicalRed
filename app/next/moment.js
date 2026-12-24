@@ -159,7 +159,7 @@
     <p class="small muted">${esc(saved)}${store.note ? `. ${esc(store.note)}` : ''}${PLAY ? `<br>${esc(PLAY.versionLine)}` : ''}</p>${nxOldLink()}`;
   }
   /** Over an opened screen: its name, and Keep open. */
-  const nxLookHead = q => `<h2>${nxSixHead(q.open) || NX_LOOK[q.open] || ''}</h2>${q.open === 'foe' || q.open === 'sixmore' ? '<button class="nx-keep" data-nx="six">My six</button>' : q.open === 'fight' && !nxSixOn() ? '<button class="nx-keep" data-nx="six-long">Six cards</button>' : ''}${q.open === 'index' ? '' : `<button class="nx-keep" data-nx="keep" aria-pressed="${q.keep}">${q.keep ? 'Kept open' : 'Keep open'}</button>`}`;
+  const nxLookHead = q => `<h2>${nxSixHead(q.open) || NX_LOOK[q.open] || ''}</h2>${q.open === 'foe' || q.open === 'sixmore' ? '<button class="nx-keep" data-nx="six">My six</button>' : q.open === 'fight' && !nxSixOn() ? '<button class="nx-keep" data-nx="six-long">Six cards</button>' : ''}${q.open === 'index' ? '' : `<button class="nx-keep" data-nx="keep" aria-pressed="${q.keep}">${q.keep ? 'Kept open' : 'Keep open'}</button>${q.open === 'fight' && nxSixOn() ? '<button class="nx-keep nx-back" data-nx="jump">Back</button>' : ''}`}`;
 
   // ---------------- the panel's side of it (panel.js, shell.js) ----------------
   const nxQ = () => NXQ.q || (NXQ.q = nxQFresh());

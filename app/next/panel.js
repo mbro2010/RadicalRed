@@ -121,7 +121,7 @@
     if (nt) { const lh = plan.querySelector('.nx-lh'); lh.dataset.s = scr; lh.innerHTML = nxLookHead(nxQ()); }   // (v143) its name and Keep open, over it
     if (scr === 'end') main.innerHTML = nxEndHTML(); else if (scr === 'index') main.innerHTML = NXQ.idx = nxIndexHTML(); else if (scr === 'set') main.innerHTML = nxSetHTML(); else if (nxSixScreen(scr)) nxSixDraw(scr); else renderScreen(scr);
     if (scr === 'team' && typeof nxRunLine === 'function') main.insertAdjacentHTML('afterbegin', nxRunLine());   // the cap, the next boss
-    NXP.box.hidden = true; plan.hidden = false;
+    NXP.box.hidden = true; plan.hidden = false; nxSixFit();
     plan.scrollTop = keep;
     // opened anew: straight to the step to do now, or the route you're on
     const to = was === scr ? null : scr === 'run' ? main.querySelector('#now') : scr === 'areas' && S.openArea ? main.querySelector(`details.area[data-area="${CSS.escape(S.openArea)}"]`) : null;
@@ -173,6 +173,8 @@
     el.addEventListener('click', nxPanelClick);
     el.addEventListener('change', onCoachChange);
     nxBindSwipe(NXP.box);
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => nxSixFit()).observe(NXP.plan);   // (v145)
+    try { document.fonts.load('400 13px "Sofia Sans"').then(nxSixFit, () => {}); } catch (e) { /* sized with what's there */ }
     nxFightDock(NXP.box);   // (v141) the fight screen's part (fight.js)
     nxBindGrip(el.querySelector('.nx-grip'));
     nxQBind(el); nxLookKey();
@@ -315,6 +317,7 @@
     let fs = null; try { fs = nt ? nxMomentOf(sig, v) : nxFight(sig, v); } catch (e) { console.error(e); }   // never without a pick: the old lines show
     // (v143) without tabs: a moment that has to wait leaves the panel as it is, with the news in the bar over it
     const q = nt ? nxQPaint(sig, now) : null, wait = !!q && !q.open && q.news != null;
+    if (nt) nxSixMark(sig, q);
     if (nt) nxBarPaint(fs ? nxBarHTML(fs, sig, q) : '', fs ? fs.tone : '');
     let bigChanged = false;
     if (!wait) {

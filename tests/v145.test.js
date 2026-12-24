@@ -32,8 +32,8 @@ test('v145 six: a card each with what the plan wants, a box round what has to ch
   const { run } = planned(), x = say(run), cards = [...x.html.matchAll(/<li class="nx-card">([\s\S]*?)<\/li>/g)].map(m => m[1]), boxed = h => [...h.matchAll(/<mark>(.*?)<\/mark>/g)].map(m => m[1]);
   eq(cards.length, 3, 'one card each');
   assert(/Squirtle/.test(cards[0]) && /Lead/.test(cards[0]), 'the lead first: ' + text(cards[0]));
-  eq(boxed(cards[0]), ['In box 2', 'Icy Wind'], 'what changes on it'); eq(boxed(cards[1]), [run('D.natures[3].n'), 'Oran Berry'], 'an item and a nature'); eq(boxed(cards[2]), [], 'left as it is');
-  eq(x.odds, 'Nobody faints 71%, you win 96%', 'one line of odds');
+  eq(boxed(cards[0]), ['Box 2', 'Icy Wind'], 'what changes on it'); eq(boxed(cards[1]), [run('D.natures[3].n'), 'Oran Berry'], 'an item and a nature'); eq(boxed(cards[2]), [], 'left as it is');
+  eq(text(x.odds).replace(/ ,/g, ','), 'Nobody faints 71%, you win 96%', 'one line of odds');
   assert(/data-nx="setup"/.test(x.acts) && x.acts.includes(`Set up my team, ${x.left} changes`) && /sixmore/.test(x.acts), 'the button counts them: ' + text(x.acts));
   assert(!/Turn by turn|can go wrong|simulated|undefined|NaN|null/i.test(text(x.html)), text(x.html));
 });
@@ -50,7 +50,7 @@ test('v145 six: "ready" only when the game itself has all of it, a berry eaten o
 test('v145 six: where the set-up stands is asked in one place, and coach/setup.js’s own answer wins once it has one', () => {
   const { run } = planned();
   run(`setupState = () => ({ of: 3, match: 2, ready: false, busy: false, left: [{ txt: 'its word', short: 'its word' }] }); setupCan = () => false;`);
-  const x = say(run); eq([x.match, x.left, x.can, x.title], [2, 1, false, '2 of 3 are ready'], 'its numbers'); assert(/Left for you: its word/.test(text(x.html)) && !/data-nx="setup"/.test(x.acts), text(x.html));
+  const x = say(run); eq([x.match, x.left, x.can, x.title], [2, 1, false, '2 of 3 ready, 1 to do'], 'its numbers'); assert(/Left for you: its word/.test(text(x.html)) && !/data-nx="setup"/.test(x.acts), text(x.html));
   const six = read('next/six.js').replace(/^ ?\/?\*.*$/gm, ''), body = six.slice(six.indexOf('function nxSixState'), six.indexOf('// ---------------- the words'));
   assert(six.split(/setupState\(|prepItems\(|setupSteps\(|setupNats\(/).length === body.split(/setupState\(|prepItems\(|setupSteps\(|setupNats\(/).length, 'nothing outside nxSixState asks');
 });
@@ -58,9 +58,9 @@ test('v145 six: where the set-up stands is asked in one place, and coach/setup.j
 test('v145 six: what must not be missed still shows: a stop, odds that dropped, a fight to put off; Set up waits for a battle', () => {
   const { run } = planned();
   run(`GL.setupLast = { bi, why: 'stuck', txt: 'the cursor didn’t move', done: 1, of: 4, at: Date.now() }`); let x = say(run);
-  assert(/The set-up stopped: the cursor didn’t move/.test(x.html) && /Carry on/.test(x.acts), text(x.html));
+  assert(/The set-up stopped: the cursor didn’t move/.test(x.html) && /Carry on/.test(x.acts), text(x.html)); assert(/nx-lh-w">The set-up stopped partway/.test(run('nxSixTitle()')), 'short in the title, always in view');
   run(`GL.setupLast = null; STAND = { warn: 'Your odds dropped to 60%. Plan again.', note: '', redo: true }; RES.odds.pWin = 0.6; fixFirst = () => 'First: catch help'`); x = say(run);
-  assert(/Your odds dropped to 60%/.test(x.html) && /Don’t fight yet\. First: catch help/.test(x.html) && /data-pc="replan"/.test(x.acts), text(x.html));
+  assert(/Your odds dropped to 60%/.test(x.html) && /Don’t fight yet\. First: catch help/.test(x.html) && /data-pc="replan"/.test(x.acts), text(x.html)); assert(/nx-lh-w">Don’t fight yet: you win 60%/.test(run('nxSixTitle()')), 'the one that matters most first: ' + run('nxSixTitle()'));
   run(`STAND = { warn: '', note: '', redo: false }; GL.battle = { kind: 'wild' }`); x = say(run); assert(!/data-nx="setup"/.test(x.acts) && /waits until this battle/.test(x.html), text(x.acts));
   run(`GL.battle = null; GL.setup = { at: 1, bi, steps: [], res: RES }`); x = say(run); assert(/^Setting up, \d of 3$/.test(x.title) && /setup-stop/.test(x.acts), x.title);
   run(`GL.setup = null; RES.odds.pNoLoss = 1; RES.odds.pWin = 1`); eq(say(run).odds, 'Nobody faints over 99%', 'never 100%, and no second number for the same thing');
@@ -79,4 +79,15 @@ test('v145 What’s next: a fight’s plan step leads to the six instead of the 
   const { run } = planned(); run(`readyHTML = () => ''; battlePlanHTML = () => 'LONG'; howTheyFightHTML = prepHTML = theaterHTML = () => ''`);
   const six = run(`fightPanelHTML('k', 'plan', bi, 16, '')`); assert(/data-nx="six"/.test(six) && !/LONG/.test(six), text(six));
   run('nxSixLong(true)'); assert(/LONG/.test(run(`fightPanelHTML('k', 'plan', bi, 16, '')`)), 'the long plan when that’s on');
+});
+
+test('v145 six: all six in view, the cards first; only then smaller words; sideways the bar comes over the title for what matters', () => {
+  const { run } = planned();
+  eq(JSON.parse(run('JSON.stringify([nxSixStep(() => true), nxSixStep(k => k >= 2), nxSixStep(() => false)])')), [0, 2, 4], 'the first step that shows them all');
+  run(`STAND = { warn: 'Your odds dropped to 60%. Plan again.', note: '', redo: true }`); assert(/^<ol class="nx-six">/.test(say(run).html), 'nothing over the cards but the title');
+  const css = read('next/next.css'), land = css.slice(css.indexOf('/* your six (v145')); for (let k = 1; k < run('NX_SIX_STEPS'); k++) eq(land.split(`.nx-plan[data-six="${k}"] {`).length, 3, `step ${k}, upright and sideways`);
+  const px = [...land.matchAll(/--c-type: ([\d.]+)px/g)].map(m => +m[1]); assert(Math.min(...px) >= 11, 'never under 11 px');
+  assert(/\.nx-six-on\.nx-bar-idle \.nx-nb \{ display: none; \}/.test(land) && /data-nx="jump">Back/.test(run(`nxLookHead(nxQOpen(nxQFresh(), 'fight', 0))`)), 'the way back is in the title then');
+  const idle = (sig, more) => run(`(() => { const on = {}; document = { getElementById: () => ({ classList: { toggle: (k, v) => { on[k] = v; } } }) }; ${more || ''}; nxSixMark(${JSON.stringify(sig)}, { open: 'fight' }); return on['nx-bar-idle']; })()`);
+  eq([idle({ mode: 'walk' }), idle({ mode: 'boss' }), idle({ mode: 'battle' }), idle({ mode: 'wild' }), idle({ mode: 'ask' }), idle({ mode: 'candy' }), idle({ mode: 'setup' }, 'GL.setup = {}')], [true, true, false, false, false, false, true], 'a fight, a question or a job with its own Stop brings it');
 });

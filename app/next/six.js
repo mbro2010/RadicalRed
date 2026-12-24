@@ -87,15 +87,17 @@
     if (P.busy) return { b, title, busy: P.frac, harder: !!(S.planning && S.planning.harder) };
     if (!P.res) { const old = S.plans[P.key]; return { b, title, none: old && !planFits(old) ? `${esc(planMiss(old))}. Plan again without them.` : `The Coach picks your best six for ${n} from your party and box, with their items, natures and moves.`, go: true, again: !!old }; }
     const res = P.res, list = nxSixList(res), st = nxSixState(res, list), stand = planStanding(res), o = oddsNow(res), hold = holdOff(o.pWin), stop = st.busy || st.ready ? null : setupStopped(b.i);
-    const at = st.busy ? `Setting up${st.seen ? `, ${st.match} of ${st.of}` : ''}` : st.ready ? (st.of === 6 ? 'All six are ready' : `All ${st.of} are ready`) : !st.can && st.seen && !GL.battle ? `${st.match} of ${st.of} are ready` : title;
+    const todo = !st.can && st.seen && !st.ready && !GL.battle, at = st.busy ? `Setting up${st.seen ? `, ${st.match} of ${st.of}` : ''}` : st.ready ? (st.of === 6 ? 'All six are ready' : `All ${st.of} are ready`) : todo ? `${st.match} of ${st.of} ready, ${st.left.length} to do` : title;
     // (nobody faints is a win too, so over 99% of that needs no second number)
-    const odds = o.pNoLoss == null ? `You win ${nxOdds(o.pWin)}` : `Nobody faints ${nxOdds(o.pNoLoss)}${o.pNoLoss >= 0.995 ? '' : `, you win ${nxOdds(o.pWin)}`}`;
+    const odds = o.pNoLoss == null ? `You win ${nxOdds(o.pWin)}` : `Nobody faints ${nxOdds(o.pNoLoss)}${o.pNoLoss >= 0.995 ? '' : `, <i>you</i> win ${nxOdds(o.pWin)}`}`;
     const rule = bossRule(b.i), bad = rule ? alive().filter(m => breaksRule(rule, m)) : [];
-    const warn = [stop ? `The set-up stopped: ${esc(stop.txt)}.` : '', stand.warn ? esc(stand.warn) : '', hold ? `Don’t fight yet. ${esc(fixFirst(res, b.i))}.` : '',
-      bad.length ? `Gym rule: put ${listAnd(bad.map(m => esc(monShort(m))))} in your PC before you talk to ${n}.` : ''].filter(Boolean);
+    // each warning short for the title's line, where it's always in view, and whole under the cards; the first one that matters
+    const warn = [hold ? [`Don’t fight yet: you win ${nxOdds(o.pWin)}`, `Don’t fight yet. ${esc(fixFirst(res, b.i))}.`] : null, stand.redo ? ['Your odds dropped: plan again', esc(stand.warn)] : null,
+      bad.length ? ['Gym rule broken: see below', `Gym rule: put ${listAnd(bad.map(m => esc(monShort(m))))} in your PC before you talk to ${n}.`] : null,
+      stop ? ['The set-up stopped partway', `The set-up stopped: ${esc(stop.txt)}.`] : null, stand.warn && !stand.redo ? ['Not all as planned: see below', esc(stand.warn)] : null].filter(Boolean);
     return { b, title: at, res, list, st, odds, warn, redo: stand.redo, stop, hold };
   }
-  const nxSixTitle = () => { const x = nxSixSay(); return `${x.title}${x.odds ? `<small>${x.odds}</small>` : ''}`; };
+  const nxSixTitle = () => { const x = nxSixSay(); return `${x.title}${x.odds ? (x.warn.length ? `<small class="nx-lh-w">${x.warn[0][0]}</small>` : `<small>${x.odds}</small>`) : ''}`; };
   /** What the title, the boxes and the button don't say yet ('' mostly). */
   function nxSixLine(x) {
     const st = x.st, wait = st.ready || st.busy ? '' : GL.battle ? 'The set-up waits until this battle is over.' : !st.seen ? 'Waiting for your party from the game.' : '';
@@ -103,7 +105,7 @@
   }
   function nxSixCard(x, res, st, even) {
     const { m, goal, now, d } = x, box = (t, on) => (on ? `<mark>${t}</mark>` : t);
-    const tags = [x.lead ? `<em>Lead${even ? ` or ${esc(even)}` : ''}</em>` : '', d.out ? box(now.boxNo ? `In box ${now.boxNo}` : 'In your PC', true) : '', d.lv ? box(`To Lv ${Math.min(goal.lv, capNow())}`, true) : '',
+    const tags = [x.lead ? `<em>Lead${even ? ` or ${esc(even)}` : ''}</em>` : '', d.out ? box(now.boxNo ? `Box ${now.boxNo}` : 'In your PC', true) : '', d.lv ? box(`Lv ${Math.min(goal.lv, capNow())}`, true) : '',
       !d.any && !st.can && !st.ready && st.seen ? '<em>✓ Ready</em>' : ''].filter(Boolean).join(' ');
     return `<li class="nx-card"><p class="nx-card-n"><b>${esc(planShort(m, res))}</b>${tags ? `<span>${tags}</span>` : ''}</p>
       <p>${box(goal.nat != null && D.natures[goal.nat] ? esc(D.natures[goal.nat].n) : '?', d.nat)}, ${box(goal.it ? esc(E.itemName(goal.it) || '?') : 'no item', d.it)}. </p><p>${goal.mv.map(id => box(esc(mvName(id)), d.mv.includes(id))).join(', ') || 'No moves read yet'}</p></li>`;
@@ -122,8 +124,7 @@
     const tip = typeof tmTipText === 'function' ? tmTipText(res) : '';   // a TM worth fetching (coach/plan.js, once it has one)
     // what the set-up can't do for you, with where each thing comes from; while it can, the boxes say it
     const mine = !st.can && !st.busy && !st.ready && st.seen ? `<p class="nx-six-od">${st.left.every(l => l.gone) ? 'Not as planned:' : 'Left for you:'}</p><ul class="nx-check">${st.left.map(l => `<li><span aria-hidden="true"></span><span>${l.txt}</span></li>`).join('')}</ul>` : '';
-    return `${x.warn.map(t => `<p class="nx-six-w">${t}</p>`).join('')}${nxSixLine(x) ? `<p class="nx-six-od">${nxSixLine(x)}</p>` : ''}
-    <ol class="nx-six">${list.map(c => nxSixCard(c, res, st, c.lead ? even : '')).join('')}</ol>${mine}${tip ? `<p class="nx-six-s">${esc(tip)}</p>` : ''}${overCapNote()}`;
+    return `<ol class="nx-six">${list.map(c => nxSixCard(c, res, st, c.lead ? even : '')).join('')}</ol>${x.warn.map(([, t]) => `<p class="nx-six-w">${t}</p>`).join('')}${x.warn.length ? `<p class="nx-six-s">${x.odds}.</p>` : ''}${nxSixLine(x) ? `<p class="nx-six-s">${nxSixLine(x)}</p>` : ''}${mine}${tip ? `<p class="nx-six-s">${esc(tip)}</p>` : ''}${overCapNote()}`;
   }
   /** Its buttons, in the panel's bar where the moment's own are. */
   function nxSixActs() {
@@ -165,6 +166,7 @@
   function nxSixDraw(scr) {
     main.innerHTML = NXSIX.html = scr === 'foe' ? nxFoeHTML() : scr === 'sixmore' ? nxSixMoreHTML() : nxSixHTML();
     const pick = document.getElementById('nx-six-pick');
+    nxSixFit();
     if (pick) pick.onchange = () => { S.planBoss = +pick.value; S.planPicked = S.planBoss; if (S.battle) S.battle.boss = S.planBoss; nxOpen('fight'); };
   }
   /** A moment's "Full plan" button (signal.js) opens the six, so it says so. */
@@ -177,7 +179,23 @@
     const h = q.open === 'foe' ? NXSIX.html : q.open === 'sixmore' ? nxSixMoreHTML() : nxSixHTML();
     if (h !== NXSIX.html) nxSixDraw(q.open);
     const lh = NXP.plan.querySelector('.nx-lh'), t = nxLookHead(q);
-    if (lh && NXSIX.head !== t) { NXSIX.head = t; lh.innerHTML = t; }
+    if (lh && NXSIX.head !== t) { NXSIX.head = t; lh.innerHTML = t; nxSixFit(); }
+  }
+  // (Matt, Dec 24: "Fit all six first") all six cards in view without scrolling, however long their moves are: the first
+  // step (next.css, data-six) at which the last card ends inside the panel. What is under the cards may scroll
+  const NX_SIX_STEPS = 5;
+  const nxSixStep = fits => { for (let k = 0; k < NX_SIX_STEPS; k++) if (fits(k)) return k; return NX_SIX_STEPS - 1; };
+  function nxSixFit() {
+    const el = NXP.plan, ol = el && !el.hidden && el.querySelector('.nx-six'); if (!ol || !el.clientHeight) return;
+    const k = nxSixStep(k => { el.dataset.six = k; return ol.getBoundingClientRect().bottom - el.getBoundingClientRect().top + el.scrollTop <= el.clientHeight; });
+    el.dataset.six = k;
+  }
+  /** Sideways the six have the bar's row too: their own title line has the way back, and the bar comes over it only for a
+   *  fight, a wild Pokémon, a question or a job with a Stop of its own (nx-bar-idle: none of those). */
+  function nxSixMark(sig, q) {
+    const h = document.getElementById('play'), on = q.open === 'fight' && nxSixOn(); if (!h) return;
+    h.classList.toggle('nx-six-on', on);
+    h.classList.toggle('nx-bar-idle', on && !nxMomentUrgent(sig) && (!nxMomentStop(sig) || !!(GL.setup || GL.setupLvl)));
   }
   function nxSixClick(what, b) {
     if (what === 'six') { if (b.dataset.bi) S.planBoss = +b.dataset.bi; nxOpen('fight'); }

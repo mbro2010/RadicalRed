@@ -544,32 +544,53 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 }
 .nx-lh[data-s="fight"] h2, .nx-lh[data-s="foe"] h2 { font-size: 28px; }
 .nx-lh h2 small { display: block; margin-top: 2px; font: 700 15px/1.2 "Sofia Sans", var(--font-body); }
-/* your six (v145, six.js): a card each, what still has to change in a box */
-.nx-six { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; margin: 6px 0 0; padding: 0; list-style: none; }
-.nx-card { min-width: 0; padding-top: 4px; border-top: 2px solid var(--box-edge); font: 400 14px/1.25 "Sofia Sans", var(--font-body); }
+/* your six (v145, six.js): a card each, what still has to change in a box. All six are always in view: data-six is the
+   first step at which they are (nxSixFit), smaller only when the moves are long; what's under them may scroll */
+.nx-lh h2 i { font-style: normal; }
+.nx-lh .nx-lh-w { width: fit-content; padding: 1px 7px; border-radius: 5px; background: #ffc400; color: #111; }
+.nx-lh .nx-back { display: none; }
+.nx-plan { --c-type: 14px; --c-name: 17px; --c-line: 1.25; --c-gap: 6px; }
+.nx-plan[data-six="1"] { --c-type: 13.5px; --c-name: 16px; --c-line: 1.2; --c-gap: 4px; }
+.nx-plan[data-six="2"] { --c-type: 13px; --c-name: 15.5px; --c-line: 1.18; --c-gap: 4px; }
+.nx-plan[data-six="3"] { --c-type: 12.5px; --c-name: 15px; --c-line: 1.15; --c-gap: 3px; }
+.nx-plan[data-six="4"] { --c-type: 12px; --c-name: 14.5px; --c-line: 1.12; --c-gap: 2px; }
+.nx-six { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--c-gap) 12px; margin: 0; padding: 0; list-style: none; }
+.nx-card { min-width: 0; padding-top: 2px; border-top: 2px solid var(--box-edge); font: 400 var(--c-type)/var(--c-line) "Sofia Sans", var(--font-body); }
 .nx-card p { margin: 0; overflow-wrap: break-word; }
-.nx-card-n b { font-size: 17px; line-height: 1.15; }
-.nx-card-n span { margin-left: 6px; }
-.nx-card em { font-style: normal; font-weight: 700; font-size: 13px; color: var(--muted); }
-.nx-card mark { padding: 0 3px; border: 2px solid #ffc400; border-radius: 4px; background: none; color: inherit; font-weight: 700; white-space: nowrap; }
+.nx-card-n b { font-size: var(--c-name); line-height: 1.1; }
+.nx-card-n span { margin-left: 5px; }
+.nx-card em { font-style: normal; font-weight: 700; font-size: .94em; white-space: nowrap; color: var(--muted); }
+.nx-card mark { padding: 0 2px; border: 1.5px solid #ffc400; border-radius: 4px; background: none; color: inherit; font-weight: 700; white-space: nowrap; }
+.nx-plan:is([data-six="2"], [data-six="3"], [data-six="4"]) .nx-card p:not(.nx-card-n) { display: inline; }   /* nature, item and moves run on */
 .nx-six-od, .nx-six-s, .nx-six-w { margin: 0; font: 400 15px/1.3 "Sofia Sans", var(--font-body); }
-.nx-six-s { margin-top: 8px; font-size: 14px; }
-.nx-six-w { margin-bottom: 6px; padding: 5px 9px; border-radius: 6px; background: #ffc400; color: #111; font-weight: 700; font-size: 14px; }
+.nx-six-s, .nx-six-w { margin-top: 8px; font-size: 14px; }
+.nx-six-w { padding: 5px 9px; border-radius: 6px; background: #ffc400; color: #111; font-weight: 700; }
 .nx-six ~ .nx-six-od { margin-top: 10px; font-weight: 700; }
 .nx-six ~ .nx-check { margin-top: 4px; font-size: 14px; }
 .nx-row select { min-width: 0; max-width: 62%; min-height: 40px; }
 @media (orientation: landscape) and (pointer: coarse) {
-  .nx-nt .nx-lh:is([data-s="fight"], [data-s="foe"]) { min-height: 30px; margin-bottom: 2px; }
+  .nx-nt .nx-lh:is([data-s="fight"], [data-s="foe"]) { gap: 6px; min-height: 34px; margin-bottom: 1px; }
   .nx-lh:is([data-s="fight"], [data-s="foe"]) h2 { font-size: 22px; line-height: .9; }
-  .nx-lh h2 small { margin-top: 1px; font-size: 13.5px; line-height: 1.1; }
-  .nx-lh:is([data-s="fight"], [data-s="foe"]) .nx-keep { position: relative; min-height: 30px; }
-  .nx-lh:is([data-s="fight"], [data-s="foe"]) .nx-keep::after { content: ""; position: absolute; inset: -7px 0; }   /* still a 44 px target */
-  .nx-six { gap: 3px 12px; margin-top: 3px; }
-  .nx-card { padding-top: 1px; font-size: 12.5px; line-height: 1.12; }
-  .nx-card p:not(.nx-card-n) { display: inline; }   /* item, nature and moves run on: a line saved on each card */
-  .nx-card-n b { font-size: 14.5px; line-height: 1.1; }
-  .nx-card em { font-size: 12px; }
-  .nx-card mark { padding: 0 2px; border-width: 1.5px; }
+  .nx-lh h2 small { margin-top: 1px; font-size: 13px; line-height: 1.1; }
+  .nx-lh h2 i { display: none; }
+  .nx-lh .nx-lh-w { padding: 0 5px; }
+  .nx-lh:is([data-s="fight"], [data-s="foe"]) .nx-keep { position: relative; min-height: 32px; padding: 0 9px; font-size: 13px; }
+  .nx-lh:is([data-s="fight"], [data-s="foe"]) .nx-keep::after { content: ""; position: absolute; inset: -6px 0; }   /* still a 44 px target */
+  .nx-lh .nx-back { display: block; }
+  .nx-plan { --c-type: 12.5px; --c-name: 14.5px; --c-line: 1.12; --c-gap: 3px; }
+  .nx-plan[data-six="1"] { --c-type: 12.5px; --c-name: 14.5px; --c-line: 1.1; --c-gap: 2px; }
+  .nx-plan[data-six="2"] { --c-type: 12px; --c-name: 14px; --c-line: 1.1; --c-gap: 2px; }
+  .nx-plan[data-six="3"] { --c-type: 11.5px; --c-name: 13.5px; --c-line: 1.1; --c-gap: 1px; }
+  .nx-plan[data-six="4"] { --c-type: 11px; --c-name: 13px; --c-line: 1.08; --c-gap: 1px; }
+  .nx-card { padding-top: 0; }
+  .nx-card mark { padding: 0 2px; border: 0; outline: 1.5px solid #ffc400; outline-offset: -1px; }
+  .nx-card p:not(.nx-card-n), .nx-plan[data-six]:not([data-six="0"]) .nx-card p { display: inline; }   /* and after a step the name too */
+  .nx-plan[data-six]:not([data-six="0"]) .nx-card-n { margin-right: 5px; }
+  /* the panel's whole height is theirs: the bar and a note come over the title's line, never over a card */
+  .nx-nt.nx-six-on .nx-panel .nx-plan { grid-row: 1 / 3; padding: 2px 8px; }
+  .nx-six-on .nx-nb { height: 35px; }
+  .nx-six-on.nx-bar-idle .nx-nb { display: none; }
+  .nx-six-on .nx-panel .nx-note:not(.nx-open) { grid-row: 1; z-index: 1; align-self: start; min-height: 35px; padding: 1px 8px; line-height: 1.2; }
   .nx-six-od { font-size: 14px; line-height: 1.2; }
 }
 .nx-nt .nx-menu-key { min-width: 76px; font: 700 15px/1 "Sofia Sans", var(--font-body); }
