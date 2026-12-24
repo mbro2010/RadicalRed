@@ -1255,6 +1255,26 @@ none skipped), `tests/v133.test.js` (9 of them), and the phone check upright and
   battles with new dice. `--app` times another build. Node is slower than the phone: compare builds, not seconds with the phone.
 - Both are for logs kept elsewhere; `tests/scorecard.test.js` uses made-up ones.
 
+**The gate: a new version against the live one, before every publish (2026-12-23, tools only: nothing served changes, so no version).**
+- **The rule:** no version is offered for publishing until `tools/gate.js` has run against the live one and nothing blocks. Get the live
+  version's folder with `git archive <live commit> app | tar -x -C <folder>`, then
+  `node tools/gate.js run <set> --live <folder>/app` (`npm run gate -- run ...`), and once more with `--held` at the very end.
+- **A set** is a folder kept outside the repo (play data; the tool refuses one inside it): `cases.json`, `turns.json` and `plans.json`.
+  `node tools/gate.js make <logs> <set> --boxes boxes.json` makes the last two from the log export; cases are written by hand.
+- **Cases** are odd picks that were found, and right calls worth keeping. Add one for each odd pick reported BEFORE fixing it. A turn
+  passes on how good the pick is over 12 tries (within 5 points of the best action's chance that nobody faints, every action played out
+  400 times), not on one fixed move, so a better pick isn't a failure. Other kinds: `plan` (how clean its plans are, changes that buy
+  nothing), `learn`, `card` (the boss card shows the chance nobody faints), `mode` (the difficulty question). `known`: wrong today,
+  listed, doesn't block. Turn it to `fixed` with the version that fixes it: from then on it blocks. One that passes live always blocks.
+- **Turns** and **plans**: both versions pick or plan on the same positions and boxes, and what differs is played out on the same dice, on
+  the live version's simulator. "Worse" is beyond the noise (two standard errors and a point), after more tries. A turn that is worse on
+  the live simulator only is listed to look at. Plans more than 1.3 times as slow block too (timed when both ran in the same go).
+- **Doubles** boxes are shown and don't block: the simulator's doubles odds run high, so it can't judge them yet.
+- **Held back:** a quarter of the turns and boxes run only with `--held`, so a change isn't tuned to them.
+- Results are kept in the set's `cache` folder by what each version's files hold, so the live side is only worked out once. Raise
+  `MEASURE` in the tool when what it measures changes.
+- `tests/gate.test.js`: the verdicts by hand, and a made-up set where a copy of the app that picks badly is stopped.
+
 **v134 (built 2026-12-23, live as part of v135): faster plans.**
 - **Helpers used from the first battles** (`simulateAsync`): the six search's first round is one small batch for each of up to a hundred
   swaps, and a single batch was played on the planning thread with the helpers idle. Picking the six took 1148 s of 2708 s

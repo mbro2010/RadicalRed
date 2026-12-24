@@ -8,6 +8,7 @@
     "app-data": "node tools/build_app_data.js data app/rrdata.json",
     "test": "node tests/run.js",
     "scorecard": "node tools/scorecard.js",
+    "gate": "node tools/gate.js",
     "starter-tiers": "node tools/starter_tiers.js data app/rrdata.json app/starters.json"
   },
   "devDependencies": {
