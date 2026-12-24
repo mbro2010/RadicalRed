@@ -330,6 +330,7 @@
     // closed (then fades 12 seconds later); the coach box keeps its room, so the plan is never covered
     const note = nxNoteNow();
     nxSet('note', note ? nxNoteHTML(note) : '');
+    { const h = document.getElementById('play'); if (h) h.classList.toggle('nx-noted', !!note); }   // (v143) Look up's six make room for it
     if (NXP.parts.note) NXP.parts.note.classList.toggle('nx-open', !!(note && note.open));
     if (note && !note.open && !NXP.noteT) NXP.noteT = setTimeout(() => { NXP.noteT = 0; paintSoon(true); }, 12100 - (Date.now() - note.at));
     const kind = wait ? '' : nxPopKind(NXP.key ? { key: NXP.key, danger: NXP.danger } : null, sig, bigChanged);

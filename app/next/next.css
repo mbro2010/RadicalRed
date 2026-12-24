@@ -464,15 +464,29 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-nt.nx-bar-on .nx-panel .nx-plan { grid-row: 2; }
 /* the body under a moment's line: the encounters, the checklist, the party, in the panel's ink */
 .nx-fs-on.nx-mo .nx-box > .nx-body:not(:empty) { display: grid; font: 400 15px/1.35 "Sofia Sans", var(--font-body); }
-.nx-mo .nx-panel { --safe: var(--fs-ink); --lose: var(--fs-ink); --accent: var(--fs-ink); --accent-ink: var(--fs-bg); --chip: var(--fs-key); }
+.nx-mo .nx-panel { --safe: var(--fs-ink); --lose: var(--fs-ink); --accent: var(--fs-ink); --accent-ink: var(--fs-bg); --chip: var(--fs-key); --lose-soft: var(--fs-key); --safe-soft: var(--fs-key); --risky-soft: var(--fs-key); }
+.nx-mo .nx-fact.bad { outline: 2px solid var(--fs-ink); outline-offset: -2px; }
 .nx-mo .nx-hp { background: color-mix(in srgb, var(--fs-ink) 28%, transparent); border-color: transparent; }
 .nx-mo .nx-hp b, .nx-mo .nx-hp b.mid, .nx-mo .nx-hp b.lo { background: var(--fs-ink); }
 .nx-mo .nx-line { font-size: 14.5px; }
 .nx-mo .nx-body .small, .nx-mo .nx-body small { color: var(--fs-ink); }
 .nx-say { font-size: 40px; }
+/* what gives way when a moment holds more than the panel does, by step (fight.js: nxSayFit, NX_SAY). A line of warning
+   (nx-must, "Cap 12: over it") and what is still to do never do; all of it is in Look up */
+.nx-mo .nx-box[data-fit]:not([data-fit="0"]) { gap: 2px; }
+.nx-mo .nx-box[data-fit]:not([data-fit="0"]) .nx-fs { font-size: 14px; line-height: 1.2; gap: 2px; }
+.nx-mo .nx-box[data-fit]:not([data-fit="0"]) > .nx-body:not(:empty) { gap: 4px; padding-top: 2px; font-size: 13.5px; line-height: 1.2; }
+.nx-mo .nx-box[data-fit]:not([data-fit="0"]) :is(.nx-line, .nx-check) { font-size: 13.5px; line-height: 1.2; }
+.nx-mo .nx-box[data-fit]:not([data-fit="0"]) .nx-check :is(.ok, .info) { display: none; }
+.nx-mo .nx-box:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) :is(.nx-foes, .nx-track .nx-team, .nx-fact:not(.bad), .nx-track:not(:has(.bad)), .nx-tips:not(.nx-must)) { display: none; }
+.nx-mo .nx-box:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .nx-body > .nx-line.small:not(:first-child, .nx-must) { display: none; }
+.nx-mo .nx-box:is([data-fit="4"], [data-fit="5"]) :is(.nx-fs, .nx-line) { font-size: 12.5px; line-height: 1.15; }
+.nx-mo .nx-box:is([data-fit="4"], [data-fit="5"]) .nx-check { display: none; }   /* the line above says how many are done and which is next */
+.nx-mo .nx-box:is([data-fit="4"], [data-fit="5"]) .nx-encs { max-height: 34px; overflow: hidden; }   /* the first row: this floor's */
+.nx-mo .nx-box[data-fit="5"] .nx-line.small ~ .nx-encs { display: none; }
 /* the bar: the moment now, over whatever is open, and the way to it. On the moment itself it lies over the top line, so
    nothing under it moves */
-.nx-nb { grid-row: 1; grid-column: 1; z-index: 2; align-self: start; display: flex; align-items: stretch; min-width: 0; min-height: 40px; border-bottom: 2px solid var(--nb-ink); background: var(--nb-bg); color: var(--nb-ink); --nb-ink: #fff; --nb-bg: #13294f;
+.nx-nb { grid-row: 1; grid-column: 1; z-index: 2; align-self: start; display: flex; align-items: stretch; min-width: 0; height: 40px; border-bottom: 2px solid var(--nb-ink); background: var(--nb-bg); color: var(--nb-ink); --nb-ink: #fff; --nb-bg: #13294f;
   font: 400 15px/1.15 "Sofia Sans", var(--font-body); }
 .nx-nb[data-tone="safe"] { --nb-bg: #1546c9; }
 .nx-nb[data-tone="care"] { --nb-bg: #ffc400; --nb-ink: #111; }
@@ -481,11 +495,12 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-nb[data-tone="gone"] { --nb-bg: #111318; }
 .nx-nb button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .nx-nb button:focus-visible { outline: 3px solid var(--nb-ink); outline-offset: -4px; }
-.nx-nb-go { flex: 1; min-width: 0; min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 10px; text-align: left; }
+.nx-nb-go { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0 10px; text-align: left; }
 .nx-nb-go b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nx-nb-go i { flex: none; font-style: normal; }
 .nx-nb-go span { flex: none; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .nx-nb .nx-nb-stop { flex: none; min-width: 60px; padding: 0 12px; border-left: 2px solid var(--nb-ink); font-weight: 700; }
+.nx-nt:not(.nx-tabbed) .nx-nb-go::after { content: ""; position: absolute; inset: 0 0 -16px; }   /* still a 44 px target over a moment */
 .nx-folded .nx-nb { display: none; }
 /* a screen you opened: dark, whatever the page's theme, so the panel's colour is always the moment's */
 .nx-nt .nx-plan { --bg: #0b1733; --bg-stripe: #0b1733; --surface: #14233f; --surface-2: #1c2e52; --ink: #f0f3f9; --muted: #b3bfd4; --line: #3a4d7c; --box-edge: #8ea6c4; --box-inner: #22365f; --chip: #22365f;
@@ -501,7 +516,11 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .nx-tile { min-width: 0; min-height: 60px; padding: 8px 12px; border: 0; border-radius: 12px; background: #22345c; color: var(--ink); text-align: left; font: 400 14px/1.2 "Sofia Sans", var(--font-body); }
 .nx-tile b { display: block; font-size: 19px; line-height: 1.15; }
-.nx-tile span { display: block; overflow-wrap: break-word; }
+.nx-tile span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.nx-noted .nx-tile span { -webkit-line-clamp: 1; line-clamp: 1; }   /* a note takes its room: all six stay in view */
+.nx-nt.nx-noted .nx-lh[data-s="index"] { min-height: 34px; margin-bottom: 0; }
+.nx-nt .nx-plan .pmon .nm { max-width: none; }
+.nx-nt .nx-plan .pm-btn { background: #14233f; color: #fff; text-shadow: none; }
 .nx-rows { display: grid; }
 .nx-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 5px 2px; border: 0; border-top: 1px solid var(--line); background: var(--bg); color: var(--ink); text-align: left; font: 400 15px/1.2 "Sofia Sans", var(--font-body); }
 .nx-row span { text-align: right; color: var(--muted); }
@@ -514,8 +533,12 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 /* sideways the six fit without scrolling: the key that opened them says what they are */
 @media (orientation: landscape) and (pointer: coarse) {
   .nx-nt .nx-lh[data-s="index"] { display: none; }
-  .nx-tile { min-height: 52px; padding: 5px 10px; font-size: 13.5px; }
-  .nx-tile b { font-size: 17px; }
+  .nx-nt .nx-plan:has(> .nx-lh[data-s="index"]) { padding-block: 2px; }
+  .nx-tiles { gap: 4px; }
+  .nx-tile { min-height: 50px; padding: 2px 10px; font-size: 12.5px; line-height: 1.1; }
+  .nx-tile b { font-size: 16px; line-height: 1.1; }
+  .nx-noted .nx-tile { min-height: 38px; }
+  .nx-noted .nx-tile span { display: none; }
   .nx-lh h2 { font-size: 28px; }
   .nx-nt .nx-lh { min-height: 36px; margin-bottom: 3px; }
 }

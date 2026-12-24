@@ -149,15 +149,41 @@
       c.innerHTML = F.lines.map(esc).join('<br>');
     }
   }
-  /** (v143) A moment's line (moment.js), with its body under it: as big as the room left, 40 px at least; a line too long
-   *  for two lines at 34 px wraps like any other text. */
+  /** (v143) A moment's line in w by h: the biggest type at which its words, wrapped, fit both ways (96 px at most, 22 at
+   *  least). Returns { lines, size }. */
+  function nxSayLines(text, w, h, width) {
+    const words = text.split(' '), ws = words.map(width), sp = width(' ');
+    for (let size = 96; ; size = Math.max(22, size - 2)) {
+      const room = 100 * w / size, lines = []; let at = 0, over = false;
+      words.forEach((t, i) => {
+        if (ws[i] > room) over = true;
+        if (lines.length && at + sp + ws[i] <= room) { lines[lines.length - 1] += ' ' + t; at += sp + ws[i]; } else { lines.push(t); at = ws[i]; }
+      });
+      if (size <= 22 || (!over && lines.length * size * 0.92 <= h)) return { lines, size };
+    }
+  }
+  // the type a moment's line needs before the rest gives way, by step (next.css, data-fit): 1 smaller words and only what is
+  // still to do of a checklist, 2 no pictures of teams, no facts and no tips, 3 no side notes, 4 the smallest words, no
+  // checklist and one row of encounters, 5 (a note under the panel too) no encounters where a side note says more. The line,
+  // its warning and what to do always stay; the whole of it is in Look up
+  const NX_SAY = [40, 36, 34, 30, 26, 22];
+  /** The first step at which the line gets its type; the last when none does. */
+  const nxSayStep = sizeAt => { const i = NX_SAY.findIndex((need, k) => sizeAt(k) >= need); return i < 0 ? NX_SAY.length - 1 : i; };
   function nxSayFit(el, box, c) {
-    el.dataset.tight = 0; c.style.fontSize = '0px'; c.style.whiteSpace = '';
-    const body = NXP.parts.body, last = body && body.offsetHeight ? body : el;
-    const room = box.clientHeight - (last.offsetTop + last.offsetHeight) - 6, F = nxFitCall(c.dataset.t, c.clientWidth - 4, Math.min(118, Math.max(44, room)), nxWidth, 96);
-    const wrap = F.size < 34; if (wrap) c.style.whiteSpace = 'normal';
-    c.style.fontSize = (wrap ? 34 : F.size) + 'px';
-    c.innerHTML = wrap ? esc(c.dataset.t) : F.lines.map(esc).join('<br>');
+    el.dataset.tight = 0; c.style.fontSize = '0px';
+    const body = NXP.parts.body, w = c.clientWidth - 4, F = [];
+    for (const x of box.querySelectorAll('.nx-tips')) {
+      const must = x.textContent.startsWith('⚠');   // the tower Marowak: never dropped
+      x.classList.toggle('nx-must', must);
+    }
+    const k = nxSayStep(k => {
+      box.dataset.fit = k;
+      const last = body && body.offsetHeight ? body : el, room = box.clientHeight - (last.offsetTop + last.offsetHeight) - 4;
+      F[k] = nxSayLines(c.dataset.t, w, Math.min(150, room), nxWidth);
+      return F[k].lines.length * F[k].size * 0.92 <= room + 1 ? F[k].size : 0;
+    });
+    c.style.fontSize = F[k].size + 'px';
+    c.innerHTML = F[k].lines.map(esc).join('<br>');
   }
   /** Draw it, or put the panel back (M null). Called with every paint: only what changed is touched. look: a screen you
    *  opened without tabs, which has the panel's plain dark colour. */

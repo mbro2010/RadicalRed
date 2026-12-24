@@ -130,3 +130,25 @@ test('v143 the way back: tabs or none, kept on the device; the tabs’ rules don
   const css = read('next/next.css');
   assert(/\.nx-nt \.nx-tabs \{ display: none; \}/.test(css), 'no tab row');
 });
+
+test('v143 a moment fits: its line wraps to its room, and what is under it gives way in steps, never a warning', () => {
+  const { run } = nextPage(), W = JSON.stringify(require('./sofia.json'));
+  const at = (t, w, h) => JSON.parse(run(`(() => { const W = ${W}; return JSON.stringify(nxSayLines(${JSON.stringify(t)}, ${w}, ${h}, t => [...t].reduce((n, c) => n + (W[c] || 45), 0))); })()`));
+  const wide = l => { const w = require('./sofia.json'); return [...l].reduce((n, c) => n + (w[c] || 45), 0); };
+  for (const t of ['Find your first encounter here', 'Ready to plan for Lt. Surge?', 'Heal your team', 'Next: Teach Crabominable Ice Hammer at the Move Relearner'])
+    for (const [w, h] of [[320, 150], [320, 80], [320, 44], [370, 150]]) {
+      const F = at(t, w, h); eq(F.lines.join(' '), t, 'every word');
+      assert(F.lines.every(l => wide(l) * F.size / 100 <= w + 1), `${t} is wider than ${w}: ${JSON.stringify(F)}`);
+      assert(F.size === 22 || F.lines.length * F.size * 0.92 <= h, `${t} is taller than ${h}: ${JSON.stringify(F)}`);
+    }
+  eq(JSON.parse(run('JSON.stringify([nxSayStep(() => 60), nxSayStep(k => [20, 30, 34][k] || 0), nxSayStep(() => 0)])')), [0, 2, 5], 'the roomiest step that will do; the last when none does');
+  const css = read('next/next.css'), gives = css.slice(css.indexOf('/* what gives way when a moment'), css.indexOf('/* the bar: the moment now'));
+  assert(/nx-tips:not\(\.nx-must\)/.test(gives) && /nx-fact:not\(\.bad\)/.test(gives), 'the tower Marowak and "over it" stay');
+  assert(/startsWith\('⚠'\)/.test(read('next/fight.js')) && /nx-tips">⚠ The Marowak/.test(read('next/signal.js')), 'the mark a warning is known by');
+  assert(!/\.nx-(say|fs|risk) ?[^{]*\{ display: none/.test(gives), 'never the line itself');
+});
+
+test('v143 a chip on a moment’s colour has that colour’s key and an outline, never pale pink', () => {
+  const mo = read('next/next.css').match(/\.nx-mo \.nx-panel \{[^}]*\}/)[0];
+  for (const k of ['lose', 'safe', 'risky']) assert(mo.includes(`--${k}-soft: var(--fs-key)`), k);
+});

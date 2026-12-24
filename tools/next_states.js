@@ -24,8 +24,9 @@
     if (nxNoTabs() ? !nxQ().open : NXP.tab !== 'coach') nxTab('coach');
     nxPaint(); nxFightFit();
     const t = s => (document.querySelector('#play .nx-' + s) || {}).innerText || '';
-    return `${t('head-t')} | ${t('warn')} | ${t('big')} | ${t('sub')} | ${t('pred')}${t('fs') ? ' | fight screen: ' + t('fs').replace(/\s+/g, ' ') + ` (step ${NXP.fs.dataset.tight}${NXP.box.scrollHeight > NXP.box.clientHeight + 1 ? ', RUNS PAST ITS BOX' : ''})` : ''} | bar: ${t('acts').replace(/\s+/g, ' ')}`;
+    return `${t('head-t')} | ${t('warn')} | ${t('big')} | ${t('sub')} | ${t('pred')}${t('fs') ? ' | fight screen: ' + t('fs').replace(/\s+/g, ' ') + ` (step ${NXP.fs.querySelector('.nx-say') ? NXP.box.dataset.fit : NXP.fs.dataset.tight}${NXP.box.scrollHeight > NXP.box.clientHeight + 1 ? ', RUNS PAST ITS BOX' : ''})` : ''} | bar: ${t('acts').replace(/\s+/g, ' ')}`;
   }
+  const allSix = () => { const p = NXP.plan.getBoundingClientRect(), out = [...NXP.plan.querySelectorAll('.nx-tile')].filter(t => t.getBoundingClientRect().bottom > p.bottom + 1).length; return ` | ${out ? out + ' OF THE SIX CUT OFF' : 'all six in view'}`; };
   const trainer = (risk, pred) => {
     GL.enemy = [{ s: sp('Geodude'), lv: 12, hp: 30, maxHp: 34 }];
     GL.battle = { kind: 'trainer', started: Date.now(), turn: 2, t: { b: D.bosses.find(b => b.n === 'Brock') }, mode: modeNow(),
@@ -87,12 +88,18 @@
     // v143: a fight while a screen is kept open: it stays, the bar says the fight with its risk in words
     kept() { reset('Pewter City', 'battle'); nxOpen('team'); NXQ.q = nxQKeep(nxQ()); nxTab('team'); trainer(0.52, 'Rock Tomb'); return show() + ' | bar on top: ' + document.querySelector('.nx-nb').innerText.replace(/\s+/g, ' '); },
     // v143: a fight just after you touched the moment: nothing under the bar moves for 5 seconds
-    waits() { reset('Route 1'); show(); const was = document.querySelector('.nx-fs').innerText; nxQ().touch = Date.now(); GL.st.phase = 'battle'; trainer(0.02, 'Tackle'); const s = show();
-      return `${document.querySelector('.nx-fs').innerText === was ? 'the panel stayed' : 'THE PANEL MOVED'} | bar on top: ${document.querySelector('.nx-nb').innerText.replace(/\s+/g, ' ')} | ${s}`; },
+    waits() { reset('Route 1'); show(); const was = document.querySelector('.nx-fs').innerText; nxQ().touch = Date.now(); GL.st.phase = 'battle'; trainer(0.02, 'Tackle'); const s = show(), nb = document.querySelector('.nx-nb').getBoundingClientRect(), big = document.querySelector('.nx-call').getBoundingClientRect();
+      return `${nb.bottom > big.top + 2 ? 'THE BAR COVERS THE BIG LINE | ' : ''}${document.querySelector('.nx-fs').innerText === was ? 'the panel stayed' : 'THE PANEL MOVED'} | bar on top: ${document.querySelector('.nx-nb').innerText.replace(/\s+/g, ' ')} | ${s}`; },
     // v143: the party being set up while My six is open: Stop on the bar
     jobbar() { reset('Pewter City'); nxOpen('fight'); const b = D.bosses.find(x => x.n === 'Brock');
       GL.setup = { res: { lineup: [], roster: [], lead: [], grid: [] }, bi: b.i, at: 1, steps: [{ op: 'take' }, { op: 'give' }], i: 1, done: 1 }; return show() + ' | bar on top: ' + document.querySelector('.nx-nb').innerText.replace(/\s+/g, ' '); },
-    lookup() { reset('Route 1'); nxOpen('index'); return show(); },
+    lookup() { reset('Route 1'); nxOpen('index'); return show() + allSix(); },
+    // v143: the same with a note under the panel: it takes its room, and all six stay in view
+    lookupnote() { reset('Route 1'); addNote('Pidgey is in the box now.', () => {}); nxOpen('index'); return show() + allSix(); },
+    cavenote() { reset('Mt. Moon'); GL.st.g = 1; GL.st.n = 2; addNote('Pidgey is in the box now.', () => {}); return show(); },
+    // v143: a new cap with one over it (the chip on blue), and the warning about the tower Marowak, which never gives way
+    overcap() { this.badge(); GL.party[0].lv = 40; return show(); },
+    tower() { reset('Pokémon Tower'); return show(); },
     // v141: a double battle with the check done: one half each, no faint chance
     doubles() {
       reset('Pewter City', 'battle');

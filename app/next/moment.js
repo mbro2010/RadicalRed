@@ -141,7 +141,7 @@
     else if (P && P.res) { const left = prepItems(P.res).filter(x => !x.info && !x.ok).length; six = left ? `${left} change${left === 1 ? '' : 's'} before ${esc(b.n)}` : `Ready for ${esc(b.n)}`; }
     const tile = (scr, sub) => `<button class="nx-tile" data-nx="open" data-s="${scr}"><b>${NX_LOOK[scr]}</b><span>${sub}</span></button>`;
     return `<div class="nx-tiles">${tile('fight', six)}${tile('areas', nxEncounterOpen(a) ? `${esc(a.n)} is still open` : `${r.caught} caught so far`)}${tile('team', hurt ? `${hurt} need${hurt === 1 ? 's' : ''} healing` : `${nxParty().length} with you, ${r.fainted} lost`)}
-      ${tile('run', nextBoss() != null && D.bosses[nextBoss()] ? `${esc(D.bosses[nextBoss()].n)} is the next big fight` : 'Every step, in order')}${tile('end', `Run ${S.run.no || 1}, ${badgesGot().size} badge${badgesGot().size === 1 ? '' : 's'}, cap ${r.cap}`)}${tile('set', 'Saves, sound, side quests')}</div>`;
+      ${tile('run', nextBoss() != null && D.bosses[nextBoss()] ? `Next: ${esc(D.bosses[nextBoss()].n)}` : 'Every step, in order')}${tile('end', `Run ${S.run.no || 1}, ${badgesGot().size} badge${badgesGot().size === 1 ? '' : 's'}, cap ${r.cap}`)}${tile('set', 'Saves, sound, side quests')}</div>`;
   }
   /** What the ☰ menu held that the six don't: nothing in it is lost. */
   function nxSetHTML() {
@@ -200,6 +200,9 @@
     const el = NXP.bar, h = document.getElementById('play'); if (!el) return;
     if (NXQ.bar !== html) { NXQ.bar = html; el.innerHTML = html; el.hidden = !html; if (h) h.classList.toggle('nx-bar-on', !!html); }
     el.dataset.tone = tone || '';
+    // over a moment it covers that moment's top line and no more
+    const hd = html && nxQ().open == null && NXP.box && NXP.box.querySelector('.nx-head'), px = hd && hd.offsetHeight ? hd.offsetTop + hd.offsetHeight + 3 : 0;
+    el.style.height = px ? px + 'px' : '';
   }
   /** The state with this paint's signal in it; a screen it closed goes back to the moment, and news that waits is looked
    *  at again when its time is up. */
