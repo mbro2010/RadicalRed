@@ -246,7 +246,15 @@
     const down = sendInPick(B);
     if (down) return Object.assign(v, { big: `Send in ${esc(down.name)}`, sub: down.doomed ? 'None of yours can take its next hit: this one costs least' : down.why && down.why !== 'faint' ? `After ${esc(down.why)}: the Coach’s pick` : 'The Coach’s pick for this one' });
     if (adv && adv.err) return Object.assign(v, { big: 'The Coach couldn’t read this turn', sub: '' });
-    if (adv && adv.recs) return Object.assign(v, { big: adv.recs.map(x => `${esc(x.who)}: ${esc(x.label.replace(/^Use /, ''))}`).join('<br>'), sub: adv.partnerOut ? `${esc(adv.partnerOut.join(' and '))}: your partner picks` : 'Doubles: the Coach looks one turn ahead' });
+    // (v141) a double battle: the pair the played-out check settled on, kept for the turn (dblRecs), as the old layout
+    // showed it. This card had shown the planner's first idea instead, so the check's better pair never reached the player
+    // (seen in runs 15 and 17: no doubles turn has a shown pick in its log). Nothing while the check is still at work
+    if (adv && adv.recs) {
+      const recs = dblRecs(B), mate = adv.partnerOut ? `${esc(adv.partnerOut.join(' and '))}: your partner picks` : '';
+      if (adv.preds && adv.preds.length) v.pred = predsLine(adv);
+      if (!recs) return Object.assign(v, { big: 'Thinking through this turn…', sub: [dblCheckLine(B), mate].filter(Boolean).join('<br>') });
+      return Object.assign(v, { recs, big: recs.map(x => `${esc(x.who)}: ${esc(x.label.replace(/^Use /, ''))}`).join('<br>'), sub: [esc(dblCheckLine(B)), mate].filter(Boolean).join('<br>') });
+    }
     const pick = s.pick;
     if (!pick && adv && adv.opts && adv.opts[0]) return Object.assign(v, { big: 'Thinking through this turn…', sub: 'The Coach plays the battle out from here before it picks' });   // (v92)
     if (!pick) return Object.assign(v, { big: 'Your move comes at the menu', sub: B.mode && B.mode !== modeNow() ? `Their team is the ${B.mode === 'normal' ? 'Normal' : 'Hardcore'} one` : '' });
