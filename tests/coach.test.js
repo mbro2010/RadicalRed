@@ -188,46 +188,45 @@ test('coach: "Set up my party like this" in the game (v56): items handed over ar
   assert(run(`setupSteps(${res}).length`) === 0, 'set up already: nothing to press');
 });
 
-test('coach: a party set-up that stops (v98) starts once more by itself for a snag, then keeps the reason on the card and in the run log', () => {
+test('coach: a party set-up that stops (v98) goes back to the map and on (v142), and keeps on the card and in the run log what ended it', () => {
   const run = coachScope();
-  run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
-    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {};
+  run(`D = __D; E = __E; ADV = __ADV; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
+    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {}; healFill = r => r;
     S.roster = 'abcdefg'.split('').map((key, i) => ({ key, pid: i + 1, s: 1 + i, lv: 10, box: i < 6 ? 'party' : 'box' }));
     GL.party = [1, 2, 3, 4, 5, 6].map(pid => ({ pid, s: pid, it: null }));
     GL.pc = [{ pid: 7, s: 7, it: 0, boxNo: 2, slot: 4 }];
     __goals = []; __log = []; __t = [];
     PLAY = { inGame: true, speed: 1, setSpeed(v) { this.speed = v; }, pilot(g) { if (g) __goals.push(g); return g ? __goals.length : 0; } };
     runLog = (k, d) => __log.push(Object.assign({ k }, d));
-    setTimeout = (f, ms) => { __t.push([f, ms]); return __t.length; };`);
+    setTimeout = (f, ms) => { __t.push([f, ms]); return __t.length; }; clearTimeout = () => {};`);
   const res = `({ lineup: [0, 1], roster: [{ key: 'g' }, { key: 'a' }], lead: 0, script: null, grid: [[], []], setupBy: {}, gives: {}, before: {} })`;
+  const tick = () => run(`__t.splice(0).forEach(([f]) => f())`), last = () => JSON.parse(run('JSON.stringify(__goals[__goals.length - 1])'));
   run(`__res = ${res}; setupParty(__res, 0)`);
-  assert(run('__goals.length') === 1 && run('GL.setup.retry') === 0, 'the set-up is pressed in the game');
-  // a snag: it starts once more from the map after a moment, its steps worked out again
-  run(`onSetup({ id: 1, ok: false, why: 'nomon', done: 2 })`);
-  assert(run('GL.setup') === null && run(`__t.some(([f, ms]) => ms === 2500)`), 'a second try is on its way');
-  run(`__t.filter(([f, ms]) => ms === 2500).forEach(([f]) => f())`);
-  assert(run('__goals.length') === 2 && run('GL.setup.retry') === 1, 'the second try is pressed');
-  // the second try stops too: no third, the reason stays on the card
-  run(`onSetup({ id: 2, ok: false, why: 'nomon', done: 1 })`);
-  assert(run(`__t.filter(([f, ms]) => ms === 2500).length`) === 1, 'no third try');
+  assert(run('__goals.length') === 1 && last().steps[0].op === 'deposit', 'the set-up is pressed in the game');
+  // a snag at its second step: back to the map first (a goal with no steps), then the steps again from the game as it is
+  run(`onSetup({ id: 1, ok: false, why: 'stuck', done: 1, at: 1 })`); tick();
+  assert(run('__goals.length') === 2 && last().steps.length === 0, 'back to the map');
+  run(`onSetup({ id: 2, ok: true, why: 'done', done: 0 })`); tick();
+  assert(run('__goals.length') === 3 && last().steps.length > 0 && run('setupStopped(0)') === null, 'and on, nothing on the card meanwhile');
+  // the player's own button ends it there: the reason stays on the card
+  run(`onSetup({ id: 3, ok: false, why: 'you', done: 1, at: 1 })`); tick();
+  assert(run('__goals.length') === 3 && run('GL.setup') === null, 'no other try');
   const L = JSON.parse(run('JSON.stringify(setupStopped(0))'));
-  assert(L && L.why === 'nomon' && L.done === 1 && /isn’t in your party/.test(L.txt), 'the stop is kept for the card: ' + JSON.stringify(L));
+  assert(L && L.why === 'you' && L.done === 2, 'the stop is kept for the card: ' + JSON.stringify(L));
   assert(run('setupStopped(1)') === null, 'only for its own fight');
-  const log = JSON.parse(run('JSON.stringify(__log)'));
-  assert(log.length === 2 && log.every(e => e.k === 'setup' && e.why === 'nomon' && /^[dwtgs]+$/.test(e.ops) && e.ops.length === e.of) && log[0].retry === 0 && log[1].retry === 1 && log[0].ops.startsWith('dw'),
-    'both tries in the run log, each with its steps: ' + JSON.stringify(log));
-  assert(/Party set-up for .+ stopped \(a Pokémon of the plan isn’t in your party\) after 1 of \d+ changes/.test(run(`runLogText(__log.map(e => Object.assign({ at: 0 }, e)), 1)`)), 'the run log says it in words');
-  // a stop the player made isn't tried again; one that ends done clears the card
-  run(`setupParty(__res, 0); onSetup({ id: 3, ok: false, why: 'you', done: 0 })`);
-  assert(run(`__t.filter(([f, ms]) => ms === 2500).length`) === 1 && run('setupStopped(0).why') === 'you', 'a button you pressed: stopped, not tried again');
-  run(`setupParty(__res, 0); onSetup({ id: 4, ok: true, why: 'done', done: 3 })`);
+  const log = JSON.parse(run('JSON.stringify(__log)')), rounds = log.filter(e => e.k === 'setup');
+  assert(rounds.length === 2 && rounds.every(e => /^[dwtgs]+$/.test(e.ops) && e.ops.length === e.of) && rounds[0].round === 1 && rounds[1].round === 2 && rounds[0].ops.startsWith('dw') && /^withdraw:7/.test(rounds[0].at) && log[log.length - 1].k === 'setupEnd',
+    'both rounds in the run log, each with its steps and where it stopped, then how it ended: ' + JSON.stringify(log));
+  assert(/Party set-up for .+ stopped \(.+\) after 1 of \d+ changes/.test(run(`runLogText(__log.map(e => Object.assign({ at: 0 }, e)), 1)`)), 'the run log says it in words');
+  // one that ends done clears the card
+  run(`GL.party = [{ pid: 7, s: 7, it: null }, { pid: 1, s: 1, it: null }]; GL.pc = []; setupParty(__res, 0)`); tick();
   assert(run('setupStopped(0)') === null, 'done: nothing to say on the card');
 });
 
 test('coach: the party set-up teaches the plan\'s Move Relearner moves in the game (v98), each over the move the plan drops, and says which it couldn\'t', () => {
   const run = coachScope();
   run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
-    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {}; hasRelearner = () => true;
+    S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {}; healFill = r => r; hasRelearner = () => true;
     S.roster = [{ key: 'a', pid: 1, s: 1, lv: 20, box: 'party', mv: [33, 45, 22, 14] }, { key: 'b', pid: 2, s: 4, lv: 20, box: 'party', mv: [10, 45, 52, 43] }];
     GL.party = [{ pid: 1, s: 1, it: null, mv: [33, 45, 22, 14] }, { pid: 2, s: 4, it: null, mv: [10, 45, 52, 43] }];
     __goals = []; __log = []; __t = [];
@@ -249,12 +248,13 @@ test('coach: the party set-up teaches the plan\'s Move Relearner moves in the ga
   run(`__res = ${res}; setupParty(__res, 0)`);
   assert(JSON.stringify(JSON.parse(run('JSON.stringify(__goals[0])')).steps) === JSON.stringify(want), 'the goal carries them');
   run(`GL.party[0].mv = [33, 73, 22, 14]; onSetup({ id: 1, ok: true, why: 'done', done: 1, missed: [], nolearn: [{ pid: 1, move: 79, why: 'nolist' }] })`);
-  run(`__t.filter(([f, ms]) => ms === 1500).forEach(([f]) => f())`);
+  run(`__t.splice(0).forEach(([f]) => f())`);   // (v142) the next round: nothing left it can do
+  run(`__t.splice(0).forEach(([f]) => f())`);
   const note = run(`GL.notes[0].html + ' ' + (GL.notes[0].more || []).join(' ')`), nm = id => run(`mvName(${id})`);   // (v119) the details are its lines
   assert(new RegExp(`Taught at the Move Relearner: .*${nm(73)}`).test(note) && new RegExp(`Not taught: .*${nm(79)} \\(it isn’t in the Move Relearner’s list\\)`).test(note), 'the note says which: ' + note);
   assert(run(`setupSteps(${res}).length`) === 0, 'not tried again: one taught, the other not in the list');
   const log = JSON.parse(run('JSON.stringify(__log)'));
-  assert(log.length === 1 && log[0].ops === 'rr' && log[0].nolearn === 'nolist', 'in the run log: ' + JSON.stringify(log));
+  assert(log.length === 2 && log[0].ops === 'rr' && log[0].nolearn === 'nolist' && log[1].k === 'setupEnd', 'in the run log: ' + JSON.stringify(log));
   assert(/moves not taught \(not in its list\)/.test(run(`runLogText(__log.map(e => Object.assign({ at: 0 }, e)), 1)`)), 'and in its words');
 });
 
@@ -384,7 +384,7 @@ test('v125 set-up: an item on a Pokémon in your box (Leftovers on a boxed Snorl
 
 test('v126 nature: the summary\'s nature change and the set-up write it in the game, and the Coach keeps knowing the Pokémon', async () => {
   const run = coachScope();
-  run(`D = __D; E = __E; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
+  run(`D = __D; E = __E; ADV = __ADV; store.ready = true; for (const k of ['saveRun', 'saveMon', 'addMon', 'deleteMon']) store[k] = async () => {};
     S.example = false; S.run = newRun(1); GL.decided = 'follow'; paintSoon = () => {}; following = () => true;
     S.roster = 'abc'.split('').map((key, i) => ({ key, pid: 100 + i, s: 226, lv: 50, nat: 0, box: i < 2 ? 'party' : 'box' }));
     GL.party = [100, 101].map(pid => ({ pid, s: 226, nat: 0 })); GL.pc = [{ pid: 102, s: 226, it: 0, boxNo: 1, slot: 0 }];

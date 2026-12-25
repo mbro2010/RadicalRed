@@ -147,7 +147,11 @@ function setups(events) {
   }
   for (const e of S) { for (const c of e.ops || '') ops[c] = (ops[c] || 0) + 1; why[e.why || '?'] = (why[e.why || '?'] || 0) + 1; }
   const steps = Object.values(ops).reduce((a, b) => a + b, 0);
-  return Object.assign({ n: S.length, steps, moveSteps: (ops.r || 0) + (ops.t || 0), minutes: r1(ms / 60000), timed, ops, why }, undone(events));
+  // (v142) one line a job, with how many of the six matched the plan after it; and each planned fight, as it began
+  const E = events.filter(e => e.k === 'setupEnd'), full = x => { const m = /^(\d+) of (\d+)$/.exec(x || ''); return !!m && m[1] === m[2]; };
+  const F = events.filter(e => e.k === 'fight' && e.match);
+  const jobs = { n: E.length, matched: E.filter(e => full(e.match)).length, named: E.filter(e => full(e.match) || (e.left || []).length).length }, fought = { n: F.length, asPlanned: F.filter(e => full(e.match)).length };
+  return Object.assign({ jobs, fought, n: S.length, steps, moveSteps: (ops.r || 0) + (ops.t || 0), minutes: r1(ms / 60000), timed, ops, why }, undone(events));
 }
 /** Moves learned that a later change took off the same Pokémon again in favour of one it had forgotten. From the run
  *  log's team lines: "Mon: learned A, forgot B". */
@@ -224,6 +228,8 @@ function metrics(s) {
   put('plan wait: median s', s.waits.median, s.waits.n, false); put('plan wait: p90 s', s.waits.p90, s.waits.n, false);
   put('Think harder: kept the same %', pctOf(s.waits.harder.kept, s.waits.harder.n), s.waits.harder.n, false);
   put('set-up: steps each', r1(s.setups.steps / (s.setups.n || 1)), s.setups.n, false);
+  put('set-ups that ended with all six matching %', pctOf(s.setups.jobs.matched, s.setups.jobs.n), s.setups.jobs.n, true);
+  put('planned fights begun as planned %', pctOf(s.setups.fought.asPlanned, s.setups.fought.n), s.setups.fought.n, true);
   put('moves swapped back %', pctOf(s.setups.swappedBack, s.setups.moveChanges), s.setups.moveChanges, false);
   const hi = ['90-99', '100'].map(k => s.risk[k]), n = hi[0].n + hi[1].n; put('risk 90+: really fainted %', pctOf(hi[0].fainted + hi[1].fainted, n), n, true);
   for (const k of ['singles', 'doubles']) { put(`turn time ${k}: median s`, s.turns[k].median, s.turns[k].n, false); put(`lost a fight ${k}`, Math.round(100 * s.deaths[k].lost / (s.deaths[k].fights || 1)) / 100, s.deaths[k].fights, false); }
@@ -252,6 +258,8 @@ function text(s, name) {
   const w = s.waits; if (w.n) L.push(`Plan waits: ${w.n}, median ${w.median} s, p90 ${w.p90} s, longest ${w.max} s, ${w.minutes} min in all; ${w.easy.n} came back 100% no loss (median ${w.easy.median} s)`);
   if (w.harder.presses) L.push(`   Think harder: ${w.harder.presses} presses, ${w.harder.n} answered, ${w.harder.kept} kept the same plan (${w.harder.keptMinutes} min)`);
   const u = s.setups; if (u.n) { L.push(`Set-ups: ${u.n}, ${u.steps} steps (${u.moveSteps} relearner or TM), ${u.minutes} min over ${u.timed}; ended ${Object.entries(u.why).map(([k, n]) => `${k} ${n}`).join(', ')}`); }
+  if (u.jobs.n) L.push(`   by press: ${u.jobs.n}, all six matching after ${of(u.jobs.matched, u.jobs.n)}, matching or saying what's left ${of(u.jobs.named, u.jobs.n)}`);
+  if (u.fought.n) L.push(`   planned fights begun exactly as planned: ${of(u.fought.asPlanned, u.fought.n)}`);
   if (u.moveChanges) L.push(`   moves learned ${u.moveChanges}, back to one it had dropped ${u.swappedBack}`);
   L.push('Risk said on a singles pick, and fainted within three turns: ' + Object.entries(s.risk).filter(x => x[1].n).map(([b, x]) => `${b}: ${of(x.fainted, x.n)}`).join('; '));
   L.push(`Turn time: singles median ${s.turns.singles.median} s, p90 ${s.turns.singles.p90}; doubles median ${s.turns.doubles.median} s, p90 ${s.turns.doubles.p90}`);

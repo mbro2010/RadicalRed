@@ -235,6 +235,8 @@
       const B0 = GL.battle, mon = g => `${gameName(g)} Lv ${g.lv}${D.natures[g.nat] ? ' ' + D.natures[g.nat].n : ''}${g.it ? ' @' + (E.itemName(g.it) || '?') : ''}: ${g.mv.map(mvName).join(', ')} (${g.maxHp > 0 ? Math.round(100 * g.hp / g.maxHp) : 0}%)`;
       const e = { f: t ? t.b.n : foe ? `Wild ${spName(foe.s)}` : 'Wild', kind: B0.kind, area: B0.area || undefined, team: GL.party.filter(Boolean).map(mon) };
       if (t && typeof planKeyFor === 'function') { const key = planKeyFor(t.b.i), res = key ? S.plans[key] : null; e.plan = !res ? 'none' : !planFits(res) ? 'off: ' + planMiss(res) : planDiffs(res).length ? 'stands, but: ' + planMiss(res) : 'fits'; if (res && res.check) e.planCheck = `${Math.round(100 * res.check.odds.pWin)}% on recheck${res.check.drop ? ' (dropped)' : ''}`; }
+      // (v142) how the six you go in with stand against the plan, and each thing that's off
+      if (e.plan && e.plan !== 'none' && !/^off/.test(e.plan)) { try { const st = setupState(S.plans[planKeyFor(t.b.i)]); e.match = `${st.match} of ${st.of}`; if (st.left.length) e.off = st.left.map(x => x.short); } catch (err) { /* the rest is still logged */ } }
       if (t) runLog('fight', e); else B0.logStart = e;   // a wild one is logged only if its fight log is kept (endBattle)
     } catch (err) { /* the log never stops a battle */ }
     if (bySec) mapIsArea(bySec);   // (v68) named by its map section: that map is this area from now on

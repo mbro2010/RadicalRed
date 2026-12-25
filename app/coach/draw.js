@@ -70,7 +70,7 @@
     if (!st) return { l1: PLAY && PLAY.inGame ? 'Your Coach follows along once the game is going.' : '🎮 Start your game: the Coach follows along.', l2: 'Where you are and your encounter there, the fight ahead and its plan, the best move in every battle.', sheet: () => overworldSheet(null) };
     if (st.phase === 'title') return { l1: 'Your Coach is ready.', l2: 'Load your game: it follows where you go, who you meet and every battle.' };
     // a move on offer comes first (in a battle it comes once their Pokémon has fainted: nothing else to decide then)
-    if (GL.learn && (!GL.learn.done || Date.now() - GL.learn.doneAt < 8000)) return learnContext(GL.learn);
+    if (GL.learn && !(GL.setup && !GL.battle) && (!GL.learn.done || Date.now() - GL.learn.doneAt < 8000)) return learnContext(GL.learn);
     if (GL.battle) return GL.battle.kind === 'wild' ? wildContext(GL.battle) : trainerContext(GL.battle);
     if (GL.natureTalk && Date.now() - GL.natureTalk.at < (GL.natureTalk.kind === 'done' ? 10000 : 180000)) return natureTalkContext();
     return overworldContext();
@@ -91,11 +91,11 @@
     if (S.planning && S.planning.key === pkey) bits.push(`planning ${Math.round(100 * (S.planning.frac || 0))}%`);
     else if (pres && pres.odds) {
       const lead = S.roster.find(r => r.key === planOrder(pres)[0]);
-      const left = prepItems(pres).filter(x => !x.ok && !x.info), todo = left.length;
+      const O = prepOpen(prepItems(pres)), todo = O.todo.length;
       // (Dec 13) the first thing to set up, named (not just a count)
-      const first = left[0] ? left[0].short || left[0].txt : '';
+      const first = O.next ? `next: ${O.next.short || O.next.txt}` : O.short;
       const all = prepItems(pres).filter(x => !x.info).length, st = planStanding(pres);
-      bits.push(`win ${Math.round(100 * oddsNow(pres).pWin)}%${lead ? ` · lead ${esc(monShort(lead))}` : ''}${todo ? ` · ${all - todo} of ${all} done, next: ${first}` : ' · all set up'}`);
+      bits.push(`win ${Math.round(100 * oddsNow(pres).pWin)}%${lead ? ` · lead ${esc(monShort(lead))}` : ''}${todo ? ` · ${all - todo} of ${all} done, ${first}` : ' · all set up'}`);
       if (st.redo) bits.push('<b class="lc-warn">odds dropped: plan again</b>');
     }
     bits.push(top > cap ? `<b class="lc-warn">over the level cap (${cap})</b>` : `cap ${cap}`);
@@ -122,14 +122,14 @@
     if (S.planning && S.planning.key === pkey) return { kicker: `Next: ${fname}`, big: `Planning the fight… ${Math.round(100 * (S.planning.frac || 0))}%`, small: 'Your team as it is now, at the level cap.' };
     if (pres && pres.odds) {
       const st = planStanding(pres);
-      const items = prepItems(pres).filter(x => !x.info), todo = items.filter(x => !x.ok), p = oddsNow(pres).pWin, win = `you win ${Math.round(100 * p)}%`;
+      const items = prepItems(pres).filter(x => !x.info), O = prepOpen(items), todo = O.todo, p = oddsNow(pres).pWin, win = `you win ${Math.round(100 * p)}%`;
       if (st.redo) return { kicker: `${fname}: plan again`, big: 'Your odds dropped since this plan', tone: 'warn', small: esc(st.warn) };
-      if (todo.length) return { kicker: `Get ready for ${fname} · ${items.length - todo.length} of ${items.length} done`, big: `Next: ${todo[0].txt}`, small: `${st.warn ? esc(st.warn) + ' ' : ''}Set up as the plan says, ${win}.${holdOff(p) ? ' Even then don’t fight yet: ' + esc(fixFirst(pres, fight.i)) + '.' : ''} Each step ticks itself off when your game shows it.` };
+      if (O.next) return { kicker: `Get ready for ${fname} · ${items.length - todo.length} of ${items.length} done`, big: `Next: ${O.next.txt}`, small: `${st.warn ? esc(st.warn) + ' ' : ''}Set up as the plan says, ${win}.${holdOff(p) ? ' Even then don’t fight yet: ' + esc(fixFirst(pres, fight.i)) + '.' : ''} Each step ticks itself off when your game shows it.` };
       if (holdOff(p)) {
         return { kicker: `${fname}: you win only ${Math.round(100 * p)}%`, big: 'Don’t fight yet', tone: 'warn', small: `${esc(fixFirst(pres, fight.i))}. Then plan again.` };
       }
       const lead = S.roster.find(r => r.key === planOrder(pres)[0]);
-      return { kicker: `Ready for ${fname}`, big: `Go fight ${fname}${at ? ` <small>(${esc(at)})</small>` : ''}`, small: `${win}${lead ? ` · lead with ${esc(monShort(lead))}` : ''}`, tone: 'go' };
+      return { kicker: `Ready for ${fname}`, big: `Go fight ${fname}${at ? ` <small>(${esc(at)})</small>` : ''}`, small: `${win}${lead ? ` · lead with ${esc(monShort(lead))}` : ''}${O.short ? ` · ${O.short}` : ''}`, tone: 'go' };
     }
     return { kicker: 'Next fight', big: `${fname}${at ? ` <small>(${esc(at)})</small>` : ''}`, small: 'Open Fights to plan it.' };
   }
@@ -210,10 +210,10 @@
       const st = planStanding(res);
       plan = `${st.warn ? `<p class="small lc-warn">⚠️ ${esc(st.warn)}</p>` : st.note ? `<p class="small muted">${esc(st.note)}</p>` : ''}<p class="small"><b>The plan:</b> you win ${Math.round(100 * res.odds.pWin)}% (${Math.round(100 * res.odds.pNoLoss)}% with nobody fainting). Lead with <b>${esc(order[0] ? monShort(order[0]) : '?')}</b>${order.length > 1 ? `, then ${esc(order.slice(1).map(monShort).join(', '))}` : ''}.</p>
 ${lowOdds(res)}
-${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planEvenText(res))}
+${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t => t ? `<p class="small"><b>${esc(t)}</b></p>` : '')(sureText(res, b.i))}${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planEvenText(res))}
         <div class="lbl">${todo ? `Get ready: ${items.filter(x => !x.info).length - todo} of ${items.filter(x => !x.info).length} done (each one ticks itself off when your game shows it done)` : 'You’re set up for this plan'}</div>
         <ul class="lc-prep">${items.map(x => `<li class="${x.info ? 'info' : x.ok ? 'ok' : ''}"><span aria-hidden="true">${x.info ? 'ℹ️' : x.ok ? '✅' : '⬜'}</span><span>${x.txt}</span></li>`).join('')}</ul>
-        <div class="lc-btns"><button class="btn small" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button>${res.harder ? '' : `<button class="btn small ghost" data-pc="harder" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Think harder</button>`}<button class="btn small ghost" data-pc="fullplan" data-bi="${b.i}">The whole plan</button></div>`;
+        <div class="lc-btns"><button class="btn small" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button>${deepButtons(res, b.i, 'small')}<button class="btn small ghost" data-pc="fullplan" data-bi="${b.i}">The whole plan</button></div>`;
     } else if (!alive().length) plan = '';
     else if (following()) plan = `<p class="small">Ready to plan for ${esc(b.n)}?</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan it</button>`;
     else plan = `<p class="small">No plan yet for your team as it is now.</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Make the plan</button>`;
@@ -437,6 +437,8 @@ ${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t 
       paintSoon(true);
       return;
     }
+    if (what === 'deepstop') { deepStop('you'); paintSoon(true); return; }   // (v147)
+    if (what === 'better') { deepTake(+b.dataset.bi); return; }
     if (what === 'fullplan') { S.planBoss = +b.dataset.bi; go('fight'); return; }
     if (what === 'enc') {   // set an area's encounter by hand when the Coach got it wrong
       const area = b.dataset.area, prev = (S.run.enc || {})[area] || null, v = b.dataset.v;

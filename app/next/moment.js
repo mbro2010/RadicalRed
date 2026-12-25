@@ -138,7 +138,7 @@
     const b = planBoss() || D.bosses[nextBoss()] || null, P = b ? nxPlanOf(b) : null, a = nxArea(), hurt = nxHurt().length, r = runSummary();
     let six = b ? `Not planned yet for ${esc(b.n)}` : 'No fight to plan';
     if (P && P.busy) six = `Planning ${esc(b.n)}, ${nxPct(P.frac)}`;
-    else if (P && P.res) { const left = prepItems(P.res).filter(x => !x.info && !x.ok).length; six = left ? `${left} change${left === 1 ? '' : 's'} before ${esc(b.n)}` : `Ready for ${esc(b.n)}`; }
+    else if (P && P.res) { const O = prepOpen(prepItems(P.res)), left = O.todo.filter(x => !x.gone).length; six = left ? `${left} change${left === 1 ? '' : 's'} before ${esc(b.n)}` : `Ready for ${esc(b.n)}${O.short ? `, but ${O.short}` : ''}`; }
     const tile = (scr, sub) => `<button class="nx-tile" data-nx="open" data-s="${scr}"><b>${NX_LOOK[scr]}</b><span>${sub}</span></button>`;
     return `<div class="nx-tiles">${tile('fight', six)}${tile('areas', nxEncounterOpen(a) ? `${esc(a.n)} is still open` : `${r.caught} caught so far`)}${tile('team', hurt ? `${hurt} need${hurt === 1 ? 's' : ''} healing` : `${nxParty().length} with you, ${r.fainted} lost`)}
       ${tile('run', nextBoss() != null && D.bosses[nextBoss()] ? `Next: ${esc(D.bosses[nextBoss()].n)}` : 'Every step, in order')}${tile('end', `Run ${S.run.no || 1}, ${badgesGot().size} badge${badgesGot().size === 1 ? '' : 's'}, cap ${r.cap}`)}${tile('set', 'Saves, sound, side quests')}</div>`;

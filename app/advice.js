@@ -1145,7 +1145,7 @@
     };
     // (v100) every set of four weighed along the way (the swaps, the move plan's four, the team pass): the plan plays
     // the ones not picked too (info.alts), and keeps whichever does best in its battles
-    const seen = specs.map(() => []);
+    const seen = specs.map(() => []), calm = [];
     const noteSet = (k, mv) => { if (mv && mv.length && !seen[k].some(x => x.join('.') === mv.join('.'))) seen[k].push(mv.slice()); };
     const record = (k, cur, curR) => {
       const sp = specs[k], from = (sp.mv || []).filter(id => E.mv(id));
@@ -1213,6 +1213,13 @@
         void keep;
         noteSet(k, mv);
         if (r.v - curR.v >= o.moveGain || (r.v >= curR.v - 0.05 && r.c > curR.c + 0.05)) { cur = mv; curR = r; }
+      }
+      // (v144) four with a move that knocks out its own user (Final Gambit, Explosion): the same kept without it is always one
+      // of the sets the plan plays too. One on one it looks like a win; in the battles it's a Pokemon gone for good. Of five
+      // plans with one, two lost fewer without it, two the same and one far more, so the battles decide
+      if (cur.some(selfKO)) {
+        const stay = cur.filter(id => !selfKO(id)), four = fourFor(at, foes, list.filter(x => !selfKO(x.id)), stay, dbl).map(x => x.id);
+        if (four.length) calm[k] = inSlots((specs[k].mv || []).filter(id => E.mv(id)), four);
       }
       if (o.fresh) cur = inSlots((specs[k].mv || []).filter(id => E.mv(id)), cur);
       record(k, cur, curR);
@@ -1326,7 +1333,7 @@
     // plan can hand items back and forth without giving out more than you have
     info.forEach((x, k) => {
       const from = (specs[k].mv || []).filter(id => E.mv(id)).join('.');
-      const alts = seen[k].filter(mv => mv.join('.') !== x.mv.join('.') && mv.join('.') !== from).slice(0, 3);
+      const alts = (calm[k] && x.mv.some(selfKO) ? [calm[k]] : []).concat(seen[k]).filter((mv, j, a) => a.findIndex(y => y.join('.') === mv.join('.')) === j).filter(mv => mv.join('.') !== x.mv.join('.') && mv.join('.') !== from).slice(0, 3);
       if (alts.length) x.alts = alts.map(mv => ({ mv, teach: teachOf(k, mv), gMv: rateMv(specs[k], mv).v - rateMv(specs[k], (specs[k].mv || []).filter(id => E.mv(id))).v }));
     });
     const counts = {};
@@ -1424,5 +1431,28 @@
     return { six: input.six, lead: input.lead, team: input.team, cands };
   }
 
-  return { readyCatches, tmWantsFor, NATURE_CHANGE, natSame, natAsk, natureAdvice, movePlan, runMoves, learnAdvice, available, bestSet, fourFor, filler, upcomingMajor, setOrder, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue, deadMove, weighable, healRank, bestHeal, HEAL_ITEMS, atFight, horizon, movesValue, fightValue, roleOf, setupOf, hitCost, setupFx, setupFits, setupSide, sweepOf, antiSetup, threatCheck, teamFit };
+  /** (v142) A TM you could get now but don't have: does teaching it to one of the plan's six clearly win more? Plans use only
+   *  what you have, so this is asked on its own. input: { six (as planned), team, moves (with those TMs in), have: [tm] };
+   *  opts: lead, doubles, ally as for the battles. Up to four of planSetup's own ideas on 100 battles each, the best one
+   *  again on 300 it hasn't seen; null unless it's clearly better there (two standard errors, and 0.03). */
+  async function tmWorth(input, opts) {
+    const o = Object.assign({ seed: 4801, runs: 300, screen: 100, atLeast: 0.03 }, opts || {}), have = new Set(input.have || []);
+    const six = input.six, base = { lead: o.lead || 0, doubles: !!o.doubles, ally: o.ally || null };
+    const su = planSetup(six, input.team, [], { moves: input.moves, doubles: !!o.doubles });
+    const list = [];
+    su.info.forEach((x, k) => { for (const t of x.teach || []) {
+      if (t.tm == null || have.has(t.tm) || list.length >= 4) continue;
+      const mv = t.forget != null ? six[k].mv.map(id => (id === t.forget ? t.id : id)) : six[k].mv.concat(t.id).slice(0, 4);
+      if (mv.includes(t.id)) list.push({ key: six[k].key, id: t.id, tm: t.tm, forget: t.forget != null ? t.forget : null, specs: six.map((s, i) => (i === k ? Object.assign({}, s, { mv }) : s)) });
+    } });
+    if (!list.length) return null;
+    const play = (specs, runs, seed) => SIM.simulateAsync(specs, input.team, Object.assign({ runs, seed }, base)), sum = r => r.u.reduce((a, b) => a + b, 0);
+    let best = null;
+    for (const c of list) { const r = await play(c.specs, o.screen, o.seed); if (!best || sum(r) > best.v) best = { c, v: sum(r) }; }
+    const a = await play(best.c.specs, o.runs, o.seed + 77), b = await play(six, o.runs, o.seed + 77), d = SIM.paired(a.u, b.u);
+    if (!(d.mean > 2 * d.se && d.mean >= o.atLeast)) return null;
+    const { specs, ...c } = best.c;
+    return Object.assign(c, { clean: a.pNoLoss, win: a.pWin, was: { clean: b.pNoLoss, win: b.pWin }, runs: o.runs });
+  }
+  return { readyCatches, tmWantsFor, tmWorth, NATURE_CHANGE, natSame, natAsk, natureAdvice, movePlan, runMoves, learnAdvice, available, bestSet, fourFor, filler, upcomingMajor, setOrder, fightScore, setOptions, duelPlan, setValue, planSetup, evolvedBy, prepValue, deadMove, weighable, healRank, bestHeal, HEAL_ITEMS, atFight, horizon, movesValue, fightValue, roleOf, setupOf, hitCost, setupFx, setupFits, setupSide, sweepOf, antiSetup, threatCheck, teamFit };
 });

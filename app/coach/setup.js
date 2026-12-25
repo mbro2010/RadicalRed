@@ -18,6 +18,7 @@
   const SETUP_WHY = { battle: 'a battle started', busy: 'the game stayed busy for a minute (someone talking, a scene)', nomon: 'a Pokémon of the plan isn’t in your party',
     stuck: 'a menu’s cursor didn’t move', menu: 'a menu wasn’t the one expected', party: 'the party menu was in another mode', slow: 'it took too long',
     gone: 'the game isn’t up', you: 'you pressed a button', stop: 'you stopped it', full: 'your party was full',
+    left: 'some of it didn’t take in the game, even tried again',
     nopc: 'the PC isn’t on the Start menu yet', pcfull: 'every PC box is full',
     relearnodd: 'the Move Relearner’s screen didn’t go the way the Coach expected', pickodd: 'the Coach couldn’t work the screen that picks the move to forget (pick it yourself, or press B)',
     tmodd: 'the TM Case went a way the Coach didn’t expect',
@@ -56,6 +57,7 @@
    *  left), then the rest of the takes, the gives, swaps into the plan's order, and (v98) the plan's moves from the Move
    *  Relearner (level-up moves it has passed; not TMs, tutors or moves still to come on the way to the cap). */
   function setupSteps(res) {
+    planGoal(res);
     const set = res.setupBy || {}, byKey = new Map(S.roster.map(m => [m.key, m])), pidOf = k => (byKey.get(k) || {}).pid;
     const boxIt = new Map((setupPc() || []).map(g => [g.pid, g.it || 0]));
     let cur = setupParty0();   // the party as the steps leave it: [{ pid, it }]
@@ -90,7 +92,7 @@
     }
     for (const k of planOrder(res)) {
       const x = set[k], pid = pidOf(k);
-      if (x && x.it && has(pid) && (x.it || null) !== (x.itFrom || null) && (fromPc.has(pid) || itOf(pid) !== x.it)) steps.push({ op: 'give', pid, item: x.it });
+      if (x && x.it && has(pid) && (fromPc.has(pid) || itOf(pid) !== x.it)) steps.push({ op: 'give', pid, item: x.it });
     }
     const ids = cur.map(g => g.pid), order = team.filter(has), goal = order.concat(ids.filter(p => !order.includes(p)));
     for (let j = 0; j < ids.length; j++) {
@@ -104,9 +106,8 @@
     if (hasRelearner() !== false) for (const k of planOrder(res)) {
       const x = set[k], pid = pidOf(k);
       if (!x || !x.mv || !has(pid)) continue;
-      const gm = gameMoves(pid) || [];
-      for (const t of x.teach || []) {
-        if (t.lv == null || t.tm != null || t.tutor || t.up || gm.includes(t.id) || setupNoLearn().has(pid + ':' + t.id)) continue;
+      for (const t of goalMoves(res, byKey.get(k))) {
+        if (t.lv == null || t.tm != null || t.tutor || t.up || setupNoLearn().has(pid + ':' + t.id)) continue;
         steps.push({ op: 'relearn', pid, move: t.id, forget: t.forget != null ? t.forget : null, keep: x.mv.slice() });
       }
     }
@@ -114,14 +115,34 @@
     for (const k of planOrder(res)) {
       const x = set[k], pid = pidOf(k);
       if (!x || !x.mv || !has(pid)) continue;
-      const gm = gameMoves(pid) || [];
-      for (const t of x.teach || []) {
-        if (t.tm == null || gm.includes(t.id) || !tmInCase(t.tm) || setupNoLearn().has(pid + ':' + t.id)) continue;
+      for (const t of goalMoves(res, byKey.get(k))) {
+        if (t.tm == null || !tmInCase(t.tm) || setupNoLearn().has(pid + ':' + t.id)) continue;
         const item = tmItem(t.tm); if (item == null) continue;
         steps.push({ op: 'tm', pid, move: t.id, item, forget: t.forget != null ? t.forget : null, keep: x.mv.slice() });
       }
     }
     return steps;
+  }
+  /** (v142) The plan's moves a Pokémon of yours doesn't know yet in the game, each with where it comes from and what it
+   *  replaces: the ones the plan teaches (its teach list), and (back: true) one it keeps that's gone since. up: still to
+   *  come from levelling to the cap, so nothing to press for it; once past that level it's an old level-up move. */
+  function goalMoves(res, m) {
+    const x = m && (res.setupBy || {})[m.key]; if (!x || !x.mv || !x.mv.length) return [];
+    const gm = gameMoves(m.pid); if (!gm) return (x.teach || []).slice();
+    const g = GL.party.find(y => y && y.pid === m.pid) || (setupPc() || []).find(y => y.pid === m.pid) || m, c = (res.capped || {})[m.key];
+    const extra = gm.filter(id => id && !x.mv.includes(id)), out = [];
+    let ways = null;
+    for (const id of x.mv) {
+      if (gm.includes(id)) continue;
+      const t = (x.teach || []).find(y => y.id === id);
+      const forget = gm.filter(Boolean).length < 4 ? null : t && t.forget != null && gm.includes(t.forget) ? t.forget : extra.length ? extra[0] : null;
+      if (t) { out.push(Object.assign({}, t, { forget: gm.filter(Boolean).length < 4 ? t.forget != null ? t.forget : null : forget }, t.up && g.lv >= t.up ? { up: null, lv: t.lv != null ? t.lv : t.up } : {})); continue; }
+      if (c && g.lv < c.lv && !((res.before || {})[m.key] || { mv: [] }).mv.includes(id)) continue;   // it learns this one on the way to the cap
+      if (!ways) ways = new Map(ADV.available({ s: g.s, mv: [] }, g.lv, tmsHave()).map(y => [y.id, y]));
+      const w = ways.get(id);
+      out.push(Object.assign({ id, forget, back: true }, w ? { lv: w.lv, tm: w.tm, how: w.how } : {}));
+    }
+    return out;
   }
   /** (v119) Whether a TM (its index) is in your TM Case: as the game shows it while it runs, else as your run has it. */
   function tmInCase(t) {
@@ -152,7 +173,8 @@
     if (r.pid && r.pid !== old) {
       m.pid = r.pid;
       for (const g of (GL.party || []).concat(GL.pc || [])) if (g && g.pid === old) { g.pid = r.pid; g.nat = nat; }
-      for (const U of [GL.setup, GL.setupLvl, GL.lvl]) if (U && U.census && U.census.has(old)) { U.census.delete(old); U.census.add(r.pid); }
+      for (const U of [GL.setup, GL.setupLvl, GL.lvl, GL.setup && GL.setup.job, GL.setupEnded]) if (U && U.census && U.census.has(old)) { U.census.delete(old); U.census.add(r.pid); }
+      if (GL.setup && GL.setup.job) setupRenamed(GL.setup.job, old, r.pid);
     }
     m.nat = nat;
     if (m.statsAt) m.statsAt = Object.assign({}, m.statsAt, { st: null });
@@ -161,18 +183,48 @@
     if (!quiet) flash(`${monShort(m)} is ${D.natures[nat].n} now, in your game too.`);
     return true;
   }
+  /** (v144) A nature changed while a set-up runs gives the Pokémon a new personality: the job's own notes of it (who was
+   *  there at the start, above; its steps so far, what failed) follow. Before, the end of the set-up still looked for the old
+   *  one: "Still in the PC: a Pokémon", then "Check your PC now", with everyone there. */
+  function setupRenamed(J, old, now) {
+    for (const s of J.steps.concat(J.nolearn)) { if (s.pid === old) s.pid = now; if (s.with === old) s.with = now; }
+    const sig = k => k.split(':').map((x, i) => ((i === 1 || i === 4) && x === String(old) ? String(now) : x)).join(':');
+    for (const M of [J.tries, J.skip]) for (const [k, v] of [...M]) if (sig(k) !== k) { M.delete(k); M.set(sig(k), v); }
+    const N = setupNoLearn(); for (const [k, v] of [...N]) if (k.startsWith(old + ':')) { N.delete(k); N.set(now + k.slice(String(old).length), v); }
+  }
   /** The plan's natures for its Pokémon in your party or PC that don't have them yet: [[record, nature]]. */
   function setupNats(res) {
     const set = res.setupBy || {}, byKey = new Map(S.roster.map(m => [m.key, m]));
-    return planOrder(res).map(k => [byKey.get(k), set[k]]).filter(([m, x]) => m && x && x.nat != null && m.nat !== x.nat && natInGameOk(m)).map(([m, x]) => [m, x.nat]);
+    return planOrder(res).map(k => [byKey.get(k), set[k]]).filter(([m, x]) => m && x && x.nat != null && !ADV.natSame(m.nat, x.nat) && natInGameOk(m)).map(([m, x]) => [m, x.nat]);
+  }
+  /** (v142) Whether the set-up has anything it can do for this plan now: steps to press, a nature to change or one of the
+   *  six to level. Before, a plan with only natures left had no button. */
+  function setupCan(res) {
+    try { return setupSteps(res).length > 0 || setupNats(res).length > 0 || setupLvlWho(res).length > 0; } catch (e) { return false; }
+  }
+  /** (v142) The set-up is at work (between its rounds too). */
+  const setupBusy = () => !!(GL.setup || GL.setupLvl);
+  /** (v142) The plan's six against the game: { of, match: how many are exactly as planned, ready: all of them are and
+   *  nothing else is left, busy, left: [{ k: whose (null: the party's), name, txt, short, why }] }. What the card shows:
+   *  "ready" is only ever said of what was read from the game. */
+  function setupState(res) {
+    const live = new Map(S.roster.map(m => [m.key, m])), six = planOrder(res), bad = new Set(), left = [];
+    for (const x of prepItems(res)) {
+      if (x.ok || x.info) continue;
+      const ks = x.ks || (x.k ? [x.k] : []); for (const k of ks) bad.add(k);
+      left.push({ k: x.k || null, gone: x.gone, who: x.who, lack: x.lack, sub: x.sub, name: ks.length ? listAnd(ks.map(k => (live.has(k) ? planShort(live.get(k), res) : '?'))) : '', txt: x.txt, short: x.short || x.txt.replace(/<[^>]+>/g, '') });
+    }
+    const seen = GL.party.some(Boolean);
+    return { of: six.length, match: seen ? six.filter(k => !bad.has(k)).length : 0, ready: seen && !left.length, busy: setupBusy(), left };
   }
   /** The game is up, followed and on the map: the set-up can be pressed in it. */
   const setupInGame = () => !!(PLAY && PLAY.inGame && following());
   /** The button: in the game when it's up (the PC, order, items, relearned moves and (v119) TMs from your TM Case;
    *  natures and tutors stay on the checklist), else noted in your run as before. */
   function setupParty(res, bi, opt) {
+    if (bi == null) bi = planBossOf(res);   // (v142) whichever button it was: the log, Carry on and the odds go by the fight
     if (!setupInGame()) return applyPlanSetup(res);
-    if (!(opt && opt.retry)) GL.setupLast = null;
+    GL.setupLast = null;
     if (GL.battle) { flash('After the battle: the Coach sets your party up once you’re back on the map.'); return Promise.resolve(); }
     if (GL.candy || GL.setup || GL.setupLvl || GL.lvl) { flash('One thing at a time: the Coach is already pressing the game’s buttons.'); return Promise.resolve(); }
     // (v74) a PC move needs your PC read first (every few seconds while the game runs)
@@ -187,63 +239,153 @@
       if (done.length < nats.length) flash('The Coach couldn’t change every nature: they change on the map, with no menu open. The rest stay on the checklist.');
       return setupParty(res, bi, Object.assign({}, opt || {}, { natDone: true }));
     })();
-    const steps = setupSteps(res);
-    if (!steps.length) {
-      GL.setupLast = null;
-      // (v119) nothing to press but some of the six under the cap: straight to the Rare Candies
-      if (!(opt && opt.lvlRound) && setupLvlStart({ res, bi, steps: [], speed: PLAY.speed, retry: 0 }, 0, [], [])) return Promise.resolve();
-      if (opt && opt.speed != null && PLAY && PLAY.speed !== opt.speed) PLAY.setSpeed(opt.speed);
-      setupAfter(res, 0, [], opt && opt.lvlRound ? { steps: [], pre: opt.pre } : null);
-      return Promise.resolve();
+    setupBegin({ res, bi, speed: PLAY.speed });
+    return Promise.resolve();
+  }
+  // ---------------- (v142) the set-up in rounds: compare, press, read back, again ----------------
+  // One job (J) for a press of the button. Each round works its steps out again from the game as it is, presses them, and
+  // compares again; it's over when nothing is left that it can do. A step that stops the game thread's goal doesn't end the
+  // job any more: the game is brought back to the map, the rest goes on, a step that failed twice is left for the end, and
+  // there it gets one last try. Before, all 15 set-ups of 20 steps or more from v119 to v124 ended at their first stop, and
+  // most stops were never tried again. What still ends it at once: you (a button, the banner), a battle, the game gone, and
+  // anything the PC shows that the Coach didn't expect.
+  const SETUP_FINAL = new Set(['you', 'stop', 'battle', 'gone', 'busy', 'pcodd', 'replaced']);
+  const SETUP_ROUNDS = 14, SETUP_TRIES = 2;
+  const stepSig = s => [s.op, s.pid, s.item || '', s.move || '', s.with || ''].join(':');
+  /** Starts (or, after the Rare Candies, carries on) a job. */
+  function setupBegin(o) {
+    const J = Object.assign({ round: 0, tries: new Map(), skip: new Map(), last: false, lvl: false, done: 0, steps: [], missed: [], nolearn: [], pre: null, was: '', at: Date.now(), census: setupPc() ? setupCensus() : null }, o);
+    if (J.res) { J.res.begun = Date.now(); keepPlan(J.bi != null ? J.bi : planBossOf(J.res), J.res); }   // (v147) from here on a better team is an offer, not a swap
+    GL.setup = { job: J, res: J.res, bi: J.bi, steps: [], speed: J.speed, busy: null, at: J.at };
+    setupRound();
+  }
+  /** The steps this round can press: the ones left out for now aren't in it, nor what needs one of them first (a
+   *  Pokémon that couldn't be taken out of the PC). */
+  function setupTodo(J) {
+    const steps = setupSteps(J.res), out = [], inP = new Set(setupParty0().map(g => g.pid)), gone = new Set();
+    for (const s of steps) {
+      if (J.skip.has(stepSig(s)) || gone.has(s.pid) || (s.with != null && gone.has(s.with))) { if (s.op === 'withdraw') gone.add(s.pid); continue; }
+      if (s.op === 'withdraw') { if (inP.size >= 6) { gone.add(s.pid); continue; } inP.add(s.pid); }   // the one to make room for it stayed
+      if (s.op === 'deposit') inP.delete(s.pid);
+      out.push(s);
     }
-    GL.setup = { res, bi, steps, speed: opt && opt.speed != null ? opt.speed : PLAY.speed, busy: null, at: Date.now(), census: setupPc() ? setupCensus() : null, retry: (opt && opt.retry) || 0,
-      lvlRound: !!(opt && opt.lvlRound), pre: (opt && opt.pre) || null };
+    return out;
+  }
+  /** The next round, from the game as it is now. */
+  function setupRound() {
+    const U = GL.setup; if (!U) return; const J = U.job;
+    U.timer = null;
+    if (GL.battle) { setupFinish('battle'); return; }
+    if (!setupInGame()) { setupFinish('gone'); return; }
+    healFill(J.res);   // (v142) who gets which healing item, from your bag as it is now
+    let steps = setupTodo(J);
+    // told done, and still not so in the game: the same steps again won't help
+    const sig = steps.map(stepSig).join('|');
+    if (steps.length && sig === J.was) { for (const s of steps) J.skip.set(stepSig(s), 'same'); steps = []; }
+    J.was = '';
+    if (!steps.length) {
+      if (!J.lvl) { J.lvl = true; if (setupLvlStart(J)) { GL.setup = null; paintSoon(true); return; } }
+      if (!J.nats) {   // a nature that couldn't be changed at the start (a menu was open): the game is on the map now
+        J.nats = true; const nats = setupNats(J.res);
+        if (nats.length) { (async () => { for (const [m, n] of nats) await natInGame(m, n, true); if (GL.setup === U) setupRound(); })(); return; }
+      }
+      const odd = J.nolearn.filter(x => x.why === 'tmodd');
+      if (!J.last && (odd.length || [...J.skip.values()].some(w => w !== 'same'))) {   // the ones left out: one last try each
+        J.last = true; for (const x of odd) setupNoLearn().delete(x.pid + ':' + x.move);
+        J.nolearn = J.nolearn.filter(x => x.why !== 'tmodd');
+        for (const k of J.skip.keys()) { if (J.skip.get(k) === 'same') continue; J.tries.set(k, SETUP_TRIES - 1); J.skip.delete(k); }
+        steps = setupTodo(J);
+      }
+      if (!steps.length) {
+        // (v142) after the Rare Candies the game can be left in a menu (a move screen handed over to you): back to the map
+        // first, then one more look, with what failed meanwhile tried again. Not on the map: it stopped, it isn't done
+        if (J.open) { J.last = false; J.tries.clear(); J.skip.clear(); setupOut(U); return; }
+        setupFinish(setupCan(J.res) ? 'left' : 'done'); return;
+      }
+    }
+    if (++J.round > SETUP_ROUNDS) { setupFinish('slow'); return; }
+    U.steps = steps; U.out = false;
     if (PLAY.speed < 3) PLAY.setSpeed(3);
     const id = PLAY.pilot({ kind: 'party', steps });
-    if (!id) { setupEnd('gone'); return Promise.resolve(); }
-    GL.setup.busy = { id };
+    if (!id) { setupFinish('gone'); return; }
+    U.busy = { id };
     paintSoon(true);
-    return Promise.resolve();
   }
   /** The game thread's answer (from onPilot): true when it was the set-up's. */
   function onSetup(m) {
+    // (v144) you stopped it in the middle of a round: how far that round got comes after. Before, "0 of ..." with half done
+    const Z = GL.setupEnded, L = GL.setupLast;
+    if (Z && Z.cut && Z.cut.id === m.id) {
+      const cut = Z.cut; Z.cut = null; Z.done += m.done || 0;
+      if (L && L.bi === Z.bi && L.job === Z) { L.done = Z.done; L.of = Math.max(cut.of, Z.done); paintSoon(true); }
+      return true;
+    }
     const U = GL.setup; if (!U || !U.busy || U.busy.id !== m.id) return false;
     U.busy = null;
     if (m.why === 'replaced') return true;
     setupEnd(m.why || (m.ok ? 'done' : 'odd'), m);
     return true;
   }
-  /** (v98) Stops that a fresh start from the map gets past (a cursor that didn't move, a menu not the one expected):
-   *  the set-up starts once more on its own, its steps worked out again from the game as it is then. */
-  const SETUP_AGAIN = new Set(['stuck', 'menu', 'party', 'nomon', 'odd']);
-  /** It's over: the speed as it was, what was done, and (once the game's party is read again) what's left. */
+  /** A round is over, or you stopped it: on to the next one, back to the map first when it stopped partway. */
   function setupEnd(why, m) {
-    const U = GL.setup; if (!U) return;
-    GL.setup = null;
+    const U = GL.setup; if (!U) return; const J = U.job;
+    if (U.busy && !m && !U.out) J.cut = { id: U.busy.id, of: J.done + U.steps.length };
     if (U.busy && PLAY) PLAY.pilot(null);
-    if (PLAY && PLAY.speed !== U.speed) PLAY.setSpeed(U.speed);
-    const done = (m && m.done) || 0, missed = (m && m.missed) || [], nolearn = (m && m.nolearn) || [];
-    for (const x of nolearn) setupNoLearn().set(x.pid + ':' + x.move, x.why);
-    const b = D.bosses[U.bi], txt = SETUP_WHY[why] || 'the game went a way the Coach didn’t expect';
-    // (v98) every set-up goes in the run log, how it ended included, so a stop can be looked into after
-    runLog('setup', { f: b ? b.n : null, why, done, of: U.steps.length, ops: U.steps.map(x => x.op[0]).join(''), retry: U.retry || 0, missed: missed.length || undefined, nolearn: nolearn.length ? nolearn.map(x => x.why).join(',') : undefined });
-    if (why !== 'done' && SETUP_AGAIN.has(why) && !U.retry) {
-      addNote(`The party set-up hit a snag (${esc(txt)}) after ${done} of ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}: it starts again from the map.`, null);
-      setTimeout(() => {
-        if (GL.setup || GL.candy || GL.lvl || GL.battle || !setupInGame()) { setupAfter(U.res, -1, missed, U, nolearn); return; }
-        GL.setupLast = { bi: U.bi, why, txt, done, of: U.steps.length, at: Date.now() };   // shown if the second try stops too
-        setupParty(U.res, U.bi, { retry: 1, lvlRound: U.lvlRound, pre: U.pre, speed: U.speed });
-      }, 2500);
-      paintSoon(true);
-      return;
+    U.busy = null; if (U.timer) { clearTimeout(U.timer); U.timer = null; }
+    if (U.out) {   // the way back to the map
+      U.out = false;
+      if (why === 'done' || !SETUP_FINAL.has(why)) {
+        J.open = why !== 'done';
+        if (J.open && (J.lost = (J.lost || 0) + 1) > 2) { setupFinish(why); return; }
+        U.timer = setTimeout(setupRound, 700); return;
+      }
+      setupFinish(why); return;
     }
+    const done = (m && m.done) || 0, missed = (m && m.missed) || [], nolearn = (m && m.nolearn) || [], bad = why !== 'done' && m && m.at != null ? U.steps[m.at] : null;
+    J.done += done; J.missed.push(...missed); J.nolearn.push(...nolearn); J.steps.push(...U.steps.slice(0, !m ? 0 : why === 'done' || m.at == null ? U.steps.length : m.at));
+    for (const x of nolearn) if (x.why !== 'notm') setupNoLearn().set(x.pid + ':' + x.move, x.why);   // (v142) a TM you find later is taught then
+    const b = D.bosses[J.bi];
+    // (v98) every round goes in the run log, how it ended included, so a stop can be looked into after
+    if (U.steps.length) runLog('setup', { f: b ? b.n : null, why, done, of: U.steps.length, ops: U.steps.map(x => x.op[0]).join(''), retry: 0, round: J.round, at: bad ? stepSig(bad) : undefined, missed: missed.length || undefined, nolearn: nolearn.length ? nolearn.map(x => x.why).join(',') : undefined });
+    if (SETUP_FINAL.has(why)) { setupFinish(why); return; }
+    if (why === 'done') { J.open = false; J.was = U.steps.map(stepSig).join('|'); U.timer = setTimeout(setupRound, 700); paintSoon(true); return; }
+    if (why === 'nopc' || why === 'pcfull') { for (const s of U.steps) if (s.op === 'deposit' || (why === 'nopc' && s.op === 'withdraw')) J.skip.set(stepSig(s), why); }   // none of them can work
+    else if (bad) { const k = stepSig(bad), n = (J.tries.get(k) || 0) + 1; J.tries.set(k, n); if (n >= SETUP_TRIES) J.skip.set(k, why); }
+    else if ((J.lost = (J.lost || 0) + 1) > 2) { setupFinish(why); return; }
+    setupOut(U);
+  }
+  /** Back to the map from whatever is open, then the next round. */
+  function setupOut(U) {
+    U.steps = []; U.out = true;
+    U.timer = setTimeout(() => {
+      U.timer = null; if (GL.setup !== U) return;
+      if (GL.battle || !setupInGame()) { setupFinish(GL.battle ? 'battle' : 'gone'); return; }
+      const id = PLAY.pilot({ kind: 'party', steps: [] });   // no steps: every open menu is backed out of, to the map
+      if (!id) { setupFinish('gone'); return; }
+      U.busy = { id };
+    }, 500);
+    paintSoon(true);
+  }
+  /** The job is over: the speed as it was, what was done, and what's left. */
+  function setupFinish(why, job) {
+    const J = job || (GL.setup && GL.setup.job); if (!J) return;
+    if (GL.setup && GL.setup.timer) clearTimeout(GL.setup.timer);
+    GL.setup = null; GL.setupEnded = J;   // (v144) its last look at your PC comes a little later: a nature changed by hand until then is followed too
+    if (PLAY && PLAY.speed !== J.speed) PLAY.setSpeed(J.speed);
+    const of = J.steps.length + J.skip.size, txt = SETUP_WHY[why] || 'the game went a way the Coach didn’t expect';
     // (v98) a stop stays on the card (the checklist's warning line, with Carry on) until the next set-up or the fight,
     // not only in a note that fades: "it sometimes just stops"
-    GL.setupLast = why === 'done' ? null : { bi: U.bi, why, txt, done, of: U.steps.length, at: Date.now() };
-    if (why !== 'done') addNote(`The party set-up stopped (${esc(txt)}) after ${done} of ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}.`, null);
-    // (v119) then the plan's Pokémon under the cap get their Rare Candies, and the set-up runs once more for their moves
-    if (why === 'done' && !U.lvlRound && setupLvlStart(U, done, missed, nolearn)) { paintSoon(true); return; }
-    setTimeout(() => setupAfter(U.res, why === 'done' ? done : -1, missed, U, nolearn), 1500);
+    GL.setupLast = why === 'done' ? null : { bi: J.bi, why, txt, done: J.done, of: Math.max(of, J.done), at: Date.now(), job: J };
+    if (why !== 'done' && why !== 'left') addNote(`The party set-up stopped (${esc(txt)}).`, null);
+    setTimeout(() => {
+      let st = null; try { st = setupState(J.res); } catch (e) { st = null; }
+      // (v144) the odds of a half-finished party aren't yours to go in with: only once the set-up has done all it can
+      if (why === 'done' || why === 'left') GL.setupTried = J.bi; else if (GL.setupTried === J.bi) GL.setupTried = null;
+      if (typeof planRealSoon === 'function') planRealSoon(J.bi);   // the odds for the six as they stand now
+      const b = D.bosses[J.bi];
+      runLog('setupEnd', { f: b ? b.n : null, why, rounds: J.round, secs: Math.round((Date.now() - J.at) / 1000), match: st ? `${st.match} of ${st.of}` : undefined, left: st && st.left.length ? st.left.map(x => x.short) : undefined, skipped: J.skip.size ? [...J.skip].map(([k, w]) => k.split(':')[0] + ' ' + w) : undefined });
+      setupAfter(J.res, why === 'done' || why === 'left' ? J.done : -1, J.missed, { steps: J.steps, pre: J.pre, census: J.census }, J.nolearn);
+    }, 1500);
     paintSoon(true);
   }
   /** (v98) The last set-up's stop for this fight, while it's worth saying (null once it's done or a fight starts). */
@@ -256,10 +398,6 @@
   function setupAfter(res, done, missed, U, nolearn) {
     // (v119) after the Rare Candies, the set-up's second round: the first round's changes and stops count too
     const P = U && U.pre;
-    if (P) {
-      done = Math.max(0, done) + (P.done || 0); missed = (P.missed || []).concat(missed || []); nolearn = (P.nolearn || []).concat(nolearn || []);
-      U = Object.assign({}, U, { steps: (P.steps || []).concat(U.steps || []), census: U.census || P.census || null });
-    }
     const ids = setupParty0().map(g => g.pid), base = Math.min(0, ...S.roster.map(x => x.ord || 0)) - ids.length - 1;
     ids.forEach((pid, j) => { const m = S.roster.find(x => x.pid === pid && x.box !== 'dead'); if (m && m.ord !== base + j) { m.ord = base + j; store.saveMon(m); } });
     S.roster.sort((a, b) => (a.ord || 0) - (b.ord || 0));
@@ -269,7 +407,7 @@
     // pushed the plan out of sight (sideways it filled the panel)
     const bits = [];
     let head = done > 0 ? `Party set up in the game: ${done} change${done === 1 ? '' : 's'}.`
-      : done === 0 && !(nolearn || []).length ? 'Your party already matches the plan.' : done === 0 ? 'Nothing in the party needed changing.' : 'The party set-up stopped partway.';
+      : done === 0 ? '' : 'The party set-up stopped partway.';
     if (gone.length) bits.push(`Not in your bag: ${listAnd(gone)}.`);
     // (v98) the moves taught at the Move Relearner, and the ones it couldn't teach, and why
     const nameOf = pid => { const m = S.roster.find(x => x.pid === pid); return m ? monShort(m) : 'a Pokémon'; };
@@ -287,18 +425,25 @@
     const pc = U ? U.steps.filter(x => x.op === 'withdraw' || x.op === 'deposit') : [];
     if (pc.length) {
       const inParty = new Set(setupParty0().map(g => g.pid));
-      const outOk = pc.filter(x => x.op === 'withdraw' && inParty.has(x.pid)), inOk = pc.filter(x => x.op === 'deposit' && !inParty.has(x.pid));
+      // (v144) one taken out only for its item and put back again hasn't moved: where it began is its first step's word
+      const from = new Map(); for (const x of pc) if (!from.has(x.pid)) from.set(x.pid, x.op);
+      const outOk = pc.filter((x, i) => x.op === 'withdraw' && from.get(x.pid) === 'withdraw' && inParty.has(x.pid) && pc.findIndex(y => y.op === x.op && y.pid === x.pid) === i);
+      const inOk = pc.filter((x, i) => x.op === 'deposit' && from.get(x.pid) === 'deposit' && !inParty.has(x.pid) && pc.findIndex(y => y.op === x.op && y.pid === x.pid) === i);
       if (outOk.length) bits.push(`Out of the PC: ${listAnd(outOk.map(x => esc(nameOf(x.pid))))}.`);
       if (inOk.length) bits.push(`Into the PC: ${listAnd(inOk.map(x => esc(nameOf(x.pid))))}.`);
-      const notOut = pc.filter(x => x.op === 'withdraw' && !inParty.has(x.pid));
+      const notOut = pc.filter((x, i) => x.op === 'withdraw' && !inParty.has(x.pid) && !pc.slice(i + 1).some(y => y.op === 'deposit' && y.pid === x.pid));
       if (notOut.length) bits.push(`Still in the PC: ${listAnd(notOut.map(x => esc(nameOf(x.pid))))}.`);
     }
     if (U && U.census && pc.length) setupCensusCheck(U, 0);
     if (P && P.lines) bits.unshift(...P.lines);
-    if (P && P.lvN) head += ` ${P.lvN} levelled to the cap.`;
+    if (P && P.lvN) head += ` ${P.lvN} levelled${P.capped ? '' : ' to the cap'}.`;
     for (const x of left) bits.push(`To do: ${x.txt}`);
-    if (left.length) head += ` ${left.length} thing${left.length === 1 ? '' : 's'} left for you (ticked off on the plan’s checklist as you do them).`;
-    if (done >= 0 || bits.length) addNote(head, null, bits);
+    // (v142) how the six stand, read from the game after the last button: "ready" only when all of them match the plan
+    const state = setupState(res);
+    if (!head && !state.ready) head = 'Nothing more the Coach could change.';
+    if (state.ready) head += head ? ` All ${state.of} match the plan.` : 'Your party already matches the plan.';
+    else if (left.length) head += ` ${state.match} of ${state.of} match the plan; ${left.every(x => x.gone) ? prepOpen(left).short : `${left.length} thing${left.length === 1 ? '' : 's'} left, on the plan’s checklist`}.`;
+    if (done >= 0 || bits.length) addNote(head.trim(), null, bits);
     paintSoon(true);
   }
   /** (v73) After PC moves: is everyone still in the party or the boxes? The boxes are read every few seconds, so one
@@ -320,16 +465,16 @@
   // plan teaches from the Move Relearner and the TM Case are put right on the evolved Pokémon.
   /** The six's personalities in your party under the cap, the plan's levelled ones first. */
   function setupLvlWho(res) {
-    const cap = capNow(), byKey = new Map(S.roster.map(m => [m.key, m]));
+    const cap = lvlTop(), byKey = new Map(S.roster.map(m => [m.key, m]));
     return planOrder(res).map(k => byKey.get(k)).filter(m => m && m.pid && m.box !== 'dead').map(m => GL.party.find(g => g && g.pid === m.pid))
       .filter(g => g && g.hp !== 0 && g.lv < cap).map(g => g.pid);
   }
   /** Starts the Rare Candies after the set-up's steps (true), or there's nobody to level (false). */
-  function setupLvlStart(U, done, missed, nolearn) {
+  function setupLvlStart(U) {
     if (!U || !U.res || !PLAY || !PLAY.inGame || GL.battle) return false;
     const queue = setupLvlWho(U.res);
     if (!queue.length) return false;
-    GL.setupLvl = { res: U.res, bi: U.bi, speed: U.speed, queue, levelled: [], used: 0, sp0: new Map(GL.party.filter(Boolean).map(g => [g.pid, g.s])), done, missed, nolearn, steps: U.steps || [], census: U.census || null, at: Date.now() };
+    GL.setupLvl = { res: U.res, bi: U.bi, speed: U.speed, queue, levelled: [], refused: [], failed: [], again: new Set(), used: 0, sp0: new Map(GL.party.filter(Boolean).map(g => [g.pid, g.s])), job: U, census: U.census || null, at: Date.now() };
     runLog('setupLvl', { n: queue.length, to: capNow() });
     setTimeout(setupLvlNext, 800);
     return true;
@@ -342,9 +487,9 @@
     // (v121) nobody left: the party menu the Rare Candies left open is closed first
     if (pid == null) { if (GL.candyOpen) candyClose(() => { if (GL.setupLvl === V) setupLvlEnd('done'); }); else setupLvlEnd('done'); return; }
     const g = GL.party.find(x => x && x.pid === pid);
-    if (!g || g.lv >= capNow()) { setupLvlNext(); return; }
+    if (!g || g.lv >= lvlTop()) { setupLvlNext(); return; }
     candyStart(pid, true, { moves: true, setup: true, stay: true });
-    if (!GL.candy) setupLvlEnd('odd');
+    if (!GL.candy) setupLvlMiss(pid, 'odd');
   }
   /** (v119) A move the game offers one being levelled for the plan: { learn, forget } as the advice has it, from the
    *  plan's four (null when the plan has no moves for it: the usual advice then). */
@@ -360,8 +505,23 @@
   function setupLvlAfter(C, why) {
     const V = GL.setupLvl; if (!V) return;
     V.used += C.used || 0;
-    if (why === 'done' || why === 'cap') { V.levelled.push(C.pid); setTimeout(setupLvlNext, 600); return; }
-    setupLvlEnd(why);
+    if (why === 'done' || why === 'cap') {
+      // (v142) the game's own cap can be under your run's (a badge the Coach counted that the game doesn't): no candy
+      // went in, so it isn't levelled, and it isn't tried again until the cap changes
+      const g = GL.party.find(x => x && x.pid === C.pid);
+      if (C.used > 0 || (g && g.lv > C.from)) V.levelled.push(C.pid);
+      if (why === 'cap' && g && g.lv < capNow()) { V.refused.push([C.pid, g.lv]); lvlRefuse(g.lv); }
+      setTimeout(setupLvlNext, 600); return;
+    }
+    if (['you', 'stop', 'battle', 'gone', 'nocandy', 'replaced'].includes(why)) { setupLvlEnd(why); return; }
+    setupLvlMiss(C.pid, why);
+  }
+  /** (v142) One that didn't get its Rare Candies (a cursor that stuck, say) goes to the end of the line once more, and the
+   *  others still get theirs: before, the first of them ended it for all. */
+  function setupLvlMiss(pid, why) {
+    const V = GL.setupLvl; if (!V) return;
+    if (!V.again.has(pid)) { V.again.add(pid); V.queue.push(pid); } else V.failed.push([pid, why]);
+    setTimeout(setupLvlNext, 1500);
   }
   /** It's over: what was levelled (and evolved) goes in the set-up's note, and the set-up runs once more for the moves. */
   function setupLvlEnd(why) {
@@ -370,31 +530,39 @@
     if (GL.candyOpen) { if (['you', 'battle', 'gone'].includes(why)) GL.candyOpen = null; else candyClose(null); }   // (v121)
     const name = pid => { const g = GL.party.find(x => x && x.pid === pid); const r = S.roster.find(x => x.pid === pid); return esc(g ? gameName(g) : r ? monShort(r) : 'a Pokémon'); };
     const pre = [];
-    if (V.levelled.length) pre.push(`Levelled to ${capNow()}: ${listAnd(V.levelled.map(name))}${V.used ? ` (${V.used} Rare Cand${V.used === 1 ? 'y' : 'ies'})` : ''}.`);
+    if (V.levelled.length) pre.push(`Levelled${V.refused.length ? '' : ` to ${capNow()}`}: ${listAnd(V.levelled.map(name))}${V.used ? ` (${V.used} Rare Cand${V.used === 1 ? 'y' : 'ies'})` : ''}.`);
     const evolved = GL.party.filter(g => g && V.sp0.has(g.pid) && V.sp0.get(g.pid) !== g.s).map(g => `${esc(spName(V.sp0.get(g.pid)))} into ${esc(spName(g.s))}`);
     if (evolved.length) pre.push(`Evolved: ${listAnd(evolved)}.`);
+    if (V.refused.length) pre.push(`The game’s own level cap stopped ${listAnd(V.refused.map(([pid, lv]) => `${name(pid)} at Lv ${lv}`))}, under your run’s ${capNow()}.`);
+    if (V.failed.length) pre.push(`Not levelled: ${listAnd(V.failed.map(x => name(x[0])))} (the Rare Candies went a way the Coach didn’t expect, twice).`);
     if (why === 'nocandy') pre.push('Out of Rare Candies, so not everyone reached the cap. With the Woyaopp code on, the youngster in Viridian City sells them.');
     else if (why !== 'done') pre.push(`The Rare Candies stopped (${esc(CANDY_WHY[why] || ({ battle: 'a battle started', you: 'you pressed a button', stop: 'you stopped it', busy: 'the game was busy' })[why] || 'the game went a way the Coach didn’t expect')}).`);
     runLog('setupLvl', { why, levelled: V.levelled.length, used: V.used });
-    const P = { lines: pre, lvN: V.levelled.length, done: V.done, missed: V.missed, nolearn: V.nolearn, steps: V.steps, census: V.census };
+    const J = V.job; J.open = true; J.pre = { lines: pre, lvN: V.levelled.length, capped: V.refused.length > 0 };
     const go = ['done', 'cap', 'nocandy'].includes(why) && !GL.battle && setupInGame();
     if (!go) {
-      if (PLAY && PLAY.speed !== V.speed) PLAY.setSpeed(V.speed);
-      setupAfter(V.res, 0, [], { steps: [], pre: P }, []);
+      setupFinish(why === 'done' || why === 'cap' || why === 'nocandy' ? (GL.battle ? 'battle' : 'gone') : why, J);
       return;
     }
     // the moves (the evolved Pokémon's own level-up moves came with the candies): the set-up once more, after a moment
     // for the game's party to be read again
-    setTimeout(() => {
-      if (GL.setup || GL.candy || GL.candyClosing || GL.battle || !setupInGame()) { if (PLAY && PLAY.speed !== V.speed) PLAY.setSpeed(V.speed); setupAfter(V.res, 0, [], { steps: [], pre: P }, []); return; }
-      setupParty(V.res, V.bi, { lvlRound: true, speed: V.speed, pre: P });
+    // (v142) it still runs meanwhile, so the card says so and Stop or a button of yours still ends it
+    const U = GL.setup = { job: J, res: J.res, bi: J.bi, steps: [], speed: J.speed, busy: null, at: J.at };
+    U.timer = setTimeout(() => {
+      U.timer = null; if (GL.setup !== U) return;
+      if (GL.candy || GL.candyClosing || GL.battle || !setupInGame()) { setupFinish(GL.battle ? 'battle' : 'gone', J); return; }
+      setupBegin(J);
     }, 1500);
   }
-  function setupStop() { if (GL.setup) setupEnd('stop'); }
+  /** Stopped by you, wherever it is: a round, a pause between two, or its Rare Candies. */
+  function setupStop(why) {
+    if (GL.setup) setupEnd(why || 'stop');
+    else if (GL.setupLvl) { if (GL.candy) candyEnd(why || 'stop'); else setupLvlEnd(why || 'stop'); }
+  }
   /** What the banner over the game says while it runs ('' when it doesn't). */
   function setupBanner() {
-    const U = GL.setup; if (!U) return '';
-    return `Setting up your party: ${U.steps.length} change${U.steps.length === 1 ? '' : 's'} · Tap to stop`;
+    const U = GL.setup || (GL.setupLvl && !GL.candy ? { steps: [] } : null); if (!U) return '';
+    return `Setting up your party${U.steps.length ? `: ${U.steps.length} change${U.steps.length === 1 ? '' : 's'}` : ''} · Tap to stop`;
   }
 
   // ---------------- (v89) the cheat codes, typed for you at the start of a run ----------------

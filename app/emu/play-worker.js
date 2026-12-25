@@ -9,7 +9,7 @@ self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v146';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v147';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -288,6 +288,12 @@ function battleExtras() {
  *  scene after a level-up writes there too), the overworld's and party menu's message every 4 frames (it stays up until
  *  you press a button: Rare Candy and TM moves, the Nature Change); the rest every 8 frames; the PC every 4 seconds or
  *  so. force: send everything now. */
+/** (v142) The status, the party and the PC sent again now, changed or not. */
+function freshParty() {
+  for (const k of ['st', 'party', 'pcb']) delete live.sent[k];
+  live.n = 239;   // the next sample is one of those that read everything
+  liveSample(false);
+}
 function liveSample(force) {
   const L = live;
   if (force) L.sent = {};
@@ -378,7 +384,10 @@ function replayKeys(p, g) {
 function pilotEnd(ok, why, more) {
   const p = pilot; if (!p) return;
   pilot = null;
-  post(Object.assign({ type: 'pilot', id: p.id, ok, why: why || null, presses: p.presses, lv: p.lvSeen != null ? p.lvSeen : null, used: p.used || 0, done: p.stepsDone || 0, missed: p.missed || [] }, more));
+  // (v142) a set-up's answer comes after the party and the PC as they are now, so the page compares the plan with this
+  // and not with a read from before the last step; at: the step it was on when it ended
+  if (p.goal && p.goal.kind === 'party' && live && core) freshParty();
+  post(Object.assign({ type: 'pilot', id: p.id, ok, why: why || null, at: p.si || 0, presses: p.presses, lv: p.lvSeen != null ? p.lvSeen : null, used: p.used || 0, done: p.stepsDone || 0, missed: p.missed || [] }, more));
 }
 /** One step on a grid of two columns toward `want`: the column first, then the row. */
 function gridKey(at, want) {
@@ -411,7 +420,7 @@ function pilotKeys() {
   // (25 steps for Terry, Dec 20) ran past four minutes of game time in all and stopped 'slow' with its TMs not taught
   const prog = `${p.si || 0}|${p.stepsDone || 0}|${p.lvSeen == null ? '' : p.lvSeen}`;
   if (prog !== p.progAt) { p.progAt = prog; p.frames = 0; }
-  if (p.frames > 60 * (g.kind === 'candy' || g.kind === 'party' || g.kind === 'forget' ? 240 : 30)) { pilotEnd(false, 'slow', { done: p.stepsDone }); return 0; }
+  if (p.frames > 60 * (g.kind === 'candy' || g.kind === 'forget' ? 240 : g.kind === 'party' ? 120 : 30)) { pilotEnd(false, 'slow', { done: p.stepsDone }); return 0; }
   const press = (k, gap) => { p.key = k; p.hold = 2; p.gap = gap || 8; p.presses++; return k; };
   if (g.kind === 'candy') return candyKeys(p, g, press);
   if (g.kind === 'forget') return forgetKeys(p, g, press);
@@ -474,7 +483,10 @@ const CA = {
   RARE_CANDY: 0x44,
   T_START: 0x0806F1F1, T_BAG: 0x08108F0D, T_BAG_BUSY: 0x08108CFD, T_ITEM_MENU: 0x08109BE5, T_PICK: 0x0811FB29,
   T_LEVEL: 0x080B39DD, T_NO_EFFECT: 0x081255BD,
-  // a move offered ("... wants to learn ...", then Yes/No) and the summary screen that picks the move to forget
+  // a move offered ("... wants to learn ...", its Yes/No, then on to the summary screen: one task after the other, with no
+  // PM.T_YESNO) and the summary screen that picks the move to forget
+  // T_STOP: "Stop trying to teach ...?", its text and its Yes/No (Yes first). No goes back to the question before it
+  T_STOP: [0x0812613D, 0x08126171],
   T_PROMPT: [0x08125D89, 0x08125DBD, 0x08125E1D], CB2_SUMMARY: [0x08135C35, 0x08137EE9],
 };
 function activeTasks() {
@@ -482,13 +494,15 @@ function activeTasks() {
   for (let i = 0; i < 16; i++) if (b[40 * i + 4]) out.push((b[40 * i] | b[40 * i + 1] << 8 | b[40 * i + 2] << 16 | b[40 * i + 3] << 24) >>> 0);
   return out;
 }
-/** Where an item is in a pocket's list, and how many there are ({ at: -1 } when there are none). */
+/** Where an item is in a pocket's list, and how many there are ({ at: -1 } when there are none). (v142) An empty slot isn't
+ *  the end: giving the last berry of a kind leaves one, and the game only closes the gap when the pocket is opened. Before,
+ *  every berry after it counted as not there. The slot is read again each frame, so a gap closing is followed. */
 function bagFind(pocket, id) {
   const ptr = rd32(CA.POCKETS + 8 * pocket), size = rd16(CA.POCKETS + 8 * pocket + 4);
   if (ptr < 0x02000000 || ptr + 4 * size > 0x02040000) return { at: -1, n: 0 };
   const b = rd(ptr, 4 * size);
   for (let i = 0; i < size; i++) {
-    const it = b[4 * i] | b[4 * i + 1] << 8; if (!it) break;
+    const it = b[4 * i] | b[4 * i + 1] << 8;
     if (it === id) return { at: i, n: b[4 * i + 2] | b[4 * i + 3] << 8 };
   }
   return { at: -1, n: 0 };
@@ -523,6 +537,11 @@ function candyKeys(p, g, press) {
     if (has(PM.T_YESNO)) { pilotEnd(true, 'prompt', { ask: true }); return 0; }
     if ((p.asks = (p.asks || 0) + 1) > 40) { pilotEnd(false, 'stuck'); return 0; }
     return press(K.A, 24);   // "... wants to learn ...": on to the question
+  }
+  if (cb2 === PA.CB2_PARTY && CA.T_STOP.some(has)) {   // (v144) "Stop trying to teach ...?": Yes, however it came up (B only goes round in a circle)
+    if (has(CA.T_STOP[1]) && rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP);
+    if ((p.asks = (p.asks || 0) + 1) > 40) { pilotEnd(false, 'stuck'); return 0; }
+    return press(K.A, 24);
   }
   if (cb2 === PA.CB2_PARTY) {
     if (rd(CA.PARTY_ACTION, 1)[0] !== 3 || rd16(CA.ITEM) !== CA.RARE_CANDY) { if (p.done) return press(K.B, 20); pilotEnd(false, 'party'); return 0; }
@@ -602,13 +621,19 @@ function summaryPick(q, slot, press, fail) {
       if (S[0][i] > 4) continue;
       let ok = true;
       for (let k = 1; k < 5 && ok; k++) ok = S[k][i] === ((S[k - 1][i] + q.d[k - 1]) & 0xFF);
-      if (ok) { hits.push(i); if (hits.length > FG.MAX_COPIES) break; }
+      if (ok) { hits.push(i); if (hits.length > 400) break; }
     }
     if (!hits.length && !q.flipped) {   // from the bottom row Down moves nowhere: the other way round
       q.flipped = true; q.snaps = [ramNow()]; q.dir = [K.UP, K.UP, K.DOWN, K.DOWN]; q.d = [-1, -1, 1, 1];
       return press(q.dir[0], FG.STEP);
     }
-    if (!hits.length || hits.length > FG.MAX_COPIES || hits.some(i => S[4][i] !== S[4][hits[0]])) { fail('pickodd', { hits: hits.length }); return 0; }
+    // (v144) no clear answer (a press the screen didn't take, other bytes that happened to move the same way): twice more
+    // from the start before it gives up; nothing has been chosen, and what fitted every time so far is what counts
+    if (hits.length && q.fit) { const both = hits.filter(i => q.fit.includes(i)); if (both.length) hits.splice(0, hits.length, ...both); }
+    if (!hits.length || hits.length > FG.MAX_COPIES || hits.some(i => S[4][i] !== S[4][hits[0]])) {
+      if ((q.tries = (q.tries || 0) + 1) < 3) { if (hits.length) q.fit = hits.slice(); q.snaps = null; q.flipped = false; q.still = 0; return 0; }
+      fail('pickodd', { hits: hits.length }); return 0;
+    }
     q.found = ramAddr(hits[0]); q.snaps = null;
   }
   const at = rd(q.found, 1)[0];
@@ -620,7 +645,9 @@ function summaryPick(q, slot, press, fail) {
 function forgetKeys(p, g, press) {
   const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f);
   if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
-  const back = () => { const slot = partySlotOf(g.pid); pilotEnd(true, 'done', { moves: slot >= 0 ? partyMoves(slot) : null }); return 0; };
+  const movesNow = () => { const slot = partySlotOf(g.pid); return slot >= 0 ? partyMoves(slot) : null; };
+  const back = more => { pilotEnd(true, 'done', Object.assign({ moves: movesNow() }, more)); return 0; };
+  if (p.mv0 === undefined) { const m = movesNow(); p.mv0 = m ? m.join('.') : null; }
   if (!p.chosen) {
     if (!CA.CB2_SUMMARY.includes(cb2)) {
       // (v121) started at "Delete a move to make room for ...?" (the candy goal stops there): keeping the four is No,
@@ -643,6 +670,24 @@ function forgetKeys(p, g, press) {
   if (CA.CB2_SUMMARY.includes(cb2) && p.saidNo && !(p.pk2 && p.pk2.chosen)) {
     p.pk2 = p.pk2 || {};
     return summaryPick(p.pk2, MOVE_NEW, press, (why, more) => pilotEnd(false, why, more));
+  }
+  // (v144) two moves at one level (Eevee's Bite and Swift at 17): after the first the game asks about the second straight
+  // away. A answered that Yes too, so the summary screen came up again and was taken for a no (seen in the game, every
+  // time). Now this pick is done there, and the page picks for the next move from its question. The question is known by
+  // its own three tasks (CA.T_PROMPT: the text, its Yes/No, on to the summary screen), which "Stop trying to teach ...?"
+  // and "... learned ...!" don't use; PM.T_YESNO, looked for before, is the held item's Yes/No and is never up here
+  const asking = cb2 === PA.CB2_PARTY && CA.T_PROMPT.some(has);
+  if (!asking) p.left = true;   // this move's own question is behind it
+  else if (p.left) {
+    const m = g.slot === MOVE_NEW ? null : movesNow();
+    if (g.slot === MOVE_NEW || (m && p.mv0 != null && m.join('.') !== p.mv0)) return back({ next: true });
+  }
+  // (v144) learned, and it evolved at once (Eevee into Sylveon on learning Baby-Doll Eyes at 9), and the new form is offered
+  // a move of its own: the summary screen up again after the evolution is that move's, not a no to this one
+  if (cb2 === CA.CB2_EVO) p.evo = true;
+  if (CA.CB2_SUMMARY.includes(cb2) && p.evo) {
+    const m = g.slot === MOVE_NEW ? null : movesNow();
+    if (g.slot === MOVE_NEW || (m && p.mv0 != null && m.join('.') !== p.mv0)) return back({ next: true });
   }
   // picked: the screen should close; back on it means the game said no (an HM, say): stop there for you
   if (CA.CB2_SUMMARY.includes(cb2)) { pilotEnd(false, 'pickodd', { again: true }); return 0; }
@@ -990,12 +1035,12 @@ function relearnKeys(p, s, press, move, end, skip) {
 // so (a row for each TM in the pocket, each once), so another screen is never taken for it. Skipped and reported in
 // nolearn: 'notm' (not in the TM Case), 'tmodd' (the TM Case went a way the Coach didn't expect), 'nofit'.
 const TC = { CASE: 364, POCKET: 3, CLOSE: 0xFFFFFFFE, SETTLE: 14, PRESSES: 6, TRIES: 3, PARTY_USE: 3 };
-/** The item ids in a bag pocket, slot by slot (up to the first empty one), or null while the table isn't in RAM. */
+/** The item ids in a bag pocket, in order (v142: past an empty slot too, see bagFind), or null while the table isn't in RAM. */
 function pocketIds(pocket) {
   const ptr = rd32(CA.POCKETS + 8 * pocket), size = rd16(CA.POCKETS + 8 * pocket + 4);
   if (ptr < 0x02000000 || !size || size > 1000 || ptr + 4 * size > 0x02040000) return null;
   const b = rd(ptr, 4 * size), out = [];
-  for (let i = 0; i < size; i++) { const it = b[4 * i] | b[4 * i + 1] << 8; if (!it) break; out.push(it); }
+  for (let i = 0; i < size; i++) { const it = b[4 * i] | b[4 * i + 1] << 8; if (it) out.push(it); }
   return out;
 }
 /** The TM Case's list as the game has it: { at (the cursor's row), rows: [TM item id per row; 0 the last, Close] },
@@ -1109,6 +1154,16 @@ function setupKeys(p, g, press) {
   if (cb2 === PA.CB2_PARTY) {
     // (v119) a TM from the TM Case: the party menu opened to use it, then its move prompts
     const tmMine = !p.done && s.op === 'tm' && p.tmPick === s.item;
+    // (v144) a move prompt left open by a goal that ended on the summary screen (its pick didn't work out): "Delete a move to
+    // make room?" No, then "Stop trying to teach ...?" Yes, and the menu is back. Before, nothing answered these two (B on
+    // the second only asks the first again), and every round after it waited its two minutes there
+    if (CA.T_STOP.some(has) || (!tmMine && CA.T_PROMPT.some(has))) {
+      if (has(CA.T_PROMPT[2])) return 0;   // on its way to the summary screen
+      if ((p.left = (p.left || 0) + 1) > 40) return end(false, 'tmodd');
+      if (has(CA.T_PROMPT[1])) return press(K.B, 24);
+      if (has(CA.T_STOP[1]) && rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP);
+      return press(K.A, 24);
+    }
     if (tmMine && CA.T_PROMPT.some(has)) {
       if (has(PM.T_YESNO)) {
         if (rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP);

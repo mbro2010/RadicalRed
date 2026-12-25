@@ -426,10 +426,12 @@
   /** What to set up for a plan, each ticked off when the game shows it done: the plan's Pokémon in your party, its lead
    *  first, each one's held item, nature and moves as the plan gives them; and who's under the level cap. */
   function prepItems(res) {
+    planGoal(res);
     const order = planOrder(res), set = res.setupBy || {}, src = res.sources || {};
     const byKey = new Map(S.roster.map(m => [m.key, m]));
     const six = order.map(k => byKey.get(k)).filter(Boolean);
     const inGame = m => (m && m.pid ? GL.party.find(g => g && g.pid === m.pid) || null : null);
+    // (v142) k: whose step it is (its roster key), so the card can count by Pokémon (setupState, coach/setup.js)
     const items = [], nm = m => esc(planShort(m, res));   // (v119) by the form the plan has (Donphan, not the Phanpy it is now)
     const out = six.filter(m => !inGame(m));
     // (Dec 13) the PC swap names who: each one to take out and its box, and who in your party goes in to make room
@@ -440,24 +442,43 @@
       const away = !room || !extra.length ? '' : room >= extra.length ? `, and put ${listAnd(extra.map(g => `<b>${esc(gameName(g))}</b>`))} in the PC`
         : `, and put ${room} of ${listAnd(extra.map(g => `<b>${esc(gameName(g))}</b>`))} in the PC`;
       items.push({ ok: false, txt: `At the PC: take out ${listAnd(out.map(m => `<b>${nm(m)}</b>${boxOf(m)}`))}${away}`,
-        short: `take ${listAnd(out.map(nm))} out of your PC` });
+        short: `take ${listAnd(out.map(nm))} out of your PC`, ks: out.map(m => m.key) });
     } else items.push({ ok: true, txt: `Bring ${listAnd(six.map(nm))}` });
     const leads = [].concat(res.lead).map(i => res.roster[i] && byKey.get(res.roster[i].key)).filter(Boolean);
     if (!leads.length && six[0]) leads.push(six[0]);
     const front = GL.party.filter(Boolean).slice(0, leads.length).map(g => g.pid);
-    if (leads.length) items.push({ ok: leads.every(m => m.pid && front.includes(m.pid)), txt: `Lead with ${listAnd(leads.map(m => `<b>${nm(m)}</b>`))} (${leads.length > 1 ? `the first ${leads.length}` : 'first'} in your party)` });
+    if (leads.length) items.push({ ok: leads.every(m => m.pid && front.includes(m.pid)), txt: `Lead with ${listAnd(leads.map(m => `<b>${nm(m)}</b>`))} (${leads.length > 1 ? `the first ${leads.length}` : 'first'} in your party)`, ks: leads.map(m => m.key) });
     const mvKey = l => (l || []).slice().sort((p, q) => p - q).join('.');
     for (const m of six) {
       const x = set[m.key], g = inGame(m); if (!x) continue;
-      if ((x.it || null) !== (x.itFrom || null)) items.push({ ok: !!g && (g.it || null) === (x.it || null), txt: x.it ? `${nm(m)} holds <b>${esc(E.itemName(x.it) || '?')}</b>${src[m.key] ? ` <small>(${esc(src[m.key])})</small>` : ''}` : `${nm(m)} holds nothing <small>(its item goes to another)</small>` });
-      if (x.nat != null && !ADV.natSame(x.nat, x.natFrom)) items.push({ ok: !!g && ADV.natSame(g.nat, x.nat), txt: `${nm(m)}: <b>${esc(D.natures[x.nat].n)}</b> nature <small>(${esc(natureText(x.nat).replace(/^\S+ \((.*)\)$/, '$1'))}; free at the Nature Change)</small>` });
+      // (v142) also what the plan keeps, when the game doesn't have it that way any more (a berry eaten since, a move or a
+      // nature changed): before, only what the plan changes was looked at, and "all set up" stood with a held item gone
+      if ((x.it || null) !== (x.itFrom || null) || (g && x.it && (g.it || null) !== x.it)) items.push({ k: m.key, ok: !!g && (g.it || null) === (x.it || null), txt: x.it ? `${nm(m)} holds <b>${esc(E.itemName(x.it) || '?')}</b>${src[m.key] ? ` <small>(${esc(src[m.key])})</small>` : ''}` : `${nm(m)} holds nothing <small>(its item goes to another)</small>` });
+      if (x.nat != null && (!ADV.natSame(x.nat, x.natFrom) || (g && g.nat != null && !ADV.natSame(g.nat, x.nat)))) items.push({ k: m.key, ok: !!g && ADV.natSame(g.nat, x.nat), txt: `${nm(m)}: <b>${esc(D.natures[x.nat].n)}</b> nature <small>(${esc(natureText(x.nat).replace(/^\S+ \((.*)\)$/, '$1'))}; free at the Nature Change)</small>` });
       if (x.mv && x.mvFrom && mvKey(x.mv) !== mvKey(x.mvFrom)) {
         // (v95) one line for each move to teach, each ticked on its own: teaching one of two is progress, not a new team
         const gm = g ? g.mv || [] : [];
         const tch = (x.teach || []).length ? x.teach : x.mv.filter(id => !x.mvFrom.includes(id)).map(id => ({ id }));
-        for (const t of tch) items.push({ ok: !!g && gm.includes(t.id) && (t.forget == null || !gm.includes(t.forget)), txt: `${nm(m)} learns <b>${esc(mvName(t.id))}</b>${t.forget != null ? ` over ${esc(mvName(t.forget))}` : ''}${t.tm != null || t.lv != null || t.tutor || t.up ? ` <small>(${esc(teachHow(t))})</small>` : ''}`,
+        for (const t of tch) items.push({ k: m.key, ok: !!g && gm.includes(t.id) && (t.forget == null || !gm.includes(t.forget)), txt: `${nm(m)} learns <b>${esc(mvName(t.id))}</b>${t.forget != null ? ` over ${esc(mvName(t.forget))}${lostForGood(m, t.forget)}` : ''}${t.tm != null || t.lv != null || t.tutor || t.up ? ` <small>(${esc(teachHow(t))})</small>` : ''}`,
           short: `${nm(m)} learns ${esc(mvName(t.id))}${t.tm != null && !tmsHave().includes(t.tm) ? ` (${esc(teachHow(t))})` : ''}` });
       }
+      // (v142) a move the plan keeps that it no longer knows
+      // (v144) and one the Coach won't or can't teach it again (gone): on the Hardcore ban list it keeps to, or not among its
+      // own moves. Before, "needs Howl back" stood there as a step to do, with no way to do it. (The game's own Move Relearner
+      // did teach a Howl on one save: so it's the Coach that won't, never "the game can't")
+      if (g) for (const t of goalMoves(res, m)) if (t.back && t.tm == null && t.lv == null) {
+        const no = `${nm(m)} doesn’t have ${esc(mvName(t.id))} any more`;
+        items.push({ k: m.key, ok: false, gone: 'mv', txt: `${no}, and the odds counted on it. ${E.isBanned(t.id, (E.sp(g.s) || {}).g) ? 'The Coach won’t teach it back: it’s on the Hardcore ban list' : 'The Coach has no way to teach it back now'}`, short: no });
+      } else if (t.back) items.push({ k: m.key, ok: false, txt: `${nm(m)} needs <b>${esc(mvName(t.id))}</b> back${t.forget != null ? ` over ${esc(mvName(t.forget))}` : ''}${t.tm != null || t.lv != null ? ` <small>(${esc(teachHow(t))})</small>` : ''}`, short: `${nm(m)} needs ${esc(mvName(t.id))} back` });
+    }
+    // (v142) an item the odds counted on that you've run out of, with nothing as good in its place: nothing you can do about
+    // it now (gone), and not as planned either, so nothing that counts these lines says "all set up"
+    for (const m of six) {
+      const x = set[m.key], want = x && x.itPlan; if (want == null || x.it === want) continue;
+      const r = ADV.healRank(want, m.s), now = x.it == null ? -1 : ADV.healRank(x.it, m.s);
+      if (r >= 0 && now >= 0 && now <= r) continue;
+      const it = esc(E.itemName(want) || '?'), sw = x.it != null ? `, so it gets ${esc(E.itemName(x.it) || '?')}` : '';
+      items.push({ k: m.key, ok: false, gone: want, who: nm(m), lack: `no ${it} left`, sub: x.it != null ? esc(E.itemName(x.it) || '?') : '', txt: `${nm(m)}: no <b>${it}</b> left${sw}. The odds counted on it`, short: `no ${it} left for ${nm(m)}${sw}` });
     }
     // (v119) the ones the plan levelled to the cap: a step of their own ("Set up my party" gives the Rare Candies), with
     // what each evolves into on the way; the rest under the cap, as before, only said
@@ -465,13 +486,28 @@
     const lvlUp = six.filter(m => capped[m.key]);
     for (const m of lvlUp) {
       const c = capped[m.key], now = (E.sp((inGame(m) || m).s) || {}).n || '?', to = Math.min(c.lv, cap);
-      items.push({ ok: lvOf(m) >= to, txt: `Level <b>${esc(monShort(m))}</b> to ${to}${c.s !== (inGame(m) || m).s ? ` <small>(${esc(now)} evolves into ${esc((E.sp(c.s) || {}).n || '?')})</small>` : ''} <small>(Rare Candies)</small>`,
+      items.push({ k: m.key, ok: lvOf(m) >= to, txt: `Level <b>${esc(monShort(m))}</b> to ${to}${c.s !== (inGame(m) || m).s ? ` <small>(${esc(now)} evolves into ${esc((E.sp(c.s) || {}).n || '?')})</small>` : ''} <small>(Rare Candies)</small>`,
         short: `level ${esc(monShort(m))} to ${to}` });
     }
     const under = six.filter(m => lvOf(m) < cap && !lvlUp.includes(m));
     if (under.length) items.push({ info: true, txt: `Under the level cap (${cap}): ${under.map(m => `${nm(m)} Lv ${lvOf(m)}`).join(', ')}` });
     return items;
   }
+  /** (v142) What's open on that list: { todo: everything not as planned, next: the first thing you or the set-up can still
+   *  do (null: none), short: what has run out, in words ('' when nothing has) }. */
+  function prepOpen(items) {
+    const todo = items.filter(x => !x.ok && !x.info), gone = todo.filter(x => x.gone);
+    // (v144) the same thing out for several of them is said once: "no Sitrus Berry left for six of them", not six times
+    const by = new Map(); for (const x of gone) { const k = x.lack || x.short; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+    const say = xs => {
+      if (xs.length < 2 || !xs[0].lack) return xs[0].short;
+      const sub = xs.every(x => x.sub === xs[0].sub) ? xs[0].sub : '';
+      return `${xs[0].lack} for ${xs.length > 3 ? `${['four', 'five', 'six'][xs.length - 4] || xs.length} of them` : listAnd(xs.map(x => x.who))}${sub ? `, so they get ${sub}` : ''}`;
+    };
+    return { todo, next: todo.find(x => !x.gone) || null, short: listAnd([...by.values()].map(say)) };
+  }
+  /** (v144) A move the Coach won't teach again once it's gone, in a few words behind it ('' for the rest). */
+  const lostForGood = (m, id) => (m && E.isBanned(id, (E.sp(m.s) || {}).g) ? ' (on the Hardcore ban list, so the Coach won’t teach it back)' : '');
 
   // ---------------- each turn: the simulator's battle, built from the game ----------------
   /** The battle as the game has it right now, in the simulator: both teams (exact stats from the game's own values),
@@ -960,6 +996,7 @@
   }
   /** You pressed a button on the pad or the keyboard: the controls are yours again (not while it waits on a question of yours). */
   function onKeys() {
+    if (GL.setup ? !GL.setup.busy : GL.setupLvl && !GL.candy && !GL.candyClosing) setupStop('you');   // (v142) between two rounds of the set-up: the game thread, with no goal then, wouldn't say so
     const P = GL.pilot; if (!P || P.paused) return;
     pilotStop('You pressed a button, so the Coach stopped battling for you.');
   }

@@ -92,6 +92,11 @@ test('v119 note: the party set-up\'s note is one short line, its details one per
   assert(/^Party set up in the game: 9 changes\./.test(text) && text.length <= 140, 'one short line: ' + text);
   assert(Array.isArray(n.more) && n.more.length >= 4, 'its details, one per line: ' + JSON.stringify(n.more));
   assert(n.more.some(x => /^Out of the PC: /.test(x)) && n.more.some(x => /^Into the PC: /.test(x)) && n.more.filter(x => /^To do: /.test(x)).length >= 3, 'each change and each thing left on its own line: ' + JSON.stringify(n.more));
+  // (v144) one taken out of the PC only for its item and put back, and one that stepped aside for it: neither has moved
+  run(`setupAfter(${res}, 5, [], { steps: [{ op: 'deposit', pid: 2 }, { op: 'withdraw', pid: 7 }, { op: 'take', pid: 7 }, { op: 'deposit', pid: 7 }, { op: 'withdraw', pid: 2 }], census: null }, [])`);
+  const still = JSON.parse(run('JSON.stringify(GL.notes.map(x => x.more || []))')), latest = still.find(x => x.length && !x.some(y => /^Out of the PC: /.test(y)));
+  assert(latest && !latest.some(x => /the PC: |in the PC: /.test(x)), 'nobody moved: ' + JSON.stringify(still));
+  run('GL.notes = GL.notes.filter(x => (x.more || []).some(y => /^Out of the PC: /.test(y)))');
   // in the panel: the line and a Details key; open, the list; it stays until it's closed
   run('GL.notes[0].at = 0');
   assert(run('nxNoteNow()') === null, 'closed, it fades after 12 seconds');
@@ -231,7 +236,7 @@ test('v119 levels: a party Pokémon under the cap is planned, named and checked 
 test('v119 levels: after its own steps the set-up gives the plan\'s Pokémon under the cap Rare Candies, then runs once more for the moves', () => {
   const run = pageScope();
   const phanpy = sid('Phanpy'), donphan = sid('Donphan');
-  run(`capNow = () => 27; __goals = []; __t = [];
+  run(`capNow = () => 27; healFill = r => r; __goals = []; __t = [];
     PLAY = { inGame: true, speed: 1, setSpeed(v) { this.speed = v; }, pilot(g) { if (g) __goals.push(g); return g ? __goals.length : 0; } };
     setTimeout = (f, ms) => { __t.push([f, ms]); return __t.length; }; following = () => true;
     S.roster = [{ key: 'p', pid: 4, s: ${phanpy}, lv: 22, box: 'party', mv: [1, 2, 3, 4] }, { key: 'm', pid: 5, s: 1, lv: 27, box: 'party', mv: [1, 2, 3, 4] }];
@@ -239,23 +244,24 @@ test('v119 levels: after its own steps the set-up gives the plan\'s Pokémon und
   const res = `({ lineup: [0, 1], roster: [{ key: 'p' }, { key: 'm' }], lead: 0, gives: {}, before: {}, setupBy: { p: { mv: [1, 2, 3, ${mid('Knock Off')}] } } })`;
   run(`__res = ${res}; setupParty(__res, 0)`);
   assert(run('__goals.length') === 1 && run('__goals[0].kind') === 'party', 'its own steps first (the order)');
-  run(`onSetup({ id: 1, ok: true, why: 'done', done: 1 })`);
+  run(`GL.party.reverse(); onSetup({ id: 1, ok: true, why: 'done', done: 1 })`);
+  run(`__t.splice(0).forEach(([f]) => f())`);   // (v142) the next round: compared with the game, nothing left to press
   assert(run('!!GL.setupLvl && GL.setupLvl.queue.join()') === '4', 'then the one under the cap is queued for Rare Candies');
   run(`__t.splice(0).forEach(([f]) => f())`);
   assert(run('GL.candy && GL.candy.pid') === 4 && run('GL.candy.setup') === true && run('__goals[1].kind') === 'candy', 'its Rare Candies, the plan\'s');
   // the plan decides the moves offered on the way: one it has is learned over one it doesn't keep; any other skipped
-  run('GL.party[1].mv = [1, 2, 3, 4]');
-  assert(run(`JSON.stringify(setupLvlPick(GL.party[1], ${mid('Knock Off')}))`) === JSON.stringify({ learn: true, forget: 4, plan: true, why: 'the plan’s moves' }), 'the plan\'s move: learned over the one it drops');
-  assert(run(`setupLvlPick(GL.party[1], ${mid('Slam')}).learn`) === false, 'another: skipped');
+  run('GL.party[0].mv = [1, 2, 3, 4]');
+  assert(run(`JSON.stringify(setupLvlPick(GL.party[0], ${mid('Knock Off')}))`) === JSON.stringify({ learn: true, forget: 4, plan: true, why: 'the plan’s moves' }), 'the plan\'s move: learned over the one it drops');
+  assert(run(`setupLvlPick(GL.party[0], ${mid('Slam')}).learn`) === false, 'another: skipped');
   // levelled and evolved: the set-up runs once more (its moves), and the note says what happened
-  run(`GL.party[1].s = ${donphan}; GL.party[1].lv = 27; GL.candy.used = 5; candyEnd('done')`);
+  run(`GL.party[0].s = ${donphan}; GL.party[0].lv = 27; GL.candy.used = 5; candyEnd('done')`);
   run(`__t.splice(0).forEach(([f]) => f())`);   // the next one: nobody left
   run(`__t.splice(0).forEach(([f]) => f())`);   // the set-up once more
   assert(run('GL.setupLvl') === null, 'the levelling is over');
   const last = JSON.parse(run('JSON.stringify(__goals[__goals.length - 1])'));
   assert(last.kind === 'party' || run('GL.notes.length') > 0, 'the set-up ran once more (or had nothing left to press)');
   if (run('GL.setup')) run(`onSetup({ id: __goals.length, ok: true, why: 'done', done: 0 })`);
-  run(`__t.splice(0).forEach(([f]) => f())`);
+  for (let k = 0; k < 4 && !run('GL.notes.length'); k++) run(`__t.splice(0).forEach(([f]) => f())`);   // (v142) one more look at the game, then the note
   const n = JSON.parse(run('JSON.stringify(GL.notes[0])'));
   assert(/1 levelled to the cap/.test(n.html) && n.more.some(x => /Levelled to 27: /.test(x)) && n.more.some(x => /Evolved: Phanpy into Donphan/.test(x)), 'the note: levelled and evolved: ' + JSON.stringify(n));
   assert(run('PLAY.speed') === 1, 'the speed as it was');

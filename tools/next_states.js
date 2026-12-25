@@ -46,6 +46,26 @@
       setTimeout(() => { planNowFor = plan; S.roster = keep; }, 1500);
       return show();
     },
+    // v147: a plan with the deeper search behind it: still looking, a clear pick, a close one (the longest line), and a better
+    // team found after the set-up had begun (its button first, and its line never gives way)
+    deeper(what) {
+      what = typeof what === 'string' ? what : 'run';
+      reset('Route 22'); S.run.enc['Route 22'] = S.run.enc['Route 22'] || { r: 'skipped' };
+      const keep = S.roster, plan = planNowFor;
+      S.roster = GL.party.map((g, i) => ({ key: 'h' + i, pid: g.pid, s: g.s, lv: g.lv, nat: 0, it: null, mv: [], box: 'party' })).concat([mon('Mightyena', 15, 40, 40), mon('Tentacool', 15, 40, 40)].map((g, i) => ({ key: 'x' + i, s: g.s, lv: 15, nat: 0, it: null, mv: [], box: 'box' })));
+      const res = { odds: { pWin: 0.97, pNoLoss: 0.81, runs: 1000, causes: {} }, lineup: [0, 1, 2], lead: 0, roster: S.roster.map(m => ({ key: m.key })), grid: [[], [], []], setupBy: {}, sources: {}, before: {}, close: [], deep: what !== 'run' };
+      const other = { state: what === 'clear' ? 'clear' : 'close', teams: 7, searches: 3, n: 1500, gap: 0.06, rival: { keys: ['h0', 'x0', 'x1'], odds: { pNoLoss: 0.79, pWin: 0.97 } } };
+      if (what === 'clear' || what === 'close') res.sure = other;
+      if (what === 'clear') res.up = { from: 0.71, keys: [] };
+      if (what === 'offer') res.better = { odds: { pWin: 0.98, pNoLoss: 0.9 }, up: { from: 0.81 } };
+      const bi = nextBoss(); planNowFor = () => res;
+      if (what === 'run') S.deep = { key: 'x', bi, res, frac: 0.34, text: '', ctl: {}, hold: false };
+      setTimeout(() => { planNowFor = plan; S.roster = keep; S.deep = null; }, 1500);
+      return show();
+    },
+    deepclear() { return this.deeper('clear'); },
+    deepclose() { return this.deeper('close'); },
+    deepoffer() { return this.deeper('offer'); },
     // v132: an area whose encounter is open, with Giovanni at Silph Co. still to plan
     early() { return before(349, () => { reset('Celadon City'); delete S.run.enc['Celadon City']; return show(); }); },
     walk() { reset('Pallet Town'); return show(); },

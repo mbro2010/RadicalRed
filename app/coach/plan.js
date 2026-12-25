@@ -265,8 +265,10 @@
   /** The moves each Pokemon can have for the fight you're planning: what it knows, the level-up moves it has passed
    *  (from the Move Relearner, once you've won it in Cerulean), the TMs you have or can get right now (v66: none
    *  that only open further along) and move tutors if you asked for them. { key: [{ id, how, lv, tm, tutor, have, where }] } */
-  function movePools(roster) {
-    const tms = tmsByFight(S.planBoss), have = new Set(tmsHave()), rl = hasRelearner() !== false, out = {};
+  function movePools(roster, all) {
+    // (v142) only the TMs you have: a plan that counted one still lying on Route 2 could never be set up, and its odds
+    // were for a team you didn't have. One worth fetching is said on its own (tmTip)
+    const tms = all ? tmsByFight(S.planBoss) : tmsHave(), have = new Set(tmsHave()), rl = hasRelearner() !== false, out = {};
     for (const m0 of roster) {
       // (v67) a box Pokémon under the cap: as it will be at the cap (capForm), with the moves it learns on the way
       const m = capForm(m0), known = new Set(m.mv || []), up = new Map((m.capUp || []).map(x => [x.id, x.lv]));
@@ -275,6 +277,32 @@
           : up.has(x.id) && !(rl && x.lv <= m0.lv) ? Object.assign({}, x, { up: up.get(x.id) }) : Object.assign({}, x)));
     }
     return out;
+  }
+  /** (v142) A TM you can get now but don't have that would clearly help this plan's six (res.tmTip), looked for once after a
+   *  plan that still loses Pokémon: the plan itself uses only what you have. */
+  function tmTipSoon(bi, res) { setTimeout(() => { if (!S.planning && !GL.battle) tmTip(bi, res); }, 2500); }
+  async function tmTip(bi, res) {
+    if (!res || !res.odds || !(res.odds.pNoLoss < 0.95) || !Array.isArray(res.scored) || res.tmTip !== undefined || S.example) return;
+    const keep = S.planBoss; S.planBoss = bi; let input, opts;
+    try {
+      const have = tmsHave(), six = res.scored; if (!tmsByFight(bi).some(t => !have.includes(t))) return;
+      const recs = six.map(x => S.roster.find(m => m.key === x.key)); if (!recs.every(Boolean)) return;
+      const by = new Map(planInputs().specs.map(x => [x.key, x])), fo = fightOpts(bi), at = i => res.lineup.indexOf(i), l = [].concat(res.lead).map(at);
+      input = { six: six.map(x => Object.assign({}, by.get(x.key) || {}, x)), team: planTeam(bi), moves: movePools(recs, true), have };
+      opts = Object.assign({ lead: fo.doubles && !fo.ally ? l : l[0] }, fo);
+    } catch (e) { return; } finally { S.planBoss = keep; }
+    res.tmTip = null;
+    try {
+      const { tip } = await inWorker({ kind: 'tmtip', input, opts: Object.assign({}, opts, { mode: modeNow(), cleared: !!S.run.postgame }) }, null, async () => ({ tip: await ADV.tmWorth(input, opts) }));
+      if (tip) { res.tmTip = tip; keepPlan(bi, res); if (typeof runLog === 'function') runLog('tmTip', { f: (D.bosses[bi] || {}).n || null, tm: tmName(tip.tm), move: (E.mv(tip.id) || {}).f, clean: Math.round(100 * tip.clean), was: Math.round(100 * tip.was.clean) }); if (typeof paintSoon === 'function') paintSoon(true); }
+    } catch (e) { /* only a tip */ }
+  }
+  /** (v142) The tip in a line ('' when there's none, or you have the TM by now: planning again uses it). */
+  function tmTipText(res) {
+    const t = res && res.tmTip, m = t && S.roster.find(r => r.key === t.key); if (!m) return '';
+    const pc = v => Math.round(100 * v) + '%';
+    if (tmsHave().includes(t.tm)) return `You have ${tmName(t.tm)} now: plan again to use it.`;
+    return `Worth fetching: ${tmName(t.tm)} (${(E.mv(t.id) || {}).f}) for ${planShort(m, res)}, ${tmOnWay(t.tm) || 'not in your case yet'}. ${t.win - t.was.win > t.clean - t.was.clean ? `You win ${pc(t.win)} with it, ${pc(t.was.win)}` : `Nobody faints ${pc(t.clean)} with it, ${pc(t.was.clean)}`} without.`;
   }
   /** Where a move the plan teaches comes from, in words. */
   function teachHow(x) {
@@ -450,26 +478,35 @@
   function realSpecs(res) {
     const keys = res.lineup.map(i => (res.roster[i] || {}).key), p = party();
     if (!keys.every(k => p.some(m => m.key === k))) return null;
+    const few = keys.length < p.length && res.ally;   // (v142) with a partner you go in with your few, not the whole party
     const slots = GL.party.filter(Boolean).map(g => g.pid), slot = m => (m.pid ? slots.indexOf(m.pid) : -1);
     const order = p.every(m => slot(m) >= 0) ? null : planOrder(res), at = m => (order ? (order.includes(m.key) ? order.indexOf(m.key) : 99) : slot(m));
-    return p.slice().sort((a, b) => at(a) - at(b)).map(m => specOf(m, { label: planName(m, res), keepItem: keepsItem(m) || undefined }));
+    return p.filter(m => !few || keys.includes(m.key)).sort((a, b) => at(a) - at(b)).map(m => specOf(m, { label: planName(m, res), keepItem: keepsItem(m) || undefined }));
   }
   const realSig = (specs, bi) => JSON.stringify([modeNow(), bi, planTeam(bi).map(t => t.lv), specs.map(x => [x.key, x.s, x.lv, x.nat, x.it || null, x.mv, x.ab, x.iv || null, x.ev || null])]);
   function planRealSoon(bi) {
-    if (REAL.timer) clearTimeout(REAL.timer);
-    REAL.timer = setTimeout(() => { REAL.timer = 0; planReal(bi); }, 5000);
+    if (bi == null) return;
+    REAL.wait = REAL.wait || new Map();   // (v142) one wait a fight: another fight's no longer took its place
+    if (REAL.wait.get(bi)) clearTimeout(REAL.wait.get(bi));
+    REAL.wait.set(bi, setTimeout(() => { REAL.wait.delete(bi); planReal(bi); }, 5000));
   }
   async function planReal(bi) {
-    if (bi == null || REAL.busy || S.planning || S.example) return;
+    if (bi == null || S.example) return;
+    if (REAL.busy || S.planning) { planRealSoon(bi); return; }   // (v142) after the one that's running: before, nothing asked again
     if (typeof GL !== 'undefined' && GL.battle) { planRealSoon(bi); return; }
     const keep = S.planBoss; S.planBoss = bi;
     let key, res, specs, team, sig;
-    try { key = planKey(); res = S.plans[key]; if (!planFits(res) || res.doubles) return; specs = realSpecs(res); if (!specs) return; team = planTeam(bi); sig = realSig(specs, bi); }
+    try { key = planKey(); res = S.plans[key]; if (!planFits(res)) return; specs = realSpecs(res); if (!specs) return; team = planTeam(bi); sig = realSig(specs, bi); }
     finally { S.planBoss = keep; }
     if (res.real && res.real.sig === sig) return;
-    if (setupLeft(res)) return;   // (v132) half set up isn't the team you'd fight with
+    // (v132) half set up isn't the team you'd fight with. (v142) What's left that the set-up can't do is: then these are
+    // the odds you'd go in with
+    if (setupBusy() || (setupLeft(res) && setupCan(res) && GL.setupTried !== bi)) return;
     REAL.busy = true;
-    const opts = { runs: Math.max(200, (res.odds && res.odds.runs) || 200), seed: REAL.seed, from: 0, lead: 0 };
+    // (v142) doubles too: your first two lead (one beside a partner trainer's)
+    const fo = fightOpts(bi), opts = { runs: Math.max(200, (res.odds && res.odds.runs) || 200), seed: REAL.seed, from: 0, lead: fo.doubles && !fo.ally && specs.length > 1 ? [0, 1] : 0 };
+    if (fo.doubles) opts.doubles = true;
+    if (fo.ally) opts.ally = fo.ally;
     try {
       const r = await inWorker({ kind: 'odds', specs, team, opts: Object.assign({}, opts, { mode: modeNow(), cleared: !!S.run.postgame }) }, null, () => SIM.simulateAsync(specs, team, opts));
       if (S.plans[key] !== res) return;
@@ -482,6 +519,7 @@
     } catch (e) { /* a failed check leaves the plan as it was */ }
     finally {
       REAL.busy = false;
+      if (res.real && !realNow(res)) planRealSoon(bi);   // (v142) your party changed while these were played
       if (typeof paintSoon === 'function') paintSoon(true);
       if (S.screen === 'run' || S.screen === 'fight') render();
     }
@@ -530,10 +568,12 @@
     const diffs = planDiffs(res), c = res.check, pc = v => Math.round(100 * v) + '%';
     // (v127) your six as set up, played again: well under the plan's odds asks to plan again; else the card says so
     const rl = realNow(res);
-    if (rl && rl.low) return { warn: `Your six as you’ve set them up: you win ${pc(rl.odds.pWin)} and lose nobody ${pc(rl.odds.pNoLoss)} of the time, under the plan’s ${pc(res.odds.pWin)} and ${pc(res.odds.pNoLoss)}. Plan again.`, note: '', redo: true, real: rl };
+    // (v144) while the set-up can still finish the team, that comes first: a party half set up plays worse than the plan
+    const half = rl && rl.low && setupInGame() && GL.setupTried !== planBossOf(res) && setupLeft(res) && setupCan(res);
+    if (rl && rl.low && !half) return { warn: `Your six as you’ve set them up: you win ${pc(rl.odds.pWin)} and lose nobody ${pc(rl.odds.pNoLoss)} of the time, under the plan’s ${pc(res.odds.pWin)} and ${pc(res.odds.pNoLoss)}. Plan again.`, note: '', redo: true, real: rl };
     if (c && c.drop) return { warn: `Your odds dropped to ${pc(c.odds.pWin)} (the plan had ${pc(res.odds.pWin)})${c.why ? ` after: ${c.why}` : ''}. Plan again.`, note: '', redo: true };
     if (diffs.length) return { warn: `Not in the plan: ${diffs.join('; ')}.${c && c.sig ? ` The odds still hold at ${pc(c.odds.pWin)}.` : ' Checking the odds again…'}`, note: '', redo: false };
-    if (rl) return { warn: '', note: `Your six as set up, played again: you win ${pc(rl.odds.pWin)} and lose nobody ${pc(rl.odds.pNoLoss)} of the time.`, redo: false, real: rl };
+    if (rl && !half) return { warn: '', note: `Your six as set up, played again: you win ${pc(rl.odds.pWin)} and lose nobody ${pc(rl.odds.pNoLoss)} of the time.`, redo: false, real: rl };
     if (c) return { warn: '', note: `Your team changed since this plan${c.why ? ` (${c.why})` : ''}; checked again, you win ${pc(c.odds.pWin)}.`, redo: false };
     return { warn: '', note: '', redo: false };
   }
@@ -543,7 +583,7 @@
     const slim = Object.assign({}, res, {
       roster: (res.roster || []).map(r => ({ key: r.key, s: r.s, nick: r.nick || '' })),
       grid: (res.grid || []).map(row => (row || []).map(m => ({ verdict: m.verdict, risk: m.risk || 0 }))),
-      heal: undefined, boss: undefined });
+      heal: undefined, boss: undefined, better: undefined, deep: res.better ? undefined : res.deep });
     store.savePlan(S.run.no, bi, modeNow(), slim);
   }
   /** (v95) On load: this run's saved plans back on the page. */
@@ -637,9 +677,11 @@
     const old = res && planFits(res) ? res : null;
     if (!harder && old && old.basis && old.basis === planBasis() && !(old.check && old.check.drop)) {
       runLog('planKept', { f, where, why: 'nothing changed' });
-      flash(`Nothing that changes this fight has changed since this plan (your Pokémon, the level cap, your items and moves, what the Coach knows of ${f || 'them'}), so it stands. Think harder searches longer.`);
+      flash(`Nothing that changes this fight has changed since this plan (your Pokémon, the level cap, your items and moves, what the Coach knows of ${f || 'them'}), so it stands.${res.deep || deepOn(S.planBoss) ? '' : ' Think harder searches longer.'}`);
       return null;
     }
+    // (v147) Think harder is the deeper search on the plan you have (coach/deeper.js), where there's one to be had
+    if (harder && old && deepCan(old)) { runLog('planHarder', { f, where }); return deepStart(key, S.planBoss, old); }
     runLog(harder ? 'planHarder' : 'planAgain', { f, where });
     delete S.plans[key];
     return runPlan(key, quiet, harder, old);
@@ -729,10 +771,28 @@
     }
     return res;
   }
+  /** (v142) What each of the plan's six should be, for all of them and not only the ones it changes: one it leaves as it
+   *  is gets an entry too (asIs), from the six exactly as their odds were played (res.scored), so the checklist and the
+   *  set-up compare the whole team with the game. */
+  function planGoal(res) {
+    if (!res || !res.lineup || !res.roster || !Array.isArray(res.scored) || !res.before) return res;
+    const set = res.setupBy = res.setupBy || {}, by = new Map(res.scored.map(x => [x.key, x]));
+    for (const i of res.lineup) {
+      const k = (res.roster[i] || {}).key, s = by.get(k), was = res.before[k];
+      if (!s || !was || set[k]) continue;
+      const c = (res.capped || {})[k], mv = (s.mv || []).slice();
+      set[k] = { key: k, asIs: true, nat: s.nat, natFrom: was.nat, it: s.it || null, itFrom: was.it || null, mv, mvFrom: ((c && c.mv) || was.mv || mv).slice(), teach: [], gIt: 0, gNat: 0, gMv: 0 };
+    }
+    return res;
+  }
+  /** (v142) What a Pokémon of yours holds now (your run follows the game), or what it held when the plan was made. */
+  function holdsNow(res, k) { const m = S.roster.find(x => x.key === k); return (m ? m.it : ((res.before || {})[k] || {}).it) || null; }
   function healFill(res) {
     if (!res || !res.lineup || !res.roster) return res;
+    planGoal(res);
     natFix(res);
-    const sig = healSig();
+    // (v142) who of the six holds what counts too: a berry eaten in a battle leaves the bag as it was
+    const sig = healSig() + '|' + res.lineup.map(i => holdsNow(res, (res.roster[i] || {}).key) || 0).join(',');
     if (res.heal === sig) return res;
     res.heal = sig;
     res.setupBy = res.setupBy || {};
@@ -775,7 +835,7 @@
     const slots = keys.filter(k => {
       const m = live.get(k), x = set[k], it = x ? x.it : holds(k);
       if (keepsItem(m)) return false;
-      if (x && !x.made && x.itPlan != null && x.it === x.itPlan) return false;
+      if (x && !x.made && !x.asIs && x.itPlan != null && x.it === x.itPlan) return false;
       return it == null || isHeal(it, m.s);   // an item that isn't for healing (one the plan picked to win more) stays
     });
     for (const k of slots) { const x = set[k], it = x ? x.it : holds(k); if (it != null) left.set(it, (left.get(it) || 0) + 1); }
@@ -851,15 +911,15 @@
       for (const id of S.run.bag || []) if (!free.has(id)) free.set(id, { n: 1, where: 'in your bag' });
     }
     // Pokemon that give up an item: ones you don't bring first, then any of the six the plan gives something else
-    const giving = res.roster.filter(m => { const was = (res.before[m.key] || {}).it; return was && (!sixKeys.has(m.key) || (set[m.key] || {}).it !== was); })
+    const giving = res.roster.filter(m => { const was = holdsNow(res, m.key); return was && (!sixKeys.has(m.key) || (set[m.key] || {}).it !== was); })
       .sort((a, b) => (sixKeys.has(a.key) ? 1 : 0) - (sixKeys.has(b.key) ? 1 : 0));
     const sources = {}, gives = {};
     for (const i of res.lineup) {
       const k = res.roster[i].key, x = set[k];
-      if (!x || !x.it || x.it === x.itFrom) continue;
+      if (!x || !x.it || holdsNow(res, k) === x.it) continue;   // (v142) as it is now, not as it was when planned
       const f = free.get(x.it);
       if (f && f.n > 0) { f.n--; sources[k] = f.where; continue; }
-      const g = giving.findIndex(m => (res.before[m.key] || {}).it === x.it);
+      const g = giving.findIndex(m => holdsNow(res, m.key) === x.it);
       if (g >= 0) { const m = giving[g]; sources[k] = `take it from ${monShort(m)}${sixKeys.has(m.key) ? '' : m.box === 'party' ? ' (you don’t bring it)' : ' (in your box)'}`; gives[m.key] = k; giving.splice(g, 1); }
       else sources[k] = 'one of your Pokémon holds it';
     }
@@ -869,6 +929,7 @@
   function partyMatches(res) {
     const order = planOrder(res), p = party(), set = res.setupBy || {};
     if (p.length !== order.length || p.some((m, j) => m.key !== order[j])) return false;
+    if (GL.party.some(Boolean)) return setupState(res).ready;   // (v142) with the game up, what the card says: an item that ran out isn't "set up"
     const mvKey = l => (l || []).slice().sort((a, b) => a - b).join('.');
     return p.every(m => { const x = set[m.key]; return !x || (ADV.natSame(m.nat, x.nat) && (m.it || null) === (x.it || null) && (!x.mv || mvKey(m.mv) === mvKey(x.mv))); });
   }
@@ -883,6 +944,7 @@
     const evenLead = (res.odds && res.odds.pWin > 0.01 && res.odds.pNoLoss < 0.99 && (res.close || []).find(c => c.kind === 'lead' && c.lead != null)) || null;
     const evenNames = evenLead ? listAnd([].concat(evenLead.lead).map(i => { const r = res.roster[i], m = r && live.get(r.key); return m ? planShort(m, res) : '?'; })) : '';
     const cap = capNow(), src = res.sources || {}, gives = res.gives || {};
+    const gone = new Map(prepItems(res).filter(x => x.gone && x.gone !== 'mv').map(x => [x.k, x]));
     const rows = order.map((k, j) => {
       const m = live.get(k); if (!m) return '';
       const x = set[k] || { nat: m.nat, natFrom: m.nat, it: m.it || null, itFrom: m.it || null };
@@ -898,7 +960,9 @@
       const noneTxt = bagKnown
         ? `nothing. You have no healing item in your bag${nh ? `; the next one is ${esc(nh[0])}, at ${esc(nh[1])}` : ''}.${up}`
         : nh ? `nothing to spare yet. ${esc(nh[0])} comes ${esc(nh[1])}; until then any Oran or Sitrus Berry you tick under Menu → Pokémon → Bag goes here` : 'nothing to spare: tick any Oran or Sitrus Berry you have under Menu → Pokémon → Bag, and it goes here';
-      if ((x.it || null) === (x.itFrom || null)) item = x.it ? `<span>Hold: keep <b>${esc(E.itemName(x.it))}</b></span>` : `<span>Hold: <span class="muted">${noneTxt}</span></span>`;
+      const out = gone.get(k);   // (v144) what the odds counted on ran out: said on its own row, no tick
+      if (!out && (x.it || null) === (x.itFrom || null)) item = x.it ? `<span>Hold: keep <b>${esc(E.itemName(x.it))}</b></span>` : `<span>Hold: <span class="muted">${noneTxt}</span></span>`;
+      else if (out && now === (x.it || null)) item = `<span>Hold: ${x.it ? `<b>${esc(E.itemName(x.it))}</b>` : 'nothing'} <span class="lc-warn">(${out.short})</span></span>`;
       else if (now === (x.it || null)) item = `<span>Hold: ${x.it ? `<b>${esc(E.itemName(x.it))}</b>` : 'nothing'} <span class="done">✓</span>${x.heal && better ? `<span class="muted">${better}</span>` : ''}</span>`;
       else if (x.it) item = `<span>Hold: <b>${esc(E.itemName(x.it))}</b> <span class="muted">(${esc(src[k] || 'from your bag')}${now ? `; instead of ${esc(E.itemName(now))}` : ''})</span>${healWhy}</span><button class="btn small" data-bpgive="${esc(k)}" data-v="${x.it}">Give it</button>`;
       else item = `<span>Hold: nothing <span class="muted">(its ${esc(E.itemName(now))} ${gives[k] && live.get(gives[k]) ? 'goes to ' + esc(monShort(live.get(gives[k]))) : 'comes off'})</span></span><button class="btn small" data-bpgive="${esc(k)}" data-v="0">Took it</button>`;
@@ -911,7 +975,7 @@
       if (x.mv && x.mvFrom && x.mv.join('.') !== x.mvFrom.join('.')) {
         const done2 = (m.mv || []).slice().sort((a, b) => a - b).join('.') === x.mv.slice().sort((a, b) => a - b).join('.');
         moves = done2 ? `<span>Moves: ${x.mv.map(id => esc((E.mv(id) || {}).f || '?')).join(', ')} <span class="done">✓</span></span>`
-          : `<span>${tch.map(t => `Teach <b>${esc(E.mv(t.id).f)}</b> <span class="muted">(${esc(teachHow(t))})</span>${t.forget != null ? ` replacing <b>${esc((E.mv(t.forget) || {}).f || '?')}</b>${ADV.deadMove(t.forget) ? ' <span class="muted">(does nothing)</span>' : ''}` : ''}`).join('<br>')}</span><button class="btn small" data-bpmv="${esc(k)}">Taught it</button>`;
+          : `<span>${tch.map(t => `Teach <b>${esc(E.mv(t.id).f)}</b> <span class="muted">(${esc(teachHow(t))})</span>${t.forget != null ? ` replacing <b>${esc((E.mv(t.forget) || {}).f || '?')}</b>${ADV.deadMove(t.forget) ? ' <span class="muted">(does nothing)</span>' : lostForGood(m, t.forget)}` : ''}`).join('<br>')}</span><button class="btn small" data-bpmv="${esc(k)}">Taught it</button>`;
       }
       const tags = (isLead ? `<span class="tag lead">${res.doubles && !res.ally ? 'Leads' : 'Lead'}</span>${evenLead && j === 0 ? `<span class="tag">or ${esc(evenNames)}: even</span>` : ''}` : f.length ? '' : '<span class="tag">Reserve</span>')
         + (m.box === 'party' ? '' : '<span class="tag">in your box</span>') + (m.lv < cap ? `<span class="tag warn">under the cap (${cap})</span>` : '');
@@ -920,10 +984,12 @@
         <div class="lu-top"><b>${esc(planName(m, res))}</b><span class="small muted">Lv ${m.lv}</span>${tags}</div>
         <div class="small">${job}</div>${capLine ? `<div class="lu-line small">${esc(capLine)}</div>` : ''}${moves ? `<div class="lu-line small">${moves}</div>` : ''}<div class="lu-line small">${item}</div><div class="lu-line small">${nat}</div></div></li>`;
     }).join('');
-    const done = partyMatches(res);
+    const done = partyMatches(res), open = done ? null : prepOpen(prepItems(res));
+    // (v144) no button when there's nothing left it could do
+    const can = !done && (!setupInGame() || setupCan(res) || !!GL.battle);
     return `<div class="card lineup-card"><div class="lbl">Bring ${order.length === 6 ? 'these six' : 'these'}, in this order</div><ol class="lu">${rows}</ol>
-      ${done ? '<p class="small" style="margin:0"><span class="done">✓</span> Your party is set up like this.</p>' : '<div class="row"><button class="btn primary" id="bp-setup">Set up my party like this</button></div>'}
-      <p class="note" style="margin:0">${res.ally ? `You bring ${res.lineup.length}, and ${esc(allyName(planBossOf(res)) || 'your partner')} brings their own three: the game’s AI picks their moves. Your lead goes in beside their first.` : res.doubles ? 'Your first two lead.' : 'The lead goes first in your party.'} After a faint you pick who comes in: this is the order of the most likely battle, and the Battle step re-plans every turn if it goes another way.${done ? '' : ' The button sets this up here in the Coach (the rest go to your box); do the same in the game.'}</p>
+      ${done ? '<p class="small" style="margin:0"><span class="done">✓</span> Your party is set up like this.</p>' : can ? '<div class="row"><button class="btn primary" id="bp-setup">Set up my party like this</button></div>' : `<p class="small" style="margin:0">${open.next ? 'The rest is yours to do: the Coach can’t press it' : `As close to the plan as it gets: ${open.short}`}.</p>`}
+      <p class="note" style="margin:0">${res.ally ? `You bring ${res.lineup.length}, and ${esc(allyName(planBossOf(res)) || 'your partner')} brings their own three: the game’s AI picks their moves. Your lead goes in beside their first.` : res.doubles ? 'Your first two lead.' : 'The lead goes first in your party.'} After a faint you pick who comes in: this is the order of the most likely battle, and the Battle step re-plans every turn if it goes another way.${!can ? '' : ' The button sets this up here in the Coach (the rest go to your box); do the same in the game.'}</p>
       <p class="note" style="margin:0">Moves change only where it helps this fight, and a move that does nothing (Splash) always goes: old moves come back free from the Move Relearner, and TMs are reusable. Natures change only where it matters (Radical Red's Nature Change service is free). ${liveBag() ? 'Items come from what’s in your bag in the game right now.' : `Items come from what you have${S.run.care ? ', care package so far included' : ''}: tick yours under Menu → Pokémon → Bag.`}</p></div>`;
   }
   /** The plan against the alternatives on the same battles: your Pokemon as they are, changes it tried and dropped,
@@ -998,10 +1064,9 @@
       ${planCompareHTML(res)}
       <p class="note" style="margin:0">From ${o.runs} simulated battles against the boss AI ported from Radical Red's engine: the same move scores, fighting styles, targeting and switching rules.${res.battles ? ` ${res.battles.toLocaleString()} battles in all went into choosing, every option on the same dice, so the differences come from the options and not luck.` : ''}</p>
       ${overCapNote()}
-      ${res.harder ? '<p class="note" style="margin:0">Planned with the longer search (Think harder).</p>' : ''}
+      ${(t => t ? `<p class="small" style="margin:0"><b data-sure="1">${esc(t)}</b></p>` : '')(sureText(res, planBossOf(res)))}
       ${(t => t ? `<p class="note" style="margin:0">${esc(t)}</p>` : '')(planWhyText(res))}
-      <div class="row"><button class="btn small" id="bp-redo"${S.planning ? ' disabled' : ''}>Plan again</button>${res.harder ? '' : `<button class="btn small ghost" id="bp-harder"${S.planning ? ' disabled' : ''}>Think harder</button>`}</div>
-      ${res.harder ? '' : '<p class="note" style="margin:0">Think harder searches twice more, on battles this plan hasn’t seen: once building on this six, once starting over. Your plan stays unless a new one is clearly better. It takes two to three times as long and helps most where the plan still loses Pokémon.</p>'}</div>`;
+      <div class="row"><button class="btn small" id="bp-redo"${S.planning ? ' disabled' : ''}>Plan again</button>${deepButtons(res, planBossOf(res), 'small').replace(/data-pc="/g, 'data-deep="')}</div></div>`;
     h += lineupHTML(res);
     const causes = Object.entries(o.causes).sort((a, b) => b[1] - a[1]).slice(0, 4);
     if (causes.length) h += `<div class="card"><h3>What can go wrong</h3>${causes.map(([k, n]) => `<div class="small">${esc(k)} <span class="muted">· ${Math.round(100 * n / o.runs)}% of battles</span></div>`).join('')}</div>`;
@@ -1103,7 +1168,8 @@
     // (v106) Plan again keeps the plan when nothing it was worked out from has changed (planAgain)
     const redo = $('#bp-redo'); if (redo) redo.onclick = () => { planAgain(key, 'plan page'); };
     // (v103) planned again with the longer search
-    const harder = $('#bp-harder'); if (harder) harder.onclick = () => { planAgain(key, 'plan page', true); };
+    main.querySelectorAll('[data-deep]').forEach(b => b.onclick = () => { const w = b.dataset.deep, bi = +b.dataset.bi;   // (v147)
+      if (w === 'harder') { planAgain(key, 'plan page', true); render(); } else if (w === 'deepstop') { deepStop('you'); render(); } else deepTake(bi); });
     const res = planNow(key); if (!res) return;
     main.querySelectorAll('[data-bpgive]').forEach(b => b.onclick = () => giveFromPlan(res, b.dataset.bpgive, +b.dataset.v || null));
     main.querySelectorAll('[data-bpnat]').forEach(b => b.onclick = async () => {
@@ -1114,7 +1180,7 @@
       const m = S.roster.find(x => x.key === b.dataset.bpmv), x = (res.setupBy || {})[b.dataset.bpmv]; if (!m || !x || !x.mv) return;
       m.mv = x.mv.slice(); flash(`${monShort(m)} now knows ${m.mv.map(id => E.mv(id).f).join(', ')}.`); render(); await store.saveMon(m);
     });
-    const su = $('#bp-setup'); if (su) su.onclick = () => setupParty(res);
+    const su = $('#bp-setup'); if (su) su.onclick = () => setupParty(res, planBossOf(res));
   }
   /** One of the plan's six gets its item (or takes its item off); whoever the item came from gives it up. */
   async function giveFromPlan(res, key, id) {
@@ -1131,6 +1197,7 @@
   }
   /** Everything at once: these six in your party in the plan's order (the rest to your box), with its items and natures. */
   async function applyPlanSetup(res) {
+    res.begun = Date.now();   // (v147)
     const order = planOrder(res), set = res.setupBy || {}, touched = new Set();
     const find = k => S.roster.find(x => x.key === k);
     for (const giver of Object.keys(res.gives || {})) { const g = find(giver); if (g && g.it === (res.before[giver] || {}).it) { g.it = null; touched.add(g); } }
@@ -1268,11 +1335,42 @@
     }
     if ($('#th-out') === out) out.innerHTML = battleSummary(script) + (theater[T.key] ? `<div class="note">${tallyText(theater[T.key])}</div>` : '');
   }
+  /** The run log's line for a plan as made: its six, its lead, every change it asks for, and the six as they were played. */
+  function planLog(res, bi, m) {
+    const o = res.odds || {}, nm = i => { const r = res.roster[i]; const m = r && S.roster.find(x => x.key === r.key); return m ? planShort(m, res) : '?'; };
+    runLog('plan', { f: (D.bosses[bi] || {}).n || null, win: Math.round(100 * (o.pWin || 0)), clean: Math.round(100 * (o.pNoLoss || 0)), harder: !!m.harder, deep: res.deep || undefined,
+      six: res.lineup.map(nm), lead: [].concat(res.lead != null ? res.lead : []).map(nm), changes: changeSummary(res.setup || [], res) || 'none', quiet: !!m.quiet,
+      // (v127) the six as their odds were played: nature, held item and moves
+      scored: (res.scored || []).map(x => `${(E.sp(x.s) || {}).n || '?'} ${(D.natures[x.nat] || {}).n || '?'} @${x.it ? E.itemName(x.it) : 'nothing'}: ${(x.mv || []).map(id => (E.mv(id) || {}).f || '?').join(', ')}`) });
+  }
+  /** (v97) Who the plan levels to the cap (capForm), as they are now: levelling one there, evolving on the way and the moves
+   *  it learns meanwhile are the plan coming true, not a new team (e.g. a Lv 5 Magikarp just caught, planned as the Lv 22
+   *  Gyarados it became, set off a check after every Rare Candy and a "plan again"). */
+  function planCapped(roster) {
+    const capped = {};
+    for (const r of roster) { const f = capForm(r); if (f !== r) capped[r.key] = { s: f.s, lv: f.lv, mv: (f.mv || []).slice(), up: (f.capUp || []).map(x => x.id), from: { s: r.s, lv: r.lv, ab: r.ab, mv: (r.mv || []).slice() } }; }
+    return capped;
+  }
+  /** The planner's answer as the page keeps it. I: { roster, capped, basis, pbi (the fight), inputs } as the search began. */
+  function planMade(res, I) {
+    const { roster } = I, before = {}, setupBy = {};
+    for (const r of roster) before[r.key] = { nat: r.nat, it: r.it || null, mv: (r.mv || []).slice() };
+    for (const x of res.setup || []) setupBy[x.key] = x;
+    Object.assign(res, { roster, before, setupBy, capped: I.capped, basis: I.basis });
+    // (v127) the six as their odds were played, by roster key (SIM.planFight's scored, in lineup order)
+    if (Array.isArray(res.scored)) res.scored = res.scored.map((x, j) => Object.assign({}, x, { key: (roster[res.lineup[j]] || {}).key || x.key }));
+    Object.assign(res, setupSources(res));
+    healFill(res);
+    const keep = S.planBoss; S.planBoss = I.pbi;
+    try { res.inputs = I.inputs || planInputsKey(); res.sig0 = planSig(res, I.pbi); } finally { S.planBoss = keep; }
+    return res;
+  }
   /** quiet: planned from the Play screen (nothing else on the page changes, no replay waits on the Fight screen).
    *  harder (v103): the longer search (Think harder: SIM.planFight's harder).
    *  old (v106): the plan you have (planAgain): it races the new pick on the same battles and stays unless that's clearly
    *  better; either way the plan says what changed since it was made. */
   async function runPlan(key, quiet, harder, old) {
+    if (!S.planning || S.planning.key !== key) deepStop('another plan asked for');   // (v147)
     // (v122) a plan for another fight already running: the newest ask wins (the plan now locked on is this one). Before,
     // the ask was dropped without a word, and the fight you asked for sat at "no plan yet" while the other one finished
     if (S.planning) {
@@ -1287,22 +1385,10 @@
     }
     const pbi = S.planBoss;   // (v94) the fight being planned (the Play screen's buttons put S.planBoss back meanwhile)
     const { roster, specs, team } = planInputs();
-    // (v106) the plan you have, in this roster, its changes counted as made (plannedSpecs)
-    let keep = null;
-    if (old && planFits(old)) {
-      try {
-        const at = i => roster.findIndex(r => r.key === (old.roster[i] || {}).key);
-        const idxs = old.lineup.map(at), lead = old.doubles ? [].concat(old.lead).map(at) : at(old.lead), sp = plannedSpecs(old);
-        if (idxs.every(i => i >= 0) && [].concat(lead).every(i => i >= 0) && sp.every(Boolean)) keep = { idxs, specs: sp, lead };
-      } catch (e) { keep = null; }
-    }
+    const keep = old ? planKept(old, roster) : null;   // (v106) the plan you have, in this roster, its changes counted as made
     const basisWas = old ? old.basis || null : null;
     let basis = ''; try { basis = planBasis(); } catch (e) { basis = ''; }   // what this plan is worked out from, as it starts
-    // (v97) who the plan levelled to the cap (capForm), as it was then: levelling it there, evolving on the way and the
-    // moves it learns meanwhile are the plan coming true, not a new team (e.g. a Lv 5 Magikarp just caught, planned as
-    // the Lv 22 Gyarados it became, set off a check after every Rare Candy and a "plan again")
-    const capped = {};
-    for (const r of roster) { const f = capForm(r); if (f !== r) capped[r.key] = { s: f.s, lv: f.lv, mv: (f.mv || []).slice(), up: (f.capUp || []).map(x => x.id), from: { s: r.s, lv: r.lv, ab: r.ab, mv: (r.mv || []).slice() } }; }
+    const capped = planCapped(roster);
     const ctl = {};
     let doneNow; const done = new Promise(r => { doneNow = r; });
     S.planning = { key, frac: 0, text: harder ? 'Thinking harder…' : 'Starting…', harder: !!harder, ctl, done, f: (D.bosses[pbi] || {}).n || null };
@@ -1320,6 +1406,7 @@
         Object.assign(old, { odds: res.odds, script: res.script, battles: res.battles, basis, why, keptVs: res.keptVs, keptAt: Date.now(), close: [], tried: null, gain: null, baseOdds: null },
           harder ? { harder: true } : {});
         delete old.check;
+        for (const k of ['deep', 'sure', 'up', 'better', 'rounds']) delete old[k];   // (v147) those were for your team as it was
         { const k0 = S.planBoss; S.planBoss = pbi; try { old.inputs = planInputsKey(); old.sig0 = planSig(old, pbi); } finally { S.planBoss = k0; } }
         S.plans[key] = old;
         keepPlan(pbi, old);
@@ -1328,26 +1415,17 @@
         if (!quiet) S.autoWatch = key;
         return;
       }
-      const before = {}, setupBy = {};
-      for (const r of roster) before[r.key] = { nat: r.nat, it: r.it || null, mv: (r.mv || []).slice() };
-      for (const x of res.setup || []) setupBy[x.key] = x;
-      Object.assign(res, { roster, before, setupBy, capped, basis }, harder ? { harder: true } : {}, why ? { why } : {});
-      // (v127) the six as their odds were played, by roster key (SIM.planFight's scored, in lineup order)
-      if (Array.isArray(res.scored)) res.scored = res.scored.map((x, j) => Object.assign({}, x, { key: (roster[res.lineup[j]] || {}).key || x.key }));
-      Object.assign(res, setupSources(res));
-      healFill(res);
-      { const keep = S.planBoss; S.planBoss = pbi; try { res.inputs = planInputsKey(); res.sig0 = planSig(res, pbi); } finally { S.planBoss = keep; } }
+      planMade(res, { roster, capped, basis, pbi });
+      Object.assign(res, harder ? { harder: true } : {}, why ? { why } : {});
       S.plans[key] = res;
-      if (typeof catchSoon === 'function' && holdOff((res.odds || {}).pWin)) catchSoon(pbi);   // (v132) what could still raise it
+      const deeper = deepCan(res) && !deepSafe(res);   // (v147) what could still raise it waits for the deeper search then
+      if (!deeper && typeof catchSoon === 'function' && holdOff((res.odds || {}).pWin)) catchSoon(pbi);   // (v132) what could still raise it
       keepPlan(pbi, res);   // (v95) saved with the run: a reload keeps it
+      if (!deeper) tmTipSoon(pbi, res);
       if (!quiet) S.autoWatch = key;
       // (v94) the run log: the plan as made, its six and every change it asks for
       try {
-        const o = res.odds || {}, nm = i => { const r = res.roster[i]; const m = r && S.roster.find(x => x.key === r.key); return m ? planShort(m, res) : '?'; };
-        runLog('plan', { f: (D.bosses[pbi] || {}).n || null, win: Math.round(100 * (o.pWin || 0)), clean: Math.round(100 * (o.pNoLoss || 0)), harder: !!harder,
-          six: res.lineup.map(nm), lead: [].concat(res.lead != null ? res.lead : []).map(nm), changes: changeSummary(res.setup || [], res) || 'none', quiet: !!quiet,
-          // (v127) the six as their odds were played: nature, held item and moves
-          scored: (res.scored || []).map(x => `${(E.sp(x.s) || {}).n || '?'} ${(D.natures[x.nat] || {}).n || '?'} @${x.it ? E.itemName(x.it) : 'nothing'}: ${(x.mv || []).map(id => (E.mv(id) || {}).f || '?').join(', ')}`) });
+        planLog(res, pbi, { harder: !!harder, quiet: !!quiet });
         PWATCH.bi = null; planWatch();
       } catch (e) { /* the log never stops a plan */ }
     } catch (e) {
@@ -1358,14 +1436,17 @@
       else if (!quiet) flash('Planning failed: ' + (e && e.message ? e.message : e));
       else if (typeof console !== 'undefined') console.warn('planning failed', e);
     } finally {
-      if (S.planning && S.planning.ctl === ctl) S.planning = null;
+      const mine = !!(S.planning && S.planning.ctl === ctl), stood = S.plans[key];
+      if (mine) S.planning = null;
       doneNow();
+      // (v147) on the same press: the deeper search behind the plan just made (or kept), unless it's safe as it is
+      if (mine && stood && planFits(stood) && !deepSafe(stood)) deepStart(key, pbi, stood);
       if (S.screen === 'run' || S.screen === 'fight') render();
     }
   }
   function movesetSection(P) {
     const p = party(); if (!p.length) return '';
-    const pools = movePools(p), dbl = !!D.bosses[S.planBoss].dbl;
+    const pools = movePools(p, true), dbl = !!D.bosses[S.planBoss].dbl;
     const label = x => (x.tm != null ? teachHow(x) : x.lv != null ? `${x.how}, Move Relearner` : x.tutor ? 'Move Tutor' : x.how);
     return `<details class="more"><summary>Best moves for this fight</summary><div class="section" style="margin-top:8px">${p.map(m => {
       const known = (m.mv || []).filter(id => E.mv(id));

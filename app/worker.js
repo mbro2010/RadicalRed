@@ -17,7 +17,9 @@ const stopped = new Set();   // jobs the page has given up on (a newer one repla
 // of the phone's cores. Each batch's battles are the same whichever thread plays them, so the answers don't change.
 // This worker plays batches too. No helpers (one core, or a browser without workers in workers): it all runs here.
 let mode = null, cleared = false;
-const POOL = { made: false, helpers: [], queue: [], local: false };
+const POOL = { made: false, helpers: [], queue: [], local: false, hold: false };
+// (v147) which batch goes next: the deeper search's (low) wait for everyone else's, and for as long as a battle is on (hold)
+const nextJob = ok => { const f = low => POOL.queue.findIndex(j => ok(j) && !!j.low === low); const k = f(false); return k >= 0 || POOL.hold ? k : f(true); };
 function helperCount() {
   const hc = (self.navigator && self.navigator.hardwareConcurrency) || 1;
   // (v120) the page, the game's own thread and this one keep a core each, and one more is left free: with every other
@@ -57,7 +59,7 @@ function pump() {
   POOL.queue = POOL.queue.filter(j => { if (j.stop && j.stop()) { j.reject(new Error('stopped')); return false; } return true; });
   for (const h of POOL.helpers) {
     if (!h.ready || h.dead || h.job) continue;
-    const k = POOL.queue.findIndex(j => !j.noHelper);
+    const k = nextJob(j => !j.noHelper);
     if (k < 0) break;
     const j = POOL.queue.splice(k, 1)[0];
     h.job = j;
@@ -66,7 +68,7 @@ function pump() {
   // this thread plays batches too while fewer than two helpers are ready (a batch here holds up the helpers' answers)
   // (v135) and, however many are ready, the batches a helper failed on: no helper takes those again, so with two or more
   // ready nobody played them and the plan never finished
-  const mine = () => (POOL.helpers.filter(h => h.ready && !h.dead).length < 2 ? 0 : POOL.queue.findIndex(j => j.noHelper));
+  const mine = () => (POOL.helpers.filter(h => h.ready && !h.dead).length < 2 ? nextJob(() => true) : nextJob(j => j.noHelper));
   if (!POOL.local && POOL.queue.length && mine() >= 0) {
     POOL.local = true;
     setTimeout(() => {
@@ -80,14 +82,18 @@ function pump() {
     }, 0);
   }
 }
+let waiting = [];
+const wake = () => { const w = waiting; waiting = []; w.forEach(f => f()); };
 const RUNNER = {
+  wait: () => (POOL.hold ? new Promise(r => waiting.push(r)) : null),
   lanes: () => Math.max(1, POOL.helpers.filter(h => !h.dead).length),
-  run: (job, stop) => new Promise((resolve, reject) => { POOL.queue.push({ id: ++jobSeq, job, stop, resolve, reject }); pump(); }),
+  run: (job, stop, low) => new Promise((resolve, reject) => { POOL.queue.push({ id: ++jobSeq, job, stop, low: !!low, resolve, reject }); pump(); }),
 };
 
 self.onmessage = async ev => {
   const { id, kind, specs, team, opts, input, cancel } = ev.data;
-  if (cancel != null) { stopped.add(cancel); return; }
+  if (cancel != null) { stopped.add(cancel); wake(); pump(); return; }
+  if (ev.data.hold != null) { POOL.hold = !!ev.data.hold; if (!POOL.hold) wake(); pump(); return; }   // (v147) a battle is on: the deeper search waits
   // a helper: get ready, then play the batches it's given
   if (kind === 'warm') { try { await init(); self.postMessage({ ready: true }); } catch (e) { self.close(); } return; }
   if (kind === 'job') {
@@ -129,6 +135,8 @@ self.onmessage = async ev => {
       self.postMessage({ id, result: { runs: r.runs, pWin: r.pWin, pNoLoss: r.pNoLoss, expLosses: r.expLosses } });
       return;
     }
+    // (v142) whether a TM you could fetch would clearly help the plan's six
+    if (kind === 'tmtip') { self.postMessage({ id, result: { tip: await ADV.tmWorth(input, opts) } }); return; }
     // (v132) what each catch still open would do for the plan's six, each at its best for the fight
     if (kind === 'catches') {
       const res = await SIM.catchOdds(ADV.readyCatches(input), Object.assign({}, opts, { onProgress: (frac, text) => self.postMessage({ id, progress: frac, text }), stop: () => stopped.has(id) }));
@@ -152,7 +160,18 @@ self.onmessage = async ev => {
     const setup = opts && (opts.pool || opts.moves) ? (six, more) => ADV.planSetup(six, team, opts.pool || [], Object.assign({ moves: opts.moves || null, doubles: !!opts.doubles }, more)) : null;
     // (v96) with three or more helper threads a plan plays more battles for each choice (surer picks, tighter odds)
     const more = RUNNER.lanes() >= 3 ? { screenRuns: 12, leadRuns: 24, finalRuns: 300 } : {};
-    const res = await SIM.planFightTwice(specs, team, Object.assign({}, more, opts, { setup, onProgress: (frac, text) => self.postMessage({ id, progress: frac, text }) }));
+    const tell = (frac, text) => { at = [frac, text]; self.postMessage({ id, progress: frac, text }); };
+    let at = [0, 'Starting…'];
+    // (v147) the deeper search behind a quick plan: its battles go last, and it says it's alive while a battle holds it up
+    if (kind === 'deep') {
+      const alive = setInterval(() => { if (POOL.hold) self.postMessage({ id, progress: at[0], text: at[1] }); }, 15000);
+      try {
+        const res = await SIM.planDeep(specs, team, Object.assign({}, more, opts, { setup, low: true, stop: () => stopped.has(id), onProgress: tell }));
+        self.postMessage({ id, result: JSON.parse(JSON.stringify(res)) });
+      } finally { clearInterval(alive); }
+      return;
+    }
+    const res = await SIM.planFightTwice(specs, team, Object.assign({}, more, opts, { setup, stop: () => stopped.has(id), onProgress: tell }));
     self.postMessage({ id, result: JSON.parse(JSON.stringify(res)) });
   } catch (e) {
     self.postMessage({ id, error: String((e && e.message) || e) });
