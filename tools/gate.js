@@ -118,7 +118,12 @@ function positionsOf(doc0, X) {
   // fights ended after a turn or two, so only their first turns were ever graded. It gets Splash (nothing happens); the
   // turn's end is set from the log either way.
   const idle = (l, st) => (l && l.length ? l : [`${((st || [])[0] || {}).n || '?'}: Splash`]);
-  const doc = Object.assign({}, doc0, { turns: (doc0.turns || []).map(t => Object.assign({}, t, { you: idle(t.you, (t.start || {}).p), foe: idle(t.foe, (t.start || {}).a) })) });
+  // The phone's log writes stat stages at each turn's start ("-1 Atk, +2 Spe"), the replay reads them at a turn's end
+  // ("atk-1 spe+2"): without this every logged Intimidate was lost, and an Octillery at -1 Attack hit half as hard again.
+  const STAGE = { atk: 'atk', def: 'def', spatk: 'spa', spa: 'spa', spdef: 'spd', spd: 'spd', speed: 'spe', spe: 'spe', acc: 'acc', accuracy: 'acc', eva: 'eva', evasion: 'eva' };
+  const stages = l => (l || []).map(m => String((m && m.b) || '').split(',').map(x => { const q = /^\s*([+-]\d+)\s+(.+?)\s*$/.exec(x), k = q && STAGE[q[2].toLowerCase().replace(/[^a-z]/g, '')]; return k ? k + q[1] : ''; }).filter(Boolean).join(' '));
+  const T0 = doc0.turns || [], next = i => (T0[i + 1] || {}).start;
+  const doc = Object.assign({}, doc0, { turns: T0.map((t, i) => Object.assign({}, t, { you: idle(t.you, (t.start || {}).p), foe: idle(t.foe, (t.start || {}).a) }, !t.boosts && next(i) ? { boosts: { p: stages(next(i).p), a: stages(next(i).a) } } : {})) });
   const starts = new Map(doc.turns.map(t => [t.t, t.start])), out = [], SIM = Object.assign({}, X.SIM); let last = -1;
   SIM.bossPolicy = (...a) => { const b = X.SIM.bossPolicy(...a), o = Object.assign({}, b); o.choose = (st, sd, ...r) => {
     if (st.turn !== last) { last = st.turn; out.push(snapshot(st, { mode: doc.mode === 'normal' ? 'normal' : 'hardcore', checks: (doc.checks || []).filter(c => c.t <= st.turn).map(c => ({ mon: c.mon, predicted: c.predicted, actual: c.actual, ok: !!c.ok })) })); }

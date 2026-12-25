@@ -2408,7 +2408,7 @@
     // hit after coming in), healCost, koBonus (a sure knockout), bounceK (switching straight back). priKO, laterKO and
     // stopKO: v102's sure-knockout checks (see koStopped and hitsLater); stopKO is off.
     const o = Object.assign({ hpWeight: 0.08, hpLost: true, again: 0.1, chain: 0.08, feedSetup: 0.05, antiSetup: true, sweep: 0.5, sweepMax: 0.6, tspikes: [0, 0.05, 0.08], koFirst: true,
-      stopKO: false, priKO: true, laterKO: true, swCost: 0.03, sacK: 0.35, seqK: 0.8, healCost: 0.02, statCost: 0.04, koBonus: 0.03, bounceK: 0.25, doomSwap: true, koReorder: false, megaAware: true, keepAnswer: 0 }, opts || {});
+      stopKO: false, priKO: true, laterKO: true, swCost: 0.03, sacK: 0.35, seqK: 0.8, healCost: 0.02, statCost: 0.04, koBonus: 0.03, bounceK: 0.25, doomSwap: true, koReorder: false, megaAware: true, keepAnswer: 0, misread: 0.25, sameTurn: true }, opts || {});
     // koFirst: false turns off v92/v95's "a knockout that goes first beats a switch", so a test can compare the scoring
     // under it (hpLost and the rest) on its own. (v103) koReorder: v92's "a sure knockout always goes above a switch",
     // off: where it overruled the cost (0.3% of positions on 25 boss fights) the switch did better, 14 positions to 5
@@ -2559,31 +2559,49 @@
       return best === Infinity ? 3 : best;   // nobody left: very bad
     }
     /** A move that locks me in (Rollout, Outrage, Uproar): play the locked turns out against the boss AI with the likeliest
-     *  dice, adding up the chance that each of its attacks meanwhile knocks me out (all rolls, crits and misses), then the
-     *  duel from where that leaves me. Returns { risk, hpLeftPct, foePct, mu, turns } or null. */
+     *  dice, adding up the chance that its attacks meanwhile knock me out (all rolls, crits and misses), then the duel from
+     *  where that leaves me. Returns { risk, hpLeftPct, foePct, mu, turns } or null.
+     *  (v146) The locked turns used to be played against one guess of their moves, so the card said 0 to 4% where another
+     *  move of theirs took it down (a Phanpy held in Rollout: Roost was the guess, two Aerial Aces came). Being locked in is
+     *  what makes a wrong guess dear: no switch, no other move. So each other move they could open with is played too, and
+     *  counts by how often the guess is wrong (o.misread). */
     function lockLine(st, side, id) {
       // (Dec 13) a rampage lasts 2 or 3 turns (a coin flip): both are played and the worse one counts; then the
       // confusion it leaves, and the boss's Pokemon that could come in while I'm stuck (see lockDanger)
       const a = lockRun(st, side, id, false);
       if (!a) return null;
       const b = meta(id).eff === RAMPAGE ? lockRun(st, side, id, true) : null;
-      const L = b && b.risk > a.risk ? b : a;
+      const long = !!(b && b.risk > a.risk), L = long ? b : a;
+      if (o.misread > 0 && L.opened) {
+        const foe = act(st, other(side)), rest = otherMoves(st, foe, L.opened);
+        let r = 0;
+        for (const x of rest) { const y = lockRun(st, side, id, long, x.id); r += x.w * (y ? y.risk : L.risk); }
+        if (rest.length) L.risk = (1 - o.misread) * L.risk + o.misread * r;
+      }
       const danger = lockDanger(st, side, id);
       L.risk = Math.min(1, 1 - (1 - L.risk) * (1 - danger.p));
       if (danger.who) L.danger = danger.who;
       return L;
     }
-    function lockRun(st, side, id, long) {
+    /** (v146) The moves `foe` could use instead of the expected one, with their share when that guess is wrong: another
+     *  attack three times as often as a status move (the logs' wrong guesses: 149 to 47 over runs 15 to 18). */
+    function otherMoves(st, foe, expected) {
+      const l = foe ? usable(foe, st).filter(x => x !== expected).map(x => ({ id: x, w: meta(x).cat === 'X' ? 1 : 3 })) : [];
+      const sum = l.reduce((a, x) => a + x.w, 0);
+      return l.map(x => ({ id: x.id, w: x.w / sum }));
+    }
+    function lockRun(st, side, id, long, opening) {
       const s2 = cloneState(st);
       const foeSide = other(side), dice = expectedDice();
-      const me0 = act(s2, side);
-      let first = true;   // the move that starts it, then whatever the lock forces
+      const me0 = act(s2, side), theirs = st.policies[foeSide];
+      let first = true, opens = opening != null, opened = null;   // the move that starts it, then whatever the lock forces
       s2.policies = { [side]: { choose: (s, sd) => { const pick = first ? id : usable(act(s, sd), s)[0]; first = false; return { type: 'move', id: pick }; }, replace: () => null },
-        [foeSide]: st.policies[foeSide] };
+        [foeSide]: opens ? Object.assign({}, theirs, { choose: (...x) => { if (opens) { opens = false; return { type: 'move', id: opening }; } return theirs.choose(...x); } }) : theirs };
       let alive = 1, turns = 0;
       for (; turns < 6 && !s2.over; turns++) {
         const hpBefore = me0.hp, ev0 = s2.events.length;
         playTurn(s2, dice);
+        if (turns === 0) { const d = s2.events.slice(ev0).find(e => e.type === 'decide'), x = d && d.acts.find(y => y.side === foeSide); opened = x && x.a.type === 'move' ? x.a.id : null; }
         if (turns === 0 && long && me0.lockKind === 'rampage' && me0.rampage === 1) me0.rampage = 2;   // the 3-turn rampage
         // their attacks on me this turn: the chance one of them knocks me out from the HP I had
         for (const e of s2.events.slice(ev0)) {
@@ -2614,7 +2632,7 @@
         }
       }
       const risk = Math.min(1, 1 - alive * (1 - after.risk));
-      return { risk, hpLeftPct: after.hpLeftPct, foePct: foeNow && !foeNow.fainted ? Math.max(1, 100 * foeNow.hp / foeNow.maxHp) : 1, mu: after.mu, turns, confused: !!me0.confused };
+      return { risk, hpLeftPct: after.hpLeftPct, foePct: foeNow && !foeNow.fainted ? Math.max(1, 100 * foeNow.hp / foeNow.maxHp) : 1, mu: after.mu, turns, confused: !!me0.confused, opened };
     }
     /** (Dec 13) While I'm locked in, the boss can bring in a Pokemon my move can't touch (a Ghost against Thrash) or
      *  barely hurts, and it hits me freely for the locked turns: for each one on its bench, the chance the AI does it
@@ -2638,6 +2656,30 @@
       }
       return out;
     }
+    /** (v146) This turn, then the race with every move I have: my move id lands (null: it fails, or does nothing) and so does
+     *  theirs (aiMove), the status it gives me included. Returns { cost, risk, mu }. */
+    function turnThenRace(st, side, me, foe, id, aiMove) {
+      // Assist calls one of its team's moves: the one that hits hardest (as for a switch-in below)
+      const theirs = aiMove && aiMove.type === 'move' ? aiMove.id : null, called = theirs && meta(theirs).name === 'Assist' ? assistStandIn(st, foe, me) : theirs;
+      const attacks = !!called && (meta(called).cat !== 'X' || E.isMetronome(called));
+      const hit = (attacks && bestDamage(st, foe, me).find(x => x.id === called)) || { mean: 0, ko: 0, pri: 0 };
+      const mine = (id && bestDamage(st, me, foe).find(x => x.id === id)) || { mean: 0, ko: 0, acc: 1, pri: 0 };
+      const meFirst = !!id && firstMover(st, me, foe, mine.pri, theirs ? priorityOf(st, foe, theirs) : 0);
+      const pFaint = hit.ko * (meFirst ? 1 - mine.ko : 1), pKO = mine.ko * (meFirst ? 1 : 1 - hit.ko);
+      const afterPct = Math.max(1, 100 * (me.hp - hit.mean) / me.maxHp), foePct = Math.max(1, 100 * (foe.hp - mine.mean * mine.acc) / foe.maxHp);
+      let mu = duelRisk(st, me, foe, null, afterPct, foePct, true);
+      if (theirs && !attacks && !me.status) {
+        const s = [...mayCause(foe, theirs)].find(k => ['par', 'brn', 'psn', 'tox', 'slp'].includes(k) && canStatus(st, me, k, meta(theirs).name, foe));
+        if (s) {
+          const p = hitChance(st, foe, me, meta(theirs)), was = [me.status, me.toxic, me.sleep];
+          me.status = s; me.toxic = 0; if (s === 'slp') me.sleep = 2;
+          let mx; try { mx = duelRisk(st, me, foe, null, afterPct, foePct, false); } finally { [me.status, me.toxic, me.sleep] = was; }
+          mu = Object.assign({}, mx, { risk: p * mx.risk + (1 - p) * mu.risk, hpLeftPct: p * mx.hpLeftPct + (1 - p) * mu.hpLeftPct });
+        }
+      }
+      const risk = pFaint + Math.max(0, 1 - pFaint - pKO) * mu.risk;
+      return { risk, mu, cost: risk * (value(me) + cleanup(st, side, foe, foePct, me)) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)) + (mine.mean > 0 ? debrisCost(st, side, foe, id) : 0) };
+    }
     /** (Dec 13) An attack that works only under a condition this turn: Upper Hand (only against a priority move; it
      *  flinches), Sucker Punch and Thunderclap (only when they attack and haven't moved), Fake Out and First Impression
      *  (first turn out only; Fake Out flinches), Focus Punch (fails when it's hit first). Played against the move the
@@ -2659,12 +2701,8 @@
       const foeDmg = bestDamage(st, foe, me);
       const theirHit = theyAttack ? (foeDmg.find(x => x.id === theirMove) || { mean: 0, ko: 0 }) : { mean: 0, ko: 0 };
       if (fails) {
-        const pFaint = theirHit.ko;
-        const afterPct = Math.max(1, 100 * (me.hp - theirHit.mean) / me.maxHp);
-        const mu = duelRisk(st, me, foe, null, afterPct, null, true);
-        const risk = pFaint + (1 - pFaint) * mu.risk;
-        const cost = risk * (value(me) + cleanup(st, side, foe, 100 * foe.hp / foe.maxHp, me)) + hpCost(me, Math.min(afterPct, mu.hpLeftPct)) + 0.05;
-        return { type: 'move', id, cost, risk, mu, label: `Use ${n}`, fails: why };
+        const x = turnThenRace(st, side, me, foe, null, aiMove);
+        return { type: 'move', id, cost: x.cost + 0.05, risk: x.risk, mu: x.mu, label: `Use ${n}`, fails: why, note: why };
       }
       const rr = E.rawRolls(specNow(me), specNow(foe), id, fieldOpts(st, foe.side));
       if (!rr || !rr.rolls.length) return null;
@@ -2773,6 +2811,23 @@
           if (b) { opt.thenTo = to; opt.then = b.name; opt.note = `then send in ${b.name}`; }
         }
         options.push(opt);
+      }
+      // (v146) A move that fails this turn (Sucker Punch into the Will-O-Wisp the Coach itself expects) is worth what the
+      // turns after it are, counted with every move I have; the other attacks above are counted as if I had only that one.
+      // So wasting the turn could beat an attack that lands, and did, four turns running. Each plain attack gets the same
+      // count here when that's better for it (the hit now, then every move), for as often as the guess of their move is
+      // right (o.misread); and the wasted turn never comes out ahead of the best of them
+      const wasted = o.sameTurn ? options.filter(x => x.fails) : [];
+      if (wasted.length) {
+        let best = Infinity;
+        for (const x of options) {
+          const d = x.type === 'move' && !x.fails && !x.lock && !x.anti ? myDmg.find(y => y.id === x.id) : null, m2 = d && meta(x.id);
+          if (!d || !(d.mean > 0) || COND_NOW.has(m2.name) || m2.eff === SUCKER || m2.eff === FAKE_OUT || m2.eff === RECHARGE || SELF_KO.has(m2.name) || hitsLater(st, me, x.id)) continue;
+          const y = turnThenRace(st, side, me, foe, x.id, aiMove), w = o.misread;
+          if (y.cost < x.cost) Object.assign(x, { cost: (1 - w) * y.cost + w * x.cost, risk: (1 - w) * y.risk + w * x.risk, mu: y.mu });
+          best = Math.min(best, x.cost);
+        }
+        for (const x of wasted) if (x.cost <= best && best < Infinity) x.cost = best + 0.001;
       }
       // asleep for this turn at least: no move happens now (the attacks above count the turns it sleeps through), so a
       // status move, a stat move, healing or the Z-Move would only be put off
