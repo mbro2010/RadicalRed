@@ -485,6 +485,8 @@ const CA = {
   T_LEVEL: 0x080B39DD, T_NO_EFFECT: 0x081255BD,
   // a move offered ("... wants to learn ...", its Yes/No, then on to the summary screen: one task after the other, with no
   // PM.T_YESNO) and the summary screen that picks the move to forget
+  // T_STOP: "Stop trying to teach ...?", its text and its Yes/No (Yes first). No goes back to the question before it
+  T_STOP: [0x0812613D, 0x08126171],
   T_PROMPT: [0x08125D89, 0x08125DBD, 0x08125E1D], CB2_SUMMARY: [0x08135C35, 0x08137EE9],
 };
 function activeTasks() {
@@ -535,6 +537,11 @@ function candyKeys(p, g, press) {
     if (has(PM.T_YESNO)) { pilotEnd(true, 'prompt', { ask: true }); return 0; }
     if ((p.asks = (p.asks || 0) + 1) > 40) { pilotEnd(false, 'stuck'); return 0; }
     return press(K.A, 24);   // "... wants to learn ...": on to the question
+  }
+  if (cb2 === PA.CB2_PARTY && CA.T_STOP.some(has)) {   // (v144) "Stop trying to teach ...?": Yes, however it came up (B only goes round in a circle)
+    if (has(CA.T_STOP[1]) && rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP);
+    if ((p.asks = (p.asks || 0) + 1) > 40) { pilotEnd(false, 'stuck'); return 0; }
+    return press(K.A, 24);
   }
   if (cb2 === PA.CB2_PARTY) {
     if (rd(CA.PARTY_ACTION, 1)[0] !== 3 || rd16(CA.ITEM) !== CA.RARE_CANDY) { if (p.done) return press(K.B, 20); pilotEnd(false, 'party'); return 0; }
@@ -614,13 +621,19 @@ function summaryPick(q, slot, press, fail) {
       if (S[0][i] > 4) continue;
       let ok = true;
       for (let k = 1; k < 5 && ok; k++) ok = S[k][i] === ((S[k - 1][i] + q.d[k - 1]) & 0xFF);
-      if (ok) { hits.push(i); if (hits.length > FG.MAX_COPIES) break; }
+      if (ok) { hits.push(i); if (hits.length > 400) break; }
     }
     if (!hits.length && !q.flipped) {   // from the bottom row Down moves nowhere: the other way round
       q.flipped = true; q.snaps = [ramNow()]; q.dir = [K.UP, K.UP, K.DOWN, K.DOWN]; q.d = [-1, -1, 1, 1];
       return press(q.dir[0], FG.STEP);
     }
-    if (!hits.length || hits.length > FG.MAX_COPIES || hits.some(i => S[4][i] !== S[4][hits[0]])) { fail('pickodd', { hits: hits.length }); return 0; }
+    // (v144) no clear answer (a press the screen didn't take, other bytes that happened to move the same way): twice more
+    // from the start before it gives up; nothing has been chosen, and what fitted every time so far is what counts
+    if (hits.length && q.fit) { const both = hits.filter(i => q.fit.includes(i)); if (both.length) hits.splice(0, hits.length, ...both); }
+    if (!hits.length || hits.length > FG.MAX_COPIES || hits.some(i => S[4][i] !== S[4][hits[0]])) {
+      if ((q.tries = (q.tries || 0) + 1) < 3) { if (hits.length) q.fit = hits.slice(); q.snaps = null; q.flipped = false; q.still = 0; return 0; }
+      fail('pickodd', { hits: hits.length }); return 0;
+    }
     q.found = ramAddr(hits[0]); q.snaps = null;
   }
   const at = rd(q.found, 1)[0];
@@ -666,6 +679,13 @@ function forgetKeys(p, g, press) {
   const asking = cb2 === PA.CB2_PARTY && CA.T_PROMPT.some(has);
   if (!asking) p.left = true;   // this move's own question is behind it
   else if (p.left) {
+    const m = g.slot === MOVE_NEW ? null : movesNow();
+    if (g.slot === MOVE_NEW || (m && p.mv0 != null && m.join('.') !== p.mv0)) return back({ next: true });
+  }
+  // (v144) learned, and it evolved at once (Eevee into Sylveon on learning Baby-Doll Eyes at 9), and the new form is offered
+  // a move of its own: the summary screen up again after the evolution is that move's, not a no to this one
+  if (cb2 === CA.CB2_EVO) p.evo = true;
+  if (CA.CB2_SUMMARY.includes(cb2) && p.evo) {
     const m = g.slot === MOVE_NEW ? null : movesNow();
     if (g.slot === MOVE_NEW || (m && p.mv0 != null && m.join('.') !== p.mv0)) return back({ next: true });
   }
@@ -1134,6 +1154,16 @@ function setupKeys(p, g, press) {
   if (cb2 === PA.CB2_PARTY) {
     // (v119) a TM from the TM Case: the party menu opened to use it, then its move prompts
     const tmMine = !p.done && s.op === 'tm' && p.tmPick === s.item;
+    // (v144) a move prompt left open by a goal that ended on the summary screen (its pick didn't work out): "Delete a move to
+    // make room?" No, then "Stop trying to teach ...?" Yes, and the menu is back. Before, nothing answered these two (B on
+    // the second only asks the first again), and every round after it waited its two minutes there
+    if (CA.T_STOP.some(has) || (!tmMine && CA.T_PROMPT.some(has))) {
+      if (has(CA.T_PROMPT[2])) return 0;   // on its way to the summary screen
+      if ((p.left = (p.left || 0) + 1) > 40) return end(false, 'tmodd');
+      if (has(CA.T_PROMPT[1])) return press(K.B, 24);
+      if (has(CA.T_STOP[1]) && rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP);
+      return press(K.A, 24);
+    }
     if (tmMine && CA.T_PROMPT.some(has)) {
       if (has(PM.T_YESNO)) {
         if (rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP);

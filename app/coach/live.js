@@ -463,11 +463,12 @@
           short: `${nm(m)} learns ${esc(mvName(t.id))}${t.tm != null && !tmsHave().includes(t.tm) ? ` (${esc(teachHow(t))})` : ''}` });
       }
       // (v142) a move the plan keeps that it no longer knows
-      // (v144) and one nothing can teach it again (gone): on Hardcore's ban list, or not among its own moves. Before, "needs
-      // Howl back" stood there as a step to do, with no way to do it
+      // (v144) and one the Coach won't or can't teach it again (gone): on the Hardcore ban list it keeps to, or not among its
+      // own moves. Before, "needs Howl back" stood there as a step to do, with no way to do it. (The game's own Move Relearner
+      // did teach a Howl on one save: so it's the Coach that won't, never "the game can't")
       if (g) for (const t of goalMoves(res, m)) if (t.back && t.tm == null && t.lv == null) {
-        const no = `${nm(m)} can’t have ${esc(mvName(t.id))} back`;
-        items.push({ k: m.key, ok: false, gone: 'mv', txt: `${no}${E.isBanned(t.id, (E.sp(g.s) || {}).g) ? ': Hardcore bans it' : ', nothing teaches it now'}. The odds counted on it`, short: no });
+        const no = `${nm(m)} doesn’t have ${esc(mvName(t.id))} any more`;
+        items.push({ k: m.key, ok: false, gone: 'mv', txt: `${no}, and the odds counted on it. ${E.isBanned(t.id, (E.sp(g.s) || {}).g) ? 'The Coach won’t teach it back: it’s on the Hardcore ban list' : 'The Coach has no way to teach it back now'}`, short: no });
       } else if (t.back) items.push({ k: m.key, ok: false, txt: `${nm(m)} needs <b>${esc(mvName(t.id))}</b> back${t.forget != null ? ` over ${esc(mvName(t.forget))}` : ''}${t.tm != null || t.lv != null ? ` <small>(${esc(teachHow(t))})</small>` : ''}`, short: `${nm(m)} needs ${esc(mvName(t.id))} back` });
     }
     // (v142) an item the odds counted on that you've run out of, with nothing as good in its place: nothing you can do about
@@ -505,8 +506,8 @@
     };
     return { todo, next: todo.find(x => !x.gone) || null, short: listAnd([...by.values()].map(say)) };
   }
-  /** (v144) A move that can't be taught again once it's gone, in a few words behind it ('' for the rest). */
-  const lostForGood = (m, id) => (m && E.isBanned(id, (E.sp(m.s) || {}).g) ? ' for good (Hardcore bans it)' : '');
+  /** (v144) A move the Coach won't teach again once it's gone, in a few words behind it ('' for the rest). */
+  const lostForGood = (m, id) => (m && E.isBanned(id, (E.sp(m.s) || {}).g) ? ' (on the Hardcore ban list, so the Coach won’t teach it back)' : '');
 
   // ---------------- each turn: the simulator's battle, built from the game ----------------
   /** The battle as the game has it right now, in the simulator: both teams (exact stats from the game's own values),

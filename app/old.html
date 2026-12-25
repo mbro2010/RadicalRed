@@ -540,7 +540,11 @@ ol.path::before { content: ""; position: absolute; left: 9px; top: 8px; bottom: 
 .lu-row.lead { border-color: var(--accent); }
 .lu-n { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--chip); font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 4px; }
 .lu-row.lead .lu-n { background: var(--accent); color: var(--accent-ink); }
-.lu-body { display: grid; gap: 3px; min-width: 0; }
+/* the name beside its number and picture; what to do under them, over the row's whole width (sideways the panel leaves 70 px beside them) */
+.lu-body { display: contents; }
+.lu-body > * { grid-column: 1 / -1; min-width: 0; }
+.lu-body > .lu-top { grid-column: 3; align-self: center; }
+.card.lineup-card { padding-inline: 8px; }
 .lu-top { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
 .lu-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .lu-line > span:first-child { flex: 1 1 13em; min-width: 0; }   /* a narrow panel: the button goes under the words, instead of squeezing them to one a line */
