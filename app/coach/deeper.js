@@ -8,8 +8,8 @@
   // fight itself, for another plan, and when you say so. Singles only: doubles odds run high, so they stay an estimate.
   const DEEP_SAFE = 0.97;   // this often nobody faints: nothing worth a longer search
   const deepSafe = res => !!(res && res.odds && res.odds.pNoLoss >= DEEP_SAFE);
-  /** A plan the deeper search can work on (or carry on with, after a stop or a reload). */
-  const deepCan = res => !!(res && res.odds && !res.doubles && !res.deep && !S.example && !workerBroken && typeof Worker !== 'undefined');
+  /** A plan the deeper search can work on (or carry on with, after a stop or a reload; another round is on new dice). */
+  const deepCan = res => !!(res && res.odds && !res.doubles && !res.better && !S.example && !workerBroken && typeof Worker !== 'undefined');
   const deepOn = bi => !!(S.deep && (bi == null || S.deep.bi === bi));
   const deepName = bi => (D.bosses[bi] || {}).n || null;
   /** The plan you have, in this roster, its changes counted as made. Null when one of its six is gone. */
@@ -30,7 +30,7 @@
     let I, keep, basis = '', opts;
     try {
       I = planInputs(); keep = planKept(res, I.roster); basis = planBasis();
-      opts = Object.assign({}, fightOpts(bi), { pool: setupPool(), moves: movePools(I.roster), keep, mode: modeNow(), cleared: !!S.run.postgame });
+      opts = Object.assign({}, fightOpts(bi), { pool: setupPool(), moves: movePools(I.roster), keep, round: res.rounds || 0, mode: modeNow(), cleared: !!S.run.postgame });
       I = Object.assign(I, { pbi: bi, basis, capped: planCapped(I.roster), inputs: planInputsKey() });
     } finally { S.planBoss = back; }
     if (!keep) return null;
@@ -81,12 +81,12 @@
     const rival = S0.rival ? { keys: S0.rival.lineup.map(i => nm(I.roster, i)), odds: S0.rival.odds } : null;
     const sure = { state: S0.state, teams: S0.teams, sixes: S0.sixes, searches: S0.searches, n: S0.n, gap: S0.gap ? S0.gap.mean : null, rival };
     if (r.kept) {
-      Object.assign(res, { odds: r.odds, script: r.script, battles: (res.battles || 0) + r.battles, sure, deep: true, close: (res.close || []).filter(c => c.kind === 'lead'), baseOdds: null, gain: null, tried: null });
+      Object.assign(res, { odds: r.odds, script: r.script, battles: (res.battles || 0) + r.battles, sure, deep: true, rounds: (res.rounds || 0) + 1, up: null, close: (res.close || []).filter(c => c.kind === 'lead'), baseOdds: null, gain: null, tried: null });
       delete res.better;
       keepPlan(bi, res);
     } else {
       const neu = planMade(r, I);
-      Object.assign(neu, { sure, deep: true, keptVs: null, up: { from: was.pNoLoss, fromWin: was.pWin, keys: res.lineup.map(i => nm(res.roster, i)) } });
+      Object.assign(neu, { sure, deep: true, rounds: (res.rounds || 0) + 1, keptVs: null, up: { from: was.pNoLoss, fromWin: was.pWin, keys: res.lineup.map(i => nm(res.roster, i)) } });
       // you've begun setting up for the plan you have: the better team is yours to take
       if (res.begun) { res.better = neu; res.deep = true; }
       else { S.plans[key] = neu; keepPlan(bi, neu); planLog(neu, bi, {}); PWATCH.bi = null; planWatch(); }
@@ -109,12 +109,14 @@
     if (!res || !res.odds) return '';
     const pc = v => Math.round(100 * (v || 0));
     if (deepOn(bi) && S.deep.res === res) return `Looking for a better team: ${pc(S.deep.frac)}%${S.deep.hold ? ', waiting for this battle' : ''}. This plan is good to use now.`;
-    if (res.better) return `A better team turned up: nobody faints ${pc(res.better.odds.pNoLoss)}% of the time, against ${pc(res.better.up.from)}% with this one.`;
+    const sixOf = x => x.lineup.map(i => (x.roster[i] || {}).key).sort().join();
+    if (res.better) return `${sixOf(res.better) === sixOf(res) ? 'A better way to set up these six turned up' : 'A better team turned up'}: nobody faints ${pc(res.better.odds.pNoLoss)}% of the time, against ${pc(res.better.up.from)}% with this one.`;
     if (res.doubles) return 'An estimate: in doubles the real odds are often lower.';
     const s = res.sure; if (!s) return '';
     const live = new Map(S.roster.map(m => [m.key, m])), nameOf = k => (live.has(k) ? planShort(live.get(k), res) : '?'), mine = res.lineup.map(i => (res.roster[i] || {}).key);
     const swap = keys => { const inn = keys.filter(k => !mine.includes(k)), out = mine.filter(k => !keys.includes(k)); return inn.length ? `${listAnd(inn.map(nameOf))} instead of ${listAnd(out.map(nameOf))}` : ''; };
-    const up = res.up ? `Better team found: nobody faints ${pc(res.odds.pNoLoss)}% of the time, up from ${pc(res.up.from)}%. ` : '';
+    const up = res.up ? `${res.up.keys.slice().sort().join() === mine.slice().sort().join() ? 'Better set-up for the same six found' : 'Better team found'}: nobody faints ${pc(res.odds.pNoLoss)}% of the time, up from ${pc(res.up.from)}%. ` : '';
+    if (s.state === 'only' && res.roster.length <= res.lineup.length) return up.trim();   // nobody on the bench: nothing to be sure of
     if (s.state === 'only') return `${up}Clear pick: all ${s.searches} searches came back to these ${res.lineup.length === 6 ? 'six' : res.lineup.length}.`;
     if (s.state === 'clear') { const g = Math.round(100 * (s.gap || 0)); return `${up}Clear pick: the best of ${s.teams} teams${g > 0 ? `, ${g} point${g === 1 ? '' : 's'} ahead of the next six` : ''}.`; }
     const alt = s.rival ? swap(s.rival.keys) : '';
@@ -126,6 +128,7 @@
     const b = (pc, t, main) => `<button class="btn ${cls || ''}${main ? ' primary' : ' ghost'}" data-pc="${pc}" data-bi="${bi}"${S.planning ? ' disabled' : ''}>${t}</button>`;
     if (deepOn(bi) && S.deep.res === res) return b('deepstop', 'Stop looking');
     if (res.better) return b('better', 'Use the better team', true);
-    if (res.doubles || !deepCan(res)) return res.harder || res.deep || deepSafe(res) ? '' : b('harder', 'Think harder');
-    return deepSafe(res) ? '' : b('harder', 'Think harder');
+    if (deepSafe(res) || (!deepCan(res) && res.harder)) return '';
+    // once it's done, another round (new dice) only where there's still something to win
+    return res.deep && res.odds.pNoLoss >= 0.9 ? '' : b('harder', 'Think harder');
   }

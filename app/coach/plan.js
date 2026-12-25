@@ -1406,7 +1406,7 @@
         Object.assign(old, { odds: res.odds, script: res.script, battles: res.battles, basis, why, keptVs: res.keptVs, keptAt: Date.now(), close: [], tried: null, gain: null, baseOdds: null },
           harder ? { harder: true } : {});
         delete old.check;
-        for (const k of ['deep', 'sure', 'up', 'better']) delete old[k];   // (v147) those were for your team as it was
+        for (const k of ['deep', 'sure', 'up', 'better', 'rounds']) delete old[k];   // (v147) those were for your team as it was
         { const k0 = S.planBoss; S.planBoss = pbi; try { old.inputs = planInputsKey(); old.sig0 = planSig(old, pbi); } finally { S.planBoss = k0; } }
         S.plans[key] = old;
         keepPlan(pbi, old);

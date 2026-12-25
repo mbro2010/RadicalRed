@@ -3663,7 +3663,6 @@
    *  fight (the end of the run) is -1. Options are ranked by the average, so a sure win with one loss beats a coin
    *  flip between a clean win and the end of the run. */
   const utilityOf = (won, lost) => (won ? 1 - 0.2 * lost : -1);
-  const cleanUtility = (won, lost) => (!won ? -1 : lost ? 0.7 - 0.1 * lost : 1);
   // (v100) k: how many of theirs went down in each battle (the planner's search tells lost battles apart by it)
   const emptyRes = () => ({ runs: 0, wins: 0, noLoss: 0, losses: 0, lossBy: {}, causes: {}, turns: 0, faced: {}, u: [], w: [], l: [], k: [] });
   function finishRes(res) {
@@ -4309,8 +4308,11 @@
   // ---------------- (v147) the deeper search: several searches, a playoff between their teams, and how sure it is ----------------
   // One search is one draw: on eight saved boss fights five sets of dice gave two to five different sixes, and a clearly
   // better one was missed on four. No set of dice is better than another, but the best of a few, played off on battles
-  // none of them has seen, is. The player's word for best: "Nobody faints".
-  const DEEP = { searches: 3, rounds: [100, 250, 500, 1000, 1500], playSeed: 700001, z: 2, winGap: 0.01 };
+  // none of them has seen, is. The player's word for best: "Nobody faints". Averaged over the dice on eight saved boss
+  // fights, nobody faints 70.5% with one search, 74.7% with a second and the playoff, 76.0% with a third, 77.3% with a
+  // fourth; each costs about as long as the quick plan. So two more. (Searches that count a faint for more than the usual
+  // did no better: the playoff is what counts it.)
+  const DEEP = { searches: 2, rounds: [100, 250, 500, 1000, 1500], playSeed: 700001, z: 2, winGap: 0.01 };
   const cleanOf = res => res.w.map((w, k) => (w && !res.l[k] ? 1 : 0));
   /** Teams on the same battles, for the chance nobody faints. a beats b: more battles without a loss, beyond the luck of
    *  the dice, and it doesn't win clearly less often (a lost fight ends the run). */
@@ -4361,12 +4363,12 @@
    *  it hasn't seen, then the playoff between all their best teams and it. The answer is a plan as planFight makes one,
    *  its odds from the playoff, with kept (yours stays) and sure: { state, teams, sixes, searches, n, gap, rival }. */
   async function planDeep(roster, bossSpecs, opts) {
-    const o = Object.assign({}, DEEP, { goal: 'clean' }, opts || {}), tell = o.onProgress || (() => {}), stop = o.stop || (() => false), seed = o.seed || 11, had = o.keep || null;
+    const o = Object.assign({}, DEEP, opts || {}), tell = o.onProgress || (() => {}), stop = o.stop || (() => false), seed = o.seed || 11, had = o.keep || null;
     let far = 0; const on = (f, t) => { far = Math.max(far, f); tell(far, t); };
     const share = 0.85, results = [], once = new Map();
     for (let k = 0; k < o.searches; k++) {
       if (stop()) throw new Error('stopped');
-      results.push(await planFight(roster, bossSpecs, Object.assign({}, o, { harder: false, keep: null, seed: seed + 7001 * (k + 1), finalists: true, share: once,
+      results.push(await planFight(roster, bossSpecs, Object.assign({}, o, { harder: false, keep: null, seed: seed + 7001 * (k + 1) + 100003 * (o.round || 0), finalists: true, share: once,
         onProgress: (f, t) => on(share * (k + f) / o.searches, `Search ${k + 1} of ${o.searches}: ${t}`) })));
     }
     const sig = sp => [sp.key, sp.nat, sp.it || 0, (sp.mv || []).slice().sort((a, b) => a - b).join('.')].join('/'), size = results[0].lineup.length;
@@ -4381,7 +4383,7 @@
     if (had) add(had.idxs, had.specs, had.lead, { own: true });
     results.forEach((r, k) => (r.finalists || []).forEach(f => add(f.idxs, f.specs, f.lead, { from: r, f, k })));
     let played = 0; const most = entries.length * o.rounds[0] + 4 * (o.rounds[o.rounds.length - 1] - o.rounds[0]);
-    const P = await playoff(entries, bossSpecs, Object.assign({}, o, { onBattles: k => { played += k; on(Math.min(0.99, share + (1 - share) * Math.min(1, played / most)), `Playoff of the best ${entries.length} teams: ${played} battles`); } }));
+    const P = await playoff(entries, bossSpecs, Object.assign({}, o, { playSeed: o.playSeed + 1009 * (o.round || 0), onBattles: k => { played += k; on(Math.min(0.99, share + (1 - share) * Math.min(1, played / most)), `Playoff of the best ${entries.length} teams: ${played} battles`); } }));
     const p = P.pick, battles = results.reduce((s, r) => s + r.battles, 0) + played;
     const sure = { state: P.sure, teams: entries.length, sixes: new Set(entries.map(e => e.six)).size, searches: o.searches + (had ? 1 : 0), n: P.n,
       gap: P.gap, rival: P.rival ? { lineup: P.rival.idxs, odds: P.rivalOdds, changes: P.rival.changes } : null };
@@ -4480,7 +4482,6 @@
       const have = x.res.runs; if (have >= n) return;
       const r = await simulateAsync(x.specs, bossSpecs, { runs: n - have, from: have, seed: o.seed, lead: leadAt(x), plannerOpts, doubles, ally, low: o.low, stop: o.stop },
         k => { done += k; spanDone += k; tell(); });
-      if (o.goal === 'clean') r.u = r.w.map((w, k) => cleanUtility(w, r.l[k]));
       mergeRes(x.res, r);
     }
     // (v96) with helper threads, every option's battles go out at once (each battle's dice don't change, so neither do the odds)

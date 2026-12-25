@@ -75,6 +75,9 @@ test('v147 page: the quick plan is there at once, the deeper search goes on by i
   await W.answer(j, W.deepRes(false));
   assert(W.run('S.deep') === null && W.run('S.plans[KEY].lineup.join()') === '0,1,2,3,4,6' && W.run('__tips') === 1, 'swapped');
   assert(/^Better team found: nobody faints 90% of the time, up from 70%\. Clear pick: the best of 7 teams, 6 points ahead of the next six\.$/.test(W.text()) && W.btn() === '', W.text() + W.btn());
+  // done, and still losing some: Think harder is another round, on new dice
+  W.run('S.plans[KEY].odds.pNoLoss = 0.8'); assert(/harder/.test(W.btn())); W.run(`planAgain(KEY, 'card', true, true)`); await W.wait();
+  const k = W.job('deep'); assert(k !== j && k.opts.round === 1 && (j.opts.round || 0) === 0, 'round ' + k.opts.round);
 });
 test('v147 page: when nothing beats it the plan stays and says how sure it is', async () => {
   const W = world(0.7); await W.press(); await W.answer(W.job('deep'), W.deepRes(true));
@@ -106,4 +109,9 @@ test('v147 page: it waits for other battles and set-ups, stops for the fight its
   W = world(0.7); await W.press(); W.run('deepStop("you")'); await W.wait(); assert(W.run('S.deep') == null && W.run('!!S.plans[KEY]') && W.text() === '', 'you');
   W.run(`planAgain(KEY, 'card', true, true)`); await W.wait(); assert(W.run('!!S.deep && !!S.plans[KEY]') && W.sent.filter(m => m.kind === 'deep').length === 2, 'Think harder goes on with the plan you have');
   const other = D.bosses.findIndex((b, i) => i > W.bi && b.id); W.run(`S.planBoss = ${other}; runPlan(planKey(), true); S.planBoss = ${W.bi}`); await W.wait(); assert(W.run('S.deep') == null, 'another plan');
+});
+test('v147 page: the words fit what was found: the same six set up another way, and nobody on the bench', async () => {
+  const W = world(0.7); await W.press(); const r = W.deepRes(false); Object.assign(r, { lineup: [0, 1, 2, 3, 4, 5], scored: JSON.parse(JSON.stringify(W.box.__P.scored)) }); await W.answer(W.job('deep'), r);
+  assert(/^Better set-up for the same six found: nobody faints 90%/.test(W.text()), W.text());
+  W.run('S.plans[KEY].up = null; S.plans[KEY].sure.state = "only"; S.plans[KEY].roster.length = 6'); assert(W.text() === '', W.text());
 });
