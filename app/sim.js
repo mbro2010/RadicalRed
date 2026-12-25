@@ -4316,13 +4316,14 @@
   const cleanOf = res => res.w.map((w, k) => (w && !res.l[k] ? 1 : 0));
   // What a battle is worth in the playoff: nobody fainting is what counts, and a lost fight, which ends the run, counts as
   // much as five won ones with a faint. (Tried first: never a team that wins clearly less often. It gave up 9 points of
-  // nobody faints for 1 point of wins on a saved fight.)
+  // nobody faints for 1 point of wins on a saved fight.) And no amount of wins buys a team that's clearly worse at nobody
+  // faints: that's a trade only the player makes, so the two are left level and the card says what each is better at
   const WIN_WORTH = 4;
   /** Two teams on the same first n battles, z standard errors apart to count: { d (in points of nobody faints), c, beats, loses }. */
   function faceOff(a, b, n, z) {
     const d = paired(a.v, b.v, n), c = paired(a.c, b.c, n), up = (x, s) => s * x.mean > 0 && s * x.mean > z * x.se;
     // ahead for sure on the two together, or for sure on nobody faints and not behind on the two together
-    const wins = s => up(d, s) || (up(c, s) && s * d.mean > 0);
+    const wins = s => (up(d, s) && !up(c, -s)) || (up(c, s) && s * d.mean > 0);
     return { d, c, beats: wins(1), loses: wins(-1) };
   }
   /** entries: [{ specs, lead (the index or two of them in specs), six (a name for its six, whatever their moves), changes
@@ -4358,9 +4359,10 @@
       alive = [...new Set([top, own && !own.beaten ? own : null, rival, ...next].filter(Boolean))].slice(0, 4);
     }
     // too close to call: the plan you have stays, else the one with the fewest changes that's within two points
+    const dirtier = (x, y) => { const c = paired(x.c, y.c, Math.min(x.c.length, y.c.length)); return c.mean < 0 && -c.mean > z * c.se; };
     let pick = top;
     if (own && !own.beaten) pick = own;
-    else pick = alive.filter(x => meanOf(x.v, n) >= meanOf(top.v, n) - 0.02).sort((a, b) => (a.changes || 0) - (b.changes || 0) || by(n)(a, b))[0] || top;
+    else pick = alive.filter(x => meanOf(x.v, n) >= meanOf(top.v, n) - 0.02 && !(own && dirtier(x, own))).sort((a, b) => (a.changes || 0) - (b.changes || 0) || by(n)(a, b))[0] || (own && dirtier(top, own) ? own : top);
     // its odds, on enough battles that luck in the early rounds isn't what's shown
     if (!perfect(pick)) await play(pick, Math.min(o.sureRuns, o.rounds[o.rounds.length - 1]));
     // how sure: against the best with another six, on as many battles as it takes

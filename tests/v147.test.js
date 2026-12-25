@@ -27,7 +27,9 @@ test('v147 playoff: nobody faints first; a lost fight counts as five with a fain
   const mk = (win, clean) => { const c = [], v = []; for (let i = 0; i < 1000; i++) { c.push(i % 100 < clean ? 1 : 0); v.push(c[i] + W * (i % 100 < win ? 1 : 0)); } return { c, v }; };
   assert(face(mk(99, 80), mk(99, 60), 1000, 2).beats && face(mk(99, 60), mk(99, 80), 1000, 2).loses, 'more clean fights, the same wins');
   assert(face(mk(93, 55), mk(94, 46), 1000, 2).beats, 'nine points cleaner for one point of wins (seen on a saved fight)');
-  assert(face(mk(90, 85), mk(99, 80), 1000, 2).loses, 'not five points cleaner for nine points of wins');
+  const t = face(mk(90, 85), mk(99, 80), 1000, 2); assert(!t.beats && !t.loses, 'five points cleaner for nine points of wins: a trade, so neither: the plan you have stays');
+  const g = face(mk(82, 30), mk(75, 38), 1000, 2); assert(!g.beats && !g.loses, 'seven points of wins never take eight points of nobody faints (seen on a saved fight)');
+  assert(face(mk(99, 80), mk(90, 79), 1000, 2).beats, 'as clean, and it wins more: better');
 });
 test('v147 deeper search: its answer is a plan as the page knows them, on battles the searches haven\'t seen, and it can be stopped', async () => {
   const box = ['Meowth', 'Poliwhirl', 'Sandslash', 'Golbat', 'Kadabra', 'Machoke', 'Graveler', 'Mankey'].map(n => of(n, 26)), foe = foes(33, 'Arbok', 'Magnemite', 'Staryu');
@@ -106,6 +108,8 @@ test('v147 page: when nothing beats it the plan stays and says how sure it is', 
   assert(W.run('S.plans[KEY].lineup.join()') === '0,1,2,3,4,5' && W.run('S.plans[KEY].odds.runs') === 1000 && /^Clear pick: the best of 7 teams, 6 points/.test(W.text()), W.text());
   const V = world(0.7); await V.press(); const r = V.deepRes(true); r.sure.state = 'close'; r.sure.rival.odds.pNoLoss = 0.69; await V.answer(V.job('deep'), r);
   assert(/^Too close to call: Mightyena instead of Numel did about as well \(69% to 70%\)\. Either is fine\.$/.test(V.text()), V.text());
+  const T = world(0.38); await T.press(); const x = T.deepRes(true); x.sure.state = 'close'; x.odds.pNoLoss = 0.38; x.odds.pWin = 0.75; x.sure.rival.odds = { pWin: 0.82, pNoLoss: 0.3 }; await T.answer(T.job('deep'), x);
+  assert(T.text() === 'Best for nobody faints, 38% of the time. Mightyena instead of Numel wins more often (82% against 75%), but there nobody faints only 30% of the time.', T.text());
   const U = world(0.7); await U.press(); const q = U.deepRes(true); q.sure.state = 'only'; q.sure.rival = null; await U.answer(U.job('deep'), q);
   assert(/all 4 searches came back to these six/.test(U.text()), U.text());
 });

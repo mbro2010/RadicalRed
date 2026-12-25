@@ -121,7 +121,9 @@
     if (s.state === 'only' && res.roster.length <= res.lineup.length) return up.trim();   // nobody on the bench: nothing to be sure of
     if (s.state === 'only') return `${up}Clear pick: all ${s.searches} searches came back to these ${res.lineup.length === 6 ? 'six' : res.lineup.length}.`;
     if (s.state === 'clear') { const g = Math.round(100 * (s.gap || 0)); return `${up}Clear pick: the best of ${s.teams} teams${g > 0 ? `, ${g} point${g === 1 ? '' : 's'} ahead of the next six` : ''}.`; }
-    const alt = s.rival ? swap(s.rival.keys) : '';
+    const alt = s.rival ? swap(s.rival.keys) : '', w = s.rival && s.rival.odds.pWin - res.odds.pWin;
+    // another one that wins more often and has a faint more often: a trade, and yours to make
+    if (alt && w > 0.02 && res.odds.pNoLoss - s.rival.odds.pNoLoss > 0.02) return `${up}Best for nobody faints, ${pc(res.odds.pNoLoss)}% of the time. ${alt} wins more often (${pc(s.rival.odds.pWin)}% against ${pc(res.odds.pWin)}%), but there nobody faints only ${pc(s.rival.odds.pNoLoss)}% of the time.`;
     return `${up}Too close to call: ${alt ? `${alt} did about as well (${pc(s.rival.odds.pNoLoss)}% to ${pc(res.odds.pNoLoss)}%)` : 'another six did about as well'}. Either is fine.`;
   }
   /** The buttons that go with it: take the better team; stop looking; look further (after a stop or a reload). */
