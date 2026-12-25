@@ -1335,6 +1335,14 @@
     }
     if ($('#th-out') === out) out.innerHTML = battleSummary(script) + (theater[T.key] ? `<div class="note">${tallyText(theater[T.key])}</div>` : '');
   }
+  /** The run log's line for a plan as made: its six, its lead, every change it asks for, and the six as they were played. */
+  function planLog(res, bi, m) {
+    const o = res.odds || {}, nm = i => { const r = res.roster[i]; const m = r && S.roster.find(x => x.key === r.key); return m ? planShort(m, res) : '?'; };
+    runLog('plan', { f: (D.bosses[bi] || {}).n || null, win: Math.round(100 * (o.pWin || 0)), clean: Math.round(100 * (o.pNoLoss || 0)), harder: !!m.harder, deep: res.deep || undefined,
+      six: res.lineup.map(nm), lead: [].concat(res.lead != null ? res.lead : []).map(nm), changes: changeSummary(res.setup || [], res) || 'none', quiet: !!m.quiet,
+      // (v127) the six as their odds were played: nature, held item and moves
+      scored: (res.scored || []).map(x => `${(E.sp(x.s) || {}).n || '?'} ${(D.natures[x.nat] || {}).n || '?'} @${x.it ? E.itemName(x.it) : 'nothing'}: ${(x.mv || []).map(id => (E.mv(id) || {}).f || '?').join(', ')}`) });
+  }
   /** (v97) Who the plan levels to the cap (capForm), as they are now: levelling one there, evolving on the way and the moves
    *  it learns meanwhile are the plan coming true, not a new team (e.g. a Lv 5 Magikarp just caught, planned as the Lv 22
    *  Gyarados it became, set off a check after every Rare Candy and a "plan again"). */
@@ -1417,11 +1425,7 @@
       if (!quiet) S.autoWatch = key;
       // (v94) the run log: the plan as made, its six and every change it asks for
       try {
-        const o = res.odds || {}, nm = i => { const r = res.roster[i]; const m = r && S.roster.find(x => x.key === r.key); return m ? planShort(m, res) : '?'; };
-        runLog('plan', { f: (D.bosses[pbi] || {}).n || null, win: Math.round(100 * (o.pWin || 0)), clean: Math.round(100 * (o.pNoLoss || 0)), harder: !!harder,
-          six: res.lineup.map(nm), lead: [].concat(res.lead != null ? res.lead : []).map(nm), changes: changeSummary(res.setup || [], res) || 'none', quiet: !!quiet,
-          // (v127) the six as their odds were played: nature, held item and moves
-          scored: (res.scored || []).map(x => `${(E.sp(x.s) || {}).n || '?'} ${(D.natures[x.nat] || {}).n || '?'} @${x.it ? E.itemName(x.it) : 'nothing'}: ${(x.mv || []).map(id => (E.mv(id) || {}).f || '?').join(', ')}`) });
+        planLog(res, pbi, { harder: !!harder, quiet: !!quiet });
         PWATCH.bi = null; planWatch();
       } catch (e) { /* the log never stops a plan */ }
     } catch (e) {

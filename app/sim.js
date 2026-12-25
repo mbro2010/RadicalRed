@@ -4308,10 +4308,10 @@
   async function planDeep(roster, bossSpecs, opts) {
     const o = Object.assign({}, DEEP, { goal: 'clean' }, opts || {}), tell = o.onProgress || (() => {}), stop = o.stop || (() => false), seed = o.seed || 11, had = o.keep || null;
     let far = 0; const on = (f, t) => { far = Math.max(far, f); tell(far, t); };
-    const share = 0.85, results = [];
+    const share = 0.85, results = [], once = new Map();
     for (let k = 0; k < o.searches; k++) {
       if (stop()) throw new Error('stopped');
-      results.push(await planFight(roster, bossSpecs, Object.assign({}, o, { harder: false, keep: null, seed: seed + 7001 * (k + 1), finalists: true,
+      results.push(await planFight(roster, bossSpecs, Object.assign({}, o, { harder: false, keep: null, seed: seed + 7001 * (k + 1), finalists: true, share: once,
         onProgress: (f, t) => on(share * (k + f) / o.searches, `Search ${k + 1} of ${o.searches}: ${t}`) })));
     }
     const sig = sp => [sp.key, sp.nat, sp.it || 0, (sp.mv || []).slice().sort((a, b) => a - b).join('.')].join('/'), size = results[0].lineup.length;
@@ -4383,7 +4383,9 @@
       for (const r of roster) {
         // the same specs however it's set up now: its best nature outright, and its moves in one order (the order of its
         // moves can tip a close choice in a battle, and so the dice)
-        const su = await o.setup([r], { fresh: true, bestNature: true });
+        // (v147) the same for every search of a deeper one (opts.share): worked out once
+        const kept = o.share && o.share.get(r.key), su = kept ? JSON.parse(kept) : await o.setup([r], { fresh: true, bestNature: true });
+        if (o.share && !kept) o.share.set(r.key, JSON.stringify(su || null));
         const sp = su && su.specs && su.specs[0];
         readyInfo.push(su && su.info && su.info[0] ? su.info[0] : null);
         ready.push(sp ? Object.assign({}, sp, { mv: (sp.mv || []).slice().sort((a, b) => a - b) }) : r);

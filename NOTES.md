@@ -1321,6 +1321,20 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
+**v147 (built 2026-12-25 on `claude/deeper-search`, on top of v144; not published): the deeper search by itself, nobody faints first, and how sure the pick is.** The player asked "Can think harder just be the default? Like if it's better why not use it? How can we make it even better?" and, for what best means, chose "Nobody faints".
+
+- **On one press, two steps.** The quick plan is v144's and is there to use at once. Then `deepStart` (`coach/deeper.js`, new) sends the same fight to the worker as a `deep` job with that plan in it. Left out when the quick plan loses nobody at least 97% of the time, and in doubles (their odds run high: they say "estimate"). Nothing starts without a press, a reload starts nothing, and "Stop looking" ends it. "Think harder" shows only where the deeper search was stopped or never ran, and carries on with the plan you have; in doubles it's still v137's.
+- **`SIM.planDeep`:** SEARCHES. Every search's finalists and the plan you have go into `SIM.playoff`: battles none of the searches played, in rounds (100, 250, 500, 1,000, 1,500 each), the ones clearly behind dropping out.
+- **Better** (`faceOff`): more battles without a loss, by more than twice the noise, and not clearly fewer wins (a point or more). Level teams: the plan you have stays; between two new ones, the one that asks for fewer changes.
+- **How sure** (`sureText`, one line on the card, the plan page and the old tabs' card): "Clear pick" when every other six it tried is clearly behind, else "Too close to call" with who could come instead.
+- **A plan never changes under you.** `deepTick` (once a second while it runs) puts the answer on the plan only outside battles and set-ups. Once you've pressed Set up for a plan (`res.begun`), a better team is an offer ("Use the better team"). The fight itself, another plan or Plan again stops it.
+- **The game comes first.** Its batches wait behind every other job's (`nextJob`, `worker.js`), and for as long as a battle is on (`hold`). A cancelled plan now really stops in the worker; before, it played on to the end unheard.
+- `runPlan`'s bookkeeping is in functions of its own (`planMade`, `planCapped`, `planLog`, `planKept`), so a deeper plan is kept the same way. Log lines: `deep`, `deepStop` (why, how far), `deepDone` (kept or not, before and after, sure, seconds), `deepTake`.
+
+MEASURED
+
+New file to publish: `coach/deeper.js`. Small changes in `next/signal.js` (the line, its buttons), `coach/draw.js`, `coach/setup.js` (`begun`). Tests: `v147.test.js`.
+
 **v144 (built 2026-12-24 on `claude/setup-that-finishes`, first as v142, then on v143, the coach without tabs; not published): the set-up finishes, "ready" is read from the game, plans use only the TMs you have.** The player asked for "a more reliable set up my team feature where it can accurately update my team". No battle math changed; the planner's search did (`planFight` in `sim.js`, `planSetup` in `advice.js`, see the second check). `ai.js` and `engine.js` are v140's.
 
 - **All six against the game.** `planGoal` (`plan.js`) gives every one of the plan's six an entry in `setupBy`, from the six as their odds were played (`res.scored`), and `prepItems`, `setupSteps` and `setupNats` compare with the game as it is, not with the team when it was planned. Before, only what the plan changed was looked at: a kept berry eaten since left "all set up" standing. `setupState(res)` is the one answer for the card: `{ of, match, ready, busy, left }`, `left` naming each thing with its Pokémon. An item the odds counted on that has run out counts as not matching, with nothing to press. A plan with only natures or levels left now has its button (`setupCan`).

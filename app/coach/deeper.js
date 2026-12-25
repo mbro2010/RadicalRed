@@ -86,10 +86,10 @@
       keepPlan(bi, res);
     } else {
       const neu = planMade(r, I);
-      Object.assign(neu, { sure, deep: true, up: { from: was.pNoLoss, fromWin: was.pWin, keys: res.lineup.map(i => nm(res.roster, i)) } });
+      Object.assign(neu, { sure, deep: true, keptVs: null, up: { from: was.pNoLoss, fromWin: was.pWin, keys: res.lineup.map(i => nm(res.roster, i)) } });
       // you've begun setting up for the plan you have: the better team is yours to take
       if (res.begun) { res.better = neu; res.deep = true; }
-      else { S.plans[key] = neu; keepPlan(bi, neu); PWATCH.bi = null; planWatch(); }
+      else { S.plans[key] = neu; keepPlan(bi, neu); planLog(neu, bi, {}); PWATCH.bi = null; planWatch(); }
     }
     runLog('deepDone', { f: deepName(bi), kept: !!r.kept, offered: !r.kept && !!res.begun, was: Math.round(100 * was.pNoLoss), clean: Math.round(100 * r.odds.pNoLoss), win: Math.round(100 * r.odds.pWin), sure: sure.state, teams: sure.teams, n: sure.n, secs });
   }
@@ -99,7 +99,7 @@
     if (!neu || GL.battle || setupBusy()) { if (neu) flash('Once the Coach is done with your game: then press it again.'); return; }
     delete res.better;
     S.plans[key] = neu; keepPlan(bi, neu); GL.setupLast = null;
-    runLog('deepTake', { f: deepName(bi) });
+    runLog('deepTake', { f: deepName(bi) }); planLog(neu, bi, {});
     PWATCH.bi = null; planWatch();
     if (typeof paintSoon === 'function') paintSoon(true);
     if (S.screen === 'run' || S.screen === 'fight') render();
