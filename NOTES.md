@@ -1330,6 +1330,7 @@ resume points came back (on v134 neither did).
   Tried and left out, no better on those positions: spreading every hit over all its rolls, and the chance that your own knockout roll fails.
 - **The gate** lost every logged stat stage when it rebuilt a position (the phone's log writes "-1 Atk" at a turn's start): an Octillery under Intimidate hit half as hard again, and that Thrash read 46%. `positionsOf` reads them now. The saved turns were made before; make the set again to have them.
 - A first version gave the attack the whole credit and picked Poison Jab into an Assist (61 points worse); the comparison caught it. Hence the share for a wrong guess, and Assist counts as the hardest move it can call.
+- **Against v143 with the gate:** the two Sucker Punch cases wrong to right, no case worse; 118 logged turns: 7 picks changed, 2 better, none worse; 12 boss boxes: none worse. Of 29 logged turns with such a move where the first idea could change: 2 better, none worse. Plans take 1.04 times as long, both sides timed in one go on the 8 singles (a first run said 1.51 from three Misty plans alone; six more dice there came out level). Held back: 42 turns none worse; 8 boxes none worse, run 15's Morty 32% to 77% nobody faints on both dice (with 1 change instead of 12).
 - Not covered: doubles (their estimate doesn't look at Sucker Punch's condition at all).
 Files: `sim.js`, `play.js`, `emu/play-worker.js`. Tests: `v146.test.js`, one more in `gate.test.js`.
 
