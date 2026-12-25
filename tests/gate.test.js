@@ -78,3 +78,11 @@ test('gate: a turn where one couldn\'t act doesn\'t end the replay; a position t
   const r = G.positionsOf(doc, X);
   eq([r.list.map(p => p.snap.top.turn + 1), r.all], [[1, 2], 3], 'turns 1 and 2, not 3, whose HP isn\'t the log\'s: ' + r.why);
 });
+test('gate: the stat stages the log writes at a turn\'s start are in the position', () => {
+  const start = (b, c) => ({ p: [{ n: 'Geodude', hp: 100, b }], a: [{ n: 'Pidgey', hp: 100, b: c }] }), hp = { p: [100], a: [100] }, out = { p: [0], a: [0] };
+  const spec = (name, lv, mv) => { const m = mon(name, lv, { moves: mv }); return { name, sp: name, lv, nat: 'Hardy', ab: m.ab, it: null, mv, hp: 40, iv: [31, 31, 31, 31, 31, 31], ev: [0, 0, 0, 0, 0, 0], exact: true }; };
+  const t = (n, s) => ({ t: n, you: ['Geodude: Splash'], foe: ['Pidgey: Splash'], start: s, hp, out });
+  const doc = { fight: 'Made up', mode: 'normal', you: [spec('Geodude', 15, ['Tackle', 'Splash'])], foe: [spec('Pidgey', 15, ['Tackle', 'Splash'])], turns: [t(1, start()), t(2, start('+2 Def, -1 Spe', '-1 Atk')), t(3, start())] };
+  const b = G.positionsOf(doc, X).list.map(p => [p.snap.p.team[0].boosts, p.snap.a.team[0].boosts]);
+  eq([b[0][1].atk, b[1][0].def, b[1][0].spe, b[1][1].atk, b[2][1].atk], [0, 2, -1, -1, 0], 'as each turn began');
+});
