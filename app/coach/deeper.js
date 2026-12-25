@@ -126,13 +126,23 @@
     if (alt && w > 0.02 && res.odds.pNoLoss - s.rival.odds.pNoLoss > 0.02) return `${up}Best for nobody faints, ${pc(res.odds.pNoLoss)}% of the time. ${alt} wins more often (${pc(s.rival.odds.pWin)}% against ${pc(res.odds.pWin)}%), but there nobody faints only ${pc(s.rival.odds.pNoLoss)}% of the time.`;
     return `${up}Too close to call: ${alt ? `${alt} did about as well (${pc(s.rival.odds.pNoLoss)}% to ${pc(res.odds.pNoLoss)}%)` : 'another six did about as well'}. Either is fine.`;
   }
-  /** The buttons that go with it: take the better team; stop looking; look further (after a stop or a reload). */
-  function deepButtons(res, bi, cls) {
-    if (!res || !res.odds) return '';
-    const b = (pc, t, main) => `<button class="btn ${cls || ''}${main ? ' primary' : ' ghost'}" data-pc="${pc}" data-bi="${bi}"${S.planning ? ' disabled' : ''}>${t}</button>`;
-    if (deepOn(bi) && S.deep.res === res) return b('deepstop', 'Stop looking');
-    if (res.better) return b('better', 'Use the better team', true);
-    if (deepSafe(res) || (!deepCan(res) && res.harder)) return '';
+  /** The same in two or three words, for a title ('' when there's nothing to say, or it's a safe plan). */
+  function sureShort(res, bi) {
+    if (!res || !res.odds || res.doubles) return '';
+    return deepOn(bi) && S.deep.res === res ? 'still looking' : res.better || !res.sure ? '' : { clear: 'clear pick', only: 'clear pick', close: 'close call' }[res.sure.state] || '';
+  }
+  /** What you can do about it: { pc (the button), t (its word), sub (what it means), main } or null: take the better team;
+   *  stop looking; look further (after a stop or a reload). */
+  function deepChoice(res, bi) {
+    if (!res || !res.odds) return null;
+    if (deepOn(bi) && S.deep.res === res) return { pc: 'deepstop', t: 'Stop looking', sub: 'For a better team' };
+    if (res.better) return { pc: 'better', t: 'Use the better team', sub: 'Found since you set up', main: true };
+    if (deepSafe(res) || (!deepCan(res) && res.harder)) return null;
     // once it's done, another round (new dice) only where there's still something to win
-    return res.deep && res.odds.pNoLoss >= 0.9 ? '' : b('harder', 'Think harder');
+    return res.deep && res.odds.pNoLoss >= 0.9 ? null : { pc: 'harder', t: 'Think harder', sub: deepCan(res) ? 'Looks again while you play' : 'Takes 2 to 3 times as long' };
+  }
+  /** It as a button. */
+  function deepButtons(res, bi, cls) {
+    const c = deepChoice(res, bi); if (!c) return '';
+    return `<button class="btn ${cls || ''}${c.main ? ' primary' : ' ghost'}" data-pc="${c.pc}" data-bi="${bi}"${S.planning ? ' disabled' : ''}>${c.t}</button>`;
   }

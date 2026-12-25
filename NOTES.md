@@ -1321,6 +1321,12 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
+**v148 (built 2026-12-25 on `claude/all-three`, not published; v146 `1798231518-2efc` is the version to go back to): team cards (v145), team set-up (v144) and better teams (v147) as one update**, on top of the live v146. The player: "Yes, all three together". Their own entries follow. New with the join:
+- **How sure the pick is, on the six cards** (`next/six.js`): the sentence (`sureText`) under the cards, so they keep the room they had, and two words in the title ("still looking", "clear pick", "close call": `sureShort`), left out sideways and wherever they'd take a second line (`nxSixFit`). `deepChoice` is the one place that says what you can do about it: More has Stop looking or Think harder,
+  and a better team found once you'd begun setting up is a button of its own, with Carry on beside it. While it looks, only its line is written again, not the cards (`nxSixKeep`).
+- One set-up state for all of it: `nxSixState` asks v144's `setupState` and `setupCan`, and `setupCensusCheck` has v145's wait for the map with v144's list of who was there.
+Phone check states, new: `sixsure`, `sixbetter`. Not measured in a browser here: the title with the two words, and the long plan's rows. Tests: `v145.test.js` ("v148 six"). What to check in the game: `GAME-CHECK.md`.
+
 **v145 (built 2026-12-24 on `claude/plan-six-cards` from 0067b40, not published; v143 `1798144467-1e4b` is the version to go back to): your six as cards.** Version C of the redesign. The player: "too much bloat in the plan screen... I just want to know who I'm bringing, items nature's, moves, and a more reliable set up my team feature". (v144 is the set-up fix, on its own branch.) Screens only: no plan, odds, set-up or battle code changed.
 - **My six** (`next/six.js`, new; styles under "your six" in `next.css`), in the game without tabs: a card for each of the six in the plan's order with nature, item and moves, what the game doesn't have yet in a
   box (moves, item, nature, "Box 2", "Lv 16"), the chance nobody faints in its title, and one button in the panel's bar: "Set up my team, 4 changes" / "Carry on" / "Stop" / "Done".
@@ -1340,8 +1346,6 @@ What the try in the running game found (Dec 25), fixed:
 - Keep open is kept between My six, their team and More.
 
 Files: `next/six.js`, `moment.js` (names, Look up), `panel.js`, `next.css`, `coach/extras.js` (one line), `index.html`, version lines. Tests: `v145.test.js`. Phone check states: `six`, `sixlong` (everything to change), `sixready`, `sixleft`, `sixwork`, `sixmore`, `sixfoe`.
-
-**v143 (live since 2026-12-24 at the player's word: `1798144467-1e4b`, from 0d168d5; v141 `1798120237-f03b` is the version to go back to): no tabs.** Version B of the redesign the player lined up. (v142 is the set-up fix, on its own branch.) No battle math, plan or set-up code changed.
 
 **v147 (built 2026-12-25 on `claude/deeper-search`, on top of v144; not published): the deeper search by itself, nobody faints first, and how sure the pick is.** The player asked "Can think harder just be the default? Like if it's better why not use it? How can we make it even better?" and, for what best means, chose "Nobody faints".
 

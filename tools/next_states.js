@@ -129,12 +129,16 @@
       if (as === 'long') Object.keys(set).slice(0, 2).forEach((k, j) => { delete set[k]; Object.assign(set, [{ 'Necrozma-Dusk-Mane': ['Jolly', 'Dragon Dance', 'Sunsteel Strike', 'Stone Edge', 'High Horsepower'] }, { 'Ogerpon-Cornerstone': ['Jolly', 'Ivy Cudgel', 'Stealth Rock', 'Power Whip', 'Knock Off'] }][j]); });
       const nat = n => D.natures.findIndex(x => x.n === n), cap = capNow();
       const want = Object.entries(set).map(([n, [na, ...m]], i) => ({ key: 's' + i, pid: 900 + i, s: sp(n), lv: cap, nat: nat(na), it: berry, mv: m.map(mv), ab: E.sp(sp(n)).a[0] }));
-      const have = want.map((m, i) => Object.assign({}, m, { box: 'party' }, as && as !== 'work' && as !== 'long' ? {} : i === 0 ? { it: null } : i === 1 ? { mv: m.mv.slice(0, 3).concat(mv('Tackle')) } : i === 3 ? { nat: 0 } : i === 4 ? { box: 'box' } : {}));
+      const have = want.map((m, i) => Object.assign({}, m, { box: 'party' }, as && !['work', 'long', 'sure', 'better'].includes(as) ? {} : i === 0 ? { it: null } : i === 1 ? { mv: m.mv.slice(0, 3).concat(mv('Tackle')) } : i === 3 ? { nat: 0 } : i === 4 ? { box: 'box' } : {}));
       if (as === 'left') have[1] = Object.assign({}, have[1], { mv: have[1].mv.slice(1) });
       S.roster = have; GL.party = have.filter(m => m.box === 'party').map(m => ({ pid: m.pid, s: m.s, lv: m.lv, hp: 100, maxHp: 100, status: '', nat: m.nat, it: m.it, mv: m.mv.slice() }));
       const by = f => Object.fromEntries(have.map(f)), old = have.map(m => ({ it: m.it, nat: m.nat, mv: m.mv.slice() }));
       const res = { odds: { pWin: 0.96, pNoLoss: 0.71, runs: 200, expLosses: 0.3, causes: {} }, lineup: [0, 1, 2, 3, 4, 5], lead: 0, roster: have.map(m => ({ key: m.key, s: m.s, nick: '' })), grid: want.map(() => []), sources: {}, gives: {}, capped: {}, close: [], heal: healSig(),
         before: by((m, i) => [m.key, old[i]]), scored: want, setupBy: by((m, i) => [m.key, { key: m.key, nat: want[i].nat, natFrom: old[i].nat, it: berry, itFrom: old[i].it, mv: want[i].mv, mvFrom: old[i].mv, teach: want[i].mv.filter(id => !old[i].mv.includes(id)).map(id => ({ id, forget: mv('Tackle'), lv: 1 })) }]) };
+      // v148: how sure the pick is, under the cards and in the title; and the better team found once the set-up had begun
+      if (as === 'sure' || as === 'better') { have.push(Object.assign({}, have[5], { key: 's6', pid: 906, s: sp('Gyarados'), box: 'box' })); res.roster.push({ key: 's6', s: sp('Gyarados'), nick: '' }); res.deep = true; }
+      if (as === 'sure') res.sure = { state: 'close', teams: 7, searches: 3, gap: 0.01, rival: { keys: ['s0', 's1', 's2', 's3', 's4', 's6'], odds: { pWin: 0.95, pNoLoss: 0.7 } } };
+      if (as === 'better') res.better = { lineup: [0, 1, 2, 3, 4, 6], roster: res.roster, odds: { pWin: 0.99, pNoLoss: 0.86 }, up: { from: 0.71, fromWin: 0.96 } };
       planNowFor = () => res; setTimeout(() => { planNowFor = plan; S.roster = keep; }, 1500);
       if (as === 'long') { for (const m of have) { m.lv = cap - 2; res.capped[m.key] = { lv: cap, s: m.s, from: { s: m.s, lv: cap - 2 }, mv: [], up: [] }; } for (const g of GL.party) Object.assign(g, { lv: cap - 2, it: null, nat: 0, mv: [mv('Tackle')] }); }
       if (as === 'work') GL.setup = { res, bi: planBoss() ? planBoss().i : 0, at: 1, steps: [{ op: 'give' }], speed: 1, busy: { id: -1 } };
@@ -150,6 +154,8 @@
     sixready() { return this.six('ready'); },
     sixleft() { return this.six('left'); },
     sixwork() { return this.six('work'); },
+    sixsure() { return this.six('sure'); },
+    sixbetter() { return this.six('better'); },
     sixmore() { return this.six('more'); },
     sixfoe() { return this.six('foe'); },
     // v141: a double battle with the check done: one half each, no faint chance

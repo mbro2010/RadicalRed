@@ -94,14 +94,16 @@
     const todo = !st.can && st.seen && !st.ready && !GL.battle, at = st.busy ? `Setting up${st.seen ? `, ${st.match} of ${st.of}` : ''}` : st.ready ? (st.of === 6 ? 'All six are ready' : `All ${st.of} are ready`) : todo ? `${st.match} of ${st.of} ready, ${st.left.length} to do` : title;
     // (nobody faints is a win too, so over 99% of that needs no second number)
     const odds = o.pNoLoss == null ? `You win ${nxOdds(o.pWin)}` : `Nobody faints ${nxOdds(o.pNoLoss)}${o.pNoLoss >= 0.995 ? '' : `, <i>you</i> win ${nxOdds(o.pWin)}`}`;
+    // (v148) how sure the pick is (coach/deeper.js): two words in the title where there's room, the sentence under the cards
+    const sure = stand.redo ? '' : sureText(res, b.i), tag = stand.redo || o !== res.odds ? '' : sureShort(res, b.i);
     const rule = bossRule(b.i), bad = rule ? alive().filter(m => breaksRule(rule, m)) : [];
     // each warning short for the title's line, where it's always in view, and whole under the cards; the first one that matters
     const warn = [hold ? [`Don’t fight yet: you win ${nxOdds(o.pWin)}`, `Don’t fight yet. ${esc(fixFirst(res, b.i))}.`] : null, stand.redo ? ['Your odds dropped: plan again', esc(stand.warn)] : null,
       bad.length ? ['Gym rule broken: see below', `Gym rule: put ${listAnd(bad.map(m => esc(monShort(m))))} in your PC before you talk to ${n}.`] : null,
       stop ? ['The set-up stopped partway', `The set-up stopped: ${esc(stop.txt)}.`] : null, stand.warn && !stand.redo ? ['Not all as planned: see below', esc(stand.warn)] : null].filter(Boolean);
-    return { b, title: at, res, list, st, odds, warn, redo: stand.redo, stop, hold };
+    return { b, title: at, res, list, st, odds, warn, redo: stand.redo, stop, hold, sure, tag };
   }
-  const nxSixTitle = () => { const x = nxSixSay(); return `${x.title}${x.odds ? (x.warn.length ? `<small class="nx-lh-w">${x.warn[0][0]}</small>` : `<small>${x.odds}</small>`) : ''}`; };
+  const nxSixTitle = () => { const x = nxSixSay(); return `${x.title}${x.odds ? (x.warn.length ? `<small class="nx-lh-w">${x.warn[0][0]}</small>` : `<small>${x.odds}${x.tag ? `<i class="nx-sure">, ${x.tag}</i>` : ''}</small>`) : ''}`; };
   /** What the title, the boxes and the button don't say yet ('' mostly). */
   function nxSixLine(x) {
     const st = x.st, wait = st.ready || st.busy ? '' : GL.battle ? 'The set-up waits until this battle is over.' : !st.seen ? 'Waiting for your party from the game.' : '';
@@ -128,7 +130,7 @@
     const tip = typeof tmTipText === 'function' ? tmTipText(res) : '';   // a TM worth fetching (coach/plan.js, once it has one)
     // what the set-up can't do for you, with where each thing comes from; while it can, the boxes say it
     const mine = !st.can && !st.busy && !st.ready && st.seen ? `<p class="nx-six-od">${st.left.every(l => l.gone) ? 'Not as planned:' : 'Left for you:'}</p><ul class="nx-check">${st.left.map(l => `<li><span aria-hidden="true"></span><span>${l.txt}</span></li>`).join('')}</ul>` : '';
-    return `<ol class="nx-six">${list.map(c => nxSixCard(c, res, st, c.lead ? even : '')).join('')}</ol>${x.warn.map(([, t]) => `<p class="nx-six-w">${t}</p>`).join('')}${x.warn.length ? `<p class="nx-six-s">${x.odds}.</p>` : ''}${nxSixLine(x) ? `<p class="nx-six-s">${nxSixLine(x)}</p>` : ''}${mine}${tip ? `<p class="nx-six-s">${esc(tip)}</p>` : ''}${overCapNote()}`;
+    return `<ol class="nx-six">${list.map(c => nxSixCard(c, res, st, c.lead ? even : '')).join('')}</ol>${x.warn.map(([, t]) => `<p class="nx-six-w">${t}</p>`).join('')}${x.warn.length ? `<p class="nx-six-s">${x.odds}.</p>` : ''}${x.sure ? `<p class="nx-six-s" data-sure>${esc(x.sure)}</p>` : ''}${nxSixLine(x) ? `<p class="nx-six-s">${nxSixLine(x)}</p>` : ''}${mine}${tip ? `<p class="nx-six-s">${esc(tip)}</p>` : ''}${overCapNote()}`;
   }
   /** Its buttons, in the panel's bar where the moment's own are. */
   function nxSixActs() {
@@ -138,18 +140,20 @@
     if (x.none) return (x.go ? `<button class="btn primary nx-act" data-pc="${x.again ? 'replan' : 'plan'}" ${bi}${off}>${x.again ? 'Plan again' : 'Pick my six'}</button>` : '') + more;
     if (x.redo) return `<button class="btn primary nx-act" data-pc="replan" ${bi}${off}>Plan again</button>${more}`;
     if (x.st.busy) return `<button class="btn nx-act" data-pc="${nxMomentStop({ mode: GL.setup ? 'setup' : 'candy' })}">Stop</button>`;
+    // a better team found once you'd begun setting up: yours to take, or to leave and carry on
+    if (x.res.better) return deepButtons(x.res, x.b.i, 'nx-act') + (x.st.can ? `<button class="btn nx-act" data-nx="setup" ${bi}>Carry on</button>` : '') + more;
     if (x.st.can) return `<button class="btn primary nx-act" data-nx="setup" ${bi}>${x.stop ? 'Carry on' : `Set up my team, ${nxCount(x.st.left.filter(l => !l.wait).length, 'change')}`}</button>${more}`;
     return `${x.st.ready ? '<button class="btn primary nx-act" data-nx="jump">Done</button>' : ''}${more}`;
   }
   /** Under More: what the long plan had that you may still want. */
   function nxSixMoreHTML() {
     const b = nxSixBoss(); if (!b) return '';
-    const P = nxPlanOf(b), res = P.res, bi = `data-bi="${b.i}"`, off = S.planning ? ' disabled' : '', done = S.run.beaten.includes(b.i);
+    const P = nxPlanOf(b), res = P.res, bi = `data-bi="${b.i}"`, off = S.planning ? ' disabled' : '', deep = deepChoice(res, b.i), done = S.run.beaten.includes(b.i);
     const row = (attr, t, sub) => `<button class="nx-row" ${attr}><b>${t}</b><span>${sub}</span></button>`;
     const say = res ? [planWhyText(res), planEvenText(res)].filter(Boolean) : [];
     return `<div class="nx-rows">
       ${row('data-nx="open" data-s="foe"', 'Their team', 'Levels, items and moves')}
-      ${res && !res.harder ? row(`data-pc="harder" ${bi}${off}`, 'Think harder', 'Takes 2 to 3 times as long') : ''}
+      ${deep ? row(`data-pc="${deep.pc}" ${bi}${off}`, deep.t, deep.sub) : ''}
       ${res ? row(`data-pc="replan" ${bi}${off}`, 'Plan again', 'If your team has changed') : ''}
       <label class="nx-row"><b>Another fight</b><select id="nx-six-pick">${bossOptions(b.i)}</select></label>
       ${row(`data-nx="six-beaten"${S.example ? ' disabled' : ''}`, done ? 'Mark as not beaten' : 'Mark as beaten', esc(b.n))}
@@ -181,7 +185,10 @@
   function nxSixKeep(q) {
     if (!q.open || !nxSixScreen(q.open) || (document.activeElement && document.activeElement.id === 'nx-six-pick')) return;
     const h = q.open === 'foe' ? NXSIX.html : q.open === 'sixmore' ? nxSixMoreHTML() : nxSixHTML();
-    if (h !== NXSIX.html) nxSixDraw(q.open);
+    // how far the deeper search is changes every second or so: only its line then, not the cards
+    const rest = t => t.replace(/( data-sure>)[^<]*/, '$1');
+    if (rest(h) !== rest(NXSIX.html)) nxSixDraw(q.open);
+    else if (h !== NXSIX.html) { NXSIX.html = h; const el = main.querySelector('[data-sure]'); if (el) el.textContent = nxSixSay().sure; }
     const lh = NXP.plan.querySelector('.nx-lh'), t = nxLookHead(q);
     if (lh && NXSIX.head !== t) { NXSIX.head = t; lh.innerHTML = t; nxSixFit(); }
   }
@@ -191,6 +198,9 @@
   const nxSixStep = fits => { for (let k = 0; k < NX_SIX_STEPS; k++) if (fits(k)) return k; return NX_SIX_STEPS - 1; };
   function nxSixFit() {
     const el = NXP.plan, ol = el && !el.hidden && el.querySelector('.nx-six'); if (!ol || !el.clientHeight) return;
+    // how sure the pick is, in the title only where it takes no second line from the cards (the sentence is under them)
+    const tag = el.querySelector('.nx-lh .nx-sure'), line = tag && tag.parentElement;
+    if (tag) { tag.hidden = true; const h = line.offsetHeight; tag.hidden = false; tag.hidden = line.offsetHeight > h; }
     const k = nxSixStep(k => { el.dataset.six = k; return ol.getBoundingClientRect().bottom - el.getBoundingClientRect().top + el.scrollTop <= el.clientHeight; });
     el.dataset.six = k;
   }

@@ -132,3 +132,34 @@ test('v145 Keep open holds through More and their team, and back', () => {
   const { run } = nextPage();
   eq(JSON.parse(run(`(() => { let q = nxQKeep(nxQOpen(nxQFresh('walk'), 'fight', 0)); const o = []; for (const s of ['sixmore', 'foe', 'fight', 'areas', 'fight']) { q = nxQOpen(q, s, 1); o.push(q.keep); } return JSON.stringify(o); })()`)), [true, true, true, false, false], 'until another screen is opened');
 });
+
+// ---------------- joined with the deeper search (v148) ----------------
+test('v148 six: how sure the pick is: two words in the title, the sentence under the cards, and one thing to do about it', () => {
+  const { run } = planned(); run(`globalThis.Worker = function () {}; var more = () => nxSixMoreHTML(), title = () => nxSixTitle(); S.roster.push(Object.assign({}, S.roster[0], { key: 'd', pid: 20, s: sp('Pidgey'), box: 'box' }));`);
+  assert(!/data-sure/.test(say(run).html) && /Think harder/.test(run('more()')) && /Looks again while you play/.test(run('more()')), 'a quick plan stopped short: nothing claimed, and it can look on');
+  run(`RES.sure = { state: 'close', teams: 7, searches: 3, gap: 0.01, rival: { keys: ['a', 'b', 'd'], odds: { pWin: 0.95, pNoLoss: 0.7 } } }; RES.deep = true`);
+  let x = say(run); assert(/<\/ol><p class="nx-six-s" data-sure>Too close to call: Pidgey instead of Squirtle did about as well \(70% to 71%\)\. Either is fine\.<\/p>/.test(x.html), x.html.slice(-500));
+  assert(/you<\/i> win 96%<i class="nx-sure">, close call<\/i>/.test(run('title()')), run('title()')); assert(/data-nx="setup"/.test(x.acts), 'the set-up button as before');
+  run(`RES.sure.state = 'clear'`); assert(/>, clear pick<\/i>/.test(run('title()')) && /Clear pick: the best of 7 teams/.test(say(run).html));
+  // while it looks: one line, a Stop under More, and the set-up button free to use
+  run(`delete RES.sure; delete RES.deep; S.deep = { key: 'k', bi, res: RES, frac: 0.4 }`); x = say(run);
+  assert(/data-sure>Looking for a better team: 40%\. This plan is good to use now\./.test(x.html) && /still looking/.test(run('title()')) && /data-nx="setup"/.test(x.acts), text(x.html));
+  assert(/data-pc="deepstop"[^>]*><b>Stop looking/.test(run('more()')) && !/Think harder/.test(run('more()')), text(run('more()')));
+  // a better team after you've begun: taken with one press, or left; what's left of the set-up can still go on
+  run(`S.deep = null; RES.deep = true; RES.better = { lineup: [0, 1, 3], roster: RES.roster.concat({ key: 'd' }), odds: { pWin: 0.99, pNoLoss: 0.86 }, up: { from: 0.71, fromWin: 0.96 } }`); x = say(run);
+  assert(/A better team turned up: nobody faints 86% of the time, against 71% with this one/.test(x.html) && /^<button class="btn nx-act primary" data-pc="better"/.test(x.acts) && /data-nx="setup"[^>]*>Carry on</.test(x.acts), x.acts);
+  run(`delete RES.better; RES.odds.pNoLoss = 0.98`); assert(!/Think harder/.test(run('more()')), 'a safe plan: nothing to offer');
+  run(`RES.odds.pNoLoss = 0.71; RES.doubles = true`); x = say(run); assert(/An estimate: in doubles/.test(x.html) && !/pick|call/.test(run('title()')) && /2 to 3 times/.test(run('more()')), text(x.html));
+});
+test('v148 six: while it looks, only its own line is written again, never the cards', () => {
+  const { run } = planned(); run(`S.deep = { key: 'k', bi, res: RES, frac: 0.4 }; var draws = 0; nxSixDraw = () => { draws++; NXSIX.html = nxSixHTML(); }; NXP.plan = { hidden: true, querySelector: () => null }; var q = nxQOpen(nxQFresh(), 'fight', 0); nxSixDraw(); draws = 0; S.deep.frac = 0.41; nxSixKeep(q)`);
+  eq([run('draws'), run('/better team: 41%/.test(NXSIX.html)')], [0, true], 'its line');
+  run(`GL.party[0].it = berry; nxSixKeep(q)`); eq(run('draws'), 1, 'a change in the game: the cards');
+});
+test('v148 six: the two words leave the title when they would take a second line from the cards', () => {
+  const { run } = planned();
+  const hidden = room => run(`(() => { const line = { get offsetHeight() { return tag.hidden || ${room} ? 18 : 36; } }, tag = { hidden: false, parentElement: line };
+    const ol = { getBoundingClientRect: () => ({ bottom: 300 }) }; NXP.plan = { hidden: false, clientHeight: 400, scrollTop: 0, dataset: {}, getBoundingClientRect: () => ({ top: 0 }), querySelector: s => (s === '.nx-six' ? ol : /nx-sure/.test(s) ? tag : null) };
+    nxSixFit(); return [tag.hidden, NXP.plan.dataset.six].join(); })()`);
+  eq([hidden(true), hidden(false)], ['false,0', 'true,0'], 'kept with room, left out without');
+});
