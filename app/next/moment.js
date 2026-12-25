@@ -30,7 +30,8 @@
   /** Milliseconds until the waiting news may show (null: nothing waits, or it waits for you). */
   const nxQWait = (q, now) => (q.news == null || (q.open && (q.keep || !q.urgent)) ? null : Math.max(0, q.touch + NX_QUIET - now));
   /** You opened a screen, went back to the moment, or held a screen open. */
-  const nxQOpen = (q, scr, now) => Object.assign({}, q, { open: scr, keep: q.open === scr && q.keep, touch: now });
+  const nxQGroup = scr => (['fight', 'foe', 'sixmore'].includes(scr) ? 'six' : scr);   // (v145) My six, their team and More are one thing to hold open
+  const nxQOpen = (q, scr, now) => Object.assign({}, q, { open: scr, keep: !!scr && q.keep && nxQGroup(q.open) === nxQGroup(scr), touch: now });
   const nxQBack = (q, now) => Object.assign({}, q, { open: null, keep: false, live: q.news == null ? q.live : q.news, news: null, urgent: false, touch: now });
   const nxQKeep = q => Object.assign({}, q, { keep: !!q.open && !q.keep });
   /** A tap so soon after the panel changed by itself was meant for what was there before. */

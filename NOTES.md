@@ -1333,6 +1333,12 @@ resume points came back (on v134 neither did).
 - **Under More**: their team, Think harder, Plan again, another fight, mark as beaten, why the plan was made again and its even calls.
 - **Where the set-up stands comes from one place**, `nxSixState(res)`: `setupState()`/`setupCan()` when coach/setup.js has them (the set-up branch does), else worked out from `prepItems` and the game's party. "All six are ready" is only said of a party read from the game, and here a kept item, nature or move the game has lost since counts too.
 - Not shown, on purpose: how far ahead of the next best six this one is (version D), which one is being changed during a set-up (the game thread doesn't say).
+What the try in the running game found (Dec 25), fixed:
+- More ran off the right edge (126 px upright, 178 px sideways): its rows took the width of the longest fight's name in the list. The column is now the panel's own. The phone check says `ROWS RUN n PX PAST THE RIGHT EDGE` if it comes back.
+- "Ready" on one at today's level cap but under the level it was planned at. `nxSixDiff` compares with the plan's level; the card boxes it, and the line says "Mankey is planned at Lv 18, and your level cap is 16 now". The set-up button doesn't count it, since it can't do it yet.
+- "Check your PC now: Furret isn't in your party or boxes" after a Stop. The game writes a Pokémon into the party first and counts it on leaving the PC; the worker sends the count alone then, and the page kept the shorter list. `onLive` now reads the same bytes again when only the count changed, and `setupCensusCheck` waits until you're back on the map. Not only the new screen: v143 has it too.
+- Keep open is kept between My six, their team and More.
+
 Files: `next/six.js`, `moment.js` (names, Look up), `panel.js`, `next.css`, `coach/extras.js` (one line), `index.html`, version lines. Tests: `v145.test.js`. Phone check states: `six`, `sixlong` (everything to change), `sixready`, `sixleft`, `sixwork`, `sixmore`, `sixfoe`.
 
 **v143 (live since 2026-12-24 at the player's word: `1798144467-1e4b`, from 0d168d5; v141 `1798120237-f03b` is the version to go back to): no tabs.** Version B of the redesign the player lined up. (v142 is the set-up fix, on its own branch.) No battle math, plan or set-up code changed.

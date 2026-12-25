@@ -521,7 +521,7 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-nt.nx-noted .nx-lh[data-s="index"] { min-height: 34px; margin-bottom: 0; }
 .nx-nt .nx-plan .pmon .nm { max-width: none; }
 .nx-nt .nx-plan .pm-btn { background: #14233f; color: #fff; text-shadow: none; }
-.nx-rows { display: grid; }
+.nx-rows { display: grid; grid-template-columns: minmax(0, 1fr); }   /* never as wide as the longest fight's name in the list */
 .nx-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 5px 2px; border: 0; border-top: 1px solid var(--line); background: var(--bg); color: var(--ink); text-align: left; font: 400 15px/1.2 "Sofia Sans", var(--font-body); }
 .nx-row span { text-align: right; color: var(--muted); }
 .nx-tile:focus-visible, .nx-row:focus-visible, .nx-keep:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
@@ -567,7 +567,8 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-six-w { padding: 5px 9px; border-radius: 6px; background: #ffc400; color: #111; font-weight: 700; }
 .nx-six ~ .nx-six-od { margin-top: 10px; font-weight: 700; }
 .nx-six ~ .nx-check { margin-top: 4px; font-size: 14px; }
-.nx-row select { min-width: 0; max-width: 62%; min-height: 40px; }
+.nx-row > span { min-width: 0; }
+.nx-row select { flex: 0 1 62%; width: 62%; min-width: 0; min-height: 40px; }
 @media (orientation: landscape) and (pointer: coarse) {
   .nx-nt .nx-lh:is([data-s="fight"], [data-s="foe"]) { gap: 6px; min-height: 34px; margin-bottom: 1px; }
   .nx-lh:is([data-s="fight"], [data-s="foe"]) h2 { font-size: 22px; line-height: .9; }

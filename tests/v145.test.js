@@ -91,3 +91,44 @@ test('v145 six: all six in view, the cards first; only then smaller words; sidew
   const idle = (sig, more) => run(`(() => { const on = {}; document = { getElementById: () => ({ classList: { toggle: (k, v) => { on[k] = v; } } }) }; ${more || ''}; nxSixMark(${JSON.stringify(sig)}, { open: 'fight' }); return on['nx-bar-idle']; })()`);
   eq([idle({ mode: 'walk' }), idle({ mode: 'boss' }), idle({ mode: 'battle' }), idle({ mode: 'wild' }), idle({ mode: 'ask' }), idle({ mode: 'candy' }), idle({ mode: 'setup' }, 'GL.setup = {}')], [true, true, false, false, false, false, true], 'a fight, a question or a job with its own Stop brings it');
 });
+
+// ---------------- what the check in the running game found (Dec 25) ----------------
+test('v145 More: a row is never wider than the panel, however long the fights’ names in its list are', () => {
+  const css = read('next/next.css');
+  assert(/\.nx-rows \{[^}]*grid-template-columns: minmax\(0, 1fr\)/.test(css), 'the column is the panel’s, not its widest row’s');
+  const sel = css.match(/\.nx-row select \{[^}]*\}/)[0]; assert(/min-width: 0/.test(sel) && /(^|[ ;{])width: \d+%/.test(sel), 'the list has a width of its own: ' + sel);
+});
+
+test('v145 six: one at today’s cap but under the level it was planned at isn’t ready', () => {
+  const { run } = planned();
+  run(done + `RES.capped = { b: { lv: 18, s: sp('Primeape'), from: { s: sp('Mankey'), lv: 16 }, mv: [], up: [] } }`);
+  let x = say(run); eq([x.ready, x.match, x.title], [false, 2, '2 of 3 ready, 1 to do'], 'cap 16, planned at 18');
+  assert(/<mark>Lv 18/.test(x.html) && /Mankey is planned at Lv 18, and your level cap is 16 now/.test(text(x.html)) && !/Primeape<\/b><span><em>✓/.test(x.html), text(x.html));
+  run(`setupState = () => ({ of: 3, match: 3, ready: true, busy: false, left: [] })`); x = say(run); eq([x.ready, x.match], [false, 2], 'whoever answers for the set-up');
+  run(`capNow = () => 18; GL.party.find(g => g.pid === 11).lv = 18`); x = say(run); eq([x.ready, x.match], [true, 3], 'at that level it is');
+});
+
+test('v145 follow: one just taken out of the PC is seen when the game counts it, not only when the party changes again', () => {
+  const { run } = nextPage();
+  run(`var read = []; LIVE = Object.assign({}, LIVE, { decodeStatus: x => Object.assign({ phase: 'overworld', balls: 0, badges: 0 }, x), party: (b, n) => { read.push(n); return [...b].slice(0, n).map(pid => ({ pid, s: 25, lv: 5, hp: 9, maxHp: 9, mv: [], status: '' })); } });
+    syncTeam = watchLevels = noteHeal = () => {}; GL.tick = 1; GL.st = null; GL.party = [];
+    onLive({ type: 'live', st: { partyN: 5 }, party: new Uint8Array([1, 2, 3, 4, 5, 6]).buffer });`);
+  eq(run('GL.party.length'), 5, 'the game has written six and counts five');
+  run(`onLive({ type: 'live', st: { partyN: 6 } })`); eq(run('GL.party.map(g => g.pid).join()'), '1,2,3,4,5,6', 'the count alone brings the sixth');
+  run(`onLive({ type: 'live', st: { partyN: 6 } })`); eq(run('read.length'), 2, 'and nothing is read again without a change');
+  run(`onLive({ type: 'live', st: { partyN: 0, phase: 'title' } })`); eq(run('GL.party.length'), 6, 'the title screen’s empty count empties nothing');
+});
+
+test('v145 set-up: "Check your PC" is only asked back on the map, and only when someone is really missing', () => {
+  const { run } = planned();
+  run(`var asked = [], waits = []; addNote = h => asked.push(h); setTimeout = f => { waits.push(f); return 1; }; var turn = () => { const w = waits; waits = []; w.forEach(f => f()); };
+    const U = { census: new Set([10, 11, 12]) }; GL.pc = []; GL.st = { cb2: 1, phase: 'overworld' }; setupCensusCheck(U, 0); for (let i = 0; i < 6; i++) turn();`);
+  eq(run('asked.length'), 0, 'the PC still open: not yet');
+  run(`GL.party.push({ pid: 12 }); GL.st.cb2 = LIVE.CB2.OVERWORLD; for (let i = 0; i < 4; i++) turn();`); eq(run('asked.length + waits.length'), 0, 'back on the map with all of them: never');
+  run(`GL.party.pop(); setupCensusCheck({ census: new Set([10, 11, 12]) }, 0); for (let i = 0; i < 4; i++) turn();`); assert(run('asked.length') === 1 && /Check your PC now/.test(run('asked[0]')), 'one really missing is still said');
+});
+
+test('v145 Keep open holds through More and their team, and back', () => {
+  const { run } = nextPage();
+  eq(JSON.parse(run(`(() => { let q = nxQKeep(nxQOpen(nxQFresh('walk'), 'fight', 0)); const o = []; for (const s of ['sixmore', 'foe', 'fight', 'areas', 'fight']) { q = nxQOpen(q, s, 1); o.push(q.keep); } return JSON.stringify(o); })()`)), [true, true, true, false, false], 'until another screen is opened');
+});

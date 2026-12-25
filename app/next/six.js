@@ -41,10 +41,11 @@
     const p = m.pid ? (setupPc() || []).find(x => x.pid === m.pid) : null;
     return { party: false, boxNo: p ? p.boxNo : null, it: (p ? p.it : m.it) || null, nat: p && p.full && p.nat != null ? p.nat : m.nat, mv: p && p.full && p.mv ? p.mv : m.mv || [], lv: p && p.full && p.lv ? p.lv : m.lv };
   }
-  /** What is not as planned on one: { out, it, nat, lv, mv: [the moves it doesn't know yet], any }. */
+  /** What is not as planned on one: { out, it, nat, lv, capped, mv: [the moves it doesn't know yet], any }. capped: it is at
+   *  today's level cap and the plan was made for a higher one, so it isn't the Pokémon the odds were played with yet. */
   function nxSixDiff(goal, now, cap) {
     const d = { out: !now.party, it: (goal.it || null) !== (now.it || null), nat: goal.nat != null && now.nat != null && !ADV.natSame(now.nat, goal.nat),
-      lv: goal.lv != null && now.lv < Math.min(goal.lv, cap), mv: goal.mv.filter(id => !now.mv.includes(id)) };
+      lv: goal.lv != null && now.lv < goal.lv, capped: goal.lv != null && now.lv < goal.lv && now.lv >= cap, mv: goal.mv.filter(id => !now.mv.includes(id)) };
     d.any = d.out || d.it || d.nat || d.lv || d.mv.length > 0;
     return d;
   }
@@ -74,6 +75,9 @@
       const front = GL.party.filter(Boolean).map(g => g.pid), leads = list.filter(x => x.lead), at = x => { const i = front.indexOf(x.m.pid); return i >= 0 && i < leads.length; };
       s = { of: list.length, match: seen ? list.filter(x => !x.d.any && (!x.lead || at(x))).length : 0, ready: seen && !left.length, busy: !!(GL.setup || GL.setupLvl), left };
     }
+    // the checklist stops at today's cap: one the plan has at a higher level isn't ready until it gets there
+    const under = (list || (list = nxSixList(res))).filter(x => x.d.capped && !x.d.out);
+    if (under.length) s = Object.assign({}, s, { ready: false, match: Math.min(s.match, list.filter(x => !x.d.any).length), left: s.left.concat(under.map(x => { const t = `<b>${esc(monShort(x.m))}</b> is planned at Lv ${x.goal.lv}, and your level cap is ${capNow()} now`; return { k: x.m.key, wait: true, txt: t, short: nxPlain(t) }; })) });
     return Object.assign({}, s, { seen, can: !s.ready && !s.busy && !GL.battle && (setupInGame() ? doable() : s.left.length > 0) });
   }
 
@@ -105,7 +109,7 @@
   }
   function nxSixCard(x, res, st, even) {
     const { m, goal, now, d } = x, box = (t, on) => (on ? `<mark>${t}</mark>` : t);
-    const tags = [x.lead ? `<em>Lead${even ? ` or ${esc(even)}` : ''}</em>` : '', d.out ? box(now.boxNo ? `Box ${now.boxNo}` : 'In your PC', true) : '', d.lv ? box(`Lv ${Math.min(goal.lv, capNow())}`, true) : '',
+    const tags = [x.lead ? `<em>Lead${even ? ` or ${esc(even)}` : ''}</em>` : '', d.out ? box(now.boxNo ? `Box ${now.boxNo}` : 'In your PC', true) : '', d.lv ? box(`Lv ${goal.lv}`, true) : '',
       !d.any && !st.can && !st.ready && st.seen ? '<em>✓ Ready</em>' : ''].filter(Boolean).join(' ');
     return `<li class="nx-card"><p class="nx-card-n"><b>${esc(planShort(m, res))}</b>${tags ? `<span>${tags}</span>` : ''}</p>
       <p>${box(goal.nat != null && D.natures[goal.nat] ? esc(D.natures[goal.nat].n) : '?', d.nat)}, ${box(goal.it ? esc(E.itemName(goal.it) || '?') : 'no item', d.it)}. </p><p>${goal.mv.map(id => box(esc(mvName(id)), d.mv.includes(id))).join(', ') || 'No moves read yet'}</p></li>`;
@@ -134,7 +138,7 @@
     if (x.none) return (x.go ? `<button class="btn primary nx-act" data-pc="${x.again ? 'replan' : 'plan'}" ${bi}${off}>${x.again ? 'Plan again' : 'Pick my six'}</button>` : '') + more;
     if (x.redo) return `<button class="btn primary nx-act" data-pc="replan" ${bi}${off}>Plan again</button>${more}`;
     if (x.st.busy) return `<button class="btn nx-act" data-pc="${nxMomentStop({ mode: GL.setup ? 'setup' : 'candy' })}">Stop</button>`;
-    if (x.st.can) return `<button class="btn primary nx-act" data-nx="setup" ${bi}>${x.stop ? 'Carry on' : `Set up my team, ${nxCount(x.st.left.length, 'change')}`}</button>${more}`;
+    if (x.st.can) return `<button class="btn primary nx-act" data-nx="setup" ${bi}>${x.stop ? 'Carry on' : `Set up my team, ${nxCount(x.st.left.filter(l => !l.wait).length, 'change')}`}</button>${more}`;
     return `${x.st.ready ? '<button class="btn primary nx-act" data-nx="jump">Done</button>' : ''}${more}`;
   }
   /** Under More: what the long plan had that you may still want. */

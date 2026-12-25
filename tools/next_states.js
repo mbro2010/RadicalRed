@@ -122,7 +122,8 @@
       nxOpen(as === 'foe' ? 'foe' : as === 'more' ? 'sixmore' : 'fight'); show();
       nxSixFit();
       const p = NXP.plan, cs = [...p.querySelectorAll('.nx-card')], n = cs.length, end = p.getBoundingClientRect().bottom, cut = cs.filter(c => c.getBoundingClientRect().bottom > end + 1).length;
-      return `${p.querySelector('.nx-lh').innerText.replace(/\s+/g, ' ')} | ${n} cards${cut ? `, ${cut} OF THE CARDS CUT OFF` : n ? ' all in view' : ''} (step ${p.dataset.six}) | boxed: ${[...p.querySelectorAll('mark')].map(x => x.textContent).join(', ') || 'none'} | ${p.scrollHeight} px in ${p.clientHeight}${p.scrollWidth > p.clientWidth + 1 ? ', RUNS OUT SIDEWAYS' : ''} | bar: ${(document.querySelector('#play .nx-acts') || {}).innerText}`;
+      const side = p.getBoundingClientRect().right, wide = Math.round(Math.max(0, ...[...p.querySelectorAll('.nx-row, .nx-row *')].map(e => e.getBoundingClientRect().right - side)));   // More's rows, which the panel's own width doesn't tell
+      return `${p.querySelector('.nx-lh').innerText.replace(/\s+/g, ' ')}${wide > 1 ? ` | ROWS RUN ${wide} PX PAST THE RIGHT EDGE` : ''} | ${n} cards${cut ? `, ${cut} OF THE CARDS CUT OFF` : n ? ' all in view' : ''} (step ${p.dataset.six}) | boxed: ${[...p.querySelectorAll('mark')].map(x => x.textContent).join(', ') || 'none'} | ${p.scrollHeight} px in ${p.clientHeight}${p.scrollWidth > p.clientWidth + 1 ? ', RUNS OUT SIDEWAYS' : ''} | bar: ${(document.querySelector('#play .nx-acts') || {}).innerText}`;
     },
     // the longest: every item, nature, level and move to change, on the Pokémon with the longest names and moves
     sixlong() { return this.six('long'); },

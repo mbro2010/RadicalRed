@@ -46,7 +46,12 @@
     const prev = GL.st;
     if (m.st) GL.st = LIVE.decodeStatus(m.st);
     const st = GL.st;
+    // (v145) the game puts a Pokémon in your party first and counts it later (on leaving the PC): with only the count new,
+    // the same bytes are read again. Before, the one just taken out stayed unseen, and a set-up stopped there said
+    // "Check your PC now: Furret isn't in your party or boxes" with nothing lost
+    if (m.st && !m.party && GL.partyRaw && st.phase === 'overworld' && st.partyN > 0 && st.partyN !== GL.partyRead) m = Object.assign({}, m, { party: GL.partyBytes });
     if (m.party) {
+      GL.partyRead = st ? st.partyN : 6;
       GL.partyBefore = GL.partyRaw || null; GL.partyRaw = LIVE.party(new Uint8Array(m.party), st ? st.partyN : 6); GL.party = fieldOrder(GL.partyRaw);
       // (v81) who the game has in the party by personality alone, also one that doesn't read as a full Pokémon
       const pb = GL.partyBytes = new Uint8Array(m.party), pn = Math.max(0, Math.min(6, st ? st.partyN : 6));
