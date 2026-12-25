@@ -52,6 +52,25 @@ test('v147 worker: the deeper search\'s battles go after everyone else\'s, and w
   assert(/kind === 'deep'/.test(src) && /low: true, stop: \(\) => stopped\.has\(id\)/.test(src), 'the worker marks them');
 });
 
+test('v147 worker: a plan and its deeper search through the real worker, a battle in between, and a cancel', async () => {
+  const lib = require('./lib'), posts = [], box = { console, setTimeout, clearTimeout, setInterval, clearInterval, navigator: { hardwareConcurrency: 1 }, performance, importScripts() {}, calc: null, postMessage: m => posts.push(m),
+    fetch: async () => ({ json: async () => JSON.parse(JSON.stringify(lib.D)) }), createEngine: () => lib.E, createSim: () => lib.SIM, createAdvice: () => lib.ADV };
+  box.self = box; require('vm').runInContext(read('worker.js'), require('vm').createContext(box), { filename: 'worker.js' });
+  const mons = ['Meowth', 'Poliwhirl', 'Sandslash', 'Golbat', 'Kadabra', 'Machoke', 'Mankey'].map(n => of(n, 26)), foe = foes(30, 'Arbok', 'Staryu'), o = { mode: 'hardcore', pool: [], moves: null, screenRuns: 2, leadRuns: 4, finalRuns: 16 };
+  const ask = m => { box.onmessage({ data: m }); }, answer = async id => { for (;;) { const a = posts.find(x => x.id === id && (x.result || x.error)); if (a) return a; await new Promise(r => setTimeout(r, 5)); } };
+  try {
+    ask({ id: 1, kind: 'plan', specs: mons, team: foe, opts: o }); const q = await answer(1); assert(q.result && q.result.lineup.length === 6, JSON.stringify(q).slice(0, 200));
+    const r = q.result, keep = { idxs: r.lineup, lead: r.lead, specs: r.scored.map(x => Object.assign({}, mons.find(m => m.key === x.key), x)) }, more = Object.assign({}, o, { keep, rounds: [20, 40], sureRuns: 40, searches: 1 });
+    ask({ id: 2, kind: 'deep', specs: mons, team: foe, opts: Object.assign({ z: 99 }, more) }); await new Promise(r => setTimeout(r, 60));
+    ask({ hold: true }); const at = posts.length; await new Promise(r => setTimeout(r, 400)); const b = posts.length; await new Promise(r => setTimeout(r, 400));
+    assert(posts.length === b && !posts.some(x => x.id === 2 && x.result), 'a battle on: it stands still ' + [at, b, posts.length]);
+    ask({ hold: false }); const d = await answer(2);
+    assert(d.result && d.result.kept && d.result.lineup.join() === r.lineup.join() && d.result.odds.runs >= 20 && d.result.sure, 'the plan you have stays, as an answer: ' + JSON.stringify(d).slice(0, 300));
+    ask({ id: 3, kind: 'deep', specs: mons, team: foe, opts: more }); await new Promise(r => setTimeout(r, 60)); ask({ cancel: 3 }); const c = await answer(3);
+    assert(c.error === 'stopped', 'cancelled: ' + JSON.stringify(c).slice(0, 200));
+  } finally { lib.SIM.setRunner(null); lib.E.setMode('hardcore'); }
+});
+
 // ---------------- the page ----------------
 /** A page with a plan for a fight, and a worker that answers when told to. */
 function world(clean, more) {
