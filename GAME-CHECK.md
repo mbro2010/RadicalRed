@@ -79,4 +79,4 @@ Seconds to note: the quick plan, and the whole search (log lines `plan` and `dee
 - All 500 tests pass here (without the game file).
 - **Saved boss fights against the live v146, two tries each (five where the first two came out lower):** none worse out of 12 (8 singles, 4 doubles); where the plans differ, they are better or the same within the noise. The held-back quarter wasn't run.
 - **Plan time, the quick plan only:** 1.18 times the live one over all 12, which passes (limit 1.3). On the 8 singles alone it is 1.31, on the 4 doubles 1.01. So time a few singles on the real page.
-- **Saved odd picks and logged turns:** no saved case worse (12 of 12 as on the live version). The logged turns were still being replayed at this commit.
+- **Saved odd picks and logged turns:** nothing changed. All 12 saved cases come out as on the live version (7 right, 5 known bad ones still open), and all 118 logged turns get the same pick.
