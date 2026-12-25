@@ -21,13 +21,13 @@ test('v147 playoff: the same team twice is too close to call: the plan you have 
   P = await SIM.playoff([a, b], foe, { rounds: [20, 40] });
   assert(P.pick.i === 1 && P.sure === 'close', 'one change, not five: ' + P.pick.i);
 });
-test('v147 playoff: nobody faints first, but never for clearly fewer wins', () => {
-  const src = read('sim.js'), a = src.indexOf('  function faceOff('), f = src.slice(a, src.indexOf('  /** entries: [{', a));
-  const face = new Function('paired', 'DEEP', f + '; return faceOff;')((x, y, n) => { const d = x.slice(0, n).map((v, i) => v - y[i]), m = d.reduce((s, v) => s + v, 0) / n; return { mean: m, se: Math.sqrt(d.reduce((s, v) => s + (v - m) ** 2, 0) / (n - 1) / n), n }; }, { winGap: 0.01 });
-  const mk = (win, clean) => { const w = [], c = []; for (let i = 0; i < 1000; i++) { w.push(i % 100 < win ? 1 : 0); c.push(i % 100 < clean ? 1 : 0); } return { c, res: { w } }; };
-  const x = mk(99, 80), y = mk(99, 60), z = mk(90, 85);
-  assert(face(x, y, 1000, 2).beats && face(y, x, 1000, 2).loses, 'more clean fights, the same wins');
-  assert(!face(z, x, 1000, 2).beats && face(z, x, 1000, 2).loses && !face(x, z, 1000, 2).loses, '5 points cleaner for 9 points fewer wins isn\'t better');
+test('v147 playoff: nobody faints first; a lost fight counts as five with a faint', () => {
+  const src = read('sim.js'), a = src.indexOf('  const WIN_WORTH ='), f = src.slice(a, src.indexOf('  /** entries: [{', a));
+  const [face, W] = new Function('paired', f + '; return [faceOff, WIN_WORTH];')((x, y, n) => { const d = x.slice(0, n).map((v, i) => v - y[i]), m = d.reduce((s, v) => s + v, 0) / n; return { mean: m, se: Math.sqrt(d.reduce((s, v) => s + (v - m) ** 2, 0) / (n - 1) / n), n }; });
+  const mk = (win, clean) => { const c = [], v = []; for (let i = 0; i < 1000; i++) { c.push(i % 100 < clean ? 1 : 0); v.push(c[i] + W * (i % 100 < win ? 1 : 0)); } return { c, v }; };
+  assert(face(mk(99, 80), mk(99, 60), 1000, 2).beats && face(mk(99, 60), mk(99, 80), 1000, 2).loses, 'more clean fights, the same wins');
+  assert(face(mk(93, 55), mk(94, 46), 1000, 2).beats, 'nine points cleaner for one point of wins (seen on a saved fight)');
+  assert(face(mk(90, 85), mk(99, 80), 1000, 2).loses, 'not five points cleaner for nine points of wins');
 });
 test('v147 deeper search: its answer is a plan as the page knows them, on battles the searches haven\'t seen, and it can be stopped', async () => {
   const box = ['Meowth', 'Poliwhirl', 'Sandslash', 'Golbat', 'Kadabra', 'Machoke', 'Graveler', 'Mankey'].map(n => of(n, 26)), foe = foes(33, 'Arbok', 'Magnemite', 'Staryu');

@@ -110,12 +110,14 @@
     const pc = v => Math.round(100 * (v || 0));
     if (deepOn(bi) && S.deep.res === res) return `Looking for a better team: ${pc(S.deep.frac)}%${S.deep.hold ? ', waiting for this battle' : ''}. This plan is good to use now.`;
     const sixOf = x => x.lineup.map(i => (x.roster[i] || {}).key).sort().join();
-    if (res.better) return `${sixOf(res.better) === sixOf(res) ? 'A better way to set up these six turned up' : 'A better team turned up'}: nobody faints ${pc(res.better.odds.pNoLoss)}% of the time, against ${pc(res.better.up.from)}% with this one.`;
+    // what it's better at: nobody faints, or (level there) the fight won more often
+    const gain = (o, u) => pc(o.pNoLoss) > pc(u.from) ? ['nobody faints', pc(o.pNoLoss), pc(u.from)] : ['you win', pc(o.pWin), pc(u.fromWin)];
+    if (res.better) { const g = gain(res.better.odds, res.better.up); return `${sixOf(res.better) === sixOf(res) ? 'A better way to set up these six turned up' : 'A better team turned up'}: ${g[0]} ${g[1]}% of the time, against ${g[2]}% with this one.`; }
     if (res.doubles) return 'An estimate: in doubles the real odds are often lower.';
     const s = res.sure; if (!s) return '';
     const live = new Map(S.roster.map(m => [m.key, m])), nameOf = k => (live.has(k) ? planShort(live.get(k), res) : '?'), mine = res.lineup.map(i => (res.roster[i] || {}).key);
     const swap = keys => { const inn = keys.filter(k => !mine.includes(k)), out = mine.filter(k => !keys.includes(k)); return inn.length ? `${listAnd(inn.map(nameOf))} instead of ${listAnd(out.map(nameOf))}` : ''; };
-    const up = res.up ? `${res.up.keys.slice().sort().join() === mine.slice().sort().join() ? 'Better set-up for the same six found' : 'Better team found'}: nobody faints ${pc(res.odds.pNoLoss)}% of the time, up from ${pc(res.up.from)}%. ` : '';
+    const G = res.up ? gain(res.odds, res.up) : null, up = G ? `${res.up.keys.slice().sort().join() === mine.slice().sort().join() ? 'Better set-up for the same six found' : 'Better team found'}: ${G[0]} ${G[1]}% of the time, up from ${G[2]}%. ` : '';
     if (s.state === 'only' && res.roster.length <= res.lineup.length) return up.trim();   // nobody on the bench: nothing to be sure of
     if (s.state === 'only') return `${up}Clear pick: all ${s.searches} searches came back to these ${res.lineup.length === 6 ? 'six' : res.lineup.length}.`;
     if (s.state === 'clear') { const g = Math.round(100 * (s.gap || 0)); return `${up}Clear pick: the best of ${s.teams} teams${g > 0 ? `, ${g} point${g === 1 ? '' : 's'} ahead of the next six` : ''}.`; }
