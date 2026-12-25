@@ -4320,8 +4320,10 @@
   const WIN_WORTH = 4;
   /** Two teams on the same first n battles, z standard errors apart to count: { d (in points of nobody faints), c, beats, loses }. */
   function faceOff(a, b, n, z) {
-    const d = paired(a.v, b.v, n);
-    return { d, c: paired(a.c, b.c, n), beats: d.mean > 0 && d.mean > z * d.se, loses: d.mean < 0 && d.mean < -z * d.se };
+    const d = paired(a.v, b.v, n), c = paired(a.c, b.c, n), up = (x, s) => s * x.mean > 0 && s * x.mean > z * x.se;
+    // ahead for sure on the two together, or for sure on nobody faints and not behind on the two together
+    const wins = s => up(d, s) || (up(c, s) && s * d.mean > 0);
+    return { d, c, beats: wins(1), loses: wins(-1) };
   }
   /** entries: [{ specs, lead (the index or two of them in specs), six (a name for its six, whatever their moves), changes
    *  (how many it asks for), own (the plan you have) }]. Everyone plays the first round; one that's clearly behind the
