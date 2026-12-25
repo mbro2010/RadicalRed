@@ -443,17 +443,15 @@ test('v144 levels: "Level up Pokémon?" isn\'t asked for a level the game itself
   run('S.run.beaten.push(3)'); assert(run('lvlTop()') === 28, 'and after a win it\'s open again');
 });
 test('v144 ready: a kept move that Hardcore won\'t let it learn again is said as gone for good, not as a step to do; teaching over one says so first', async () => {
-  const howl = mid('Howl'), W = world({ want: w => { w[6].mv = M('Tackle', 'Howl', 'Ember', 'Bite'); } }); W.run("E.setMode('hardcore')");
-  try {
-    for (const m of [W.G.mons[6]]) m.mv = M('Tackle', 'Howl', 'Ember', 'Bite'); W.sync(); W.run('RES.setupBy.k6.mvFrom = RES.setupBy.k6.mv.slice(); RES.setupBy.k6.teach = []; RES.before.k6.mv = RES.setupBy.k6.mv.slice()');
-    await W.press(); assert(W.state().ready, JSON.stringify(W.state()));
-    W.at(106).mv = M('Tackle', 'Growl', 'Ember', 'Bite'); W.sync(); const st = W.state();   // another fight's plan taught over it
-    assert(!st.ready && st.left.length === 1 && st.left[0].gone && /Mightyena can’t have Howl back: Hardcore bans it/.test(st.left[0].txt), JSON.stringify(st));
-    assert(W.run('setupCan(RES)') === false && W.run('prepOpen(prepItems(RES)).next') === null, 'nothing to press, and nothing asked of you');
-    const h = W.run('lineupHTML(RES)'); assert(/As close to the plan as it gets: Mightyena can’t have Howl back/.test(h) && !/Hold: <b>Oran Berry<\/b> <span class="lc-warn">/.test(h), h.slice(-900));
-    W.at(106).mv = M('Tackle', 'Howl', 'Ember', 'Bite'); W.sync(); W.run(`RES.setupBy.k6 = Object.assign({}, RES.setupBy.k6, { mvFrom: ${JSON.stringify(M('Tackle', 'Howl', 'Ember', 'Bite'))}, mv: ${JSON.stringify(M('Tackle', 'Crunch', 'Ember', 'Bite'))}, teach: [{ id: ${mid('Growl')}, lv: 1, forget: ${howl} }] }); RES.setupBy.k6.mv[1] = ${mid('Growl')}`);
-    assert(/learns <b>Growl<\/b> over Howl for good \(Hardcore bans it\)/.test(JSON.stringify(W.state().left.map(x => x.txt)).replace(/\\"/g, '"')), 'before it goes: ' + JSON.stringify(W.state().left));
-  } finally { W.run("E.setMode('normal')"); }
+  const howl = mid('Howl'), W = world({ want: w => { w[6].mv = M('Tackle', 'Howl', 'Ember', 'Bite'); } });   // Hardcore is what the tests run on
+  W.G.mons[6].mv = M('Tackle', 'Howl', 'Ember', 'Bite'); W.sync(); W.run('RES.setupBy.k6.mvFrom = RES.setupBy.k6.mv.slice(); RES.setupBy.k6.teach = []; RES.before.k6.mv = RES.setupBy.k6.mv.slice()');
+  await W.press(); assert(W.state().ready, JSON.stringify(W.state()));
+  W.at(106).mv = M('Tackle', 'Growl', 'Ember', 'Bite'); W.sync(); const st = W.state();   // another fight's plan taught over it
+  assert(!st.ready && st.left.length === 1 && st.left[0].gone && /Mightyena can’t have Howl back: Hardcore bans it/.test(st.left[0].txt), JSON.stringify(st));
+  assert(W.run('setupCan(RES)') === false && W.run('prepOpen(prepItems(RES)).next') === null, 'nothing to press, and nothing asked of you');
+  const h = W.run('lineupHTML(RES)'); assert(/As close to the plan as it gets: Mightyena can’t have Howl back/.test(h) && !/Hold: <b>Oran Berry<\/b> <span class="lc-warn">/.test(h), h.slice(-900));
+  W.at(106).mv = M('Tackle', 'Howl', 'Ember', 'Bite'); W.sync(); W.run(`RES.setupBy.k6 = Object.assign({}, RES.setupBy.k6, { mvFrom: ${JSON.stringify(M('Tackle', 'Howl', 'Ember', 'Bite'))}, mv: ${JSON.stringify(M('Tackle', 'Crunch', 'Ember', 'Bite'))}, teach: [{ id: ${mid('Growl')}, lv: 1, forget: ${howl} }] }); RES.setupBy.k6.mv[1] = ${mid('Growl')}`);
+  assert(/learns <b>Growl<\/b> over Howl for good \(Hardcore bans it\)/.test(JSON.stringify(W.state().left.map(x => x.txt)).replace(/\\"/g, '"')), 'before it goes: ' + JSON.stringify(W.state().left));
 });
 test('v144 card: one berry out for all six is said once, and a set-up stopped before its first change counts nothing', () => {
   const { run } = pageScope(), gone = (who, lack, sub) => ({ ok: false, gone: 1, who, lack, sub, short: `${lack} for ${who}${sub ? `, so it gets ${sub}` : ''}` });
