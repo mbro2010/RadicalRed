@@ -173,7 +173,8 @@
     if (r.pid && r.pid !== old) {
       m.pid = r.pid;
       for (const g of (GL.party || []).concat(GL.pc || [])) if (g && g.pid === old) { g.pid = r.pid; g.nat = nat; }
-      for (const U of [GL.setup, GL.setupLvl, GL.lvl]) if (U && U.census && U.census.has(old)) { U.census.delete(old); U.census.add(r.pid); }
+      for (const U of [GL.setup, GL.setupLvl, GL.lvl, GL.setup && GL.setup.job, GL.setupEnded]) if (U && U.census && U.census.has(old)) { U.census.delete(old); U.census.add(r.pid); }
+      if (GL.setup && GL.setup.job) setupRenamed(GL.setup.job, old, r.pid);
     }
     m.nat = nat;
     if (m.statsAt) m.statsAt = Object.assign({}, m.statsAt, { st: null });
@@ -181,6 +182,15 @@
     runLog('nature', { mon: monShort(m), nat: D.natures[nat].n });
     if (!quiet) flash(`${monShort(m)} is ${D.natures[nat].n} now, in your game too.`);
     return true;
+  }
+  /** (v144) A nature changed while a set-up runs gives the Pokémon a new personality: the job's own notes of it (who was
+   *  there at the start, above; its steps so far, what failed) follow. Before, the end of the set-up still looked for the old
+   *  one: "Still in the PC: a Pokémon", then "Check your PC now", with everyone there. */
+  function setupRenamed(J, old, now) {
+    for (const s of J.steps.concat(J.nolearn)) { if (s.pid === old) s.pid = now; if (s.with === old) s.with = now; }
+    const sig = k => k.split(':').map((x, i) => ((i === 1 || i === 4) && x === String(old) ? String(now) : x)).join(':');
+    for (const M of [J.tries, J.skip]) for (const [k, v] of [...M]) if (sig(k) !== k) { M.delete(k); M.set(sig(k), v); }
+    const N = setupNoLearn(); for (const [k, v] of [...N]) if (k.startsWith(old + ':')) { N.delete(k); N.set(now + k.slice(String(old).length), v); }
   }
   /** The plan's natures for its Pokémon in your party or PC that don't have them yet: [[record, nature]]. */
   function setupNats(res) {
@@ -202,7 +212,7 @@
     for (const x of prepItems(res)) {
       if (x.ok || x.info) continue;
       const ks = x.ks || (x.k ? [x.k] : []); for (const k of ks) bad.add(k);
-      left.push({ k: x.k || null, gone: x.gone, name: ks.length ? listAnd(ks.map(k => (live.has(k) ? planShort(live.get(k), res) : '?'))) : '', txt: x.txt, short: x.short || x.txt.replace(/<[^>]+>/g, '') });
+      left.push({ k: x.k || null, gone: x.gone, who: x.who, lack: x.lack, sub: x.sub, name: ks.length ? listAnd(ks.map(k => (live.has(k) ? planShort(live.get(k), res) : '?'))) : '', txt: x.txt, short: x.short || x.txt.replace(/<[^>]+>/g, '') });
     }
     const seen = GL.party.some(Boolean);
     return { of: six.length, match: seen ? six.filter(k => !bad.has(k)).length : 0, ready: seen && !left.length, busy: setupBusy(), left };
@@ -351,7 +361,7 @@
   function setupFinish(why, job) {
     const J = job || (GL.setup && GL.setup.job); if (!J) return;
     if (GL.setup && GL.setup.timer) clearTimeout(GL.setup.timer);
-    GL.setup = null;
+    GL.setup = null; GL.setupEnded = J;   // (v144) its last look at your PC comes a little later: a nature changed by hand until then is followed too
     if (PLAY && PLAY.speed !== J.speed) PLAY.setSpeed(J.speed);
     const of = J.steps.length + J.skip.size, txt = SETUP_WHY[why] || 'the game went a way the Coach didn’t expect';
     // (v98) a stop stays on the card (the checklist's warning line, with Carry on) until the next set-up or the fight,

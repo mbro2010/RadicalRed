@@ -204,13 +204,14 @@
     try {
       const g = candyMon(C.pid);
       if (!g || (g.mv || []).filter(Boolean).length < 4) return candyManual(C, null, 'the Coach couldn’t read its moves');
-      const L = GL.learn && !GL.learn.done && GL.learn.pid === C.pid ? GL.learn : null;
+      const was = C.asked && C.asked.at === g.s + ':' + g.lv ? C.asked.ids : [];   // (v144) the strip can still be on the move just answered
+      const L = GL.learn && !GL.learn.done && GL.learn.pid === C.pid && !was.includes(GL.learn.id) ? GL.learn : null;
       let id = L ? L.id : null;
       if (id == null) {
         const at = movesAt(g.s, g.lv), evo = g.s !== C.s0 || (C.sSeen != null && C.sSeen !== g.s) ? movesAt(g.s, 0) : [];
         // (v144) the ones it was already asked about at this level are answered; the game goes through the rest in its list's order
-        const offered = [...new Set(at.concat(evo))].filter(m => !g.mv.includes(m) && !(C.asked && C.asked.at === g.s + ':' + g.lv && C.asked.ids.includes(m)));
-        if (offered.length === 1 || (offered.length && C.asked && C.asked.at === g.s + ':' + g.lv && !evo.length)) id = offered[0];
+        const offered = [...new Set(at.concat(evo))].filter(m => !g.mv.includes(m) && !was.includes(m));
+        if (offered.length === 1 || (offered.length && was.length && !evo.length)) id = offered[0];
       }
       C.sSeen = g.s;
       if (id == null) return candyManual(C, null, 'the Coach couldn’t tell which move the game is offering');

@@ -483,7 +483,8 @@ const CA = {
   RARE_CANDY: 0x44,
   T_START: 0x0806F1F1, T_BAG: 0x08108F0D, T_BAG_BUSY: 0x08108CFD, T_ITEM_MENU: 0x08109BE5, T_PICK: 0x0811FB29,
   T_LEVEL: 0x080B39DD, T_NO_EFFECT: 0x081255BD,
-  // a move offered ("... wants to learn ...", then Yes/No) and the summary screen that picks the move to forget
+  // a move offered ("... wants to learn ...", its Yes/No, then on to the summary screen: one task after the other, with no
+  // PM.T_YESNO) and the summary screen that picks the move to forget
   T_PROMPT: [0x08125D89, 0x08125DBD, 0x08125E1D], CB2_SUMMARY: [0x08135C35, 0x08137EE9],
 };
 function activeTasks() {
@@ -641,7 +642,7 @@ function forgetKeys(p, g, press) {
       if (cb2 === PA.CB2_PARTY && CA.T_PROMPT.some(has)) {
         p.out = 0;
         if (!has(PM.T_YESNO)) { if ((p.texts = (p.texts || 0) + 1) > 40) { pilotEnd(false, 'stuck'); return 0; } return press(K.A, 24); }
-        if (g.slot === MOVE_NEW) { p.chosen = true; p.saidNo = true; p.askUp = true; return press(K.B, 24); }
+        if (g.slot === MOVE_NEW) { p.chosen = true; p.saidNo = true; return press(K.B, 24); }
         if (rd(CA.MENU_CUR, 1)[0] !== 0) { if (++p.moves > 12) { pilotEnd(false, 'stuck'); return 0; } return press(K.UP, 10); }
         if ((p.yes = (p.yes || 0) + 1) > 6) { pilotEnd(false, 'stuck'); return 0; }
         p.moves = 0;
@@ -658,14 +659,16 @@ function forgetKeys(p, g, press) {
     return summaryPick(p.pk2, MOVE_NEW, press, (why, more) => pilotEnd(false, why, more));
   }
   // (v144) two moves at one level (Eevee's Bite and Swift at 17): after the first the game asks about the second straight
-  // away. A answered that Yes too, so the summary screen came up again and was taken for a no (seen twice in the game).
-  // Now this pick is done there, and the page picks for the next move from its question. It's the next move's question once
-  // the pick shows in the Pokémon's moves, or, when the four stay, after "Stop trying to teach ...?" has been answered
-  const asks = has(PM.T_YESNO) && cb2 === PA.CB2_PARTY;
-  if (asks && !p.askUp) p.asked = (p.asked || 0) + 1;
-  p.askUp = asks;
-  const took = () => { if (g.slot === MOVE_NEW) return (p.asked || 0) > 1; const m = movesNow(); return !!m && p.mv0 != null && m.join('.') !== p.mv0; };
-  if (asks && CA.T_PROMPT.some(has) && took()) return back({ next: true });
+  // away. A answered that Yes too, so the summary screen came up again and was taken for a no (seen in the game, every
+  // time). Now this pick is done there, and the page picks for the next move from its question. The question is known by
+  // its own three tasks (CA.T_PROMPT: the text, its Yes/No, on to the summary screen), which "Stop trying to teach ...?"
+  // and "... learned ...!" don't use; PM.T_YESNO, looked for before, is the held item's Yes/No and is never up here
+  const asking = cb2 === PA.CB2_PARTY && CA.T_PROMPT.some(has);
+  if (!asking) p.left = true;   // this move's own question is behind it
+  else if (p.left) {
+    const m = g.slot === MOVE_NEW ? null : movesNow();
+    if (g.slot === MOVE_NEW || (m && p.mv0 != null && m.join('.') !== p.mv0)) return back({ next: true });
+  }
   // picked: the screen should close; back on it means the game said no (an HM, say): stop there for you
   if (CA.CB2_SUMMARY.includes(cb2)) { pilotEnd(false, 'pickodd', { again: true }); return 0; }
   if (cb2 === CA.CB2_EVO) return press(K.A, 30);
