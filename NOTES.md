@@ -1361,14 +1361,14 @@ Files: `next/six.js`, `moment.js` (names, Look up), `panel.js`, `next.css`, `coa
 
 | Fight | Dice 1: quick | deeper | Dice 2: quick | deeper |
 | --- | --- | --- | --- | --- |
-| run 15 Erika | 64, 99 | **86, 100** | 84, 100 | kept |
-| run 15 Lt. Surge | 80, 99 | **89, 99** | 83, 98 | kept |
-| run 15 Giovanni | 60, 96 | kept | 55, 93 | kept |
-| run 17 Giovanni | 30, 83 | kept | 38, 75 | kept |
-| run 17 Lt. Surge | 70, 99 | kept | 71, 98 | **79, 98** |
-| run 17 Morty | 73, 98 | **79, 98** | 79, 98 | kept |
-| run 15 Archer | 99, 100 | safe | 96, 100 | safe (99, 100) |
-| run 17 Misty | 98, 100 | safe | 83, 100 | **98, 100** |
+| Erika, box A | 64, 99 | **86, 100** | 84, 100 | kept |
+| Lt. Surge, box A | 80, 99 | **89, 99** | 83, 98 | kept |
+| Giovanni, box A | 60, 96 | kept | 55, 93 | kept |
+| Giovanni, box B | 30, 83 | kept | 38, 75 | kept |
+| Lt. Surge, box B | 70, 99 | kept | 71, 98 | **79, 98** |
+| Morty, box B | 73, 98 | **79, 98** | 79, 98 | kept |
+| Archer, box A | 99, 100 | safe | 96, 100 | safe (99, 100) |
+| Misty, box B | 98, 100 | safe | 83, 100 | **98, 100** |
 
 Five of the thirteen that weren't safe already got a clearly better team (nobody faints 67% to 72% over the thirteen), none a worse one. The search itself (three searches and the playoff) is 3.2 to 4.1 times the quick plan's battles, about 3.7 on average, the quick plan included. That's all after the quick plan is on the card. Two searches more is where it levels off (see `DEEP` in `sim.js`).
 **Not covered:** time and heat on a phone; a battle's own check with the search waiting behind it, in a browser; doubles.

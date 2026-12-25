@@ -1,15 +1,39 @@
 # What to check in the running game: team cards, team set-up and better teams, as one update
 
-**Build:** branch `claude/all-three`, commit COMMIT (the app is as of that commit; later ones on the branch only touch notes, tests and tools). It calls itself v148.
+**Build:** branch `claude/all-three`, commit `6a43f5e` (the app is as of that commit; later ones on the branch only touch notes, tests and tools). It calls itself v148.
 **It has in it:** the live v146, team cards (v145, `89ab37a`), team set-up (v144, `c56d918`), better teams (v147, `667c42d`), and what joining them needed.
 **Don't publish.** That waits for the player's yes, once for all of it. The version to go back to is v146.
 Use a copy of a save, never the real one, and keep results and save details out of this repository: it's public.
 
 ## Files to publish
 
-Two are new and must go up with the rest: **`app/next/six.js`** and **`app/coach/deeper.js`** (both are in `index.html`'s list; `old.html` doesn't load `six.js`).
+Two are new and must go up with the rest: **`app/next/six.js`** and **`app/coach/deeper.js`** (`index.html` loads both; `old.html` loads only `deeper.js`).
 
-FILES
+- `app/advice.js`
+- `app/coach/battle.js`
+- `app/coach/candy.js`
+- `app/coach/deeper.js` (new)
+- `app/coach/draw.js`
+- `app/coach/extras.js`
+- `app/coach/follow.js`
+- `app/coach/live.js`
+- `app/coach/plan.js`
+- `app/coach/runs.js`
+- `app/coach/setup.js`
+- `app/emu/play-worker.js`
+- `app/index.html`
+- `app/next/base.css`
+- `app/next/moment.js`
+- `app/next/next.css`
+- `app/next/panel.js`
+- `app/next/signal.js`
+- `app/next/six.js` (new)
+- `app/old.html`
+- `app/play.js`
+- `app/sim.js`
+- `app/worker.js`
+
+23 files, against the live v146 (`551201b`).
 
 ## New since the last checks: do these first
 
@@ -52,4 +76,7 @@ Seconds to note: the quick plan, and the whole search (log lines `plan` and `dee
 
 ## Tests and the gate, on this commit
 
-GATE
+- All 500 tests pass here (without the game file).
+- **Saved boss fights against the live v146, two tries each (five where the first two came out lower):** none worse out of 12 (8 singles, 4 doubles); where the plans differ, they are better or the same within the noise. The held-back quarter wasn't run.
+- **Plan time, the quick plan only:** 1.18 times the live one over all 12, which passes (limit 1.3). On the 8 singles alone it is 1.31, on the 4 doubles 1.01. So time a few singles on the real page.
+- **Saved odd picks and logged turns:** no saved case worse (12 of 12 as on the live version). The logged turns were still being replayed at this commit.
