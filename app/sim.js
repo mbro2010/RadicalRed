@@ -4414,7 +4414,7 @@
     const run = runBattle(p.specs, bossSpecs, { expected: true, record: true, lead: p.lead, plannerOpts: o.plannerOpts, maxTurns: 60, doubles: !!o.doubles, ally: o.ally || null });
     on(1, 'Done');
     const base = { lineup: p.idxs, lead: p.leadIdx, odds: P.odds, script: scriptOf(run), battles, sure, kept: !!p.own, keptVs, deep: true };
-    if (p.own) return Object.assign({ doubles: !!o.doubles, size }, base);
+    if (p.own) return Object.assign({ doubles: !!o.doubles, size: p.idxs.length }, base);
     const f = p.f, r = p.from;
     const info = !f.info || f.use === 'none' ? null : f.use === 'moves' ? f.info.map(x => Object.assign({}, x, { it: x.itFrom, nat: x.natFrom, gIt: 0, gNat: 0 })) : f.use === 'gear' ? f.info.map(x => Object.assign({}, x, { mv: (x.mvFrom || []).slice(), teach: [], gMv: 0 })) : f.info;
     return Object.assign({}, r, { finalists: undefined, baseOdds: null, baseLineup: null, baseLead: null, gain: null, tried: null, close: [], use: f.use, setup: info,

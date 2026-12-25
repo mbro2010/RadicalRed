@@ -37,6 +37,9 @@ test('v147 deeper search: its answer is a plan as the page knows them, on battle
   assert(r.sure && r.sure.teams >= 2 && r.sure.searches === 3 && r.deep && said.some(t => /^Playoff of the best/.test(t)) && last === 1, JSON.stringify(r.sure));
   assert(r.odds.runs >= 20 && r.lineup.length === 6 && r.lineup.includes([].concat(r.lead)[0]) && r.script && r.finalists === undefined, 'a whole plan');
   if (!r.kept) r.lineup.forEach((i, k) => { const s = r.scored[k], x = r.setup && r.setup[k], m = box[i]; assert(s.key === m.key && (x ? x.mv.join() === s.mv.join() && x.nat === s.nat : s.mv.join() === m.mv.join()), m.key + ': what it asks for is what was played'); });
+  // nothing clearly ahead of the plan you have (so wide a margin that nothing can be): it stays, and that is a whole answer too
+  const k = await SIM.planDeep(box, foe, Object.assign({}, o, { z: 99, keep: { idxs: weak, specs: weak.map(i => box[i]), lead: 0 } }));
+  assert(k.kept && k.lineup.join() === weak.join() && k.lead === 0 && k.size === 6 && k.deep && k.script && k.odds.runs >= 20 && k.sure && k.keptVs, JSON.stringify([k.kept, k.lineup, k.sure]));
   let e = null; try { await SIM.planDeep(box, foe, Object.assign({}, o, { stop: () => true })); } catch (x) { e = x; }
   assert(e && e.message === 'stopped', 'stops');
 });
