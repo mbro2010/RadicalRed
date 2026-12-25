@@ -1321,7 +1321,7 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
-**v146 (built 2026-12-25 on `claude/move-fixes` from 0067b40, live's v143; not published; v144 and v145 are on their own branches): a move that will fail is never the pick over one that lands, and a locked-in move's risk counts their other moves.** Asked for after a run review: Sucker Punch four turns running into the Will-O-Wisp the Coach itself expected, and a Thrash shown at 4% that ended on 3% HP.
+**v146 (live since 2026-12-25 at the player's word: `1798231518-2efc`, from 6fea5fc, 3 files over v143; v143 `1798144467-1e4b` is the version to go back to; v144 and v145 are on their own branches, not published): a move that will fail is never the pick over one that lands, and a locked-in move's risk counts their other moves.** Asked for after a run review: Sucker Punch four turns running into the Will-O-Wisp the Coach itself expected, and a Thrash shown at 4% that ended on 3% HP.
 - **Sucker Punch.** `conditionalOption` knew it would fail. But it counted the wasted turn as "then the race with every move I have", while each plain attack was counted as if it were the only move from then on (`duelRisk` with one move), so doing nothing beat an attack that lands (2% risk against 31%); and the burn it let in wasn't counted. The turn check keeps the estimate's first idea unless another wins clearly, so it stayed.
   Now `turnThenRace` counts both the same way (this turn, the status it lets in, then every move), an attack gets it for as often as the guess of their move holds, and a wasted turn never ranks above the best plain attack. The same code covers Thunderclap, Upper Hand, Focus Punch, Fake Out and First Impression; the option carries a note that it only works when they attack. Only positions where one of those would fail count anything differently.
 - **Locked in** (Thrash, Outrage, Petal Dance, Rollout, Uproar). Every locked turn was already counted, but against one guess of their moves. `lockLine` now plays each other move they could open with too, weighed by how often the guess is wrong: `misread` 0.25 (singles, runs 15 to 18: 27% of the expected attacks were something else, another attack three times in four).
@@ -1334,7 +1334,7 @@ resume points came back (on v134 neither did).
 - Not covered: doubles (their estimate doesn't look at Sucker Punch's condition at all).
 Files: `sim.js`, `play.js`, `emu/play-worker.js`. Tests: `v146.test.js`, one more in `gate.test.js`.
 
-**v143 (live since 2026-12-24 at the player's word: `1798144467-1e4b`, from 0d168d5; v141 `1798120237-f03b` is the version to go back to): no tabs.** Version B of the redesign the player lined up. (v142 is the set-up fix, on its own branch.) No battle math, plan or set-up code changed.
+**v143 (2026-12-24, live until v146: `1798144467-1e4b`, from 0d168d5; v141 `1798120237-f03b` is the version to go back to): no tabs.** Version B of the redesign the player lined up. (v142 is the set-up fix, on its own branch.) No battle math, plan or set-up code changed.
 - **One panel** (`next/moment.js`, new; styles at the end of `next.css`, under `#play.nx-nt`). Every view of `nxView` is said the fight screen's way (`nxMomentOf`): one big line, the panel's
   colour (blue go on, yellow see to this first, navy neither, black one is gone), its body under it. What comes first is still `nxSignal`'s order.
 - **When it may change** (`nxQStep`, plain functions): at once when nobody has touched the Coach for 5 seconds; else the news waits in the bar on top and nothing under it moves. A screen you
@@ -1469,7 +1469,7 @@ Files: `sim.js`, `engine.js`, `ai.js`, `advice.js`, `live.js`, `coach/live.js`, 
 (356 tests, none skipped), `tests/v136.test.js` (14, all failing on v135), the phone check upright and sideways.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v143 is live since 2026-12-24 at the player's word: `1798144467-1e4b`, from 0d168d5, 10 files over v141; before it v141 `1798120237-f03b`, from d3290a3, the version to go back to; before that v140 `1798091196-df63`, from c810583, v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v146 is live since 2026-12-25 at the player's word: `1798231518-2efc`, from 6fea5fc, 3 files over v143; before it v143 `1798144467-1e4b`, from 0d168d5, the version to go back to; before that v141 `1798120237-f03b`, from d3290a3, v140 `1798091196-df63`, from c810583, v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
   version `1798058168-4cc7`, from 03f525b, 6 files over v137; v137, `1798049114-f8b0`, from a576957, is the version to go
   back to. v136 was `1798033665-c984`, from 885e35d. v135 was `1798000794-d61d`, from 756418b. v133 was `1797977485-81cf`, from 5c87b05. v132 was `1797967957-0613`, from b3510b1. v119 to v132 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
   `next/signal.js`, `play.js`, `emu/play-worker.js`). Every served
