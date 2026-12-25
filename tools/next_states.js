@@ -120,6 +120,38 @@
     // v143: a new cap with one over it (the chip on blue), and the warning about the tower Marowak, which never gives way
     overcap() { this.badge(); GL.party[0].lv = 40; return show(); },
     tower() { reset('Pokémon Tower'); return show(); },
+    // v145: your six as cards: what to change boxed, all of it in the game, one thing left for you, while it's set up, the
+    // screens under More, and the long plan (the next state's reset puts the cards back)
+    six(as) {
+      reset('Route 22'); nxSixLong(false);
+      const keep = S.roster, plan = planNowFor, berry = +Object.keys(D.items).find(k => E.itemName(+k) === 'Sitrus Berry');
+      const set = { Crobat: ['Jolly', 'Brave Bird', 'Cross Poison', 'U-turn', 'Taunt'], Crabominable: ['Adamant', 'Ice Hammer', 'Close Combat', 'Drain Punch', 'Protect'], Talonflame: ['Adamant', 'Flare Blitz', 'Brave Bird', 'U-turn', 'Roost'], Bronzong: ['Relaxed', 'Gyro Ball', 'Body Press', 'Iron Defense', 'Stealth Rock'], Arcanine: ['Adamant', 'Flare Blitz', 'Extreme Speed', 'Morning Sun', 'Will-O-Wisp'], Gyarados: ['Adamant', 'Waterfall', 'Ice Fang', 'Crunch', 'Dragon Dance'] };
+      if (as === 'long') Object.keys(set).slice(0, 2).forEach((k, j) => { delete set[k]; Object.assign(set, [{ 'Necrozma-Dusk-Mane': ['Jolly', 'Dragon Dance', 'Sunsteel Strike', 'Stone Edge', 'High Horsepower'] }, { 'Ogerpon-Cornerstone': ['Jolly', 'Ivy Cudgel', 'Stealth Rock', 'Power Whip', 'Knock Off'] }][j]); });
+      const nat = n => D.natures.findIndex(x => x.n === n), cap = capNow();
+      const want = Object.entries(set).map(([n, [na, ...m]], i) => ({ key: 's' + i, pid: 900 + i, s: sp(n), lv: cap, nat: nat(na), it: berry, mv: m.map(mv), ab: E.sp(sp(n)).a[0] }));
+      const have = want.map((m, i) => Object.assign({}, m, { box: 'party' }, as && as !== 'work' && as !== 'long' ? {} : i === 0 ? { it: null } : i === 1 ? { mv: m.mv.slice(0, 3).concat(mv('Tackle')) } : i === 3 ? { nat: 0 } : i === 4 ? { box: 'box' } : {}));
+      if (as === 'left') have[1] = Object.assign({}, have[1], { mv: have[1].mv.slice(1) });
+      S.roster = have; GL.party = have.filter(m => m.box === 'party').map(m => ({ pid: m.pid, s: m.s, lv: m.lv, hp: 100, maxHp: 100, status: '', nat: m.nat, it: m.it, mv: m.mv.slice() }));
+      const by = f => Object.fromEntries(have.map(f)), old = have.map(m => ({ it: m.it, nat: m.nat, mv: m.mv.slice() }));
+      const res = { odds: { pWin: 0.96, pNoLoss: 0.71, runs: 200, expLosses: 0.3, causes: {} }, lineup: [0, 1, 2, 3, 4, 5], lead: 0, roster: have.map(m => ({ key: m.key, s: m.s, nick: '' })), grid: want.map(() => []), sources: {}, gives: {}, capped: {}, close: [], heal: healSig(),
+        before: by((m, i) => [m.key, old[i]]), scored: want, setupBy: by((m, i) => [m.key, { key: m.key, nat: want[i].nat, natFrom: old[i].nat, it: berry, itFrom: old[i].it, mv: want[i].mv, mvFrom: old[i].mv, teach: want[i].mv.filter(id => !old[i].mv.includes(id)).map(id => ({ id, forget: mv('Tackle'), lv: 1 })) }]) };
+      planNowFor = () => res; setTimeout(() => { planNowFor = plan; S.roster = keep; }, 1500);
+      if (as === 'long') { for (const m of have) { m.lv = cap - 2; res.capped[m.key] = { lv: cap, s: m.s, from: { s: m.s, lv: cap - 2 }, mv: [], up: [] }; } for (const g of GL.party) Object.assign(g, { lv: cap - 2, it: null, nat: 0, mv: [mv('Tackle')] }); }
+      if (as === 'work') GL.setup = { res, bi: planBoss() ? planBoss().i : 0, at: 1, steps: [{ op: 'give' }], speed: 1, busy: { id: -1 } };
+      if (as === 'left') GL.setupLast = { bi: (planBoss() || {}).i, why: 'stuck', txt: 'the cursor didn’t move', done: 2, of: 5, at: Date.now() }; else GL.setupLast = null;
+      nxOpen(as === 'foe' ? 'foe' : as === 'more' ? 'sixmore' : 'fight'); show();
+      nxSixFit();
+      const p = NXP.plan, cs = [...p.querySelectorAll('.nx-card')], n = cs.length, end = p.getBoundingClientRect().bottom, cut = cs.filter(c => c.getBoundingClientRect().bottom > end + 1).length;
+      const side = p.getBoundingClientRect().right, wide = Math.round(Math.max(0, ...[...p.querySelectorAll('.nx-row, .nx-row *')].map(e => e.getBoundingClientRect().right - side)));   // More's rows, which the panel's own width doesn't tell
+      return `${p.querySelector('.nx-lh').innerText.replace(/\s+/g, ' ')}${wide > 1 ? ` | ROWS RUN ${wide} PX PAST THE RIGHT EDGE` : ''} | ${n} cards${cut ? `, ${cut} OF THE CARDS CUT OFF` : n ? ' all in view' : ''} (step ${p.dataset.six}) | boxed: ${[...p.querySelectorAll('mark')].map(x => x.textContent).join(', ') || 'none'} | ${p.scrollHeight} px in ${p.clientHeight}${p.scrollWidth > p.clientWidth + 1 ? ', RUNS OUT SIDEWAYS' : ''} | bar: ${(document.querySelector('#play .nx-acts') || {}).innerText}`;
+    },
+    // the longest: every item, nature, level and move to change, on the Pokémon with the longest names and moves
+    sixlong() { return this.six('long'); },
+    sixready() { return this.six('ready'); },
+    sixleft() { return this.six('left'); },
+    sixwork() { return this.six('work'); },
+    sixmore() { return this.six('more'); },
+    sixfoe() { return this.six('foe'); },
     // v141: a double battle with the check done: one half each, no faint chance
     doubles() {
       reset('Pewter City', 'battle');

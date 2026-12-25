@@ -72,6 +72,7 @@
   }
   function fightPanelHTML(key, tab, bi, cap, result) {
     const nextBtn = (t, l) => `<div class="pnav"><span></span><button class="btn primary" data-ftab="${t}" data-fkey="${esc(String(key))}">${l} →</button></div>`;
+    if (tab === 'plan' && typeof nxSixOn === 'function' && nxSixOn() && alive().length) return readyHTML(cap) + nxSixStepHTML(bi) + nextBtn('battle', 'Next: the battle');   // (v145) the six cards, not the long plan
     if (tab === 'plan') return readyHTML(cap) + howTheyFightHTML(bi) + prepHTML(bi, !alive().length) + (alive().length ? battlePlanHTML(planKey(), true) + theaterHTML() + '<div id="fight-more" class="section"><div class="note">Working out every matchup…</div></div>' : '<div class="empty">Add your Pokémon first.</div>') + nextBtn('battle', 'Next: the battle');
     if (tab === 'battle') return `<section class="section" id="live">${liveBlockHTML(bi)}</section>` + (S.live && S.live.bi === bi && !S.live.st.over ? '' : nextBtn('result', 'Next: log the result'));
     return `<div id="result">${result}</div>`;

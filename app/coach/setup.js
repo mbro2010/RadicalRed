@@ -449,7 +449,9 @@
   /** (v73) After PC moves: is everyone still in the party or the boxes? The boxes are read every few seconds, so one
    *  that seems missing is looked for again twice before the Coach says so. */
   function setupCensusCheck(U, tries) {
-    if (!setupPc()) return;
+    if (!setupPc() || !setupInGame()) return;
+    // (v145) not while the PC or another screen is still open: the game counts its party on the way out
+    if (GL.st && LIVE && GL.st.cb2 !== LIVE.CB2.OVERWORLD) { setTimeout(() => setupCensusCheck(U, tries), 5000); return; }
     const now = setupCensus(), lost = [...U.census].filter(pid => !now.has(pid));
     if (!lost.length) return;
     if (tries < 2) { setTimeout(() => setupCensusCheck(U, tries + 1), 5000); return; }
