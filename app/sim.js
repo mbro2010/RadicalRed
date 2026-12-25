@@ -4312,7 +4312,7 @@
   // fights, nobody faints 70.5% with one search, 74.7% with a second and the playoff, 76.0% with a third, 77.3% with a
   // fourth; each costs about as long as the quick plan. So two more. (Searches that count a faint for more than the usual
   // did no better: the playoff is what counts it.)
-  const DEEP = { searches: 2, rounds: [100, 250, 500, 1000, 1500], playSeed: 700001, z: 2, winGap: 0.01 };
+  const DEEP = { searches: 2, rounds: [100, 250, 500, 1000, 1500], sureRuns: 1000, playSeed: 700001, z: 2, winGap: 0.01 };
   const cleanOf = res => res.w.map((w, k) => (w && !res.l[k] ? 1 : 0));
   /** Teams on the same battles, for the chance nobody faints. a beats b: more battles without a loss, beyond the luck of
    *  the dice, and it doesn't win clearly less often (a lost fight ends the run). */
@@ -4337,26 +4337,41 @@
     const all = async (xs, n) => { if (canPool(o)) await Promise.all(xs.map(x => play(x, n))); else for (const x of xs) await play(x, n); };
     const own = list.find(x => x.own) || null;
     const by = n => (a, b) => meanOf(b.c, n) - meanOf(a.c, n) || meanOf(b.res.u, n) - meanOf(a.res.u, n) || (a.changes || 0) - (b.changes || 0) || a.i - b.i;
-    // the best: the most battles without a loss, of those that don't win clearly less often than another that's level or better
-    const bestAt = (xs, n) => { const s = xs.slice().sort(by(n)); return s.find(x => !s.some(y => y !== x && faceOff(x, y, n, z).loses)) || s[0]; };
+    // the best: the most battles without a loss, of those that don't win clearly less often than another
+    const bestAt = (xs, n, z) => { const s = xs.slice().sort(by(n)); return s.find(x => !s.some(y => y !== x && faceOff(x, y, n, z).loses)) || s[0]; };
+    // looking after every round finds a "clear" gap by luck now and then: early on it takes a wider one
+    const zAt = n => (n <= 250 ? z + 1 : n < o.sureRuns ? z + 0.5 : z), perfect = x => x.c.every(v => v === 1);
     let alive = list, n = 0, top = null;
     for (const r of o.rounds) {
       n = r; await all(alive, n);
-      top = bestAt(alive, n);
-      alive = alive.filter(x => x === top || !faceOff(x, top, n, z).loses);
-      // enough to know: one left, or every six left is the same one and the plan you have isn't in doubt
-      if (alive.length === 1 || (alive.every(x => x.six === top.six) && (!own || !alive.includes(own) || own === top)) || alive.every(x => x.c.slice(0, n).join() === top.c.slice(0, n).join() && meanOf(x.c, n) === 1)) break;
-      if (alive.length > 4) alive = [...new Set([top, ...(own && alive.includes(own) ? [own] : []), ...alive.slice().sort(by(n))])].slice(0, Math.max(4, Math.ceil(alive.length / 2)));
+      top = bestAt(alive, n, zAt(n));
+      for (const x of alive) if (x !== top && faceOff(x, top, n, zAt(n)).loses) x.beaten = true;
+      alive = alive.filter(x => !x.beaten);
+      if (alive.length === 1 || alive.every(perfect)) break;
+      // nothing left to settle: every one left is the same six, and the plan you have isn't in doubt
+      if (n >= o.sureRuns && alive.every(x => x.six === top.six) && (!own || own === top || own.beaten)) break;
+      // four go on at most: the best, the plan you have, the best with another six, the next best
+      const next = alive.slice().sort(by(n)), rival = next.find(x => x.six !== top.six);
+      alive = [...new Set([top, own && !own.beaten ? own : null, rival, ...next].filter(Boolean))].slice(0, 4);
     }
     // too close to call: the plan you have stays, else the one with the fewest changes that's within two points
     let pick = top;
-    if (own && alive.includes(own)) pick = own;
+    if (own && !own.beaten) pick = own;
     else pick = alive.filter(x => meanOf(x.c, n) >= meanOf(top.c, n) - 0.02).sort((a, b) => (a.changes || 0) - (b.changes || 0) || by(n)(a, b))[0] || top;
-    const others = list.filter(x => x.six !== pick.six), left = others.filter(x => alive.includes(x));
-    const rival = (left.length ? left : others).slice().sort((a, b) => b.res.runs - a.res.runs || by(Math.min(a.res.runs, b.res.runs))(a, b))[0] || null;
+    // its odds, on enough battles that luck in the early rounds isn't what's shown
+    if (!perfect(pick)) await play(pick, Math.min(o.sureRuns, o.rounds[o.rounds.length - 1]));
+    // how sure: against the best with another six, on as many battles as it takes
+    const others = list.filter(x => x.six !== pick.six), at = x => Math.min(x.res.runs, pick.res.runs);
+    const closer = (a, b) => (a.beaten ? 1 : 0) - (b.beaten ? 1 : 0) || paired(b.c, pick.c, at(b)).mean - paired(a.c, pick.c, at(a)).mean;
+    const rival = others.slice().sort(closer)[0] || null;
+    if (rival && !rival.beaten && !(perfect(rival) && perfect(pick))) {
+      const m = Math.max(pick.res.runs, rival.res.runs); await all([pick, rival], m);
+      if (faceOff(rival, pick, m, z).loses) rival.beaten = true;
+    }
+    const left = rival && !rival.beaten;
     const odds = x => oddsOnly(x.res), short = r => ({ runs: r.runs, pWin: r.pWin, pNoLoss: r.pNoLoss, expLosses: r.expLosses });
-    const m = rival ? Math.min(rival.res.runs, pick.res.runs) : 0;
-    return { pick, own, top, list, n, sure: !others.length ? 'only' : left.length ? 'close' : 'clear', rival, rivalOdds: rival ? short(rival.res) : null, odds: odds(pick), pickOdds: short(pick.res), ownOdds: own ? short(own.res) : null,
+    const m = rival ? at(rival) : 0;
+    return { pick, own, top, list, n: pick.res.runs, sure: !others.length ? 'only' : left ? 'close' : 'clear', rival, rivalOdds: rival ? short(rival.res) : null, odds: odds(pick), pickOdds: short(pick.res), ownOdds: own ? short(own.res) : null,
       gap: rival ? paired(pick.c, rival.c, m) : null, vsOwn: own && own !== pick ? Object.assign({ n: Math.min(own.res.runs, pick.res.runs) }, faceOff(pick, own, Math.min(own.res.runs, pick.res.runs), z)) : null };
   }
   /** (v147) The deeper search behind a quick plan (opts.keep: the plan you have, { idxs, specs, lead }): searches on dice
