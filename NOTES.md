@@ -1331,7 +1331,21 @@ resume points came back (on v134 neither did).
 - **The game comes first.** Its batches wait behind every other job's (`nextJob`, `worker.js`), and for as long as a battle is on (`hold`). A cancelled plan now really stops in the worker; before, it played on to the end unheard.
 - `runPlan`'s bookkeeping is in functions of its own (`planMade`, `planCapped`, `planLog`, `planKept`), so a deeper plan is kept the same way. Log lines: `deep`, `deepStop` (why, how far), `deepDone` (kept or not, before and after, sure, seconds), `deepTake`.
 
-MEASURED
+**Measured** on the eight saved singles, two sets of dice each, the quick plan and the final answer on 1,000 fresh battles (nobody faints %, wins %):
+
+| Fight | Dice 1: quick | deeper | Dice 2: quick | deeper |
+| --- | --- | --- | --- | --- |
+| run 15 Erika | 64, 99 | **86, 100** | 84, 100 | kept |
+| run 15 Lt. Surge | 80, 99 | **89, 99** | 83, 98 | kept |
+| run 15 Giovanni | 60, 96 | kept | 55, 93 | kept |
+| run 17 Giovanni | 30, 83 | kept | 38, 75 | kept |
+| run 17 Lt. Surge | 70, 99 | kept | 71, 98 | **79, 98** |
+| run 17 Morty | 73, 98 | **79, 98** | 79, 98 | kept |
+| run 15 Archer | 99, 100 | safe | 96, 100 | safe (99, 100) |
+| run 17 Misty | 98, 100 | safe | 83, 100 | **98, 100** |
+
+Five of the thirteen that weren't safe already got a clearly better team (nobody faints 67% to 72% over the thirteen), none a worse one. The search itself (three searches and the playoff) is 3.2 to 4.1 times the quick plan's battles, about 3.7 on average, the quick plan included. That's all after the quick plan is on the card. Two searches more is where it levels off (see `DEEP` in `sim.js`).
+**Not covered:** time and heat on a phone; a battle's own check with the search waiting behind it, in a browser; doubles.
 
 New file to publish: `coach/deeper.js`. Small changes in `next/signal.js` (the line, its buttons), `coach/draw.js`, `coach/setup.js` (`begun`). Tests: `v147.test.js`.
 
