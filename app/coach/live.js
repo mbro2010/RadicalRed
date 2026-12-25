@@ -459,11 +459,16 @@
         // (v95) one line for each move to teach, each ticked on its own: teaching one of two is progress, not a new team
         const gm = g ? g.mv || [] : [];
         const tch = (x.teach || []).length ? x.teach : x.mv.filter(id => !x.mvFrom.includes(id)).map(id => ({ id }));
-        for (const t of tch) items.push({ k: m.key, ok: !!g && gm.includes(t.id) && (t.forget == null || !gm.includes(t.forget)), txt: `${nm(m)} learns <b>${esc(mvName(t.id))}</b>${t.forget != null ? ` over ${esc(mvName(t.forget))}` : ''}${t.tm != null || t.lv != null || t.tutor || t.up ? ` <small>(${esc(teachHow(t))})</small>` : ''}`,
+        for (const t of tch) items.push({ k: m.key, ok: !!g && gm.includes(t.id) && (t.forget == null || !gm.includes(t.forget)), txt: `${nm(m)} learns <b>${esc(mvName(t.id))}</b>${t.forget != null ? ` over ${esc(mvName(t.forget))}${lostForGood(m, t.forget)}` : ''}${t.tm != null || t.lv != null || t.tutor || t.up ? ` <small>(${esc(teachHow(t))})</small>` : ''}`,
           short: `${nm(m)} learns ${esc(mvName(t.id))}${t.tm != null && !tmsHave().includes(t.tm) ? ` (${esc(teachHow(t))})` : ''}` });
       }
       // (v142) a move the plan keeps that it no longer knows
-      if (g) for (const t of goalMoves(res, m)) if (t.back) items.push({ k: m.key, ok: false, txt: `${nm(m)} needs <b>${esc(mvName(t.id))}</b> back${t.forget != null ? ` over ${esc(mvName(t.forget))}` : ''}${t.tm != null || t.lv != null ? ` <small>(${esc(teachHow(t))})</small>` : ''}`, short: `${nm(m)} needs ${esc(mvName(t.id))} back` });
+      // (v144) and one nothing can teach it again (gone): on Hardcore's ban list, or not among its own moves. Before, "needs
+      // Howl back" stood there as a step to do, with no way to do it
+      if (g) for (const t of goalMoves(res, m)) if (t.back && t.tm == null && t.lv == null) {
+        const no = `${nm(m)} can’t have ${esc(mvName(t.id))} back`;
+        items.push({ k: m.key, ok: false, gone: 'mv', txt: `${no}${E.isBanned(t.id, (E.sp(g.s) || {}).g) ? ': Hardcore bans it' : ', nothing teaches it now'}. The odds counted on it`, short: no });
+      } else if (t.back) items.push({ k: m.key, ok: false, txt: `${nm(m)} needs <b>${esc(mvName(t.id))}</b> back${t.forget != null ? ` over ${esc(mvName(t.forget))}` : ''}${t.tm != null || t.lv != null ? ` <small>(${esc(teachHow(t))})</small>` : ''}`, short: `${nm(m)} needs ${esc(mvName(t.id))} back` });
     }
     // (v142) an item the odds counted on that you've run out of, with nothing as good in its place: nothing you can do about
     // it now (gone), and not as planned either, so nothing that counts these lines says "all set up"
@@ -472,7 +477,7 @@
       const r = ADV.healRank(want, m.s), now = x.it == null ? -1 : ADV.healRank(x.it, m.s);
       if (r >= 0 && now >= 0 && now <= r) continue;
       const it = esc(E.itemName(want) || '?'), sw = x.it != null ? `, so it gets ${esc(E.itemName(x.it) || '?')}` : '';
-      items.push({ k: m.key, ok: false, gone: want, txt: `${nm(m)}: no <b>${it}</b> left${sw}. The odds counted on it`, short: `no ${it} left for ${nm(m)}${sw}` });
+      items.push({ k: m.key, ok: false, gone: want, who: nm(m), lack: `no ${it} left`, sub: x.it != null ? esc(E.itemName(x.it) || '?') : '', txt: `${nm(m)}: no <b>${it}</b> left${sw}. The odds counted on it`, short: `no ${it} left for ${nm(m)}${sw}` });
     }
     // (v119) the ones the plan levelled to the cap: a step of their own ("Set up my party" gives the Rare Candies), with
     // what each evolves into on the way; the rest under the cap, as before, only said
@@ -491,8 +496,17 @@
    *  do (null: none), short: what has run out, in words ('' when nothing has) }. */
   function prepOpen(items) {
     const todo = items.filter(x => !x.ok && !x.info), gone = todo.filter(x => x.gone);
-    return { todo, next: todo.find(x => !x.gone) || null, short: listAnd(gone.map(x => x.short)) };
+    // (v144) the same thing out for several of them is said once: "no Sitrus Berry left for six of them", not six times
+    const by = new Map(); for (const x of gone) { const k = x.lack || x.short; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+    const say = xs => {
+      if (xs.length < 2 || !xs[0].lack) return xs[0].short;
+      const sub = xs.every(x => x.sub === xs[0].sub) ? xs[0].sub : '';
+      return `${xs[0].lack} for ${xs.length > 3 ? `${['four', 'five', 'six'][xs.length - 4] || xs.length} of them` : listAnd(xs.map(x => x.who))}${sub ? `, so they get ${sub}` : ''}`;
+    };
+    return { todo, next: todo.find(x => !x.gone) || null, short: listAnd([...by.values()].map(say)) };
   }
+  /** (v144) A move that can't be taught again once it's gone, in a few words behind it ('' for the rest). */
+  const lostForGood = (m, id) => (m && E.isBanned(id, (E.sp(m.s) || {}).g) ? ' for good (Hardcore bans it)' : '');
 
   // ---------------- each turn: the simulator's battle, built from the game ----------------
   /** The battle as the game has it right now, in the simulator: both teams (exact stats from the game's own values),

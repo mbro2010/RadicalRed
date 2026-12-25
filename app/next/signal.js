@@ -229,7 +229,7 @@
     // (v98) a set-up that stopped says why on the card, and the button carries on from where the game is
     const stop = can && typeof setupStopped === 'function' ? setupStopped(b.i) : null;
     const setup = can ? `<button class="btn primary nx-act" data-nx="setup" data-bi="${b.i}">${stop ? 'Carry on setting up' : 'Set up my party like this'}</button>` : '';
-    const stopLine = stop ? `The set-up stopped: ${esc(stop.txt)} (${stop.done} of ${stop.of} changes done)` : '';
+    const stopLine = stop ? `The set-up stopped: ${esc(stop.txt)}${stop.of ? ` (${stop.done} of ${stop.of} changes done)` : ''}` : '';
     const redo = st.redo ? `<button class="btn primary nx-act" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button>` : '';
     // (v103) a plan that still loses Pokémon can be planned again with the longer search (two to three times as long)
     const deep = st.redo ? '' : deepButtons(res, b.i, 'nx-act'), offer = !!res.better;   // (v147) a better team to take, or the search to stop or carry on

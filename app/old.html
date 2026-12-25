@@ -542,7 +542,8 @@ ol.path::before { content: ""; position: absolute; left: 9px; top: 8px; bottom: 
 .lu-row.lead .lu-n { background: var(--accent); color: var(--accent-ink); }
 .lu-body { display: grid; gap: 3px; min-width: 0; }
 .lu-top { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
-.lu-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.lu-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.lu-line > span:first-child { flex: 1 1 13em; min-width: 0; }   /* a narrow panel: the button goes under the words, instead of squeezing them to one a line */
 .done { color: var(--safe); font-weight: 700; }
 .lock-note { padding: 6px 8px; border-radius: 8px; background: var(--risky-soft); color: var(--ink); line-height: 1.35; }
 .tag.lead { background: var(--accent-soft); color: var(--accent); font-weight: 700; }

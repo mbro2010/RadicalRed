@@ -944,7 +944,7 @@
     const evenLead = (res.odds && res.odds.pWin > 0.01 && res.odds.pNoLoss < 0.99 && (res.close || []).find(c => c.kind === 'lead' && c.lead != null)) || null;
     const evenNames = evenLead ? listAnd([].concat(evenLead.lead).map(i => { const r = res.roster[i], m = r && live.get(r.key); return m ? planShort(m, res) : '?'; })) : '';
     const cap = capNow(), src = res.sources || {}, gives = res.gives || {};
-    const gone = new Map(prepItems(res).filter(x => x.gone).map(x => [x.k, x]));
+    const gone = new Map(prepItems(res).filter(x => x.gone && x.gone !== 'mv').map(x => [x.k, x]));
     const rows = order.map((k, j) => {
       const m = live.get(k); if (!m) return '';
       const x = set[k] || { nat: m.nat, natFrom: m.nat, it: m.it || null, itFrom: m.it || null };
@@ -975,7 +975,7 @@
       if (x.mv && x.mvFrom && x.mv.join('.') !== x.mvFrom.join('.')) {
         const done2 = (m.mv || []).slice().sort((a, b) => a - b).join('.') === x.mv.slice().sort((a, b) => a - b).join('.');
         moves = done2 ? `<span>Moves: ${x.mv.map(id => esc((E.mv(id) || {}).f || '?')).join(', ')} <span class="done">✓</span></span>`
-          : `<span>${tch.map(t => `Teach <b>${esc(E.mv(t.id).f)}</b> <span class="muted">(${esc(teachHow(t))})</span>${t.forget != null ? ` replacing <b>${esc((E.mv(t.forget) || {}).f || '?')}</b>${ADV.deadMove(t.forget) ? ' <span class="muted">(does nothing)</span>' : ''}` : ''}`).join('<br>')}</span><button class="btn small" data-bpmv="${esc(k)}">Taught it</button>`;
+          : `<span>${tch.map(t => `Teach <b>${esc(E.mv(t.id).f)}</b> <span class="muted">(${esc(teachHow(t))})</span>${t.forget != null ? ` replacing <b>${esc((E.mv(t.forget) || {}).f || '?')}</b>${ADV.deadMove(t.forget) ? ' <span class="muted">(does nothing)</span>' : lostForGood(m, t.forget)}` : ''}`).join('<br>')}</span><button class="btn small" data-bpmv="${esc(k)}">Taught it</button>`;
       }
       const tags = (isLead ? `<span class="tag lead">${res.doubles && !res.ally ? 'Leads' : 'Lead'}</span>${evenLead && j === 0 ? `<span class="tag">or ${esc(evenNames)}: even</span>` : ''}` : f.length ? '' : '<span class="tag">Reserve</span>')
         + (m.box === 'party' ? '' : '<span class="tag">in your box</span>') + (m.lv < cap ? `<span class="tag warn">under the cap (${cap})</span>` : '');
