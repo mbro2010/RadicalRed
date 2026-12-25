@@ -313,6 +313,13 @@
   }
   /** The game thread's answer (from onPilot): true when it was the set-up's. */
   function onSetup(m) {
+    // (v144) you stopped it in the middle of a round: how far that round got comes after. Before, "0 of ..." with half done
+    const Z = GL.setupEnded, L = GL.setupLast;
+    if (Z && Z.cut && Z.cut.id === m.id) {
+      const cut = Z.cut; Z.cut = null; Z.done += m.done || 0;
+      if (L && L.bi === Z.bi && L.job === Z) { L.done = Z.done; L.of = Math.max(cut.of, Z.done); paintSoon(true); }
+      return true;
+    }
     const U = GL.setup; if (!U || !U.busy || U.busy.id !== m.id) return false;
     U.busy = null;
     if (m.why === 'replaced') return true;
@@ -322,6 +329,7 @@
   /** A round is over, or you stopped it: on to the next one, back to the map first when it stopped partway. */
   function setupEnd(why, m) {
     const U = GL.setup; if (!U) return; const J = U.job;
+    if (U.busy && !m && !U.out) J.cut = { id: U.busy.id, of: J.done + U.steps.length };
     if (U.busy && PLAY) PLAY.pilot(null);
     U.busy = null; if (U.timer) { clearTimeout(U.timer); U.timer = null; }
     if (U.out) {   // the way back to the map
@@ -367,7 +375,7 @@
     const of = J.steps.length + J.skip.size, txt = SETUP_WHY[why] || 'the game went a way the Coach didn’t expect';
     // (v98) a stop stays on the card (the checklist's warning line, with Carry on) until the next set-up or the fight,
     // not only in a note that fades: "it sometimes just stops"
-    GL.setupLast = why === 'done' ? null : { bi: J.bi, why, txt, done: J.done, of: Math.max(of, J.done), at: Date.now() };
+    GL.setupLast = why === 'done' ? null : { bi: J.bi, why, txt, done: J.done, of: Math.max(of, J.done), at: Date.now(), job: J };
     if (why !== 'done' && why !== 'left') addNote(`The party set-up stopped (${esc(txt)}).`, null);
     setTimeout(() => {
       let st = null; try { st = setupState(J.res); } catch (e) { st = null; }

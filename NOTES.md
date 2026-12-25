@@ -1393,6 +1393,14 @@ New file to publish: `coach/deeper.js`. Small changes in `next/signal.js` (the l
   six was there and one search can miss it, for live as for v144. More searches and a playoff (v147) are the fix for that. (Tucker is safe either way on the saved boxes: nothing to learn from.)
 - What ran out for several of them is said once (`prepOpen`: "no Sitrus Berry left for six of them, so they get Oran Berry"); no "(0 of 0 changes done)"; on the long plan a row's button goes under the words in a narrow panel (`.lu-line`, in `old.html` and copied to `next/base.css`) instead of squeezing them.
 
+**The fourth check (52fb903): Eevee at 17, late natures, long set-ups and the wording right, plan time 1.28 times v143's in singles and level in doubles; fixed after it:**
+- **A set-up could hang on a TM.** The screen that picks the move to forget didn't give a clear answer once (`pickodd`, seen once by itself), and the way back to the map stopped on "Stop trying to teach ...?" (0x08126171, its text 0x0812613D: `CA.T_STOP`), which nothing answered; B only asks the question before it again. `setupKeys` and
+  `candyKeys` now answer Yes there, and No to a "Delete a move?" that isn't theirs. And `summaryPick` looks twice more from the start before it says `pickodd`: one press the screen didn't take was enough before.
+- **Learned, and evolved at once** (Eevee into Sylveon on Baby-Doll Eyes at 9): the new form's own move opens the summary screen again, from the evolution scene. That's the next move's now (`p.evo`, `next`), as for Bite and Swift.
+- Howl again: the game's own Move Relearner did teach it on that save, so nothing says it can't. It's the Coach that keeps to the ban list ("The Coach won't teach it back").
+- The long plan's rows use their whole width under the name (`.lu-body`, `old.html`): sideways the number and the picture left them about 70 px. Not measured in a browser here.
+- The count after a Stop in the middle of a round comes from the game thread's last answer (`J.cut`).
+
 Small changes in `next/signal.js`: the order above, the button's condition, what ran out, the tip line, the text between rounds. Tests: `v142.test.js` (a made-up game that takes the steps, with a fault put into any of them), and `coach.test.js`, `v119.test.js` for the rounds. To check in the running game: ten set-ups of 20 steps or more in a row; a TM, a relearned move, PC swaps with a full party; a button in the middle of the PC and then Carry on; an eaten berry; only natures left; levels; a double and the Silph Co. battle with Brendan.
 
 **v141 (built 2026-12-24 on `claude/fight-screen-a` from 7545450, not published; v140 `1798091196-df63` is the version to go back to): the fight screen, doubles show the checked pair, the boss card leads with the chance nobody faints.** Version A of the redesign the player asked to line up (B: no tabs; C: the plan as six cards; D: new numbers). No battle math changed: the picks and plans are v140's.

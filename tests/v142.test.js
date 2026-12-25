@@ -170,7 +170,7 @@ test('v142 ready: what the plan keeps counts too, a berry eaten, a move or a nat
     assert(!st.ready && st.match === 5 && st.left[0].k === 'k1' && /holds Oran Berry/.test(st.left[0].short), 'the eaten berry shows: ' + JSON.stringify(st));
     assert(W.run('setupCan(RES)') === true && (await W.press()).ready && W.at(101).it === item('Oran Berry'), 'and another from the bag goes on');
     W.at(103).mv = M('Tackle', 'Growl', 'Leer', 'Bite'); W.sync(); st = W.state();
-    assert(!st.ready && /can’t have Ember back/.test(st.left[0].short), 'a kept move gone that it can\'t learn itself: ' + JSON.stringify(st));
+    assert(!st.ready && /doesn’t have Ember any more/.test(st.left[0].short), 'a kept move gone that it can\'t learn itself: ' + JSON.stringify(st));
     W.at(103).mv = M('Tackle', 'Leer', 'Ember', 'Bite'); W.sync(); st = W.state();
     assert(!st.ready && /needs Growl back/.test(st.left[0].short), 'a kept move gone: ' + JSON.stringify(st));
     W.at(103).mv = M('Tackle', 'Growl', 'Ember', 'Bite'); W.at(103).nat = nat('Jolly'); W.sync(); st = W.state();
@@ -365,7 +365,7 @@ test('v142 odds as you are: one asked for while another is running, or for anoth
  *  ids; stops where a real one would: "Delete a move ...?", the summary screen, "Stop trying ...?", then the next offer. Its
  *  tasks are the ones traced in the game: the question is three of its own, one after the other (the text, printing under
  *  0x08120329, its Yes/No, on to the summary screen), and never PM.T_YESNO; "Stop trying ...?" and the messages use others. */
-function forgetGame(offers) {
+function forgetGame(offers, o = {}) {
   const box = { console, setTimeout, clearTimeout, performance: { now: () => 0 }, RRCore: { GBACore: class {}, W: 240, H: 160 }, postMessage: m => box.posts.push(m), importScripts() {}, posts: [] };
   box.self = box; const ctx = vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(APP, 'emu/play-worker.js'), 'utf8'), ctx, { filename: 'play-worker.js' });
   const get = src => vm.runInContext(src, ctx), ew = new Uint8Array(0x40000), iw = new Uint8Array(0x8000), CA = get('CA'), PM = get('PM'), PA = get('PA'), LA = get('LA'), K = PA.K;
@@ -373,15 +373,19 @@ function forgetGame(offers) {
   const G = { state: 'ask', n: 0, cur: 0, mv: [10, 11, 12, 13], t: 0, CUR: 0x02011111, get, box, log: [] };
   const P0 = LA.PARTY; w(P0, 777, 4); w(LA.PARTY_N != null ? LA.PARTY_N : 0x02024029, 1, 1);
   const draw = () => {
-    w(LA.CB2, G.state === 'sum' ? CA.CB2_SUMMARY[0] : PA.CB2_PARTY, 4);
-    const tasks = { ask: [0x08125D89, 0x08120329], askyn: [0x08125DBD], tosum: [0x08125E1D], stop: [0x08125F61, 0x08120329], stopyn: [0x08125F95], msg: [0x08125C01, 0x08120329], pick: [CA.T_PICK] }[G.state] || [];
+    w(LA.CB2, G.state === 'sum' ? CA.CB2_SUMMARY[0] : G.state === 'evo' ? CA.CB2_EVO : PA.CB2_PARTY, 4);
+    const tasks = { ask: [0x08125D89, 0x08120329], askyn: [0x08125DBD], tosum: [0x08125E1D], stop: [0x0812613D, 0x08120329], stopyn: [0x08126171], msg: [0x08125C01, 0x08120329], pick: [CA.T_PICK] }[G.state] || [];
     assert(!tasks.includes(PM.T_YESNO));
     for (let i = 0; i < 16; i++) { w(CA.TASKS + 40 * i, tasks[i] || 0, 4); w(CA.TASKS + 40 * i + 4, tasks[i] ? 1 : 0, 1); }
-    w(CA.MENU_CUR, 0, 1); w(G.CUR, G.cur, 1); w(CA.PARTY_ACTION, 3, 1); G.mv.forEach((m, i) => w(P0 + 44 + 2 * i, m, 2));
+    w(CA.MENU_CUR, 0, 1); w(G.CUR, G.cur, 1); w(CA.PARTY_ACTION, 3, 1); w(CA.ITEM, CA.RARE_CANDY, 2); G.mv.forEach((m, i) => w(P0 + 44 + 2 * i, m, 2));
   };
-  const next = () => { G.n++; G.state = 'msg'; G.after = G.n < offers.length ? 'ask' : 'pick'; };
+  const next = () => { G.n++; if (o.evo) { G.state = 'evo'; G.t = 0; return; } G.state = 'msg'; G.after = G.n < offers.length ? 'ask' : 'pick'; };
   G.key = k => { if (!k) return; G.log.push(G.state + ':' + (k === K.A ? 'A' : k === K.B ? 'B' : '^v'));
     if (G.state === 'msg') { if (k === K.A) G.state = G.after; }
+    else if (G.state === 'evo') { if (k === K.A && ++G.t === 5) { G.cur = 0; G.state = G.n < offers.length ? 'sum' : 'pick'; } }   // it evolves, and the new form's own move is asked about in that scene
+    else if (G.state === 'pick') { if (k === K.B) G.state = 'left'; }
+    else if (G.state === 'sum' && o.deaf && --o.deaf === 0) { /* a press the screen didn't take */ }
+    else if (G.state === 'sum' && k === K.B) G.state = 'stop';   // out of it without a pick: "Stop trying to teach ...?"
     else if (G.state === 'ask') { if (k === K.A) G.state = 'askyn'; }
     else if (G.state === 'askyn') { if (k === K.A) { G.state = 'tosum'; G.t = 30; } else if (k === K.B) G.state = 'stop'; }
     else if (G.state === 'stop') { if (k === K.A) G.state = 'stopyn'; }
@@ -394,8 +398,38 @@ function forgetGame(offers) {
   G.goal = slot => { box.posts.length = 0; box.__g = slot == null ? { kind: 'candy', pid: 777, to: 28, auto: true, evo: true, stay: true } : { kind: 'forget', pid: 777, slot }; get('pilot = { id: 1, goal: __g, moves: 0, out: 0, presses: 0 }; __p = pilot; __gap = 0');
     for (let f = 0; f < 4000 && !box.posts.length; f++) { if (G.state === 'tosum' && --G.t <= 0) { G.state = 'sum'; G.cur = 0; } draw(); const k = get('__gap > 0 ? (__gap--, 0) : pilot ? (__g.kind === "candy" ? candyKeys : forgetKeys)(__p, __g, (k, gap) => { __gap = gap; return k; }) : 0'); G.key(k); }
     return box.posts[0]; };
+  /** The set-up's way back to the map (a goal with no steps), until the party menu is left. */
+  G.out = goal => { box.posts.length = 0; box.__g = goal || { kind: 'party', steps: [] }; get('pilot = { id: 2, goal: __g, moves: 0, out: 0, presses: 0, si: 0, stepsDone: 0 }; __p = pilot; __gap = 0');
+    for (let f = 0; f < 4000 && !box.posts.length && G.state !== 'left'; f++) { if (G.state === 'tosum' && --G.t <= 0) { G.state = 'sum'; G.cur = 0; } draw(); G.key(get('__gap > 0 ? (__gap--, 0) : pilot ? (__g.kind === "candy" ? candyKeys : setupKeys)(__p, __g, (k, gap) => { __gap = gap; return k; }) : 0')); }
+    return G.state; };
   return G;
 }
+test('v144 set-up: a move prompt left open (its pick didn\'t work out) is answered on the way back to the map, wherever it was left', () => {
+  for (const state of ['sum', 'stop', 'stopyn', 'ask', 'askyn']) {
+    const G = forgetGame([91]); G.state = state;   // Dig, from the TM Case
+    assert(G.out() === 'left' && G.mv.join() === '10,11,12,13', `left on ${state}: ${G.state} ${G.log.slice(0, 12).join(' ')}`);
+  }
+  // Rare Candies closing the menu, with one up
+  const C = forgetGame([91]); C.state = 'stop'; assert(C.out({ kind: 'candy', close: true }) === 'left', C.state + ' ' + C.log.slice(0, 12).join(' '));
+});
+test('v144 card: how far a set-up got when you stopped it in the middle of a round comes from the game', async () => {
+  const W = world(), n = W.run('setupSteps(RES).length'), bi = D.bosses.findIndex(b => b.id === 414); W.run(`setupParty(RES, ${bi})`); await new Promise(r => setImmediate(r));
+  for (let i = 0; i < 6 && !W.G.goals.length; i++) { W.G.t.splice(0).forEach(f => f()); await new Promise(r => setImmediate(r)); }
+  const id = W.G.goals.length; W.run(`setupStop(); onSetup({ id: ${id}, ok: false, why: 'replaced', done: 3, at: 3 })`);
+  const L = JSON.parse(W.run(`(() => { const L = setupStopped(${bi}); return JSON.stringify({ why: L.why, done: L.done, of: L.of }); })()`));
+  assert(L.why === 'stop' && L.done === 3 && L.of === W.G.goals[id - 1].steps.length && L.of > 3 && n > 3, JSON.stringify([L, n, id]));
+});
+test('v144 set-up: the screen that picks the move to forget not taking a press is tried again, not handed over', () => {
+  for (const deaf of [1, 2, 3, 4]) { const G = forgetGame([44], { deaf }), a = G.goal(null); assert(a.ok, 'at its screen'); const r = G.goal(2); assert(r && r.ok && r.moves.join() === '10,11,44,13', `press ${deaf} lost: ${JSON.stringify(r)}`); }
+});
+test('v144 levels: one that evolves on the move it learned (Eevee at 9, into Sylveon) is asked about the new form\'s own move next, not handed over', () => {
+  for (const second of [2, 4]) {
+    const G = forgetGame([608, 584], { evo: true }); assert(G.goal(null).why === 'prompt');
+    const a = G.goal(1); assert(a && a.ok && a.next === true && a.moves.join() === '10,608,12,13' && G.state === 'sum', `the first, done: ${JSON.stringify(a)} ${G.log.slice(-8).join(' ')}`);
+    assert(G.goal(null).why === 'prompt', 'its screen is still up');
+    const b = G.goal(second); assert(b && b.ok && b.moves.join() === (second === 2 ? '10,608,584,13' : '10,608,12,13'), JSON.stringify(b));
+  }
+});
 test('v144 levels: two moves offered at one level (Eevee\'s Bite and Swift at 17) are two picks, not a screen that failed', () => {
   for (const [first, second] of [[1, 2], [4, 1], [1, 4], [4, 4]]) {
     const G = forgetGame([44, 129]), want = [10, 11, 12, 13];
@@ -447,11 +481,11 @@ test('v144 ready: a kept move that Hardcore won\'t let it learn again is said as
   W.G.mons[6].mv = M('Tackle', 'Howl', 'Ember', 'Bite'); W.sync(); W.run('RES.setupBy.k6.mvFrom = RES.setupBy.k6.mv.slice(); RES.setupBy.k6.teach = []; RES.before.k6.mv = RES.setupBy.k6.mv.slice()');
   await W.press(); assert(W.state().ready, JSON.stringify(W.state()));
   W.at(106).mv = M('Tackle', 'Growl', 'Ember', 'Bite'); W.sync(); const st = W.state();   // another fight's plan taught over it
-  assert(!st.ready && st.left.length === 1 && st.left[0].gone && /Mightyena can’t have Howl back: Hardcore bans it/.test(st.left[0].txt), JSON.stringify(st));
+  assert(!st.ready && st.left.length === 1 && st.left[0].gone && /Mightyena doesn’t have Howl any more, .*The Coach won’t teach it back: it’s on the Hardcore ban list/.test(st.left[0].txt), JSON.stringify(st));
   assert(W.run('setupCan(RES)') === false && W.run('prepOpen(prepItems(RES)).next') === null, 'nothing to press, and nothing asked of you');
-  const h = W.run('lineupHTML(RES)'); assert(/As close to the plan as it gets: Mightyena can’t have Howl back/.test(h) && !/Hold: <b>Oran Berry<\/b> <span class="lc-warn">/.test(h), h.slice(-900));
+  const h = W.run('lineupHTML(RES)'); assert(/As close to the plan as it gets: Mightyena doesn’t have Howl any more/.test(h) && !/Hold: <b>Oran Berry<\/b> <span class="lc-warn">/.test(h), h.slice(-900));
   W.at(106).mv = M('Tackle', 'Howl', 'Ember', 'Bite'); W.sync(); W.run(`RES.setupBy.k6 = Object.assign({}, RES.setupBy.k6, { mvFrom: ${JSON.stringify(M('Tackle', 'Howl', 'Ember', 'Bite'))}, mv: ${JSON.stringify(M('Tackle', 'Crunch', 'Ember', 'Bite'))}, teach: [{ id: ${mid('Growl')}, lv: 1, forget: ${howl} }] }); RES.setupBy.k6.mv[1] = ${mid('Growl')}`);
-  assert(/learns <b>Growl<\/b> over Howl for good \(Hardcore bans it\)/.test(JSON.stringify(W.state().left.map(x => x.txt)).replace(/\\"/g, '"')), 'before it goes: ' + JSON.stringify(W.state().left));
+  assert(/learns <b>Growl<\/b> over Howl \(on the Hardcore ban list, so the Coach won’t teach it back\)/.test(JSON.stringify(W.state().left.map(x => x.txt)).replace(/\\"/g, '"')), 'before it goes: ' + JSON.stringify(W.state().left));
 });
 test('v144 card: one berry out for all six is said once, and a set-up stopped before its first change counts nothing', () => {
   const { run } = pageScope(), gone = (who, lack, sub) => ({ ok: false, gone: 1, who, lack, sub, short: `${lack} for ${who}${sub ? `, so it gets ${sub}` : ''}` });
