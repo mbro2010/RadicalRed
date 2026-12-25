@@ -232,7 +232,7 @@
     const stopLine = stop ? `The set-up stopped: ${esc(stop.txt)} (${stop.done} of ${stop.of} changes done)` : '';
     const redo = st.redo ? `<button class="btn primary nx-act" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button>` : '';
     // (v103) a plan that still loses Pokémon can be planned again with the longer search (two to three times as long)
-    const harder = !st.redo && !res.harder && res.odds.pNoLoss < 0.9 ? `<button class="btn nx-act ghost" data-pc="harder" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Think harder</button>` : '';
+    const deep = st.redo ? '' : deepButtons(res, b.i, 'nx-act'), offer = !!res.better;   // (v147) a better team to take, or the search to stop or carry on
     const nIt = items.filter(x => !x.info).length;
     // (v132) what to fix first always shows: in the warning, or on its own line when something else has that place
     const fix = hold ? esc(fixFirst(res, b.i)) : '', other = heal || stopLine || (st.warn ? esc(st.warn) : '');
@@ -241,8 +241,8 @@
     return { ico, head, tone: st.redo ? 'warn' : top && clean < 0.8 ? '' : nxTone(w),
       warn: other || fix,
       big: hold ? `Don’t fight yet: you win ${nxPct(w)}` : top ? `Nobody faints: ${nxOdds(clean)}` : `You win ${nxPct(w)}`, sub: `${top ? `You win ${nxOdds(w)} · ` : ''}${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${nIt - todo.length} of ${nIt} done, ${O.next ? `next: ${O.next.short || O.next.txt.replace(/ ?<small>.*?<\/small>/g, '')}` : O.short}` : `${lead ? ' · ' : ''}all set up`}`,
-      body: (fix && other ? `<p class="nx-line"><b>${fix}</b></p>` : '') + foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + [planWhyText(res), planEvenText(res), tmTipText(res)].filter(Boolean).map(x => `<p class="nx-line small">${esc(x)}</p>`).join('') + list,
-      act: (stop ? setup + redo.replace(' primary', '') : redo + (st.redo ? '' : setup)) + harder + full };   // (v144) a stopped set-up's Carry on always shows
+      body: (fix && other ? `<p class="nx-line"><b>${fix}</b></p>` : '') + foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + [sureText(res, b.i), planWhyText(res), planEvenText(res), tmTipText(res)].filter(Boolean).map(x => `<p class="nx-line small">${esc(x)}</p>`).join('') + list,
+      act: (offer ? deep : '') + (stop ? setup + redo.replace(' primary', '') : redo + (st.redo ? '' : offer ? setup.replace(' primary', '') : setup)) + (offer ? '' : deep) + full };   // (v144) a stopped set-up's Carry on always shows
   }
   /** A trainer battle: death risk first, their likely move, then your best move and its damage. */
   /** (v141) The line under a double battle's pick. The pick is kept for the turn after 8 to 14 seconds (dblRecs) while the

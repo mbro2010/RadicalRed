@@ -245,6 +245,7 @@
   /** Starts (or, after the Rare Candies, carries on) a job. */
   function setupBegin(o) {
     const J = Object.assign({ round: 0, tries: new Map(), skip: new Map(), last: false, lvl: false, done: 0, steps: [], missed: [], nolearn: [], pre: null, was: '', at: Date.now(), census: setupPc() ? setupCensus() : null }, o);
+    if (J.res) { J.res.begun = Date.now(); keepPlan(J.bi != null ? J.bi : planBossOf(J.res), J.res); }   // (v147) from here on a better team is an offer, not a swap
     GL.setup = { job: J, res: J.res, bi: J.bi, steps: [], speed: J.speed, busy: null, at: J.at };
     setupRound();
   }

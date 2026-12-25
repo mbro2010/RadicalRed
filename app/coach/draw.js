@@ -210,10 +210,10 @@
       const st = planStanding(res);
       plan = `${st.warn ? `<p class="small lc-warn">⚠️ ${esc(st.warn)}</p>` : st.note ? `<p class="small muted">${esc(st.note)}</p>` : ''}<p class="small"><b>The plan:</b> you win ${Math.round(100 * res.odds.pWin)}% (${Math.round(100 * res.odds.pNoLoss)}% with nobody fainting). Lead with <b>${esc(order[0] ? monShort(order[0]) : '?')}</b>${order.length > 1 ? `, then ${esc(order.slice(1).map(monShort).join(', '))}` : ''}.</p>
 ${lowOdds(res)}
-${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planEvenText(res))}
+${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t => t ? `<p class="small"><b>${esc(t)}</b></p>` : '')(sureText(res, b.i))}${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planEvenText(res))}
         <div class="lbl">${todo ? `Get ready: ${items.filter(x => !x.info).length - todo} of ${items.filter(x => !x.info).length} done (each one ticks itself off when your game shows it done)` : 'You’re set up for this plan'}</div>
         <ul class="lc-prep">${items.map(x => `<li class="${x.info ? 'info' : x.ok ? 'ok' : ''}"><span aria-hidden="true">${x.info ? 'ℹ️' : x.ok ? '✅' : '⬜'}</span><span>${x.txt}</span></li>`).join('')}</ul>
-        <div class="lc-btns"><button class="btn small" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button>${res.harder ? '' : `<button class="btn small ghost" data-pc="harder" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Think harder</button>`}<button class="btn small ghost" data-pc="fullplan" data-bi="${b.i}">The whole plan</button></div>`;
+        <div class="lc-btns"><button class="btn small" data-pc="replan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan again</button>${deepButtons(res, b.i, 'small')}<button class="btn small ghost" data-pc="fullplan" data-bi="${b.i}">The whole plan</button></div>`;
     } else if (!alive().length) plan = '';
     else if (following()) plan = `<p class="small">Ready to plan for ${esc(b.n)}?</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Plan it</button>`;
     else plan = `<p class="small">No plan yet for your team as it is now.</p><button class="btn small" data-pc="plan" data-bi="${b.i}"${S.planning ? ' disabled' : ''}>Make the plan</button>`;
@@ -437,6 +437,8 @@ ${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t 
       paintSoon(true);
       return;
     }
+    if (what === 'deepstop') { deepStop('you'); paintSoon(true); return; }   // (v147)
+    if (what === 'better') { deepTake(+b.dataset.bi); return; }
     if (what === 'fullplan') { S.planBoss = +b.dataset.bi; go('fight'); return; }
     if (what === 'enc') {   // set an area's encounter by hand when the Coach got it wrong
       const area = b.dataset.area, prev = (S.run.enc || {})[area] || null, v = b.dataset.v;

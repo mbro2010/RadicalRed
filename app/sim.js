@@ -3608,6 +3608,7 @@
    *  fight (the end of the run) is -1. Options are ranked by the average, so a sure win with one loss beats a coin
    *  flip between a clean win and the end of the run. */
   const utilityOf = (won, lost) => (won ? 1 - 0.2 * lost : -1);
+  const cleanUtility = (won, lost) => (!won ? -1 : lost ? 0.7 - 0.1 * lost : 1);
   // (v100) k: how many of theirs went down in each battle (the planner's search tells lost battles apart by it)
   const emptyRes = () => ({ runs: 0, wins: 0, noLoss: 0, losses: 0, lossBy: {}, causes: {}, turns: 0, faced: {}, u: [], w: [], l: [], k: [] });
   function finishRes(res) {
@@ -3682,6 +3683,8 @@
       mergeRes(total, simulate(playerSpecs, bossSpecs, Object.assign({}, o, { runs: n, from: o.from + i, player })));
       if (onBattle) onBattle(n);
       await tick();
+      if (o.low && runner && runner.wait) await runner.wait();   // (v147) a battle is on: the deeper search waits here too
+      if (o.stop && o.stop()) throw new Error('stopped');
     }
     return finishRes(total);
   }
@@ -3894,7 +3897,7 @@
   }
   // ---- (v96) helper threads: the worker hands sim.js a runner that shares battles out between them ----
   let runner = null;
-  /** r: { lanes() how many can play at once, run(job, stop) → Promise of runJob(job) on some thread }; null: none. */
+  /** r: { lanes() how many can play at once, run(job, stop, low) → Promise of runJob(job) on some thread, after the others when low }; null: none. */
   function setRunner(r) { runner = r || null; }
   /** One batch of battles, as a helper thread plays it. kind 'sim': battles from..from+runs-1 of a lineup (simulate's
    *  result); kind 'play': battles from..from+n-1 of one action from a live battle (playRange's lists). */
@@ -3913,7 +3916,7 @@
     for (let f = 0; f < o.runs; f += size) {
       const n = Math.min(size, o.runs - f);
       const opts = { runs: n, from: o.from + f, seed: o.seed, lead: o.lead, plannerOpts: o.plannerOpts || null, doubles: !!o.doubles, ally: o.ally || null };
-      parts.push(runner.run({ kind: 'sim', specs: playerSpecs, team: bossSpecs, opts }).then(r => { if (onBattle) onBattle(n); return r; }));
+      parts.push(runner.run({ kind: 'sim', specs: playerSpecs, team: bossSpecs, opts }, o.stop, o.low).then(r => { if (onBattle) onBattle(n); return r; }));
     }
     const total = emptyRes();
     for (const r of await Promise.all(parts)) mergeRes(total, r);
@@ -4248,6 +4251,96 @@
     return pick;
   }
 
+  // ---------------- (v147) the deeper search: several searches, a playoff between their teams, and how sure it is ----------------
+  // One search is one draw: on eight saved boss fights five sets of dice gave two to five different sixes, and a clearly
+  // better one was missed on four. No set of dice is better than another, but the best of a few, played off on battles
+  // none of them has seen, is. The player's word for best: "Nobody faints".
+  const DEEP = { searches: 3, rounds: [100, 250, 500, 1000, 1500], playSeed: 700001, z: 2, winGap: 0.01 };
+  const cleanOf = res => res.w.map((w, k) => (w && !res.l[k] ? 1 : 0));
+  /** Teams on the same battles, for the chance nobody faints. a beats b: more battles without a loss, beyond the luck of
+   *  the dice, and it doesn't win clearly less often (a lost fight ends the run). */
+  function faceOff(a, b, n, z) {
+    const c = paired(a.c, b.c, n), w = paired(a.res.w, b.res.w, n), worseWin = x => x.mean < -DEEP.winGap && x.mean < -z * x.se;
+    return { c, w, beats: c.mean > 0 && c.mean > z * c.se && !worseWin(w), loses: worseWin(w) || (c.mean < 0 && c.mean < -z * c.se && !worseWin({ mean: -w.mean, se: w.se })) };
+  }
+  /** entries: [{ specs, lead (the index or two of them in specs), six (a name for its six, whatever their moves), changes
+   *  (how many it asks for), own (the plan you have) }]. Everyone plays the first round; one that's clearly behind the
+   *  best drops out, the rest play on. The plan you have stays unless another is clearly better; between new ones too
+   *  close to call, the one that asks for the fewest changes. Yields { pick, rival (the best with another six), sure,
+   *  n, list }: sure 'clear' (every other six is clearly behind), 'close' (one isn't), 'only' (no other six came up). */
+  async function playoff(entries, bossSpecs, opts) {
+    const o = Object.assign({}, DEEP, opts || {}), z = o.z, on = o.onBattles || (() => {}), stop = o.stop || (() => false);
+    const list = entries.map((e, i) => Object.assign({ i }, e, { res: emptyRes(), c: [] }));
+    const play = async (x, n) => {
+      const have = x.res.runs; if (have >= n) return;
+      if (stop()) throw new Error('stopped');
+      const r = await simulateAsync(x.specs, bossSpecs, { runs: n - have, from: have, seed: o.playSeed, lead: x.lead, plannerOpts: o.plannerOpts, doubles: !!o.doubles, ally: o.ally || null, low: o.low, stop: o.stop }, on);
+      mergeRes(x.res, r); x.c = cleanOf(x.res);
+    };
+    const all = async (xs, n) => { if (canPool(o)) await Promise.all(xs.map(x => play(x, n))); else for (const x of xs) await play(x, n); };
+    const own = list.find(x => x.own) || null;
+    const by = n => (a, b) => meanOf(b.c, n) - meanOf(a.c, n) || meanOf(b.res.u, n) - meanOf(a.res.u, n) || (a.changes || 0) - (b.changes || 0) || a.i - b.i;
+    // the best: the most battles without a loss, of those that don't win clearly less often than another that's level or better
+    const bestAt = (xs, n) => { const s = xs.slice().sort(by(n)); return s.find(x => !s.some(y => y !== x && faceOff(x, y, n, z).loses)) || s[0]; };
+    let alive = list, n = 0, top = null;
+    for (const r of o.rounds) {
+      n = r; await all(alive, n);
+      top = bestAt(alive, n);
+      alive = alive.filter(x => x === top || !faceOff(x, top, n, z).loses);
+      // enough to know: one left, or every six left is the same one and the plan you have isn't in doubt
+      if (alive.length === 1 || (alive.every(x => x.six === top.six) && (!own || !alive.includes(own) || own === top)) || alive.every(x => x.c.slice(0, n).join() === top.c.slice(0, n).join() && meanOf(x.c, n) === 1)) break;
+      if (alive.length > 4) alive = [...new Set([top, ...(own && alive.includes(own) ? [own] : []), ...alive.slice().sort(by(n))])].slice(0, Math.max(4, Math.ceil(alive.length / 2)));
+    }
+    // too close to call: the plan you have stays, else the one with the fewest changes that's within two points
+    let pick = top;
+    if (own && alive.includes(own)) pick = own;
+    else pick = alive.filter(x => meanOf(x.c, n) >= meanOf(top.c, n) - 0.02).sort((a, b) => (a.changes || 0) - (b.changes || 0) || by(n)(a, b))[0] || top;
+    const others = list.filter(x => x.six !== pick.six), left = others.filter(x => alive.includes(x));
+    const rival = (left.length ? left : others).slice().sort((a, b) => b.res.runs - a.res.runs || by(Math.min(a.res.runs, b.res.runs))(a, b))[0] || null;
+    const odds = x => oddsOnly(x.res), short = r => ({ runs: r.runs, pWin: r.pWin, pNoLoss: r.pNoLoss, expLosses: r.expLosses });
+    const m = rival ? Math.min(rival.res.runs, pick.res.runs) : 0;
+    return { pick, own, top, list, n, sure: !others.length ? 'only' : left.length ? 'close' : 'clear', rival, rivalOdds: rival ? short(rival.res) : null, odds: odds(pick), pickOdds: short(pick.res), ownOdds: own ? short(own.res) : null,
+      gap: rival ? paired(pick.c, rival.c, m) : null, vsOwn: own && own !== pick ? Object.assign({ n: Math.min(own.res.runs, pick.res.runs) }, faceOff(pick, own, Math.min(own.res.runs, pick.res.runs), z)) : null };
+  }
+  /** (v147) The deeper search behind a quick plan (opts.keep: the plan you have, { idxs, specs, lead }): searches on dice
+   *  it hasn't seen, then the playoff between all their best teams and it. The answer is a plan as planFight makes one,
+   *  its odds from the playoff, with kept (yours stays) and sure: { state, teams, sixes, searches, n, gap, rival }. */
+  async function planDeep(roster, bossSpecs, opts) {
+    const o = Object.assign({}, DEEP, { goal: 'clean' }, opts || {}), tell = o.onProgress || (() => {}), stop = o.stop || (() => false), seed = o.seed || 11, had = o.keep || null;
+    let far = 0; const on = (f, t) => { far = Math.max(far, f); tell(far, t); };
+    const share = 0.85, results = [];
+    for (let k = 0; k < o.searches; k++) {
+      if (stop()) throw new Error('stopped');
+      results.push(await planFight(roster, bossSpecs, Object.assign({}, o, { harder: false, keep: null, seed: seed + 7001 * (k + 1), finalists: true,
+        onProgress: (f, t) => on(share * (k + f) / o.searches, `Search ${k + 1} of ${o.searches}: ${t}`) })));
+    }
+    const sig = sp => [sp.key, sp.nat, sp.it || 0, (sp.mv || []).slice().sort((a, b) => a - b).join('.')].join('/'), size = results[0].lineup.length;
+    const changesOf = (idxs, specs) => idxs.reduce((s, i, k) => { const a = roster[i], b = specs[k]; return s + (a.nat === b.nat ? 0 : 1) + ((a.it || null) === (b.it || null) ? 0 : 1) + (b.mv || []).filter(id => !(a.mv || []).includes(id)).length; }, 0);
+    const entries = [], seen = new Set();
+    const add = (idxs, specs, lead, more) => {
+      if (!idxs || idxs.length !== size) return;
+      const k = specs.map(sig).sort().join(';') + '|' + [].concat(lead).join(','); if (seen.has(k)) return; seen.add(k);
+      const at = [].concat(lead).map(l => idxs.indexOf(l));
+      entries.push(Object.assign({ idxs, specs, leadIdx: lead, lead: Array.isArray(lead) ? at : at[0], six: idxs.slice().sort((a, b) => a - b).join(','), changes: changesOf(idxs, specs) }, more));
+    };
+    if (had) add(had.idxs, had.specs, had.lead, { own: true });
+    results.forEach((r, k) => (r.finalists || []).forEach(f => add(f.idxs, f.specs, f.lead, { from: r, f, k })));
+    let played = 0; const most = entries.length * o.rounds[0] + 4 * (o.rounds[o.rounds.length - 1] - o.rounds[0]);
+    const P = await playoff(entries, bossSpecs, Object.assign({}, o, { onBattles: k => { played += k; on(Math.min(0.99, share + (1 - share) * Math.min(1, played / most)), `Playoff of the best ${entries.length} teams: ${played} battles`); } }));
+    const p = P.pick, battles = results.reduce((s, r) => s + r.battles, 0) + played;
+    const sure = { state: P.sure, teams: entries.length, sixes: new Set(entries.map(e => e.six)).size, searches: o.searches + (had ? 1 : 0), n: P.n,
+      gap: P.gap, rival: P.rival ? { lineup: P.rival.idxs, odds: P.rivalOdds, changes: P.rival.changes } : null };
+    const keptVs = had && P.ownOdds ? { n: P.n, kept: P.ownOdds, rival: p.own ? P.rivalOdds : P.pickOdds, d: P.vsOwn ? P.vsOwn.c : P.gap ? { mean: -P.gap.mean, se: P.gap.se, n: P.gap.n } : { mean: 0, se: 0, n: 0 }, clean: true } : null;
+    const run = runBattle(p.specs, bossSpecs, { expected: true, record: true, lead: p.lead, plannerOpts: o.plannerOpts, maxTurns: 60, doubles: !!o.doubles, ally: o.ally || null });
+    on(1, 'Done');
+    const base = { lineup: p.idxs, lead: p.leadIdx, odds: P.odds, script: scriptOf(run), battles, sure, kept: !!p.own, keptVs, deep: true };
+    if (p.own) return Object.assign({ doubles: !!o.doubles, size }, base);
+    const f = p.f, r = p.from;
+    const info = !f.info || f.use === 'none' ? null : f.use === 'moves' ? f.info.map(x => Object.assign({}, x, { it: x.itFrom, nat: x.natFrom, gIt: 0, gNat: 0 })) : f.use === 'gear' ? f.info.map(x => Object.assign({}, x, { mv: (x.mvFrom || []).slice(), teach: [], gMv: 0 })) : f.info;
+    return Object.assign({}, r, { finalists: undefined, baseOdds: null, baseLineup: null, baseLead: null, gain: null, tried: null, close: [], use: f.use, setup: info,
+      scored: p.specs.map(sp => ({ key: sp.key, s: sp.s, lv: sp.lv, nat: sp.nat, ab: sp.ab, it: sp.it || null, mv: (sp.mv || []).slice() })) }, base);
+  }
+
   const PLAN_HARDER = { screenRuns: 24, leadRuns: 48, finalRuns: 400, passes: 3, firstLook: false };
   /** Pick six, their moves, held items and natures, and a lead for one boss, then simulate the plan.
    *  Every option is played on the same dice (battle k of each meets the same luck). Options that are clearly worse
@@ -4328,8 +4421,9 @@
     const leadAt = x => (pairs ? [].concat(x.lead).map(l => x.idxs.indexOf(l)) : x.idxs.indexOf([].concat(x.lead)[0]));
     async function extend(x, n) {
       const have = x.res.runs; if (have >= n) return;
-      const r = await simulateAsync(x.specs, bossSpecs, { runs: n - have, from: have, seed: o.seed, lead: leadAt(x), plannerOpts, doubles, ally },
+      const r = await simulateAsync(x.specs, bossSpecs, { runs: n - have, from: have, seed: o.seed, lead: leadAt(x), plannerOpts, doubles, ally, low: o.low, stop: o.stop },
         k => { done += k; spanDone += k; tell(); });
+      if (o.goal === 'clean') r.u = r.w.map((w, k) => cleanUtility(w, r.l[k]));
       mergeRes(x.res, r);
     }
     // (v96) with helper threads, every option's battles go out at once (each battle's dice don't change, so neither do the odds)
@@ -4702,7 +4796,8 @@
       // six as you set them up in the game can be checked against what was scored
       scored: pick.specs.map(sp => ({ key: sp.key, s: sp.s, lv: sp.lv, nat: sp.nat, ab: sp.ab, it: sp.it || null, mv: (sp.mv || []).slice() })),
       setup: pick.use === 'none' ? null : keepOnly(pick.info, pick.use), use: pick.use, gain, tried, close, battles: done,
-      script: scriptOf(script), grid
+      script: scriptOf(script), grid,
+      finalists: o.finalists ? finals.map(x => ({ idxs: x.idxs, specs: x.specs, lead: x.lead, use: x.use, info: x.info, odds: oddsOnly(x.res) })) : undefined
     };
     function oddsAt(x, n) {
       n = Math.min(n, x.res.runs);
@@ -4764,5 +4859,5 @@
     return { winner: st.winner, turns, faints, totalTurns: st.turn, order, faces };
   }
 
-  return { meta, abilityStops, dropBlocked, mayCause, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, planFightTwice, routeOdds, catchOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, fieldOpts, muField, act, canSwitch, lockInfo, cancelLock, fromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers, learnedFirst, optionFeatures };
+  return { meta, abilityStops, dropBlocked, mayCause, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, planFightTwice, planDeep, playoff, routeOdds, catchOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, fieldOpts, muField, act, canSwitch, lockInfo, cancelLock, fromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers, learnedFirst, optionFeatures };
 });
