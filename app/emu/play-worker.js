@@ -7,6 +7,7 @@
 'use strict';
 self.importScripts('core.js');
 try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game runs all the same */ }
+try { self.importScripts('hands.js'); } catch (e) { /* no Coach plays then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
 const ENGINE_VERSION = 'v148';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
@@ -80,7 +81,7 @@ function runOne() {
   const t = performance.now();
   if (keys && t - keysAt > KEY_HOLD) keys = 0;   // (v120) the page stopped confirming the held buttons: let go
   if (rec && !pilot) recFrame(keys);   // (v89) your presses, for the cheat codes typed again later
-  core.frame((pilot ? keys | pilotKeys() : keys) | (bootFrames ? bootKeys() : 0));
+  core.frame((pilot ? keys | pilotKeys() : keys) | (bootFrames ? bootKeys() : hands ? handsKeys() : 0));
   const s = core.audio();
   if (s.length && audible()) { audioChunks.push(s.slice()); audioLen += s.length; }
   if (core.savesSettled()) { const save = core.save(); post({ type: 'saved', save: save.buffer, frame: core.frameCount() }, [save.buffer]); }
@@ -157,6 +158,33 @@ function fastFrames() {
   if (!n) { pace.credit += pace.f; n = Math.floor(pace.credit); pace.credit -= n; }
   for (let i = 0; i < n; i++) runOne();
   return n;
+}
+
+// ---------------- Coach plays: the hands (hands.js) walk, talk and answer, one goal at a time ----------------
+let hands = null;   // made at the page's first goal or look; the usual game never has them
+function handsNow() {
+  if (!hands && core && self.createHands) hands = self.createHands({ rd8: a => core.read(a, 1)[0], rd16, rd32, read: (a, n) => core.read(a, n) });
+  return hands;
+}
+function handsKeys() {
+  let k = 0, r = null;
+  try { k = hands.busy() ? hands.keys() : 0; r = hands.take(); } catch (e) { hands.stop('error'); r = hands.take(); }   // the hands never stop the game
+  if (r) post(Object.assign({ type: 'hands' }, r));
+  return k;
+}
+/** Where the player is, who's around, and the flags and bag items the page asks about. */
+function look(m) {
+  const out = { type: 'look', id: m.id, me: null, title: true, flags: {}, items: {} };
+  try {
+    const sb1 = core && !bootFrames ? rd32(LA.SB1_PTR) : 0;
+    if (!handsNow() || !(sb1 >= 0x02000000 && sb1 + 0x1000 < 0x02040000)) return out;
+    out.cb2 = rd32(LA.CB2);
+    out.me = hands.me(); out.people = hands.people().map(p => [p.id, p.x, p.y]);
+    out.title = !(rd(LA.MAIN_STATE, 1)[0] >> 1 & 1) && out.cb2 !== CA.CB2_FIELD && rd32(LA.STORAGE_PTR) < 0x02000000;
+    for (const f of m.flags || []) out.flags[f] = hands.flag(f);
+    for (const [pocket, id] of m.items || []) out.items[id] = Math.max(0, bagFind(pocket, id).n || 0);
+  } catch (e) { out.err = String(e && e.message || e); }
+  return out;
 }
 
 // ---------------- speed patches (the ROM file itself is never changed) ----------------
@@ -431,6 +459,7 @@ function pilotKeys() {
   if (p.chosen && cb2 === PA.CB2_BATTLE && !menu) { if (++p.out >= 12) pilotEnd(true); return 0; }
   if (cb2 === PA.CB2_BATTLE && ctl === PA.ACT_MENU) {
     if (p.chosen) { pilotEnd(false, 'refused'); return 0; }
+    if (g.kind === 'ball') { p.chosen = true; return press(K.L, 12); }   // Radical Red's own shortcut: L throws a ball at a wild Pokémon
     const want = { move: 0, switch: 2, run: 3 }[g.kind];
     if (want == null) { pilotEnd(false, 'menu'); return 0; }
     const at = rd(PA.ACT_CUR, 1)[0];
@@ -1313,7 +1342,7 @@ self.onmessage = async ev => {
         setRunning(false);
         const module = await boot();
         if (core) { try { core.x.emu_unload(); } catch (e) { /* a fresh core below */ } }
-        core = await GBACore.create(module);
+        core = await GBACore.create(module); hands = null;
         const rom = new Uint8Array(m.rom);
         textPatch = !!(m.patches && m.patches.text);
         skipOn = !!(m.patches && m.patches.intro);
@@ -1327,11 +1356,16 @@ self.onmessage = async ev => {
         if (live) liveSample(true);
         break;
       }
-      case 'keys': keys = m.keys | 0; keysAt = performance.now(); if (keys && pilot && !m.beat) pilotEnd(false, 'you'); break;
+      case 'keys': keys = m.keys | 0; keysAt = performance.now(); if (keys && pilot && !m.beat) pilotEnd(false, 'you'); if (keys && hands) hands.stop('you'); break;
       case 'pilot':
         if (pilot) pilotEnd(false, 'replaced');
         if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0, locked: 0, si: 0, stepsDone: 0, idle: 0, gone: 0, pages: 0, boxes: 0, pcMenuMoves: 0, pcArmed: null, rlOdd: 0, rlSince: 0, rlSt: -1, rlTries: 0 };
         break;
+      case 'hands':
+        if (!handsNow()) { post({ type: 'hands', id: m.id, ok: false, why: 'nogame' }); break; }
+        if (m.goal) hands.start(Object.assign({}, m.goal, { hid: m.id, id: m.goal.id })); else hands.stop('stopped');
+        break;
+      case 'look': post(look(m)); break;
       case 'run': setRunning(!!m.on); break;
       case 'rec': if (m.on) rec = { runs: [] }; else if (rec) recStop(); else post({ type: 'rec', runs: [] }); break;   // (v89)
       case 'patches': textPatch = !!m.text; break;

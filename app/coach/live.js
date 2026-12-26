@@ -985,6 +985,7 @@
     stuck: 'a menu’s cursor didn’t move', slow: 'the game took too long', menu: 'a menu it didn’t expect came up', party: 'the party menu came up when it didn’t expect it' };
   /** The game thread's answer to a goal. */
   function onPilot(m) {
+    if (typeof cpPilot === 'function' && cpPilot(m)) return;   // Coach plays (coach/bot.js)
     if (onCandy(m) || onSetup(m) || onCodes(m)) return;   // a Rare Candy goal's answer (coach/candy.js), a party set-up's (coach/setup.js)
     const P = GL.pilot; if (!P || !P.busy || P.busy.id !== m.id) return;
     const g = P.busy.goal; P.busy = null;
@@ -996,6 +997,7 @@
   }
   /** You pressed a button on the pad or the keyboard: the controls are yours again (not while it waits on a question of yours). */
   function onKeys() {
+    if (typeof cpKeys === 'function') cpKeys();   // Coach plays (coach/bot.js): any button is you taking over
     if (GL.setup ? !GL.setup.busy : GL.setupLvl && !GL.candy && !GL.candyClosing) setupStop('you');   // (v142) between two rounds of the set-up: the game thread, with no goal then, wouldn't say so
     const P = GL.pilot; if (!P || P.paused) return;
     pilotStop('You pressed a button, so the Coach stopped battling for you.');

@@ -1,11 +1,8 @@
-/* The Coach's hands in the overworld ("Coach plays"). NOT LOADED YET: the walking Coach comes in a later phase.
- * Wiring, when it does: play-worker.js imports this file; each frame ORs hands.keys() into the buttons while
- * hands.busy() and posts hands.take() reports as {type:'hands'}; the player's own key press calls hands.stop('you');
- * messages {type:'hands', id, goal} start or stop a goal and {type:'look', id} answers with me() and people().
- * It is meant to run in the game thread next to the emulator: it reads where the player is, the map and the people on it from Radical Red's memory every frame, and
- * carries out one goal at a time (walk to a place on any map, talk to someone, look at a tile, get through what the
- * game says), pressing the buttons a player would. The page decides the goals (app/bot.js); battles are the battle
- * autopilot's.
+/* The Coach's hands in the overworld ("Coach plays"). They run in the game thread (play-worker.js) next to the emulator:
+ * each frame they read where the player is, the map and the people on it from Radical Red's memory, and carry out one
+ * goal at a time (walk to a place on any map, talk to someone, look at a tile, pace in the grass, get through what the
+ * game says), pressing the buttons a player would. The page decides the goals (coach/bot.js, only on plays.html);
+ * battles are the battle autopilot's. A button the player presses ends the goal (why 'you').
  *
  * Memory (FireRed 1.0, which Radical Red keeps for all of these; checked in the emulator):
  *   gSaveBlock1Ptr 0x03005008 -> +0 x, +2 y (s16, map tiles), +4 map group, +5 map number; flags from +0xEE0
@@ -258,7 +255,8 @@
     function searchContext(opts) {
       const p = me(), mk = p.g * 256 + p.n, grid = liveGrid(), m = mapOf(p.g, p.n);
       const here = people(), occupied = new Set();
-      for (const q of here) { occupied.add(q.x + ',' + q.y); if (q.px !== q.x || q.py !== q.y) occupied.add(q.px + ',' + q.py); }
+      // the Pokémon walking behind you isn't one of the map's own people, and it steps out of your way
+      for (const q of here) { if (m && !m.objects.some(o => o.id === q.id)) continue; occupied.add(q.x + ',' + q.y); if (q.px !== q.x || q.py !== q.y) occupied.add(q.px + ',' + q.py); }
       const sights = opts.trainers === 'fight' ? new Map() : sightTiles(m, p, grid, opts);
       const ctx = {
         canSurf: !!opts.surf, sights, occupied, grid, home: mk,
@@ -333,14 +331,15 @@
     // ---------------- goals ----------------
     // goal kinds (from the page): { kind: 'go', g, n, x, y } stand on a tile; { kind: 'go', g, n } get onto that map; { kind: 'go', g, n, near: [x, y] } next to
     // a tile, facing it; { kind: 'talk', id } talk to a person here; { kind: 'look', x, y } press A at a tile next to you;
-    // { kind: 'press', key }; { kind: 'wait', n };
+    // { kind: 'press', key }; { kind: 'wait', n }; { kind: 'hunt', g, n } walk to the nearest grass of that map and pace
+    // there until something happens (a wild Pokémon: why 'script');
     // { kind: 'through', answers: [[pattern, row], ...], type: [words] } gets through what the game says until you can
     // move again (or a battle starts): A for each message; a menu's answer is the first pattern its question matches
-    // (row: its line in the menu, 0 the top; none fits: why 'ask', with the question and the menu's cursor); a naming
+    // (row: its line in the menu, 0 the top; a list of rows answers it that many times, one after the other; none fits: why 'ask', with the question and the menu's cursor); a naming
     // screen takes the next of `type` (none left: whatever it suggests). Each ends with { ok, why } (why: 'arrived', 'blocked', 'noway',
     // 'script' when the game took over on the way, 'slow').
     let goal = null, held = 0, gap = 0, tap = 0, report = null;
-    function end(ok, why, extra) { const g = goal; goal = null; held = 0; report = Object.assign({ id: g && g.id, ok, why, at: where() }, extra || {}); }
+    function end(ok, why, extra) { const g = goal; goal = null; held = 0; report = Object.assign({ id: g && (g.hid != null ? g.hid : g.id), ok, why, at: where() }, extra || {}); }
     function where() { try { const p = me(); return { g: p.g, n: p.n, x: p.x, y: p.y, face: p.face }; } catch (e) { return null; } }
     function start(g) { goal = Object.assign({ frames: 0, still: 0, plan: null, idx: 0, tries: 0, last: null, phase: 'go' }, g); held = 0; gap = 0; tap = 0; }
     function take() { const r = report; report = null; return r; }
@@ -353,8 +352,14 @@
       const m = mapOf(g, n);
       return !!m && m.beh[(x + tx) / 2 + (y + ty) / 2 * m.w] === COUNTER;
     }
+    /** The ways from (x, y) that stay in the grass of map (g, n), on tiles you can stand on and with nothing that starts there. */
+    function grassWays(g, n, x, y) {
+      const m = mapOf(g, n), ok = (a, b) => a >= 0 && b >= 0 && a < m.w && b < m.h && GRASS.has(m.beh[a + b * m.w]) && !(m.tiles[a + b * m.w] >> 10 & 3) && !m.coords.some(c => c.x === a && c.y === b);
+      return m && ok(x, y) ? Object.keys(DIRS).filter(d => ok(x + DIRS[d][0], y + DIRS[d][1])) : [];
+    }
     function targetOf(gl) {
       const mk = gl.g * 256 + gl.n;
+      if (gl.kind === 'hunt') return (k, x, y) => k === mk && grassWays(gl.g, gl.n, x, y).length > 0;
       if (gl.near) {
         const [tx, ty] = gl.near;
         return (k, x, y) => k === mk && beside(gl.g, gl.n, x, y, tx, ty);
@@ -392,14 +397,25 @@
         return 0;
       }
       gl.started = true;
-      if (gl.kind === 'talk' || gl.kind === 'look') return facing(gl, p);
-      return walking(gl, p);
+      // between two maps where you are and the map can be out of step for a few frames: nothing pressed until they agree
+      try { const k = gl.kind === 'talk' || gl.kind === 'look' ? facing(gl, p) : walking(gl, p); gl.off = 0; return k; }
+      catch (e) { held = 0; if ((gl.off = (gl.off || 0) + 1) > 120) end(false, 'read', { err: String(e && e.message || e).slice(0, 120) }); return 0; }
     }
     /** One frame of walking a goal: hold the key for the step that starts on the tile the player is on (or stepping
      *  to, so the next step's key is down as this one ends and the walk doesn't stop at corners); let go before the
      *  last tile so you don't walk past it. */
     function walking(gl, p) {
       const mk = p.g * 256 + p.n, done = targetOf(gl);
+      if (gl.kind === 'hunt' && done(mk, p.x, p.y)) {   // to and fro between two tiles of grass
+        const at = p.x + ',' + p.y;
+        if (at !== gl.paceAt || gl.still > 45) {
+          const ways = grassWays(p.g, p.n, p.x, p.y), back = gl.pace && OPP[gl.pace];
+          gl.pace = gl.still > 45 ? ways[(ways.indexOf(gl.pace) + 1) % ways.length] : ways.includes(back) ? back : ways[0];
+          gl.paceAt = at; gl.still = 0;
+        } else gl.still++;
+        held = DKEY[gl.pace];
+        return held;
+      }
       if (done(mk, p.x, p.y)) {
         if (p.moving) { held = 0; return 0; }
         if (gl.near) {
@@ -460,11 +476,11 @@
         if (T.has(A.T_LIST)) { const l = listTask(); if (!l) return 0; at = l.at; }
         if (!gl.menu) { gl.menu = { n: 0 }; }
         if (++gl.menu.n < 12) return 0;   // the menu is drawn, and the last press let go
-        const q = said(), a = (gl.answers || []).find(([re]) => new RegExp(re, 'i').test(q));
+        const q = said(), a0 = (gl.answers || []).find(([re, row]) => new RegExp(re, 'i').test(q) && !(Array.isArray(row) && !row.length)), a = a0 && [a0[0], Array.isArray(a0[1]) ? a0[1][0] : a0[1]];
         if (!a) { end(false, 'ask', { q, cur: at, yesno: T.has(A.T_YESNO) }); return 0; }
         if (gl.menu.moves > 24) { end(false, 'menu', { q }); return 0; }
         if (at !== a[1]) { gl.menu.moves = (gl.menu.moves || 0) + 1; return press(at < a[1] ? 'DOWN' : 'UP', 8); }
-        gl.menu = null; (gl.said = gl.said || []).push([q, a[1]]);
+        gl.menu = null; (gl.said = gl.said || []).push([q, a[1]]); if (Array.isArray(a0[1])) a0[1].shift();
         return press('A', 20);
       }
       gl.menu = null;

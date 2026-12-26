@@ -246,7 +246,9 @@
   function bossLabel(b) { return `${b.n} (${b.cls})${b.with ? ' and ' + b.with : ''}${b.v ? ' · has ' + b.v : ''}${b.dbl ? ' · double' : ''}`; }
 
   // ---------------- storage: your account (db), or this device ----------------
-  const LS_KEY = 'rrcoach:v1';
+  // Coach plays (plays.html) keeps its own run, in this browser only: your runs are never read or written there
+  const PLAYS = typeof window !== 'undefined' && window.COACH_PLAYS === true;
+  const LS_KEY = PLAYS ? 'rrcoach:plays' : 'rrcoach:v1';
   /** A stable string for a document body (key order doesn't matter), to recognize the echo of this page's own write. */
   function canon(v) {
     if (Array.isArray(v)) return '[' + v.map(x => canon(x === undefined ? null : x)).join(',') + ']';
@@ -284,6 +286,7 @@
   let accountP = null;
   const REFUSED = ['invalid_argument', 'not_granted', 'permission_denied', 'unauthenticated', 'not_writer'];
   function account() {
+    if (PLAYS) return Promise.resolve({ db: null, id: null, writable: false, why: null });
     if (!accountP) accountP = (async () => {
       let db = null, user = null;
       try { if (window.claude && claude.use) { [db, user] = await Promise.all([claude.use('db'), claude.use('user')]); } } catch (e) { db = null; }
@@ -662,7 +665,7 @@
   let PLAY = null;
   function ensurePlay() {
     // the layout (index.html, app/next/) adds its own options, such as how the start screen looks
-    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay(Object.assign({ D, SR, onLive, onView, account, onPilot, onKeys, onRec }, window.RRNext ? RRNext.playEnv : null)); } catch (e) { PLAY = null; } }
+    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay(Object.assign({ D, SR, onLive, onView, account, onPilot, onKeys, onRec, plays: PLAYS, onHands: m => { if (typeof cpHands === 'function') cpHands(m); } }, window.RRNext ? RRNext.playEnv : null)); } catch (e) { PLAY = null; } }
     return PLAY;
   }
   // ---------------- the Play page's panel: the live strip, the tabs, and the screen open in them ----------------

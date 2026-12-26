@@ -19,7 +19,7 @@
   const LOCAL_ONLY = 'Saved in this browser only, not your Claude account. Browsers can clear that (Safari on iPhone may when it closes).';
 
   // ---------------- this browser's storage (IndexedDB), with an in-memory stand-in where it's blocked ----------------
-  function openStore() {
+  function openStore(name) {
     let dbp = null;
     const mem = { kv: new Map(), saves: new Map() };
     let memory = false;
@@ -27,7 +27,7 @@
       if (!dbp) {
         dbp = new Promise((res, rej) => {
           let r;
-          try { r = indexedDB.open('rr-play', 1); } catch (e) { rej(e); return; }
+          try { r = indexedDB.open(name, 1); } catch (e) { rej(e); return; }
           r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv'); if (!db.objectStoreNames.contains('saves')) db.createObjectStore('saves', { keyPath: 'at' }); };
           r.onsuccess = () => res(r.result);
           r.onerror = () => rej(r.error);
@@ -75,12 +75,21 @@
     };
   }
 
+  /** Coach plays' store: its own for everything, with the game file and settings read (never written) from yours. */
+  function playsStore(own, yours) {
+    const o = Object.create(own);
+    o.get = async key => { const v = await own.get(key); return v === undefined && (key === 'rom' || key === 'settings') ? yours.get(key) : v; };
+    return o;
+  }
   function createPlay(env) {
     const RS = root.RRSaves, PC = root.RRPC;
     const D = env.D, SR = env.SR;
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const speciesName = new Map(D.species.map(s => [s.i, s.n]));
-    const store = openStore();
+    // Coach plays (plays.html, env.plays): its game, saves and resume point live in a store of their own in this browser,
+    // never your saves' and never your account's. From yours it only reads the game file and the sound and pad settings
+    const PLAYS = !!env.plays, yours = openStore('rr-play');
+    const store = PLAYS ? playsStore(openStore('rr-play-coach'), yours) : yours;
     const host = document.getElementById('play');
     if (!host || !RS) return null;
 
@@ -142,7 +151,7 @@
     let cloudP = null;
     function cloud() {
       if (!cloudP) {
-        cloudP = (async () => {
+        cloudP = PLAYS ? Promise.resolve(null) : (async () => {
           const at = (db, id) => { const base = 'data/users/' + id + '/play'; return { index: db.doc(base + '/meta/index'), saves: db.collection(base + '/saves') }; };
           if (env.account) { const a = await env.account(); return a && a.writable && a.db && a.id ? at(a.db, a.id) : null; }
           if (!(root.claude && root.claude.use)) return null;
@@ -499,6 +508,8 @@
         case 'note': note(m.message); break;
         case 'live': if (env.onLive) { try { env.onLive(m); } catch (e) { /* the Coach's trouble never stops the game */ } } break;
         case 'pilot': if (env.onPilot) { try { env.onPilot(m); } catch (e) { /* see above */ } } break;
+        case 'hands': if (env.onHands) { try { env.onHands(m); } catch (e) { /* see above */ } } break;   // Coach plays
+        case 'look': if (pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } break;
         case 'rec': if (env.onRec) { try { env.onRec(m); } catch (e) { /* see above */ } } break;   // (v89) the cheat codes
         case 'error':
           if (m.where === 'init') failed(new Error(m.message));
@@ -1285,6 +1296,15 @@
         if (playing) { setRunning(false); snapshot(); }
       },
       get playing() { return playing; },
+      /** Coach plays: its own game carries on where it was, or (fresh) a new one starts. false without a game file. */
+      async playsStart(fresh) {
+        if (!PLAYS || loading) return false;
+        if (!rom) { draw(); return false; }
+        const r = fresh ? null : await store.get('resume').catch(() => null);
+        if (fresh) await store.del('resume').catch(() => {});
+        await start(r && r.state ? { save: new Uint8Array(r.save), state: r.state } : { save: null });
+        return playing;
+      },
       /** A clean start for a new run (v53): the game stops (its save goes into the backups), between() runs with no
        *  game up (the Coach closes the run then), then a new game with no save, at the title screen. Nothing of the old
        *  game reaches the new run; saves and backups all stay (the resume point is replaced: its save is backed up). */
@@ -1346,6 +1366,16 @@
         worker.postMessage({ type: 'pilot', id, goal: goal || null });
         return id;
       },
+      /** Coach plays: one goal for the hands (emu/hands.js: walk, talk, answer), or null to stop. Returns its id; the
+       *  answer comes to env.onHands. */
+      hands(goal) {
+        if (!PLAYS || !worker || view !== 'game') return 0;
+        const id = ++snapId;
+        worker.postMessage({ type: 'hands', id, goal: goal || null });
+        return id;
+      },
+      /** Coach plays: where the game is ({ me, people, flags, items }). */
+      look(what) { return PLAYS && worker && view === 'game' ? ask('look', what) : Promise.resolve(null); },
       /** (v126) A Pokémon's nature changed in the game's memory (party or PC): { ok, pid (its new personality), why }. */
       nature(pid, nat, base) {
         if (!worker || view !== 'game') return Promise.resolve({ ok: false, why: 'gone' });
