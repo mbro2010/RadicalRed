@@ -27,19 +27,29 @@
   const A = {
     SB1: 0x03005008, OBJ: 0x02036E38, OBJ_SIZE: 0x24, AVATAR: 0x02037078, HEADER: 0x02036DFC, VMAP: 0x03005040,
     SCRIPT: 0x03000EA8, LOCKED: 0x03000F9C, TASKS: 0x03005090, CB2: 0x030030F4, MAP_GROUPS: 0x0805524C,
-    CB2_OVERWORLD: 0x080565B5,
+    CB2_OVERWORLD: 0x080565B5, CB2_BATTLE: 0x08011101,
+    // what the game says: its text (gStringVar4), the open menu (+2: its cursor), the tasks that wait on a menu, a
+    // yes/no box and the naming screen, and the naming screen's own state (a pointer: +0x1800 what's typed, +0x1E10
+    // what it's doing, 2 when it takes keys, +0x1E22 its page of keys, +0x1E23 its cursor's sprite)
+    TEXT: 0x02021D18, MENU: 0x0203ADE4, T_CHOICE: 0x0809CC99, T_YESNO: 0x0809CE55, T_LIST: 0x080CBB29, T_LISTMENU: 0x08106ECD, T_NAMING: 0x0809DD89, NAMING: 0x0203998C,
   };
+  const CHARS = { 0: ' ', 0xAB: '!', 0xAC: '?', 0xAD: '.', 0xAE: '-', 0xB0: '…', 0xB4: '’', 0xB8: ',', 0xBA: '/', 0xF0: ':', 0x1B: 'é' };
+  for (let i = 0; i < 10; i++) CHARS[0xA1 + i] = String(i);
+  for (let i = 0; i < 26; i++) { CHARS[0xBB + i] = String.fromCharCode(65 + i); CHARS[0xD5 + i] = String.fromCharCode(97 + i); }
+  const CTRL_ARGS = { 1: 1, 2: 1, 3: 1, 4: 3, 5: 1, 6: 1, 8: 1, 11: 2, 12: 1, 13: 1, 14: 1, 16: 2, 17: 1, 18: 1, 19: 1, 20: 1 };
+  const PAGES = [['ABCDEF.', 'GHIJKL,', 'MNOPQRS', 'TUVWXYZ'], ['abcdef.', 'ghijkl,', 'mnopqrs', 'tuvwxyz'], ['01234', '56789']];
+  const PAGE_AT = { 0: 2, 1: 0, 2: 1 };   // the game's number for each page: checked in the game
   const KEY = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
   const DIRS = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] };
   const OPP = { N: 'S', S: 'N', W: 'E', E: 'W' };
   const DKEY = { N: KEY.UP, S: KEY.DOWN, W: KEY.LEFT, E: KEY.RIGHT };
   const FACE = { 1: 'S', 2: 'N', 3: 'W', 4: 'E' };
   const SURFABLE = new Set([0x10, 0x11, 0x12, 0x15, 0x50, 0x51, 0x52, 0x53]);
-  const WATERFALL = 0x13;
+  const WATERFALL = 0x13, COUNTER = 0x80;
   const LEDGE = { 0x38: 'E', 0x39: 'W', 0x3A: 'N', 0x3B: 'S', 0x3E: 'S', 0x3F: 'S' };
   const WALL = { N: new Set([0x32, 0x34, 0x35]), S: new Set([0x33, 0x36, 0x37]), E: new Set([0x30, 0x34, 0x36]), W: new Set([0x31, 0x35, 0x37]) };
   const WARP_BEH = new Set([0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0x71]);
-  const ARROW = { 0x62: 'E', 0x63: 'W', 0x64: 'N', 0x65: 'S' };
+  const ARROW = { 0x62: 'E', 0x63: 'W', 0x64: 'N', 0x65: 'S', 0x6C: 'E', 0x6D: 'W', 0x6E: 'E', 0x6F: 'W' };   // arrow mats and side stairs: stand on it, then press this way
   const GRASS = new Set([0x02, 0x03, 0x07]);
   const CONN = { 1: 'S', 2: 'N', 3: 'W', 4: 'E' };
   const WANDERS = new Set([2, 3, 4, 5, 6]);
@@ -120,7 +130,8 @@
     // ---------------- where the player is, and what's around ----------------
     function flag(f) {
       const sb1 = rd32(A.SB1);
-      if (f >= 0x900 || !(sb1 >= 0x02000000)) return false;
+      if (f >= 0x900) return f < 0x1900 && !!(rd8(0x0203B174 + (f - 0x900 >> 3)) >> (f & 7) & 1);   // Radical Red's own
+      if (!(sb1 >= 0x02000000)) return false;
       return !!(rd8(sb1 + 0xEE0 + (f >> 3)) >> (f & 7) & 1);
     }
     function playerObj() { return A.OBJ + A.OBJ_SIZE * (rd8(A.AVATAR + 4) & 15); }
@@ -191,6 +202,15 @@
       const m = ctx.map(mk);
       if (!m) return out;
       const here = ctx.tile(mk, x, y);
+      const through = (d, map, k, tx, ty, arrow) => {   // a door, stairs or mat: you come out at the warp it names
+        const wp = map.warps[map.warpAt.get(tx + ',' + ty)], dk = wp.to[0] * 256 + wp.to[1], dm = ctx.map(dk);
+        if (wp.to[0] === 127 || !dm || wp.toWarp >= dm.warps.length) return false;
+        const dw = dm.warps[wp.toWarp], dt = ctx.tile(dk, dw.x, dw.y);
+        out.push([d, dk, dw.x, dw.y, dt && dt.elev !== 0 && dt.elev !== 15 ? dt.elev : 3, 'door', false, { k, x: tx, y: ty, arrow }]);
+        return true;
+      };
+      // a mat or side stairs: you stand on it, and pressing its way takes you through
+      if (ARROW[here.beh] && m.warpAt.has(x + ',' + y)) through(ARROW[here.beh], m, mk, x, y, ARROW[here.beh]);
       for (const d of 'NSWE') {
         const [dx, dy] = DIRS[d];
         let nk = mk, nx = x + dx, ny = y + dy, kind = 'step';
@@ -229,16 +249,7 @@
         if (surf) { if (nt.elev !== 3) continue; }
         else if (z !== 0 && z !== 15 && nt.elev !== 0 && nt.elev !== 15 && nt.elev !== z) continue;
         const nz = nt.elev === 15 ? z : nt.elev;
-        if (warpHere) {
-          // a door or stairs: you come out at the warp it names
-          const wp = nm.warps[nm.warpAt.get(nx + ',' + ny)];
-          const dk = wp.to[0] * 256 + wp.to[1], dm = ctx.map(dk);
-          if (wp.to[0] !== 127 && dm && wp.toWarp < dm.warps.length) {
-            const dw = dm.warps[wp.toWarp], dt = ctx.tile(dk, dw.x, dw.y);
-            out.push([d, dk, dw.x, dw.y, dt && dt.elev !== 0 && dt.elev !== 15 ? dt.elev : 3, 'door', false, { k: nk, x: nx, y: ny, arrow: ARROW[nt.beh] || null }]);
-            continue;
-          }
-        }
+        if (warpHere && !ARROW[nt.beh] && through(d, nm, nk, nx, ny, null)) continue;
         out.push([d, nk, nx, ny, nz, kind, false]);
       }
       return out;
@@ -320,9 +331,13 @@
     }
 
     // ---------------- goals ----------------
-    // goal kinds (from the page): { kind: 'go', g, n, x, y } stand on a tile; { kind: 'go', g, n, near: [x, y] } next to
+    // goal kinds (from the page): { kind: 'go', g, n, x, y } stand on a tile; { kind: 'go', g, n } get onto that map; { kind: 'go', g, n, near: [x, y] } next to
     // a tile, facing it; { kind: 'talk', id } talk to a person here; { kind: 'look', x, y } press A at a tile next to you;
-    // { kind: 'press', key }; { kind: 'wait', frames }. Each ends with { ok, why } (why: 'arrived', 'blocked', 'noway',
+    // { kind: 'press', key }; { kind: 'wait', n };
+    // { kind: 'through', answers: [[pattern, row], ...], type: [words] } gets through what the game says until you can
+    // move again (or a battle starts): A for each message; a menu's answer is the first pattern its question matches
+    // (row: its line in the menu, 0 the top; none fits: why 'ask', with the question and the menu's cursor); a naming
+    // screen takes the next of `type` (none left: whatever it suggests). Each ends with { ok, why } (why: 'arrived', 'blocked', 'noway',
     // 'script' when the game took over on the way, 'slow').
     let goal = null, held = 0, gap = 0, tap = 0, report = null;
     function end(ok, why, extra) { const g = goal; goal = null; held = 0; report = Object.assign({ id: g && g.id, ok, why, at: where() }, extra || {}); }
@@ -330,12 +345,21 @@
     function start(g) { goal = Object.assign({ frames: 0, still: 0, plan: null, idx: 0, tries: 0, last: null, phase: 'go' }, g); held = 0; gap = 0; tap = 0; }
     function take() { const r = report; report = null; return r; }
 
+    /** Whether you can talk from (x, y) to (tx, ty): next to it, or across a counter (the Center's, a shop's). */
+    function beside(g, n, x, y, tx, ty) {
+      const dx = Math.abs(x - tx), dy = Math.abs(y - ty);
+      if (dx + dy === 1) return true;
+      if (!(dx === 2 && !dy) && !(dy === 2 && !dx)) return false;
+      const m = mapOf(g, n);
+      return !!m && m.beh[(x + tx) / 2 + (y + ty) / 2 * m.w] === COUNTER;
+    }
     function targetOf(gl) {
       const mk = gl.g * 256 + gl.n;
       if (gl.near) {
         const [tx, ty] = gl.near;
-        return (k, x, y) => k === mk && Math.abs(x - tx) + Math.abs(y - ty) === 1;
+        return (k, x, y) => k === mk && beside(gl.g, gl.n, x, y, tx, ty);
       }
+      if (gl.x == null) return k => k === mk;   // anywhere on that map
       return (k, x, y) => k === mk && x === gl.x && y === gl.y;
     }
     function replan(gl, p) {
@@ -351,17 +375,19 @@
       const gl = goal;
       gl.frames++;
       if (gl.frames > (gl.limit || 60 * 120)) { end(false, 'slow'); return 0; }
-      if (gap > 0) { gap--; return 0; }
       if (tap > 0) { tap--; return held; }
+      if (gap > 0) { gap--; return 0; }
       let p;
       try { p = me(); } catch (e) { end(false, 'read'); return 0; }
       if (gl.kind === 'press') { held = KEY[gl.key] || 0; tap = 3; gap = gl.gap || 10; gl.kind = 'pressed'; return held; }
       if (gl.kind === 'pressed') { end(true, 'pressed'); return 0; }
       if (gl.kind === 'wait') { if (gl.frames >= (gl.n || 60)) end(true, 'waited'); return 0; }
+      if (gl.kind === 'through') return through(gl, p);
       if (!p.free) {
         // the game has taken over: through a door that's expected (wait for the next map); anything else is the page's
         held = 0;
         if (gl.doorAt && gl.frames - gl.doorAt < 240) return 0;
+        if (gl.pressedA) { end(true, 'talked'); return 0; }
         if (gl.started || ++gl.still > 30) { end(false, 'script'); }
         return 0;
       }
@@ -390,10 +416,7 @@
       const i = gl.plan.findIndex(s => s.from[0] === mk && s.from[1] === p.x && s.from[2] === p.y);
       if (i >= 0) { step = gl.plan[i]; d = step.d; }
       else {
-        // on a door mat on the way out: press toward its arrow
-        const door = gl.plan.find(s => s.kind === 'door' && s.via && s.via.k === mk && s.via.x === p.x && s.via.y === p.y);
-        if (door) { step = door; d = door.via.arrow || door.d; }
-        else if (p.moving) return held;
+        if (p.moving) return held;
         else { gl.plan = null; held = 0; return 0; }
       }
       if (step.kind === 'door') gl.doorAt = gl.frames;
@@ -404,16 +427,83 @@
       held = DKEY[d];
       return held;
     }
+    // ---------------- what the game says ----------------
+    const tasks = () => { const out = new Set(); for (let i = 0; i < 16; i++) if (rd8(A.TASKS + 40 * i + 4)) out.add(rd32(A.TASKS + 40 * i)); return out; };
+    const press = (k, wait, down) => { held = KEY[k]; tap = (down || 3) - 1; gap = wait; return held; };
+    /** An open list you scroll: the line its cursor is on (rows scrolled past + the row on screen) and how many it has. */
+    function listTask() {
+      for (let i = 0; i < 16; i++) {
+        const t = A.TASKS + 40 * i;
+        if (rd8(t + 4) && rd32(t) === A.T_LISTMENU) return { at: rd16(t + 8 + 24) + rd16(t + 8 + 26), n: rd16(t + 8 + 12) };
+      }
+      return null;
+    }
+    /** The message the game shows (gStringVar4), as plain text. */
+    function said() {
+      const b = mem.read(A.TEXT, 600); let out = '';
+      for (let i = 0; i < b.length && b[i] !== 0xFF; i++) {
+        const c = b[i];
+        if (c === 0xFC) { i += 1 + (CTRL_ARGS[b[i + 1]] || 0); continue; }
+        if (c === 0xFD) { i++; continue; }
+        out += c === 0xFE || c === 0xFA || c === 0xFB ? ' ' : CHARS[c] || '';
+      }
+      return out.replace(/\s+/g, ' ').trim();
+    }
+    function through(gl, p) {
+      const cb2 = rd32(A.CB2), T = tasks();
+      if (cb2 === A.CB2_BATTLE) { end(true, 'battle'); return 0; }
+      if (T.has(A.T_NAMING)) return naming(gl);
+      gl.nm = null;
+      if (T.has(A.T_CHOICE) || T.has(A.T_YESNO) || T.has(A.T_LIST)) {
+        gl.open = 0;
+        let at = rd8(A.MENU + 2);
+        if (T.has(A.T_LIST)) { const l = listTask(); if (!l) return 0; at = l.at; }
+        if (!gl.menu) { gl.menu = { n: 0 }; }
+        if (++gl.menu.n < 12) return 0;   // the menu is drawn, and the last press let go
+        const q = said(), a = (gl.answers || []).find(([re]) => new RegExp(re, 'i').test(q));
+        if (!a) { end(false, 'ask', { q, cur: at, yesno: T.has(A.T_YESNO) }); return 0; }
+        if (gl.menu.moves > 24) { end(false, 'menu', { q }); return 0; }
+        if (at !== a[1]) { gl.menu.moves = (gl.menu.moves || 0) + 1; return press(at < a[1] ? 'DOWN' : 'UP', 8); }
+        gl.menu = null; (gl.said = gl.said || []).push([q, a[1]]);
+        return press('A', 20);
+      }
+      gl.menu = null;
+      if (p.free) { if (++gl.open >= 24) end(true, 'free', { said: gl.said || [] }); return 0; }
+      gl.open = 0;
+      return press('A', 9);
+    }
+    /** A word on the naming screen: the page of keys it's on, the cursor to the letter, A; then Start and A. */
+    function naming(gl) {
+      const n = rd32(A.NAMING), N = gl.nm || (gl.nm = { word: (gl.type && gl.type.length ? gl.type.shift() : null), n: 0, moves: 0 });
+      if (++N.n < 40) return 0;   // it fades in
+      if (N.word == null || N.done) { if (++N.moves > 60) { end(false, 'typing'); return 0; } N.done = true; return N.moves & 1 ? press('START', 14) : press('A', 30); }
+      const typed = mem.read(n + 0x1800, 16), want = [...N.word];
+      let i = 0; while (i < want.length && CHARS[typed[i]] === want[i]) i++;
+      if (i === want.length && typed[i] === 0xFF) { N.done = true; N.moves = 0; return 0; }
+      if (++N.moves > 40 * want.length) { end(false, 'typing', { word: N.word }); return 0; }
+      if (typed[i] !== 0xFF) return press('B', 10);   // a wrong letter
+      const c = want[i], pg = PAGES.findIndex(k => k.some(row => row.includes(c)));
+      if (pg < 0) { end(false, 'typing', { word: N.word }); return 0; }
+      if (rd8(n + 0x1E10) !== 2) return 0;   // the keys are being changed over
+      const now = PAGE_AT[rd8(n + 0x1E22)];
+      if (now !== pg) return press('SELECT', 30);
+      const y = PAGES[pg].findIndex(row => row.includes(c)), x = PAGES[pg][y].indexOf(c), spr = 0x0202063C + 0x44 * rd8(n + 0x1E23), cx = rd16(spr + 0x2E), cy = rd16(spr + 0x30);
+      if (cy !== y) return press(cy < y ? 'DOWN' : 'UP', 7);
+      if (cx !== x) return press(cx < x ? 'RIGHT' : 'LEFT', 7);
+      return press('A', 12);
+    }
     function dirTo(p, x, y) { return x > p.x ? 'E' : x < p.x ? 'W' : y > p.y ? 'S' : 'N'; }
     /** Talk to a person or look at a tile: get next to it, face it, press A once; then the game's script runs. */
     function facing(gl, p) {
       let tx = gl.x, ty = gl.y;
       if (gl.kind === 'talk') {
-        const who = people().find(q => q.id === gl.id);
+        // someone out of view isn't in memory: where the map puts them, until they come into view
+        const at = mapOf(p.g, p.n).objects.find(o => o.id === gl.id);
+        const who = people().find(q => q.id === gl.id) || (at && Math.abs(at.x - p.x) + Math.abs(at.y - p.y) > 5 && !(at.flag && flag(at.flag)) ? at : null);
         if (!who) { end(false, 'nobody'); return 0; }
         tx = who.x; ty = who.y;
       }
-      if (Math.abs(p.x - tx) + Math.abs(p.y - ty) !== 1) {
+      if (!beside(p.g, p.n, p.x, p.y, tx, ty)) {
         // walk next to it first
         if (!gl.sub || gl.sub.tx !== tx || gl.sub.ty !== ty) gl.sub = { tx, ty, kind: 'go', g: p.g, n: p.n, near: [tx, ty], plan: null, idx: 0, tries: 0, still: 0, opts: gl.opts };
         if (gl.sub.tries > 40) { end(false, 'blocked'); return 0; }
