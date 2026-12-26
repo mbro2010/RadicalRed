@@ -1,0 +1,75 @@
+# One lane of simulated runs (four at a time), over as many jobs as it needs: a job may last six hours at most.
+name: sim-lane
+on:
+  workflow_call:
+    inputs:
+      lane: { type: string, required: true }
+      to: { type: string, required: true }
+      minutes: { type: string, required: true }
+      args: { type: string, required: false, default: '' }
+permissions: { contents: read }
+jobs:
+  s1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs: { left: '${{ steps.go.outputs.left }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - id: go
+        uses: ./.github/actions/sim-stage
+        with: { lane: '${{ inputs.lane }}', to: '${{ inputs.to }}', stage: '1', minutes: '${{ inputs.minutes }}', args: '${{ inputs.args }}' }
+  s2:
+    needs: s1
+    if: needs.s1.outputs.left != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs: { left: '${{ steps.go.outputs.left }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - id: go
+        uses: ./.github/actions/sim-stage
+        with: { lane: '${{ inputs.lane }}', to: '${{ inputs.to }}', stage: '2', minutes: '${{ inputs.minutes }}', args: '${{ inputs.args }}' }
+  s3:
+    needs: s2
+    if: needs.s2.outputs.left != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs: { left: '${{ steps.go.outputs.left }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - id: go
+        uses: ./.github/actions/sim-stage
+        with: { lane: '${{ inputs.lane }}', to: '${{ inputs.to }}', stage: '3', minutes: '${{ inputs.minutes }}', args: '${{ inputs.args }}' }
+  s4:
+    needs: s3
+    if: needs.s3.outputs.left != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs: { left: '${{ steps.go.outputs.left }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - id: go
+        uses: ./.github/actions/sim-stage
+        with: { lane: '${{ inputs.lane }}', to: '${{ inputs.to }}', stage: '4', minutes: '${{ inputs.minutes }}', args: '${{ inputs.args }}' }
+  s5:
+    needs: s4
+    if: needs.s4.outputs.left != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs: { left: '${{ steps.go.outputs.left }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - id: go
+        uses: ./.github/actions/sim-stage
+        with: { lane: '${{ inputs.lane }}', to: '${{ inputs.to }}', stage: '5', minutes: '${{ inputs.minutes }}', args: '${{ inputs.args }}' }
+  s6:
+    needs: s5
+    if: needs.s5.outputs.left != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs: { left: '${{ steps.go.outputs.left }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - id: go
+        uses: ./.github/actions/sim-stage
+        with: { lane: '${{ inputs.lane }}', to: '${{ inputs.to }}', stage: '6', minutes: '${{ inputs.minutes }}', args: '${{ inputs.args }}' }

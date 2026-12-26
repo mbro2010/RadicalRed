@@ -3,6 +3,7 @@
 //   node tools/run_player.js <out.jsonl> --runs 1-20 [--lanes 4] [--level quick|check|deep|light] [--miss 0.2] [--mode normal]
 //
 // One line a run, written as it ends; a run already in the file is left out, so a stopped batch carries on where it was.
+// A run cut off partway carries on from its last finished fight (<out>.<run>.part, gone when the run ends).
 // Run k is always the same run (its starter, encounters and dice come from k). Results stay OUTSIDE this public repository.
 //
 // The Coach's side is the page's own code (tests/page.js): who can go (level caps, dupes clause, one encounter an area),
@@ -33,9 +34,9 @@ function world() {
 const PLAN = { light: { screenRuns: 4, leadRuns: 6, finalRuns: 60, passes: 1, firstLook: false, polish: 1 } };
 const FULL = { screenRuns: 12, leadRuns: 24, finalRuns: 300, again: 0.75 };
 
-async function playRun(no, X, onFight) {
+async function playRun(no, X, onFight, part) {
   const { D, E, SIM, ADV, S, api, TIERS } = X, dice = SIM.mulberry32((no * 2654435761) >>> 0 || 1), roll = n => Math.floor(dice() * n), one = l => l[roll(l.length)];
-  const t0 = process.cpuUsage(), log = [];
+  const t0 = process.cpuUsage(), log = [], kept = part ? part.read() : []; let cpu0 = 0;
   // ---- a new run ----
   api.setRun(api.newRun(1, { mode: O.mode, care: true })); S.roster = []; S.plans = {}; S.planBoss = null; api.syncMode(); api.prepClear();
   const FLOW = api.flow(), R = S.run; let keyNo = 0;
@@ -79,6 +80,8 @@ async function playRun(no, X, onFight) {
     const b = D.bosses[bi]; if (b.route) b.cap = api.capNow();
     const cap = b.cap;
     S.planBoss = bi;
+    const was = kept[log.length];   // played before the run was cut off: the fight as it went, and everyone as it left them
+    if (was) { if (was.e.bi !== bi) throw new Error(`run ${no} can't carry on: fight ${log.length} was ${was.e.n}, now ${b.n}`); log.push(was.e); S.roster.splice(0, S.roster.length, ...was.roster); cpu0 = was.cpu - process.cpuUsage(t0).user / 1e6; return was.e.won; }
     for (const m of S.roster) { m.it = null; if (m.box !== 'dead') m.box = 'box'; }   // everything back in the bag; the plan hands it out again
     const I = api.planInputs(), fo = api.fightOpts(bi), pool = api.setupPool(), moves = api.movePools(I.roster), seed = 11;
     const setup = (six, more) => ADV.planSetup(six, I.team, pool, Object.assign({ moves, doubles: !!fo.doubles }, more));
@@ -105,7 +108,7 @@ async function playRun(no, X, onFight) {
       won: B.won, end: B.end, turns: B.turns, dead, reads: B.reads, missed: B.missed, left: B.left, cpu: [r1(planCpu), r1(deepCpu), r1(process.cpuUsage(c1).user / 1e6)] };
     if (!B.won) e.theirs = B.theirs;
     if (dead.length || !B.won) e.set = six.map(s => [E.sp(s.s).n, s.lv, D.natures[s.nat].n, s.ab, s.it ? E.itemName(s.it) : null, (s.mv || []).map(id => E.mv(id).f).join('/')].join(' | '));   // what went in, where it went wrong
-    log.push(e); if (onFight) onFight(e);
+    log.push(e); if (part) part.add({ e, roster: S.roster, cpu: cpu0 + process.cpuUsage(t0).user / 1e6 }); if (onFight) onFight(e);
     return B.won;
   }
 
@@ -164,14 +167,27 @@ async function playRun(no, X, onFight) {
     R.beaten.push(...step.g.members); api.prepClear();
     if (O.fights && log.length >= O.fights) { stopped = true; break; }
   }
-  const cpu = process.cpuUsage(t0).user / 1e6;
+  const cpu = cpu0 + process.cpuUsage(t0).user / 1e6;
   return { run: no, v: 1, o: O, starter, done: !ended && !stopped, end: ended ? { bi: ended.i, n: ended.n, cap: ended.cap, route: !!ended.route } : null, last: last && last.i, fights: log.length, deaths: log.reduce((s, x) => s + x.dead.length, 0), caught: S.roster.length, from: S.roster.map(m => m.met), alive: S.roster.filter(m => m.box !== 'dead').length, cpu: Math.round(cpu), log };
 }
 const r3 = x => Math.round(1000 * x) / 1000, r1 = x => Math.round(10 * x) / 10;
 
+/** The fights of a run still going, one a line; the settings it began with come first, and other settings start it again. */
+function partOf(file) {
+  const head = JSON.stringify({ o: Object.assign({}, O, { fights: undefined }) });
+  return {
+    read() {
+      const l = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : [], ok = [];
+      if (l[0] === head) for (const x of l.slice(1)) try { ok.push(JSON.parse(x)); } catch (e) { break; }   // the last line may be cut short
+      fs.writeFileSync(file, [head, ...ok.map(x => JSON.stringify(x))].join('\n') + '\n'); return ok;
+    },
+    add(x) { fs.appendFileSync(file, JSON.stringify(x) + '\n'); },
+  };
+}
+
 if (process.send && process.env.RUN_PLAYER) {
   const X = world();
-  process.on('message', async no => { if (no == null) process.exit(0); try { process.send({ no, r: await playRun(no, X, opt.watch ? e => process.send({ no, e }) : null) }); } catch (e) { process.send({ no, err: String((e && e.stack) || e) }); } });
+  process.on('message', async no => { if (no == null) process.exit(0); try { process.send({ no, r: await playRun(no, X, opt.watch ? e => process.send({ no, e }) : null, partOf(`${pos[0]}.${no}.part`)) }); } catch (e) { process.send({ no, err: String((e && e.stack) || e) }); } });
   process.send({ ready: true });
 } else if (require.main === module) {
   const out = pos[0], m = /^(\d+)-(\d+)$/.exec(opt.runs || '');
@@ -184,7 +200,7 @@ if (process.send && process.env.RUN_PLAYER) {
     const next = () => { if (todo.length) w.send(todo.shift()); else if (w.connected) w.send(null); };
     w.on('message', x => {
       if (x.e) { const e = x.e; console.log(`  ${x.no}: ${e.n}@${e.cap}${e.dbl ? '*' : ''} ${e.k}, box ${e.box}, said ${e.final.slice(0, 2).join('/')}, ${e.won ? 'won' : 'LOST'} in ${e.turns}, ${e.dead.length} down, reads ${e.reads.s.join()} ${e.reads.d.join()}, cpu ${e.cpu.join('/')}`); return; }
-      if (x.r) { fs.appendFileSync(out, JSON.stringify(x.r) + '\n'); console.log(`run ${x.no}: ${x.r.starter}, ${x.r.done ? 'finished' : !x.r.end ? 'stopped' : 'lost to ' + x.r.end.n + '@' + x.r.end.cap}, ${x.r.fights} fights, ${x.r.deaths} deaths, ${x.r.cpu} s`); }
+      if (x.r) { fs.appendFileSync(out, JSON.stringify(x.r) + '\n'); fs.rmSync(`${out}.${x.no}.part`, { force: true }); console.log(`run ${x.no}: ${x.r.starter}, ${x.r.done ? 'finished' : !x.r.end ? 'stopped' : 'lost to ' + x.r.end.n + '@' + x.r.end.cap}, ${x.r.fights} fights, ${x.r.deaths} deaths, ${x.r.cpu} s`); }
       if (x.err) console.log(`run ${x.no} broke: ${x.err.slice(0, 600)}`);
       next();
     });

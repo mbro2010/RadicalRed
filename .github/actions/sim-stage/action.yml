@@ -1,0 +1,34 @@
+# One stretch of one lane of simulated runs: picks up what the stretch before left, plays until the time is up, hands it on.
+name: sim-stage
+inputs:
+  lane: { required: true }      # the first run of the lane
+  to: { required: true }        # its last run
+  stage: { required: true }
+  minutes: { required: true }
+  args: { required: false, default: '' }
+outputs:
+  left: { description: runs still to finish, value: '${{ steps.play.outputs.left }}' }
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with: { node-version: 22 }
+    - shell: bash
+      run: npm install --no-audit --no-fund --silent
+    - if: inputs.stage != '1'
+      uses: actions/download-artifact@v4
+      with: { pattern: 'lane-${{ inputs.lane }}-*', path: '${{ runner.temp }}/got' }
+    - id: play
+      shell: bash
+      env: { LANE: '${{ inputs.lane }}', TO: '${{ inputs.to }}', STAGE: '${{ inputs.stage }}', MINUTES: '${{ inputs.minutes }}', ARGS: '${{ inputs.args }}' }
+      run: |
+        out="$RUNNER_TEMP/runs"; mkdir -p "$out"; f="$out/runs.jsonl"
+        prev=$(ls -d "$RUNNER_TEMP"/got/lane-"$LANE"-* 2>/dev/null | sort -t- -k3 -n | tail -1 || true)
+        if [ -n "$prev" ]; then cp "$prev"/* "$out"/; fi
+        touch "$f"
+        timeout --signal=TERM "${MINUTES}m" node tools/run_player.js "$f" --runs "$LANE-$TO" --lanes 4 --watch 1 $ARGS || echo "time is up"
+        pkill -f tools/run_player.js || true; sleep 2
+        echo "left=$(( TO - LANE + 1 - $(wc -l < "$f") ))" >> "$GITHUB_OUTPUT"
+        ls -la "$out"
+    - uses: actions/upload-artifact@v4
+      with: { name: 'lane-${{ inputs.lane }}-${{ inputs.stage }}', path: '${{ runner.temp }}/runs', retention-days: 14, include-hidden-files: true }

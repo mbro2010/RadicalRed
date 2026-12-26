@@ -1,0 +1,43 @@
+# Simulated runs (tools/run_player.js) on GitHub's machines. Starts when .github/sim-runs.json changes; that file says which
+# runs and how. Results are the run-<n> lines in the report job's log, and the lane-* files kept for 14 days.
+name: sim-runs
+on:
+  push:
+    branches: ['claude/tender-ride-xq8m3l']
+    paths: ['.github/sim-runs.json']
+permissions: { contents: read }
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      lanes: ${{ steps.s.outputs.lanes }}
+      minutes: ${{ steps.s.outputs.minutes }}
+      args: ${{ steps.s.outputs.args }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: s
+        run: |
+          node -e '
+            const c = require("./.github/sim-runs.json"), l = [], per = c.per || 4;
+            for (let k = c.from; k <= c.to; k += per) l.push({ lane: String(k), to: String(Math.min(c.to, k + per - 1)) });
+            console.log("lanes=" + JSON.stringify(l)); console.log("minutes=" + (c.minutes || 325)); console.log("args=" + (c.args || ""));' >> "$GITHUB_OUTPUT"
+  lane:
+    needs: setup
+    strategy:
+      fail-fast: false
+      max-parallel: 18
+      matrix: { include: '${{ fromJSON(needs.setup.outputs.lanes) }}' }
+    uses: ./.github/workflows/sim-lane.yml
+    with: { lane: '${{ matrix.lane }}', to: '${{ matrix.to }}', minutes: '${{ needs.setup.outputs.minutes }}', args: '${{ needs.setup.outputs.args }}' }
+  report:
+    needs: lane
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: got }
+      - name: results
+        run: |
+          # a lane's last stretch holds all its runs; packed, in short lines, for the log
+          cat got/lane-*/runs.jsonl 2>/dev/null | sort -u > all.jsonl || true
+          wc -l all.jsonl; gzip -9c all.jsonl | base64 -w 3000 | sed 's/^/PACKED /'

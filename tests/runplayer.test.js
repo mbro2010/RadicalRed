@@ -15,6 +15,21 @@ test('run player: a run catches one an area, plans and fights; the same number i
     assert(play('a.jsonl').L.length === 1, 'left out the second time');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+test('run player: a run cut off partway carries on from its last whole fight and ends the same', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runs-')), out = f => path.join(dir, f);
+  const play = (f, fights) => { try { execFileSync('node', [TOOL, out(f), '--runs', '3-3', '--lanes', '1', '--level', 'light', '--miss', '0.3', '--fights', fights], { encoding: 'utf8', stdio: 'pipe' }); } catch (e) { throw new Error(e.stderr); } return JSON.parse(fs.readFileSync(out(f), 'utf8').trim().split('\n').pop()); };
+  const plain = r => JSON.stringify([r.starter, r.from, r.caught, r.alive, r.log.map(e => Object.assign({}, e, { cpu: 0 }))]);
+  try {
+    const whole = play('whole.jsonl', '4');
+    // stopped by hand after two fights: what the tool had written by then, with a third line cut short
+    const w = require('child_process').spawnSync('node', ['-e', `const f=require('child_process').fork(${JSON.stringify(TOOL)},[${JSON.stringify(out('cut.jsonl'))},'--runs','3-3','--level','light','--miss','0.3','--watch','1'],{env:Object.assign({},process.env,{RUN_PLAYER:'1'})});let n=0;f.on('message',x=>{if(x.ready)f.send(3);if(x.e&&++n===2){f.kill('SIGKILL');process.exit(0)}})`], { encoding: 'utf8' });
+    const part = out('cut.jsonl.3.part'), had = fs.readFileSync(part, 'utf8').trim().split('\n').length; assert(had >= 3, 'two fights kept: ' + had + w.stderr);
+    fs.appendFileSync(part, '{"e":{"bi":');
+    const cut = play('cut.jsonl', '4');
+    assert(plain(cut) === plain(whole), 'the same run in the end');
+    assert(!fs.existsSync(part), 'nothing left over');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 test('run player: results are refused inside this public repository', () => {
   let said = ''; try { execFileSync('node', [TOOL, path.join(__dirname, 'x.jsonl'), '--runs', '1-1'], { encoding: 'utf8', stdio: 'pipe' }); } catch (e) { said = e.stderr; }
   assert(/outside this public repository/.test(said), said);
