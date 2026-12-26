@@ -157,7 +157,7 @@
       if (at(CPM.LAB)) cpDo('Giving Oak his parcel…', { kind: 'talk', id: 4 }); else cpDo('Taking the parcel back to Oak…', cpGo(CPM.LAB));
       return;
     }
-    if (GL.st.badgeList && GL.st.badgeList.length) { cpStop('Through Brock! That’s as far as the Coach plays for now.', cpTally()); return; }
+    if (GL.st.badgeList && GL.st.badgeList.length) { cpStop('Through Brock! That’s as far as the Coach plays for now.', cpTally(), true); return; }
     // the Rare Candies the first code brings (the youngster in Viridian City), then everyone to the level cap
     if (!GL.pc) return;   // the PC is read every few seconds
     const under = lvlWho(lvlTop());
