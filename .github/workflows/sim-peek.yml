@@ -1,0 +1,27 @@
+# A look at simulated runs still being played: prints what the finished stretches of a sim-runs run have so far.
+# Starts when .github/sim-peek.json changes; that file names the run.
+name: sim-peek
+on:
+  push:
+    branches: ['claude/tender-ride-xq8m3l']
+    paths: ['.github/sim-peek.json']
+permissions: { contents: read, actions: read }
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: echo "id=$(node -p 'require("./.github/sim-peek.json").run')" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with: { path: got, pattern: 'lane-*', run-id: '${{ steps.c.outputs.id }}', github-token: '${{ github.token }}' }
+      - run: |
+          node -e '
+            const fs = require("fs"), by = {}, lines = f => fs.readFileSync(f, "utf8").split("\n").filter(Boolean);
+            for (const d of fs.readdirSync("got")) { const [, l, s] = d.split("-").map(Number); if (!by[l] || by[l].s < s) by[l] = { s, d }; }
+            for (const { d, s } of Object.values(by)) for (const f of fs.readdirSync("got/" + d)) {
+              if (f === "runs.jsonl") for (const x of lines(`got/${d}/${f}`)) console.log(x);
+              else if (/\.part$/.test(f)) { const p = []; for (const x of lines(`got/${d}/${f}`).slice(1)) try { p.push(JSON.parse(x)); } catch (e) { break; }
+                const z = p[p.length - 1]; console.log(JSON.stringify({ run: +f.split(".")[2], going: true, stage: s, fights: p.length, deaths: p.reduce((n, x) => n + x.e.dead.length, 0), alive: z ? z.roster.filter(m => m.box !== "dead").length : null, cpu: z && Math.round(z.cpu), log: p.map(x => x.e) })); }
+            }' > all.jsonl
+          wc -l all.jsonl; gzip -9c all.jsonl | base64 -w 3000 | sed 's/^/PACKED /'
