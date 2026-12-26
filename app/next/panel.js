@@ -160,7 +160,7 @@
     const G = el.closest('.play-game') || document, scr = G.querySelector('.play-screen');
     if (scr && !scr.querySelector('.nx-ff')) scr.insertAdjacentHTML('beforeend', `<button class="nx-ff" data-nx="ff" aria-pressed="false" title="Game speed: 1×, 2×, 3×">${NX_FF}<span>1×</span></button>`);
     // v55: Rare Candies' tap-to-stop banner, under fast-forward (v56: the party set-up's too)
-    if (scr && !scr.querySelector('.nx-candy')) { scr.insertAdjacentHTML('beforeend', '<button class="nx-candy" role="status" hidden></button>'); scr.querySelector('.nx-candy').addEventListener('click', () => { candyStop(); setupStop(); }); }
+    if (scr && !scr.querySelector('.nx-candy')) { scr.insertAdjacentHTML('beforeend', '<button class="nx-candy" role="status" hidden></button>'); scr.querySelector('.nx-candy').addEventListener('click', () => { if (typeof cpKeys === 'function') cpKeys(); candyStop(); setupStop(); }); }
     const sel = G.querySelector('.pad-half.left [data-k="SELECT"]'), st = G.querySelector('.pad-half.right [data-k="START"]');
     if (sel && st) { const ss = document.createElement('div'); ss.className = 'pad-ss'; st.before(ss); ss.append(sel, st); }
     NXP.el = el;

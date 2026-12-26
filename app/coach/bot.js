@@ -27,13 +27,14 @@
     if (game && panel && el.parentNode !== panel) panel.prepend(el); else if (!game && home && el.parentNode !== home) home.insertBefore(el, document.getElementById('play'));
     const btn = CP.on ? '<button class="btn small" data-cp="stop">Stop</button>'
       : CP.over ? '<button class="btn small primary" data-cp="again">Start over</button>'
-      : `<button class="btn small primary" data-cp="go">${game ? 'Carry on' : 'Coach plays'}</button>`;
+      : `<button class="btn small primary" data-cp="go">${game || (S.roster.length && !S.run.cpOver) ? 'Carry on' : 'Coach plays'}</button>`;
     const html = `<span class="cp-say">${CP.on ? '🤖 ' : ''}${esc(CP.say || 'The Coach plays a new game by itself, up to Brock. Any button takes over.')}${CP.why ? `<small>${esc(CP.why)}</small>` : ''}</span>${btn}${CP.on || game ? '' : '<a class="btn small ghost" href="index.html">Back</a>'}`;
     if (el.innerHTML !== html && CP.html !== html) { CP.html = html; el.innerHTML = html; }
   }
   function cpSay(say, why) { if (say !== CP.say) { CP.log.push([Date.now(), say]); if (CP.log.length > 200) CP.log.shift(); } CP.say = say; CP.why = why || null; cpPaint(); }
   function cpStop(say, why, over) {
     CP.on = false; CP.busy = 0; CP.over = !!over;
+    if (over) { S.run.cpOver = true; store.saveRun(); }
     if (CP.timer) { clearInterval(CP.timer); CP.timer = 0; }
     if (PLAY) PLAY.hands(null);
     cpSay(say, why);
@@ -41,19 +42,25 @@
   /** You pressed a button: the controls are yours. */
   function cpKeys() { if (CP.on) cpStop('You have the controls.', 'Carry on lets the Coach go on from here.'); }
   async function cpStart(fresh) {
-    if (!ensurePlay() || !store.ready || CP.on) return;
-    if (!PLAY.inGame && !S.roster.length) fresh = true;   // nothing to carry on: a new game, with a run of its own
+    if (CP.on) return;
+    if (!ensurePlay() || !store.ready) { cpSay('One moment…'); setTimeout(() => cpStart(fresh), 500); return; }   // the page is still opening
+    if (S.run.cpOver || (!PLAY.inGame && !S.roster.length)) fresh = true;   // nothing to carry on: a new game, with a run of its own
     if (fresh) cpFresh();
     if (fresh || !PLAY.inGame) { if (!(await PLAY.playsStart(fresh))) { cpSay('Pick your game file first.'); return; } }
-    if (!followPref()) setFollowPref(true);
     Object.assign(CP, { on: true, over: false, busy: 0, thinking: false, last: '', why: null });
     CP.tries.clear();
     cpSay('Starting…');
     if (!CP.timer) CP.timer = setInterval(cpTick, 250);
   }
-  /** A new run of the Coach's own (its last one is only counted). */
+  /** A new run of the Coach's own. Its last three runs' logs and plans stay in this browser; older ones go, so they can't
+   *  fill the storage your own page uses too. */
   function cpFresh() {
+    try {
+      const old = (S.run.no || 0) - 2, mine = new RegExp(`^${LS_KEY}:(?:runlog:run-|plans:)(\\d+)`);
+      for (const k of Object.keys(localStorage)) { const m = mine.exec(k); if (m && +m[1] < old) localStorage.removeItem(k); }
+    } catch (e) { /* storage blocked */ }
     S.roster = []; S.run = newRun((S.run.no || 0) + 1, { mode: 'normal' }); S.plans = {}; S.planBoss = null;
+    S.run.skipped = [0];   // the rival's early battle on Route 22 can be walked around
     syncMode();   // Normal's teams and level caps (the page may have opened on the other difficulty)
     CP.hunts = {}; CP.healed = 0;
     store.saveRun();

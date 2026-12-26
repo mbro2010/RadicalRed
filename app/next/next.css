@@ -36,6 +36,7 @@ body.nx label:has(> input[data-s="over"]) { display: none; }
 .nx-pm .ico { margin-right: -3px; }
 .nx-badges { font-size: 12.5px; color: var(--muted); margin-left: 4px; }
 .nx-others-btn { justify-self: center; font-size: 14px; padding: 8px 12px; min-height: 40px; color: var(--lose); }   /* 4.6:1 on the stripes */
+.nx-plays { color: var(--ink); text-decoration: none; }
 .nx-others { gap: 10px; }
 .nx-others h3 { margin: 4px 0 0; font-size: 14px; }
 .nx-pick h2 { margin: 0; font-family: var(--font-display); font-size: 22px; }

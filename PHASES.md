@@ -6,8 +6,8 @@ the person it was written for. How to run things and how to publish: the Handoff
 
 ## Set aside
 
-The walking-coach work: kept unpublished; it moves to Phase 3. **DONE (parked).** `app/emu/hands.js` is in the repo
-but not loaded (its header says how to wire it), and `tools/walking/worker-hooks.diff` holds the worker hooks it needs.
+The walking-coach work: kept unpublished; it moves to Phase 3. **Back in v149** as "Coach plays"
+(`app/emu/hands.js`, loaded by the game thread and used only by `app/plays.html`).
 
 ## Phase 1: DONE (v50, 2026-12-12)
 
@@ -110,7 +110,8 @@ under Network access in the environment's settings to use it; the skills work wi
 ## HOLD for later (don't start)
 
 **Phase 3 (HOLD):**
-- Walking coach (see "Set aside").
+- Walking coach (see "Set aside"). **STARTED** (v149, at the player's word, 2026-12-26): "Coach plays", a new save through
+  Brock; then gym by gym. The rest of this phase still waits.
 - Self-learning runs: record predicted vs actual each turn, deaths with cause, boss results; apply lessons
   automatically and show a droppable "lessons learned" card after each run.
 - A random real first name for the trainer each run (max 7 letters) and fitting nicknames for catches (max 10).

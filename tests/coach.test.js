@@ -9,14 +9,14 @@ const APP = path.join(__dirname, '..', 'app');
 test('coach: the UI scripts load in order in one shared scope, each name declared once', () => {
   const onDisk = fs.readdirSync(path.join(APP, 'coach')).filter(f => f.endsWith('.js')).map(f => 'coach/' + f);
   const coachOf = page => [...fs.readFileSync(path.join(APP, page), 'utf8').matchAll(/<script src="(coach\/[^"]+\.js)"><\/script>/g)].map(m => m[1]);
-  // index.html, and the old layout (old.html) while it is kept
-  for (const page of ['index.html', 'old.html'].filter(p => fs.existsSync(path.join(APP, p)))) {
-    const list = coachOf(page);
-    assert(list.length === onDisk.length && onDisk.every(f => list.includes(f)), page + ' loads every coach file: ' + list.join(', '));
+  // index.html, the old layout (old.html) while it is kept, and Coach plays (plays.html), the only one with the Coach's own player (bot.js)
+  for (const page of ['index.html', 'plays.html', 'old.html'].filter(p => fs.existsSync(path.join(APP, p)))) {
+    const list = coachOf(page), want = onDisk.filter(f => page === 'plays.html' || f !== 'coach/bot.js');
+    assert(list.length === want.length && want.every(f => list.includes(f)), page + ' loads every coach file: ' + list.join(', '));
     assert(list[0] === 'coach/core.js' && list[list.length - 1] === 'coach/runs.js', page + ': core.js first, runs.js last: ' + list.join(', '));
     assert(!/<script src="app\.js">/.test(fs.readFileSync(path.join(APP, page), 'utf8')), page + ': the old single file is gone');
   }
-  const files = coachOf('index.html');
+  const files = coachOf('plays.html');
   // a stand-in for the page: any property, call or assignment works
   const any = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any), set: () => true, apply: () => any, construct: () => any });
   const box = { console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, requestAnimationFrame: () => 0,

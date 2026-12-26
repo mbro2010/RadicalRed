@@ -8,8 +8,32 @@ move choices, v43; "Item 4: what was built" at the end of `PHASES.md`) and 5-6 (
 checklist), plus the speed patches (intro skip, instant text), the PC repair (v48) and save cleanup (v49). The player
 played a gym on the phone, upright and sideways, on v49 and approved the new layout (checklist item 8), so in v50 it
 became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let the Coach battle with the game; v52 puts planning on the play screen and keeps the left pad shown (below). **Phase 2 is IN PROGRESS (started 2026-12-12 at the player's word): step 2a, Rare Candies, is done in v55, 2b, party order and held items, in v56 and 2c, Pokémon from the PC, in v57 (below); 2d the PokéVial is on hold: v89 shows the vial's count, nothing heals on its own yet.** Phase 3 is on hold
-too. The walking coach is parked: `app/emu/hands.js` (not loaded; its header says how to wire it) and
-`tools/walking/worker-hooks.diff`.
+too. The walking coach came back in v149 as "Coach plays" (below).
+
+
+**v149 (built 2026-12-26, not published yet): "Coach plays", first piece: a new save to Brock's badge.** The player asked
+to watch the Coach do a whole run by itself, starting small: from a new save through Brock, then gym by gym.
+- **Where.** The start screen links to `app/plays.html`: `index.html` plus five lines of its own (`tests/v149.test.js`
+  checks nothing else differs, so change `index.html` and make the same change there). `window.COACH_PLAYS` makes
+  `PLAYS` true in `coach/core.js`, and `coach/bot.js` is only loaded there.
+- **Nothing of the player's is touched.** The run is kept in this browser under `rrcoach:plays` (`account()` answers "no
+  account" without asking), the save, backups and resume point in their own IndexedDB `rr-play-coach`; from `rr-play`
+  only the game file and the settings are read (`playsStore`, `play.js`).
+- **The hands** (`emu/hands.js`) run in the game thread and get one goal at a time (`PLAY.hands(goal)`, answered to
+  `cpHands`): go, talk, look, hunt (pace in the grass), through (what the game says, with answers by pattern and words to
+  type). `PLAY.look` answers where the player is, who's around, flags and bag counts. `handsKeys` catches everything: a
+  mistake there never stops the game. The Pokémon walking behind you isn't one of the map's people and never blocks.
+- **The decider** (`coach/bot.js`, `cpDecide`) looks at the game every quarter second and keeps nothing about where it
+  was, so it carries on from a reload. Order: the codes at the console, the starter list's best starter, the parcel, Rare
+  Candies from the youngster in Viridian City, one catch each on Route 1, Route 22, Route 2 and in Viridian Forest
+  (`encounterCall`; anything else: run), everyone to the cap after each (`lvlStart`), then for each fight heal, plan
+  (`runPlan`), set up (`setupParty`) and Let the Coach battle. The rival's early battle on Route 22 is walked around
+  (`run.skipped`). Pilot goal `ball` presses L, Radical Red's own ball shortcut.
+- **Stops:** any button of the player's (Carry on goes on), a lost battle (Start over), through Brock, or stuck
+  (`cpTried`: the same step without getting anywhere), and it says where.
+- Traps found: a new run in another difficulty needs `syncMode()` before anything is planned (else Hardcore's teams and
+  caps are used); a new game while one is up needs `quit()` first, or the screen stays white.
+- Doubles aren't pressed yet; there are none before Brock on this route.
 
 
 **v98 (2026-12-17, live with v102): the party set-up finishes, and teaches the plan's Move Relearner moves.** The

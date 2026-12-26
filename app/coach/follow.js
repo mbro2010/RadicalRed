@@ -29,7 +29,7 @@
     planWait: { key: '', at: 0, ran: 0 }, tick: 0,           // the next fight's plan, made once your team settles (a 1 s clock)
   };
   const FOLLOW_KEY = 'rrcoach:follow';
-  function followPref() { try { return localStorage.getItem(FOLLOW_KEY) !== 'off'; } catch (e) { return true; } }
+  function followPref() { if (PLAYS) return true; try { return localStorage.getItem(FOLLOW_KEY) !== 'off'; } catch (e) { return true; } }
   function setFollowPref(on) { try { localStorage.setItem(FOLLOW_KEY, on ? 'on' : 'off'); } catch (e) { /* this device only */ } }
   /** Whether the Coach writes what happens in the game into your run right now. */
   function following() { return followPref() && GL.decided === 'follow' && store.ready; }
