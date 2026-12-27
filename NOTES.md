@@ -15,6 +15,21 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
+**v155 (built, not published: waits for the player's yes): a Pokémon that's held in, and Coach plays' set-ups.** Built to go out without v154: the release is
+  v153 (62f831f) with the two v155 commits on top (only the version lines clash).
+  - The Coach advised a switch the game refuses: `volatileOf` (live.js) didn't read a binding move's turns (status2 0xE000, 0x8000 = 4 left), Mean Look and the like
+    (0x04000000), Ingrain (status3 0x400) or Leech Seed (status3 0x4). Now `SIM.holdFromGame` puts them on the simulator's battle. Checked in the real game: Fire Spin's count
+    goes 5, 4, 3, 2, 1 with an eighth of the HP each turn, as the simulator now plays it. The Mean Look bit makes the game refuse the switch. Ingrain and Leech Seed are from the engine's
+    published flags, not seen in the game.
+  - A refused switch leaves the battle's party menu open and nothing closed it, so Coach plays sat there for good. Now it presses B, takes switches off that turn (`B.refused`) and picks
+    again; refused twice in a turn, it hands over as before.
+  - `CP.setups` (two set-ups a fight) was kept from run to run, so from the third run on one page there were no set-ups: no items, and nobody out of the box for the fallen.
+    Every loss to Brock in the test runs was one of those. `cpFresh` clears it. Comparisons made before this fix, v154's with and without lessons included, don't count.
+**v154 (built, not published; to be tested again after v155's fix): lessons from finished runs.** `coach/learn.js`: one small record per finished run, the Coach's own (localStorage
+  `rrcoach:learned:coach`) and the player's (`rrcoach:learned:you`, and `logs/learned` in the account); lessons are worked out from the records each time, two runs for the Coach's own play and three
+  before the player's coach. They lean what a trainer's Pokémon is expected to use, start the longer plan search from a six that won, and skip an optional pick-up that failed twice. Drop is on the
+  "From the Coach's own runs" card in Past runs. Not learned: runs finished before this version, and hard places on the map. Not shown to help yet: replayed on old fights the first
+  read is better at Brock, but the live comparison was spoiled by the set-up fault above.
 **v153 (live, version `1798404684-0214`; rollback v152 `1798392822-46ac`): the recorder.** Quick gate against v152 before publishing: nothing got worse, and both choose with the same files. The player's ask: all their movements tracked from now on, so finished runs can teach
 the Coach. (The old run and battle logs hold no positions, only area names.) `coach/track.js` keeps it; the game thread only reads (`trackWalk`, `trackBag`).
 - Kept: the walk (a start tile and packed steps per map), heals (nurse, PokéVial or item), every change of the five bag pockets and the money with where, and a line where a loaded
