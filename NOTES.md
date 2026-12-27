@@ -11,7 +11,7 @@ became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let th
 too. The walking coach came back in v149 as "Coach plays" (below).
 
 
-**v150 (built 2026-12-27, NOT published: ask the player first; v149 `1798333326-5d88` is live and the version to go back to): what the player saw missing from "Coach plays".**
+**v150 (live since 2026-12-27 03:50 UTC at the player's word: `1798343427-f66d`, from 590ecf3, 7 files over v149; v149 `1798333326-5d88` is the version to go back to; the gate found no difference; not tried on a phone): what the player saw missing from "Coach plays".**
 They watched it on their phone and listed: no Auto Run, 400 candies of 900, no Time Changer, no PokéVial, no visit to Viridian's Center, no Old
 Rod, no Infinite Repel, battle dialogue too slow, a new starter every run, and its runs kept apart from theirs.
 - **Why they were missed:** v149 only knew what the run can't do without. None was a failure of the hands.
@@ -31,10 +31,11 @@ Rod, no Infinite Repel, battle dialogue too slow, a new starter every run, and i
   the 64 frames the game holds each other message are cut to 20 by moving on its own count (gPauseCounterBattle, 0x02023E7C). Animations, HP
   bars and menus keep their time.
 - **Starters:** the best on the tier list its runs haven't used (`cpStarter`, `rrcoach:plays:starters`), round again after all 27.
+- A v149 run under way carries on after a reload and picks up what it lacks (tried), except the Time Changer, which it only asks for in the lab at the start.
 - **Its runs:** `cpKeep` puts each run (through Brock, lost, or stopped by starting over) on `S.history` under `rrcoach:plays`, shown as "The Coach's
   runs" on its page only (`cpRunsHTML`; "Its runs" in the bar). It doesn't call `learnFromRun`.
 
-**v149 (live since 2026-12-27 at the player's word: `1798333326-5d88`, from d8fdf79, 13 files over v148, four of them new; v148 `1798254747-081d` is the version to go back to; the gate found no difference from v148; not tried on a phone yet): "Coach plays", first piece: a new save to Brock's badge.** The player asked
+**v149 (live 2026-12-27 until v150: `1798333326-5d88`, from d8fdf79, 13 files over v148, four of them new; v148 `1798254747-081d` is the version to go back to; the gate found no difference from v148; not tried on a phone yet): "Coach plays", first piece: a new save to Brock's badge.** The player asked
 to watch the Coach do a whole run by itself, starting small: from a new save through Brock, then gym by gym.
 - **Where.** The start screen links to `app/plays.html`: `index.html` plus five lines of its own (`tests/v149.test.js`
   checks nothing else differs, so change `index.html` and make the same change there). `window.COACH_PLAYS` makes
@@ -1626,7 +1627,7 @@ Files: `sim.js`, `engine.js`, `ai.js`, `advice.js`, `live.js`, `coach/live.js`, 
 (356 tests, none skipped), `tests/v136.test.js` (14, all failing on v135), the phone check upright and sideways.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v149 is live since 2026-12-27 at the player's word: `1798333326-5d88`, from d8fdf79, 13 files over v148; before it v148 `1798254747-081d`, from e74681d, the version to go back to; before that v146 `1798231518-2efc`, from 6fea5fc; before that v143 `1798144467-1e4b`, from 0d168d5, v141 `1798120237-f03b`, from d3290a3, v140 `1798091196-df63`, from c810583, v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v150 is live since 2026-12-27: `1798343427-f66d`, from 590ecf3, 7 files over v149; before it v149 `1798333326-5d88`, from d8fdf79, the version to go back to; before that v148 `1798254747-081d`, from e74681d; before that v146 `1798231518-2efc`, from 6fea5fc; before that v143 `1798144467-1e4b`, from 0d168d5, v141 `1798120237-f03b`, from d3290a3, v140 `1798091196-df63`, from c810583, v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
   version `1798058168-4cc7`, from 03f525b, 6 files over v137; v137, `1798049114-f8b0`, from a576957, is the version to go
   back to. v136 was `1798033665-c984`, from 885e35d. v135 was `1798000794-d61d`, from 756418b. v133 was `1797977485-81cf`, from 5c87b05. v132 was `1797967957-0613`, from b3510b1. v119 to v132 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
   `next/signal.js`, `play.js`, `emu/play-worker.js`). Every served
