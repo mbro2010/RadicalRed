@@ -11,6 +11,10 @@ became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let th
 too. The walking coach came back in v149 as "Coach plays" (below).
 
 
+**100 full-coach simulated runs: done (measuring only, no app change).** Run on GitHub with `tools/run_player.js` (batch in `.github/sim-runs.json`; editing that file starts a new
+batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
+show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
+
 **v153 (built, not published: waits for the player's yes): the recorder.** The player's ask: all their movements tracked from now on, so finished runs can teach
 the Coach. (The old run and battle logs hold no positions, only area names.) `coach/track.js` keeps it; the game thread only reads (`trackWalk`, `trackBag`).
 - Kept: the walk (a start tile and packed steps per map), heals (nurse, PokéVial or item), every change of the five bag pockets and the money with where, and a line where a loaded
