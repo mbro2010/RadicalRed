@@ -523,6 +523,18 @@
     if (!was || was.who !== who) B.inSince[k] = { who, turn: deciding };
     return B.inSince[k].turn === deciding;
   }
+  /** (v155) The binding move that holds this one, from the battle's text ("Dustox is hurt by Fire Spin!"), or null. */
+  function bindName(B, m) {
+    const own = m.side === 'p', key = E.plainName(m.name).slice(0, 10), lines = [].concat(B.lines || [], B.turnLines || []);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const x = /^(The (?:opposing|wild) )?(.+?) is hurt by (.+?)!$/.exec(lines[i]);
+      if (x && !x[1] === own && E.plainName(x[2]).slice(0, 10) === key && BINDS.has(x[3])) return x[3];
+    }
+    return null;
+  }
+  const BINDS = new Set(['Bind', 'Wrap', 'Fire Spin', 'Clamp', 'Whirlpool', 'Sand Tomb', 'Magma Storm', 'Infestation', 'Snap Trap', 'Thunder Cage']);
+  /** (v155) The game refused a switch this turn (the autopilot's: onPilot). */
+  const refusedNow = B => !!(B && B.refused === B.turn && !(B.turnLines || []).length);
   function gameBattle() {
     const st = GL.st, B = GL.battle;
     if (!st || !B) return null;
@@ -593,6 +605,16 @@
         const foe = SIM.act(sim, 'p');
         if (x.pivotTo != null && sim.a.team[x.pivotTo] && foe) sim.a.pivotTo = { to: x.pivotTo, turn: sim.turn, foe: foe.key };
       }
+    }
+    // (v155) what keeps one in or drains it (a binding move, Mean Look, Ingrain, Leech Seed): a run had Fire Spin on its
+    // Pokémon and the Coach went on advising a switch the game refuses
+    for (let k = 0; k < Math.min(st.nb || 2, 4); k++) {
+      const bm = GL.mons[k], side = k % 2 ? 'a' : 'p', i = (side === 'a' ? aPos : pPos)[k >> 1], m = bm && bm.s && i != null ? sim[side].team[i] : null;
+      if (!m) continue;
+      const v = LIVE.volatileOf(bm, null, (st.st3 || [])[k]);
+      SIM.holdFromGame(sim, m, v, v.bound ? bindName(B, m) : null);
+      // the game said no to a switch this turn, whatever the reason
+      if (side === 'p' && refusedNow(B) && SIM.canSwitch(sim, m)) m.trappedBy = { side: 'a', idx: sim.a.slots[0] };
     }
     sim.weather = w; sim.weatherTurns = w ? (forGood ? 999 : 5) : 0;
     sim.terrain = st.terrainName || null; sim.terrainTurns = sim.terrain ? 5 : 0;
@@ -708,7 +730,7 @@
   /** The turns a sleeping Pokémon still sleeps through: the game takes one off its counter each time it tries to move
    *  and wakes it (and lets it move) when that reaches 0, so a counter of 3 is two turns asleep. */
   const sleepTurns = g => (g && g.status === 'slp' ? Math.max(0, (g.sleep || 0) - 1) : 0);
-  const volSig = m => [m.lastMove, m.encore, m.encoreMove, m.taunt, m.disabled, m.disableTurns, m.torment, m.choiceMove, m.sub, m.rampage, m.charging, m.recharge, m.destinyBond ? 1 : 0, m.cursed ? 1 : 0, m.flashFire ? 1 : 0, m.types.join('')].map(x => x || '').join('.');
+  const volSig = m => [m.lastMove, m.encore, m.encoreMove, m.taunt, m.disabled, m.disableTurns, m.torment, m.choiceMove, m.sub, m.rampage, m.charging, m.recharge, m.destinyBond ? 1 : 0, m.cursed ? 1 : 0, m.flashFire ? 1 : 0, m.types.join(''), m.bound ? 'b' + m.bound.left : '', m.trappedBy ? 't' : '', m.ingrain ? 'i' : '', m.seeded ? 's' : ''].map(x => x || '').join('.');
   const battleSig = sim => [sim.turn, ...['p', 'a'].map(sd => sim[sd].slots.join('.') + ':' + sim[sd].team.map(m => (m.fainted ? 'x' : m.hp + (m.status || '') + (m.status === 'slp' ? m.sleep : '') + (m.yawn ? 'y' + m.yawn : '') + Object.values(m.boosts).join('') + (m.item || '') + (m.slot != null ? '~' + volSig(m) : ''))).join(','))].join('|');
   /** This turn's advice from the game's battle: your best options (with what each move does), what their AI will most
    *  likely do, and for a wild Pokémon you want, the moves that won't knock it out. */
@@ -993,6 +1015,8 @@
     if (m.ok) { paintSoon(true); return; }
     if (m.why === 'replaced') return;
     if (m.why === 'you') { pilotStop('You pressed a button, so the Coach stopped battling for you.'); return; }
+    // (v155) the game refused a switch (something holds yours in): close the menu and pick again without one, once a turn
+    if (m.why === 'refused' && g.kind === 'switch' && !refusedNow(P.B) && !(P.B.turnLines || []).length) { P.B.refused = P.B.turn; GL.seenAt = Date.now(); refreshAdvice(true); paintSoon(true); return; }
     pilotStop(`The Coach stopped battling for you: ${PILOT_WHY[m.why] || 'the game went a way it didn’t expect'}. Over to you.`);
   }
   /** You pressed a button on the pad or the keyboard: the controls are yours again (not while it waits on a question of yours). */
@@ -1015,7 +1039,7 @@
     const next = bc.next || {};
     // (v99) it waits for the played-out check's answer (the card shows the leader so far meanwhile)
     const wait = B.kind !== 'wild' && checking(B);
-    const r = LIVE.pilotRule({ ctl: st.ctl, cb2: st.cb2, text: GL.textNow, still: Date.now() - GL.seenAt, act: next.act || null, wait, sendIn: next.sendIn || null });
+    const r = LIVE.pilotRule({ ctl: st.ctl, cb2: st.cb2, text: GL.textNow, still: Date.now() - GL.seenAt, act: next.act || null, wait, sendIn: next.sendIn || null, shut: refusedNow(B) });
     // the menu is up and no pick comes (the Coach couldn't read the turn): give it 10 seconds, then hand over
     const atMenu = st.cb2 === LIVE.CB2.BATTLE && (st.ctl === LIVE.CTL.ACTION || st.ctl === LIVE.CTL.MOVE);
     if (atMenu && !next.act && !wait) { if (!P.noPick) P.noPick = Date.now(); else if (Date.now() - P.noPick > 10000) { pilotStop('The Coach has no pick for this turn, so the controls are yours.'); return; } }

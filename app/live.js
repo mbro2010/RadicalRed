@@ -106,6 +106,8 @@
       if (v.act.kind === 'you') return { stop: v.act.why };
       return { goal: v.act };
     }
+    // (v155) a switch the game refused leaves the party menu open (a hold: "can't be switched out!"): close it and pick again
+    if (cb2 === CB2.PARTY && v.shut) return still >= 600 ? { goal: { kind: 'press', key: 'B' } } : null;
     if (cb2 === CB2.PARTY && ctl === CTL.PARTY) return v.sendIn ? { goal: { kind: 'switch', pid: v.sendIn.pid } } : null;
     if (cb2 !== CB2.BATTLE) return null;
     if (/\?$/.test(text) && !/ do\?$/.test(text)) {
@@ -440,7 +442,9 @@
    *  (sim.js fromGame): status2 (Torment 0x80000000, Substitute 0x01000000, a recharge after Hyper Beam 0x400000, held
    *  by a move 0x1000 with a rampage's uses left in 0xC00) and status3 (up in the air 0x40, under ground 0x80, under
    *  water 0x40000, vanished by Phantom Force or Shadow Force 0x02000000, charged 0x200: its next Electric move hits
-   *  twice as hard), and its types as the battle has them now. */
+   *  twice as hard), and its types as the battle has them now. (v155) What keeps it in, too: a binding move's turns left
+   *  (status2 0xE000, Fire Spin: seen in the game), Mean Look and the like (0x04000000), Ingrain (status3 0x400); and Leech
+   *  Seed (status3 0x4, the battler it feeds in 0x3). */
   function volatileOf(bm, x, st3) {
     if (!bm) return null;
     const s2 = bm.status2 >>> 0, s3 = (st3 || 0) >>> 0;
@@ -449,6 +453,7 @@
       held: s2 & 0x1000 && x ? x.lockedMove : null, rampage: (s2 >>> 10) & 3,
       invuln: s3 & 0x40 ? 'air' : s3 & 0x80 ? 'under' : s3 & 0x40000 ? 'water' : s3 & 0x02000000 ? 'gone' : null,
       destinyBond: !!(s2 & 0x02000000), cursed: !!(s2 & 0x10000000),   // (v136)
+      bound: (s2 >>> 13) & 7, trapped: !!(s2 & 0x04000000), rooted: !!(s3 & 0x400), seededBy: s3 & 4 ? s3 & 3 : null,   // (v155)
       charged: s3 & 0x200 ? Math.max(1, (x && x.chargeTurns) || 0) : 0,
       types: [...new Set((bm.types || []).map(t => TYPE_NAME[t]).filter(t => t && t !== '???'))], s: bm.s,
     };

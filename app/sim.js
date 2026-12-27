@@ -704,6 +704,22 @@
     if (t.length && (v.s == null || v.s === m.spec.s) && t.slice().sort().join('/') !== m.types.slice().sort().join('/')) { m.types = t.slice(); m.typesChanged = true; }
     return m;
   }
+  /** (v155) What holds a Pokemon that's out, from the game (live.js volatileOf): a binding move, Mean Look and the like,
+   *  Ingrain, Leech Seed. Run once both sides are on the field. by: the battle's own number for who planted the seed.
+   *  name: the binding move, when the battle's text named it. The game's count includes a last turn when it lets go without
+   *  hurting (b.last). */
+  function holdFromGame(st, m, v, name) {
+    if (!m || !v || m.fainted) return m;
+    const o = other(m.side), foes = actives(st, o).filter(f => !f.fainted), binds = f => f.moves.find(id => meta(id).eff === BIND && meta(id).name !== 'Salt Cure');
+    if (v.bound && foes.length) {
+      const by = foes.find(binds) || foes[0], id = binds(by);
+      m.bound = { side: o, idx: by.idx, name: name || (id ? meta(id).name : 'a binding move'), frac: itemName(by) === 'Binding Band' ? 6 : 8, left: v.bound, last: true };
+    }
+    if (v.trapped && foes.length) m.trappedBy = { side: o, idx: foes[0].idx };
+    if (v.rooted) m.ingrain = true;
+    if (v.seededBy != null) { m.seeded = true; m.seededBy = { side: v.seededBy % 2 ? 'a' : 'p', slot: v.seededBy >> 1 }; }
+    return m;
+  }
   /** A Pokemon leaving the field (switched out or fainted) lets go of whatever it was binding or trapping. */
   function releaseHolds(st, m) {
     for (const f of st[other(m.side)].team) {
@@ -1913,7 +1929,7 @@
         const b = m.bound, by = st[b.side].team[b.idx];
         if (!by || by.fainted || !isActive(st, by)) m.bound = null;
         else {
-          if (m.ability !== 'Magic Guard') hurt(st, m, Math.max(1, Math.floor(m.maxHp / b.frac)), b.name);
+          if (m.ability !== 'Magic Guard' && !(b.last && b.left <= 1)) hurt(st, m, Math.max(1, Math.floor(m.maxHp / b.frac)), b.name);
           if (m.bound && --m.bound.left <= 0) { m.bound = null; if (!m.fainted) log(st, `${m.name} is freed from ${b.name}`); }
         }
       }
@@ -4943,5 +4959,5 @@
     return { winner: st.winner, turns, faints, totalTurns: st.turn, order, faces };
   }
 
-  return { meta, abilityStops, dropBlocked, mayCause, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, planFightTwice, planDeep, deepEntries, playoff, routeOdds, catchOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, fieldOpts, muField, act, canSwitch, lockInfo, cancelLock, fromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers, learnedFirst, optionFeatures };
+  return { meta, abilityStops, dropBlocked, mayCause, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, planFightTwice, planDeep, deepEntries, playoff, routeOdds, catchOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, fieldOpts, muField, act, canSwitch, lockInfo, cancelLock, fromGame, holdFromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers, learnedFirst, optionFeatures };
 });
