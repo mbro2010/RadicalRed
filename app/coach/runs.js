@@ -228,7 +228,7 @@
     else if (V === 'loading') body = '<p class="small muted" style="margin:0">Loading…</p>';
     else if (V.error) body = `<p class="small" style="margin:0">Couldn’t load it (${esc(V.error)}).</p>`;
     else body = `<div class="row"><button class="btn small" id="rl-copy">Copy</button><span class="note">${V.ev.length} events this run.</span></div><pre class="fightlog" id="rl-text">${esc(runLogText(V.ev, S.run.no || 0))}</pre>`;
-    return `<section class="section"><div class="head"><h2>Run log</h2></div><div class="card">${body}</div></section>`;
+    return `<section class="section"><div class="head"><h2>Run log</h2></div><div class="card">${body}<p class="small muted" style="margin:0">${trackLine()}</p></div></section>`;
   }
   const FIGHT_RESULT = { won: 'won', lost: 'lost', draw: 'draw (a loss)', ended: 'left unfinished', open: 'in progress', caught: 'caught', ran: 'ran', fled: 'it fled' };
   /** Past runs: your saved battle logs, loaded when you ask, newest first; each opens to its turn-by-turn text. */

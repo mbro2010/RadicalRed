@@ -446,6 +446,25 @@
       });
       return this.rq;
     },
+    /** (v153) The recorder's documents (track.js), under logs/tracks. In this browser (no account, or Coach plays) only the
+     *  last three runs' are kept, up to about a megabyte. */
+    tracksCol() { return this.col.doc('logs').collection('tracks'); },
+    tq: Promise.resolve(),
+    saveTrack(no, id, doc) {
+      if (S.example) return this.tq;
+      const body = Object.assign({ run: no, updated: Date.now(), v: 1 }, doc, { ev: JSON.stringify(doc.ev) });   // as text: lists in lists aren't kept by every store
+      if (this.mode !== 'db') {
+        try {
+          const pre = LS_KEY + ':trk:', mine = Object.keys(localStorage).filter(k => k.startsWith(pre)).sort((a, b) => (JSON.parse(localStorage.getItem(a)).updated || 0) - (JSON.parse(localStorage.getItem(b)).updated || 0));
+          let size = mine.reduce((n, k) => n + localStorage.getItem(k).length, 0);
+          for (const k of mine) if (k !== pre + id && (size > 1e6 || +k.slice(pre.length).split('-')[1] < no - 2)) { size -= localStorage.getItem(k).length; localStorage.removeItem(k); }
+          localStorage.setItem(pre + id, JSON.stringify(body));
+        } catch (e) { /* storage blocked */ }
+        return this.tq;
+      }
+      this.tq = this.tq.then(() => this.tracksCol().doc(id).set(body)).catch(() => { /* the next save tries again with all of the page */ TRK.dirty = true; });
+      return this.tq;
+    },
     /** (v95) Player's report: "I'll plan a fight then I do a bunch of the changes and it asks me to plan again". Plans used to live
      *  only while the page was open; now each one is saved with the run (logs/plans, one document per fight), so a
      *  reload or a resume keeps it. */

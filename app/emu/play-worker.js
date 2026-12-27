@@ -10,7 +10,7 @@ try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game r
 try { self.importScripts('hands.js'); } catch (e) { /* no Coach plays then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v152';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v153';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -344,6 +344,47 @@ function freshParty() {
   live.n = 239;   // the next sample is one of those that read everything
   liveSample(false);
 }
+// ---------------- (v153) the recorder: where you walk, and your bag and money (coach/track.js keeps it) ----------------
+// Read only. The tile you're on every 4 frames (a running step takes 8), packed as a start and the steps from it; sent
+// when you change map, when it gets long, and when the game stops. The five bag pockets and the money every 2 seconds or so,
+// sent when they change. A jump of more than 3 tiles on one map (a warp, a loaded game) starts a new walk.
+const TRK = { walk: [], seg: null, x: 0, y: 0, inv: 0, cut: true };
+function trackEnd() { if (TRK.seg && TRK.seg[4]) TRK.walk.push(TRK.seg); TRK.seg = null; }
+function trackStep(d, n) {
+  const s = TRK.seg, m = /([RLUD])(\d*)$/.exec(s[4]);
+  s[4] = m && m[1] === d ? s[4].slice(0, m.index) + d + ((+m[2] || 1) + n) : s[4] + d + (n > 1 ? n : '');
+}
+function trackWalk() {
+  const sb1 = rd32(LA.SB1_PTR); if (!(sb1 >= 0x02000000 && sb1 + 0x1000 < 0x02040000)) return;
+  const b = rd(sb1, 6), x = (b[0] | b[1] << 8) << 16 >> 16, y = (b[2] | b[3] << 8) << 16 >> 16, g = b[4] << 24 >> 24, n = b[5] << 24 >> 24, s = TRK.seg;
+  const dx = x - TRK.x, dy = y - TRK.y;
+  if (!s || s[0] !== g || s[1] !== n || Math.abs(dx) + Math.abs(dy) > 3) { trackEnd(); TRK.seg = [g, n, x, y, '']; }
+  else if (dx || dy) { if (dx) trackStep(dx > 0 ? 'R' : 'L', Math.abs(dx)); if (dy) trackStep(dy > 0 ? 'D' : 'U', Math.abs(dy)); if (s[4].length > 400) { trackEnd(); TRK.seg = [g, n, x, y, '']; } }
+  TRK.x = x; TRK.y = y;
+}
+/** The money and all five pockets ([[pocket, item, count], ...]) when they changed, or null. */
+function trackBag() {
+  const sb1 = rd32(LA.SB1_PTR); if (!(sb1 >= 0x02000000 && sb1 + 0x1000 < 0x02040000)) return null;
+  const items = [], money = rd32(sb1 + 0x290);
+  for (let p = 0; p < 5; p++) {
+    const ptr = rd32(LA.POCKETS + 8 * p), size = rd16(LA.POCKETS + 8 * p + 4);
+    if (!(ptr >= 0x02000000 && size > 0 && size <= 1000 && ptr + 4 * size <= 0x02040000)) return null;
+    const b = rd(ptr, 4 * size);
+    for (let i = 0; i < size; i++) { const id = b[4 * i] | b[4 * i + 1] << 8; if (id) items.push([p, id, b[4 * i + 2] | b[4 * i + 3] << 8]); }
+  }
+  // by item, not by place in the bag (sorting it changes nothing)
+  items.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const h = money + '|' + items.join(';'); if (h === TRK.inv) return null;
+  TRK.inv = h; return { money, items };
+}
+/** What there is to send: every walk that's over (`all`: the one going on too), and the bag when it's time to look. */
+function trackOut(all, bag) {
+  if (all) trackEnd();
+  const inv = bag ? trackBag() : null;
+  if (!TRK.walk.length && !inv) return null;
+  const out = { walk: TRK.walk, cut: TRK.cut || undefined }; if (inv) out.inv = inv;
+  TRK.walk = []; TRK.cut = false; return out;
+}
 function liveSample(force) {
   const L = live;
   if (force) L.sent = {};
@@ -386,6 +427,12 @@ function liveSample(force) {
       R.LAYOUT.box.forEach((a, i) => all.set(rd(a, per), i * per));
       changed('pcb', all);
     }
+  }
+  // (v153) the recorder: only on the map, with the game's own save in place
+  if (force) Object.assign(TRK, { walk: [], seg: null, inv: 0, cut: true });
+  else if (cb2 === CA.CB2_FIELD && !battle) {
+    if (L.n % 4 === 0) trackWalk();
+    if (L.n % 120 === 60 || TRK.walk.length > 4) { const t = trackOut(L.n % 1200 === 60, L.n % 120 === 60); if (t) out.trk = t; }
   }
   if (Object.keys(out).length) post(Object.assign({ type: 'live', frame: core.frameCount(), battle }, out), keep);
 }
@@ -1373,7 +1420,11 @@ function setRunning(on) {
   if (on === running) return;
   running = on && !!core;
   if (running) { due = performance.now(); secondStart = due; framesThisSecond = 0; emuMs = 0; slowTicks = 0; loop(); }
-  else { loopId++; audioChunks = []; audioLen = 0; }
+  else {
+    loopId++; audioChunks = []; audioLen = 0;
+    // (v153) the game stops (you left the app, or paused): the recorder's last steps go to the page now
+    if (live && core) { const t = trackOut(true, rd32(LA.CB2) === CA.CB2_FIELD); if (t) post({ type: 'live', frame: core.frameCount(), trk: t }); }
+  }
 }
 
 self.onmessage = async ev => {

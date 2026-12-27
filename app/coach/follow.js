@@ -43,6 +43,7 @@
   function onLive(m) {
     if (!LIVE || !m || !D) return;
     if (m.type === 'live-reset' || m.type === 'live-stop') { resetLive(m.type === 'live-stop'); return; }
+    if (m.trk) { try { trackIn(m.trk); } catch (e) { /* the recorder's trouble never stops the Coach */ } if (!m.st && !m.party && !m.text && !m.ftext && !m.pcb && !m.box && !m.enemy && !m.mons && !m.bx) return; }
     const prev = GL.st;
     if (m.st) GL.st = LIVE.decodeStatus(m.st);
     const st = GL.st;
@@ -113,7 +114,7 @@
     GL.fresh = false;
     if (m.party || m.box || m.pcb || (m.st && !prev)) syncTeam(!!m.pcb);
     if (m.party) watchLevels();
-    if (m.party && !GL.fresh && st.phase === 'overworld' && !GL.battle) noteHeal(GL.partyBefore, GL.partyRaw);   // (v89) the PokéVial
+    if (m.party && !GL.fresh && st.phase === 'overworld' && !GL.battle) { noteHeal(GL.partyBefore, GL.partyRaw); trackHeal(GL.partyBefore, GL.partyRaw); }   // (v89) the PokéVial
     if (!GL.tick) GL.tick = setInterval(liveTick, 1000);   // the game sends nothing while you stand still: the waits run on a clock
     if (m.st && prev && st.badges !== prev.badges) syncBadges();
     if (GL.battle) noteFaints(GL.battle);

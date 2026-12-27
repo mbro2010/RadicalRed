@@ -11,6 +11,16 @@ became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let th
 too. The walking coach came back in v149 as "Coach plays" (below).
 
 
+**v153 (built, not published: waits for the player's yes): the recorder.** The player's ask: all their movements tracked from now on, so finished runs can teach
+the Coach. (The old run and battle logs hold no positions, only area names.) `coach/track.js` keeps it; the game thread only reads (`trackWalk`, `trackBag`).
+- Kept: the walk (a start tile and packed steps per map), heals (nurse, PokéVial or item), every change of the five bag pockets and the money with where, and a line where a loaded
+  save jumps. Catches, team changes, faints and battles were in the run and battle logs already. The formats are at the top of `track.js`.
+- Under the account in `logs/tracks`, documents of up to 24,000 characters; each page visit writes its own and never reads one back. In a browser without the account, and for
+  Coach plays, the last three runs, up to about 1 MB. Saved every 20 s of play and when you leave the app. Past runs' Run log card says it's recording.
+- Cost: 0.17 µs per look at the tile, 16 µs per look at the bag: 0.014% of a frame; on the page 1.31 ms a frame against 1.29 without it (noise). A Coach run to Brock is 1,731 steps in 6 KB.
+- Checked: against the true tile each frame on 100-odd tiles, nothing wrong; the last tile before a map change can be left out (the next walk starts after it). A shop purchase, a reload, leaving mid-walk, back to the title.
+- Nothing learns from it yet. Next (order is the player's call): Coach plays past Brock in stretches, and lessons from its runs.
+
 **v152 (built, not published: waits for the player's yes; v151 `1798381822-4de2` is live): three faults seen while watching "Coach plays".**
 - **Pacing with Infinite Repel on.** Reproduced on v151 at 3x: the `hunt` goal walks to the area and starts pacing by itself, and since v151 that
   walk has the Repel on, so it went to and fro in Pewter City's grass for two minutes of game time, until the step gave up ("slow"). Also there,
