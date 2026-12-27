@@ -157,7 +157,7 @@
       ${S.roster.length ? teamIcons(S.roster) : '<p class="small muted" style="margin:0">No Pokémon yet. Pick a starter below, or add one under Pokémon.</p>'}
       <div class="row"><button class="btn primary" id="run-end" ${S.example || (!S.roster.length && !S.run.beaten.length) ? 'disabled' : ''}>End this run…</button><button class="btn" data-go="run">Back to the run</button>
         <span class="note">Saves it to your history, then clears your party, boxes, encounters, beaten bosses and TMs for a fresh start. Your settings stay.</span></div></div></section>`;
-    { const lc = lessonsCardHTML() + progressChartHTML(); if (lc) html += `<section class="section">${lc}</section>`; }
+    { const lc = lessonsCardHTML() + lrnCardHTML() + progressChartHTML(); if (lc) html += `<section class="section">${lc}</section>`; }
     html += insightsHTML();
     html += `<section class="section"><div class="head"><h2>Starter tier list</h2></div>${tierListHTML(false)}</section>`;
     html += `<section class="section"><div class="head"><h2>Past runs</h2>${S.history.length ? `<span class="muted small">${S.history.length} run${S.history.length > 1 ? 's' : ''} · ${wins} won${best && best.progress ? ` · furthest: ${best.progress.milestones} milestones (run #${best.no})` : ''}</span>` : ''}</div>
@@ -338,7 +338,7 @@
       team: S.roster.map(m => ({ s: m.s, lv: m.lv, nick: m.nick || '', box: m.box, met: m.met || '', died: m.died || null })),
     };
     // (v91) what this run teaches, kept in the memo for the next runs; the card shows them
-    try { const wb = h.result !== 'win' ? endedAtBoss() : null; h.lessons = learnFromRun(h, wb && !wb.route ? wb : null, h.started).map(x => x.key); } catch (e) { h.lessons = []; }
+    try { const wb = h.result !== 'win' ? endedAtBoss() : null; lrnKeepYours(h, wb); h.lessons = learnFromRun(h, wb && !wb.route ? wb : null, h.started).map(x => x.key); } catch (e) { h.lessons = []; }
     S.history = [h].concat(S.history);
     await store.saveHist(h);
     const keys = S.roster.map(m => m.key);

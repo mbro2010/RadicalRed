@@ -78,6 +78,12 @@
   }
   /** The tally for one trainer's Pokémon ({move name: misses}), or null. */
   function habitTally(mode, tid, mon) {
+    const own = habitOwn(mode, tid, mon), more = lrnTally(mode, tid, mon);   // (v154) and what finished runs bear out (learn.js)
+    if (!own || !more) return own || more;
+    const out = Object.assign({}, own); for (const [mv, n] of Object.entries(more)) out[mv] = Math.max(out[mv] || 0, n);
+    return out;
+  }
+  function habitOwn(mode, tid, mon) {
     const M = S.run.memo; if (!M || !M.habits || tid == null) return null;
     // (v139) a trainer with one team in both difficulties: up to v138 its habits were kept under Hardcore whatever your
     // game was on, so both are read
@@ -328,7 +334,7 @@
             this.ready = true;
             render();
             dropLoaners();
-            if (this.loaded) { fixMixedRuns(); seedHabits(); runLogOpen(); if (typeof plansOpen === 'function') plansOpen(); }
+            if (this.loaded) { fixMixedRuns(); seedHabits(); setTimeout(lrnSync, 15000); runLogOpen(); if (typeof plansOpen === 'function') plansOpen(); }
             return;
           }
           // after that, what's on the page is the truth: the echoes of its own saves are ignored (replacing the run
@@ -500,9 +506,9 @@
       return [].concat(...pages.map(d => d.ev || []));
     },
     /** Your saved battle logs, newest first. */
-    async loadFights() {
+    async loadFights(n) {
       if (this.mode !== 'db') { try { return JSON.parse(localStorage.getItem(LS_KEY + ':fights') || '[]').reverse(); } catch (e) { return []; } }
-      const snap = await this.fightsCol().orderBy('started', 'desc').limit(100).get();
+      const snap = await this.fightsCol().orderBy('started', 'desc').limit(n || 100).get();
       return snap.docs.map(d => Object.assign(plain(d.data()), { key: d.id }));
     },
     async saveRun() {

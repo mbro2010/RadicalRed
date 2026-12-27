@@ -1021,6 +1021,7 @@
     // (v97) a trial's fight (lent Pokémon): kept as a log, but what fell was lent, not yours
     if (B.trial) { doc.trial = true; doc.loanFaints = doc.faints; doc.faints = []; }
     S.fightLogs = null;
+    lrnNote(doc);   // (v154) the Coach's own runs learn from it (learn.js)
     store.saveFight(doc);
   }
 

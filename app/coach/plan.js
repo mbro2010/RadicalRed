@@ -82,6 +82,7 @@
     }
     // (v91) the lessons from earlier runs about this fight and its Pokémon come first
     if (typeof lessonLines === 'function') { try { lines.unshift(...lessonLines(S.planBoss, E.bossTeam(S.planBoss, b.cap || capNow()))); } catch (e) { /* no lessons */ } }
+    { const l = lrnLine(b); if (l) lines.unshift(l); }   // (v154) and from the Coach's own runs
     // (v87) screens, Trick Room and Tailwind: what they change and who in your party deals with them
     const pt = party(), knows = names => pt.filter(r => (r.mv || []).some(id => E.mv(id) && names.includes(E.mv(id).f))).map(monShort);
     const kinds = [...new Set(T.field.map(f => f.kind))];
@@ -1394,7 +1395,7 @@
     S.planning = { key, frac: 0, text: harder ? 'Thinking harder…' : 'Starting…', harder: !!harder, ctl, done, f: (D.bosses[pbi] || {}).n || null };
     if (!quiet) render();
     try {
-      const res = await planInBackground(specs, team, { ...fightOpts(S.planBoss), pool: setupPool(), moves: movePools(roster), harder: !!harder, again: HOLD_WIN, keep, onProgress: (frac, text) => {
+      const res = await planInBackground(specs, team, { ...fightOpts(S.planBoss), pool: setupPool(), moves: movePools(roster), harder: !!harder, again: HOLD_WIN, keep, seen: harder && PLAYS ? lrnTeam(modeNow(), (D.bosses[pbi] || {}).id, roster, 6) : null, onProgress: (frac, text) => {
         if (!S.planning || S.planning.ctl !== ctl) return;
         S.planning.frac = frac; S.planning.text = (harder ? 'Thinking harder: ' : '') + text;
         const bar = document.querySelector('#bp .progress span'); if (bar) bar.style.width = Math.round(100 * frac) + '%';

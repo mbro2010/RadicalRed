@@ -74,7 +74,7 @@
       encList: Object.entries(S.run.enc || {}).filter(([, e]) => e).map(([area, e]) => ({ area, r: e.r || null, s: e.s != null ? e.s : null })),
       team: S.roster.map(m => ({ s: m.s, lv: m.lv, nick: m.nick || '', box: m.box, met: m.met || '', died: m.died || null })) };
     S.history = [h].concat(S.history.filter(x => x.id !== h.id)).slice(0, 60);
-    S.run.cpKept = h.id; store.saveLocal();
+    S.run.cpKept = h.id; if (!was) lrnKeepOwn(h); store.saveLocal();
     if (st) cpUsed([...new Set(cpUsed().concat(st))]);
   }
   /** You pressed a button: the controls are yours. */
@@ -87,6 +87,7 @@
     if (fresh || !PLAY.inGame) { if (!(await PLAY.playsStart(fresh))) { cpSay('Pick your game file first.'); return; } }
     Object.assign(CP, { on: true, over: false, busy: 0, thinking: false, last: '', why: null });
     CP.tries.clear(); CP.skip.clear(); CP.ask = false;
+    for (const k of lrnSnags()) CP.skip.add(k);   // (v154) what failed in its last two runs
     PLAY.hands({ kind: 'wait', n: 1 });   // the game thread knows the Coach has the controls (battle messages go by faster)
     cpSay('Starting…');
     if (!CP.timer) CP.timer = setInterval(cpTick, 250);
@@ -100,7 +101,8 @@
       for (const k of Object.keys(localStorage)) { const m = mine.exec(k); if (m && +m[1] < old) localStorage.removeItem(k); }
     } catch (e) { /* storage blocked */ }
     const no = S.roster.length || S.history.length ? Math.max(S.run.no || 0, ...S.history.map(h => h.no || 0)) + 1 : 1;
-    S.roster = []; S.run = newRun(no, { mode: 'normal' }); S.plans = {}; S.planBoss = null;
+    S.roster = []; const off = S.run.memo && S.run.memo.lrnOff; S.run = newRun(no, { mode: 'normal', memo: off ? { v: 1, habits: {}, at: {}, seeded: true, lrnOff: off } : null });
+    S.plans = {}; S.planBoss = null;
     S.run.started = Date.now();
     S.run.skipped = [0];   // the rival's early battle on Route 22 can be walked around
     syncMode();   // Normal's teams and level caps (the page may have opened on the other difficulty)
@@ -236,6 +238,7 @@
     // what's worth picking up in Viridian City (the Rare Candies the first code brings among it), each once
     if (w.items[CPI.CANDY] >= CANDY_MAX) CP.stocked = true;
     for (const x of CP_EXTRAS) {
+      if (x.have(w)) { const G = S.run.cpGot || (S.run.cpGot = []); if (!G.includes(x.key)) G.push(x.key); }   // it worked (learn.js)
       if (x.have(w) || at(CPM.FOREST) || S.run.beaten.includes(3) || !cpExtra(x.key, (x.max || 3) + (at(x.map) ? 0 : 3))) continue;
       cpDo(x.say, at(x.map) && x.id ? { kind: 'talk', id: x.id } : cpGo(x.map)); CP.soft = x.key; return;
     }
@@ -289,7 +292,7 @@
   function cpExtra(key, max) {
     if (CP.skip.has(key)) return false;
     const n = (CP.tries.get('x:' + key) || 0) + 1; CP.tries.set('x:' + key, n);
-    if (n > max) { CP.skip.add(key); return false; }
+    if (n > max) { CP.skip.add(key); if (CP_EXTRAS.some(x => x.key === key)) (S.run.cpSnags || (S.run.cpSnags = [])).push(key); return false; }
     return true;
   }
   /** Infinite Repel on or off, when it has it and it isn't so already. true while that's what it does; a few tries each
@@ -393,7 +396,8 @@
       if (cpTried('plan:' + b.i, 3, 'The fight plan failed.')) return true;
       cpSay(`Planning for ${b.n}…`); CP.planning = true;
       S.planBoss = b.i; lockPlan(b.i);
-      runPlan(key, true).catch(() => {}).then(() => { CP.planning = false; });
+      // (v154) a fight that took Pokémon in two runs or more gets the longer search, one half of it from a six that won
+      runPlan(key, true, !b.dbl && !!lrnHard(modeNow(), b.id)).catch(() => {}).then(() => { CP.planning = false; });
       return true;
     }
     if (S.deep && S.deep.bi === b.i) { if (!CP.deepAt) CP.deepAt = Date.now(); if (Date.now() - CP.deepAt < 45000) { cpSay(`Planning for ${b.n}: a closer look…`); return true; } deepStop('coach plays'); }
@@ -481,7 +485,7 @@
   function cpRunsHTML() {
     const H = S.history, n = s => esc((E.sp(s) || {}).n || '?'), won = H.filter(h => h.result === 'brock').length;
     const live = S.roster.length && !S.run.cpKept ? `<div class="card"><div class="row"><b class="grow cp-run-t">Run ${S.run.no || 1}</b><span class="verdict v-ok">Going on</span></div>${teamIcons(S.roster)}</div>` : '';
-    return `<section class="section"><div class="head"><h2>The Coach’s runs</h2><span class="muted small">${H.length ? `${H.length} run${H.length > 1 ? 's' : ''} · ${won} through Brock` : ''}</span></div>
+    return `${lrnCardHTML()}<section class="section"><div class="head"><h2>The Coach’s runs</h2><span class="muted small">${H.length ? `${H.length} run${H.length > 1 ? 's' : ''} · ${won} through Brock` : ''}</span></div>
       <p class="small muted" style="margin:0">The runs the Coach played by itself. They’re kept on this page only; your own runs are on your Coach page, untouched.</p>${live}
       ${H.map(h => { const [label, cls] = CP_ENDS[h.result] || ['Ended', 'v-ok'], dead = (h.team || []).filter(m => m.box === 'dead');
     return `<div class="card" data-hist="${esc(h.id)}"><div class="row"><b class="grow cp-run-t">Run ${h.no || '?'}</b><span class="verdict ${cls}">${label}</span></div>

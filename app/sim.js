@@ -4298,7 +4298,8 @@
     const first = await search(0, had && had.idxs, null);
     const mine = first.kept ? null : { idxs: first.lineup, specs: first.scored.map(x => Object.assign({}, roster.find(m => m.key === x.key), x)), lead: first.lead };
     // the second one's final battles settle all three: its own pick, the first one's (also) and the plan you have
-    const second = await search(1, had ? null : first.lineup, mine);
+    // (v154) opts.seen: a six that beat this trainer in an earlier run, for the second one to start from
+    const second = await search(1, o.seen && o.seen.length === first.lineup.length ? o.seen : had ? null : first.lineup, mine);
     const pick = second.also ? first : second;
     pick.keptVs = second.keptVs;
     pick.battles = first.battles + second.battles;
