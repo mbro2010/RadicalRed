@@ -10,17 +10,20 @@
 'use strict';
   const CP = { on: false, busy: 0, say: '', why: null, over: false, timer: 0, thinking: false, tries: new Map(), last: '', wild: null, hunts: {}, answer: null, healed: 0, log: [], w: null, soft: null, skip: new Set() };
   const CPF = { GRIND: 0x1032, DEX: 0x829, RUN: 0x914, REPEL: 0x1057, REPEL_ON: 0x1045, VIAL: 0x1047, CLOCK: 0x1058, ROD: 0x240, GLASSES: 0x996, BALL: 0x1CD, CODES: [['Woyaopp', 0x1040], ['SO2Toxic', 0x103F], ['EZCatch', 0x109D]] };
-  const CPI = { CANDY: 0x44, PARCEL: 349, REPEL: 0x56 };
-  /** Radical Red's variables: the time of day you set (1 day, 2 night, 0 the clock's), the PokéVial's uses left, and
-   *  whether you've been in Viridian's Pokémon Center. */
-  const CPV = { CLOCK: 0x5132, VIAL: 0x5129, CENTER: 0x513B };
+  const CPI = { CANDY: 0x44, PARCEL: 349, REPEL: 0x56, ROD: 0x106 };
+  /** Radical Red's variables: the time of day you set (1 day, 2 night, 0 the clock's), the PokéVial's uses left and how
+   *  many a nurse fills it to, and whether you've been in Viridian's Pokémon Center. */
+  const CPV = { CLOCK: 0x5132, VIAL: 0x5129, FULL: 0x512A, CENTER: 0x513B };
   /** The skills menu's lines (L on the map). */
   const CPS = { RUN: 0, REPEL: 1, VIAL: 2, CLOCK: 3 };
   const CANDY_MAX = 900;   // what the youngster gives before the bag is full (400 a talk, by the hundred)
   /** The maps it goes to: [group, number]. */
-  const CPM = { ROOM: [4, 1], PALLET: [3, 0], LAB: [4, 3], ROUTE1: [3, 19], VIRIDIAN: [3, 1], MART: [5, 3], CENTER1: [5, 4], TEACHER: [5, 2], ROUTE22: [3, 41], ROUTE2: [3, 20], FOREST: [1, 0], PEWTER: [3, 2], CENTER2: [6, 5], MUSEUM: [6, 1], GYM: [6, 2] };
-  /** The areas with grass on the way, in the order it catches there. */
-  const CP_CATCH = [['Route 1', CPM.ROUTE1], ['Viridian City', CPM.VIRIDIAN], ['Route 22', CPM.ROUTE22], ['Route 2', CPM.ROUTE2], ['Viridian Forest', CPM.FOREST], ['Pewter City', CPM.PEWTER, 4]];   // the last: only after that fight
+  const CPM = { ROOM: [4, 1], PALLET: [3, 0], LAB: [4, 3], ROUTE1: [3, 19], VIRIDIAN: [3, 1], MART: [5, 3], CENTER1: [5, 4], TEACHER: [5, 2], ROUTE22: [3, 41], ROUTE2: [3, 20], FOREST: [1, 0], PEWTER: [3, 2], CENTER2: [6, 5], MUSEUM: [6, 1], GYM: [6, 2], ROUTE21: [3, 39] };
+  /** The Pokémon Centers it uses: the nurse and, to her right, the man who changes natures (their numbers on those maps). */
+  const CP_CENTERS = [{ map: CPM.CENTER1, nurse: 1, man: 5 }, { map: CPM.CENTER2, nurse: 3, man: 8 }];
+  /** The areas to catch in on the way, in that order: in the grass, or by fishing (where to stand by the water, and the
+   *  water it faces). (v152) Pallet Town has only its water, and Route 21's grass is just south of it, no Surf needed. */
+  const CP_CATCH = [['Route 1', CPM.ROUTE1], ['Pallet Town', CPM.PALLET, 0, [9, 17]], ['Route 21', CPM.ROUTE21], ['Viridian City', CPM.VIRIDIAN], ['Route 22', CPM.ROUTE22], ['Route 2', CPM.ROUTE2], ['Viridian Forest', CPM.FOREST], ['Pewter City', CPM.PEWTER, 4]];   // the last: only after that fight
   /** What it picks up on the way, each once: how it knows it has it, where, and who to talk to (none: being there is
    *  enough). One that won't work is left out after a few tries; the run goes on without it. */
   const CP_EXTRAS = [
@@ -175,6 +178,8 @@
     return [['without any custom options', 1], ['option would you like to customize', [1, 3]], ['cheat code', 0],
       ['preference on which region', gen > 1 ? 0 : 1], ['instead of Kanto', Math.max(0, gen - 2)], ['nickname', 1],
       ['skill would you like', CP.skill == null ? 0 : CP.skill], ['time of day would you like', CP.clock || 0],
+      // the Nature Change man: his first service, yes, then the nature on his list
+      ['free of charge', CP.nat ? 0 : 1], ['Which nature', CP.nat ? CP.nat.row : 20],
       // the aide's three questions, and the PokéVial puzzle: Start Battle, and again until the tries are used up
       ['night specific evolution', 1], ['night-time encounters start', 0], ['final version', 2],
       ['What would you like to do', 3], ['attempt this trial another time', (CP.tries.get('puzzle') || 0) < 4 ? 0 : 1], ['.', 0]];
@@ -182,7 +187,7 @@
   /** The game is talking (or it's the title and Oak's welcome): through it. */
   function cpTalk(title) {
     if (title && !CP.titleAt) CP.titleAt = Date.now();
-    cpDo(title ? 'Starting a new game…' : CP.say || 'Talking…', { kind: 'through', pick: CP_PUZZLE.pick, answers: cpAnswers(), type: CP.type && CP.type.length ? CP.type : ['Coach', 'Terry'], limit: 60 * 300 });
+    cpDo(title ? 'Starting a new game…' : CP.say || 'Talking…', { kind: 'through', pick: CP_PUZZLE.pick, one: CP.nat ? CP.nat.slot : null, answers: cpAnswers(), type: CP.type && CP.type.length ? CP.type : ['Coach', 'Terry'], limit: 60 * 300 });
     CP.type = null;
   }
   /** This run's starter: the best on the Coach's tier list (for this difficulty) that its runs haven't used yet; once all
@@ -203,9 +208,11 @@
 
   // ---------------- what to do next, from the game as it is ----------------
   function cpDecide(w) {
+    CP.nat = null;
     const here = [w.me.g, w.me.n], at = m => here[0] === m[0] && here[1] === m[1];
     const party = GL.party.filter(Boolean), has = CPF.CODES.filter(c => !w.flags[c[1]]).map(c => c[0]);
     if (!cpStarter()) return;   // the tier list is on its way
+    CP.tries.delete('x:skill:' + (w.flags[CPF.REPEL_ON] ? 'on' : 'off'));   // (v152) it took: the next time gets its own tries
     if (!w.flags[CPF.RUN] && cpSkill('run', CPS.RUN, 'Turning on Auto Run…')) return;
     // the start: the codes typed at the console in the bedroom, the starter, the rival, the parcel
     if (!party.length) {
@@ -225,6 +232,7 @@
       return;
     }
     if (GL.st.badgeList && GL.st.badgeList.length) { cpStop('Through Brock! That’s as far as the Coach plays for now.', cpTally(), true); return; }
+    if (cpNurse(w, here)) return;
     // what's worth picking up in Viridian City (the Rare Candies the first code brings among it), each once
     if (w.items[CPI.CANDY] >= CANDY_MAX) CP.stocked = true;
     for (const x of CP_EXTRAS) {
@@ -243,19 +251,26 @@
     CP.tries.delete('lvl');
     if (cpBury()) return;
     // a catch in each area with grass
-    for (const [area, map, after] of CP_CATCH) {
+    for (const [area, map, after, water] of CP_CATCH) {
       if (after && !S.run.beaten.includes(after)) continue;
-      if ((S.run.enc || {})[area] || (CP.hunts[area] || 0) >= 30) continue;
+      if ((S.run.enc || {})[area] || (CP.hunts[area] || 0) >= 30 || (water && !w.flags[CPF.ROD])) continue;
       if (!(GL.st.balls > 0)) break;
       if (cpWorn(0.35) && cpHeal(here)) return;
-      // Infinite Repel stays on for the walk there and goes off on the map it hunts on
-      if (at(map) ? w.flags[CPF.REPEL_ON] && cpSkill('off:' + area, CPS.REPEL, 'Infinite Repel off: there’s a Pokémon to catch here…')
-        : w.flags[CPF.REPEL] && !w.flags[CPF.REPEL_ON] && cpSkill('on:' + area, CPS.REPEL, 'Infinite Repel on…')) return;
-      if (cpClock(area, w)) return;
-      if (at(map)) CP.hunts[area] = (CP.hunts[area] || 0) + 1;
+      // Infinite Repel stays on for the walk there and goes off on the map it hunts on. (v152) With one working it never
+      // looks for a Pokémon: the walk there is a goal of its own, and an ordinary Repel is walked off first
+      if (!at(map)) {
+        if (cpRepel(w, true)) return;
+        cpDo(`To ${area} for its first encounter…`, cpGo(map)); return;
+      }
+      if (w.flags[CPF.REPEL_ON]) { if (!cpRepel(w, false)) CP.hunts[area] = 99; return; }   // it won't go off: on without this catch
+      if (w.me.repel) { if (cpTried('pace:' + area, 6, 'The Repel didn’t wear off.')) return; cpDo(`Walking off the Repel (${w.me.repel} steps left)…`, { kind: 'pace', g: map[0], n: map[1] }); return; }
+      if (!water && cpClock(area, w)) return;
+      if (water && !(w.me.x === water[0] && w.me.y === water[1] - 1 && w.me.face === 'S')) { cpDo(`To the water in ${area}…`, cpGo(map, { near: water })); return; }
+      CP.hunts[area] = (CP.hunts[area] || 0) + 1;
+      if (water) { cpSay(`Fishing for the first encounter in ${area}…`); cpUse({ kind: 'use', id: CPI.ROD, pocket: 1 }); return; }
       cpDo(`Looking for the first encounter on ${area}…`, { kind: 'hunt', g: map[0], n: map[1] }); return;
     }
-    if (w.flags[CPF.REPEL] && !w.flags[CPF.REPEL_ON] && cpSkill('on:' + S.run.beaten.length, CPS.REPEL, 'Infinite Repel on…')) return;
+    if (cpRepel(w, true)) return;
     const f = CP_FIGHTS.find(x => !S.run.beaten.includes(x.bi)), b = f && D.bosses[f.bi];
     if (!f) { if (!cpTried('nofight', 20)) return; return; }
     if (cpReady(f, b, here)) return;
@@ -263,7 +278,7 @@
     // that can't be walked round begins (its 100 steps are enough from there)
     if (at(CPM.FOREST) && w.items[CPI.REPEL] > 0 && !w.flags[CPF.REPEL]) {
       if (w.me.y > 30 && cpExtra('spot', 12)) { cpDo('On the way through Viridian Forest…', cpGo(CPM.FOREST, { x: 40, y: 24 })); CP.soft = 'spot'; return; }
-      if (cpExtra('spray', 3)) { cpSay('Using a Repel for the long grass…'); CP.pilot = PLAY.pilot({ kind: 'use', id: CPI.REPEL }); CP.pilotAt = Date.now(); CP.busy = -1; return; }
+      if (cpExtra('spray', 3)) { cpSay('Using a Repel for the long grass…'); cpUse({ kind: 'use', id: CPI.REPEL }); return; }
     }
     if (f.id == null) { cpDo(`On the way through Viridian Forest: ${b.n} is next…`, cpGo(f.to)); return; }
     if (!at(f.to)) { cpDo(`To ${b.n}…`, cpGo(f.to)); return; }
@@ -277,9 +292,45 @@
     if (n > max) { CP.skip.add(key); return false; }
     return true;
   }
+  /** Infinite Repel on or off, when it has it and it isn't so already. true while that's what it does; a few tries each
+   *  time (they start again once it took, cpDecide). */
+  function cpRepel(w, on) {
+    if (!w.flags[CPF.REPEL] || !!w.flags[CPF.REPEL_ON] === on) return false;
+    if ((CP.tries.get('x:skill:' + (on ? 'on' : 'off')) || 0) >= 8) return false;
+    CP.skip.delete('skill:' + (on ? 'on' : 'off'));
+    return cpSkill(on ? 'on' : 'off', CPS.REPEL, on ? 'Infinite Repel on…' : 'Infinite Repel off: there’s a Pokémon to catch here…');
+  }
+  /** Something from the bag, used on the map (the game thread's 'use'). */
+  function cpUse(goal) { CP.pilot = PLAY.pilot(goal); CP.pilotAt = Date.now(); CP.busy = -1; }
+  const cpVialUsed = w => !!(w && w.flags[CPF.VIAL] && w.vars[CPV.VIAL] < w.vars[CPV.FULL]);
+  /** (v152) In a Pokémon Center with anyone hurt, or the PokéVial used: to the nurse, who sees to both. */
+  function cpNurse(w, here) {
+    const c = cpCenterAt(here);
+    if (!c || !(cpHurt() || cpVialUsed(w))) { CP.tries.delete('x:nurse'); return false; }
+    if (!cpExtra('nurse', 5)) return false;
+    cpDo('Healing at the Pokémon Center…', { kind: 'talk', id: c.nurse }); return true;
+  }
+  const cpCenterAt = here => CP_CENTERS.find(c => c.map[0] === here[0] && c.map[1] === here[1]) || null;
+  /** The nearest Pokémon Center from here: Pewter City's once it's through the forest, else Viridian City's. */
+  const cpCenter = here => cpCenterAt(here) || CP_CENTERS[(S.run.beaten.includes(4) && (S.run.enc || {})['Viridian Forest']) || here[0] === 6 || (here[0] === 3 && here[1] === 2) ? 1 : 0];
+  /** (v152) The plan's natures, changed by the man right of the nurse, one Pokémon of the party at a time. The run's
+   *  record follows the new personality he gives it by itself (follow.js relinkRerolled). true while that's what it does. */
+  function cpNatures(res, b, here) {
+    CP.nat = null;
+    for (const [m, nat] of setupNats(res)) {
+      const slot = GL.party.findIndex(g => g && g.pid === m.pid), row = ADV.NATURE_CHANGE.indexOf(ADV.natAsk(nat)), g = GL.party[slot];
+      if (slot < 0 || row < 0 || ADV.natSame(g.nat, nat) || CP.skip.has(`nat:${b.i}:${m.key}`)) continue;
+      const c = cpCenter(here);
+      if (!cpCenterAt(here)) { if (!cpExtra('tonat:' + b.i, 12)) return false; cpDo(`To the Pokémon Center: the plan for ${b.n} wants other natures…`, cpGo(c.map)); return true; }
+      if (!cpExtra(`nat:${b.i}:${m.key}`, 3)) continue;
+      cpDo(`Nature Change: ${monShort(m)} to ${D.natures[ADV.natAsk(nat)].n}…`, { kind: 'talk', id: c.man });
+      CP.nat = { slot, row, pid: m.pid }; return true;
+    }
+    return false;
+  }
   /** A line of the skills menu (L); `key` says what it's for, so each use gets its own few tries. */
   function cpSkill(key, row, say) {
-    if (!cpExtra('skill:' + key, key === 'run' ? 12 : 4)) return false;
+    if (!cpExtra('skill:' + key, key === 'run' ? 12 : key === 'on' || key === 'off' ? 8 : 4)) return false;
     CP.skill = row;
     cpDo(say, { kind: 'skill', answers: cpAnswers() }); CP.soft = 'skill:' + key;
     return true;
@@ -319,14 +370,14 @@
     return p.reduce((n, g) => n + g.hp, 0) / p.reduce((n, g) => n + g.maxHp, 0) < share || p.some(g => g.hp === 0);
   }
   const cpHurt = () => GL.party.some(g => g && g.maxHp > 0 && (g.hp < g.maxHp || g.status));
-  /** To the nearest Pokémon Center and its nurse. true when that's what it does now. */
+  /** To the nearest Pokémon Center and its nurse, or the PokéVial out on the road. true when that's what it does now. */
   function cpHeal(here) {
-    const north = S.run.beaten.includes(4) && S.run.enc['Viridian Forest'] || here[0] === 6 || (here[0] === 3 && here[1] === 2), c = north ? CPM.CENTER2 : CPM.CENTER1;
+    const c = cpCenter(here), in_ = !!cpCenterAt(here);
     if (cpTried('heal', 12, 'The Pokémon Center didn’t heal the team.')) return true;
-    const in_ = here[0] === c[0] && here[1] === c[1];
-    if (!in_ && CP.w && CP.w.flags[CPF.VIAL] && CP.w.vars[CPV.VIAL] > 0 && cpSkill('heal:' + CP.w.vars[CPV.VIAL], CPS.VIAL, `Healing with the PokéVial (${CP.w.vars[CPV.VIAL]} left)…`)) return true;
-    if (in_) cpDo('Healing at the Pokémon Center…', { kind: 'talk', id: north ? 3 : 1 });
-    else cpDo('To the Pokémon Center…', cpGo(c));
+    const town = here[0] === c.map[0] || (here[0] === 3 && here[1] === (c.map[0] === 6 ? 2 : 1));   // the Center is in this town: the nurse, not the PokéVial
+    if (!town && CP.w && CP.w.flags[CPF.VIAL] && CP.w.vars[CPV.VIAL] > 0 && cpSkill('heal:' + CP.w.vars[CPV.VIAL], CPS.VIAL, `Healing with the PokéVial (${CP.w.vars[CPV.VIAL]} left)…`)) return true;
+    if (in_) cpDo('Healing at the Pokémon Center…', { kind: 'talk', id: c.nurse });
+    else cpDo('To the Pokémon Center…', cpGo(c.map));
     return true;
   }
   /** Healed, planned and set up for the next fight. true while there's still something to do for that. */
@@ -334,6 +385,8 @@
     const inForest = here[0] === 1 && here[1] === 0, second = f.bi === 4 && inForest;   // between the forest's two fights: only a worn team goes back
     if (second ? cpWorn(0.6) : cpHurt() && !(inForest && !cpWorn(0.6))) return cpHeal(here);
     CP.tries.delete('heal');
+    // the Museum and the Gym are in Pewter City, next to its Center: there with the PokéVial full
+    if (f.to[0] === 6 && !cpCenterAt(here) && cpVialUsed(CP.w) && cpExtra('refill:' + f.bi, 4)) { cpDo('To the Pokémon Center, to fill up the PokéVial…', cpGo(cpCenter(here).map)); return true; }
     const k0 = S.planBoss; S.planBoss = b.i; const key = planKey(); S.planBoss = k0;
     let res = null; try { res = planNowFor(key); } catch (e) { res = null; }
     if (!res) {
@@ -346,11 +399,11 @@
     if (S.deep && S.deep.bi === b.i) { if (!CP.deepAt) CP.deepAt = Date.now(); if (Date.now() - CP.deepAt < 45000) { cpSay(`Planning for ${b.n}: a closer look…`); return true; } deepStop('coach plays'); }
     CP.deepAt = 0;
     const sig = b.i + '|' + key, done = CP.setups || (CP.setups = new Map());
-    if (setupCan(res) && (done.get(sig) || 0) < 2) {
+    if (setupCan(res, true) && (done.get(sig) || 0) < 2) {
       done.set(sig, (done.get(sig) || 0) + 1);
-      cpSay(`Setting the party up for ${b.n}…`); setupParty(res, b.i); return true;
+      cpSay(`Setting the party up for ${b.n}…`); setupParty(res, b.i, { natDone: 'man' }); return true;
     }
-    return false;
+    return cpNatures(res, b, here);
   }
 
   // ---------------- in battle ----------------

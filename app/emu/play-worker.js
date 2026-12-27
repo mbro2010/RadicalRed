@@ -10,7 +10,7 @@ try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game r
 try { self.importScripts('hands.js'); } catch (e) { /* no Coach plays then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v151';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v152';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -200,7 +200,7 @@ function look(m) {
     const sb1 = core && !bootFrames ? rd32(LA.SB1_PTR) : 0;
     if (!handsNow() || !(sb1 >= 0x02000000 && sb1 + 0x1000 < 0x02040000)) return out;
     out.cb2 = rd32(LA.CB2);
-    out.me = hands.me(); out.people = hands.people().map(p => [p.id, p.x, p.y]);
+    out.me = Object.assign(hands.me(), { repel: hands.repelSteps() }); out.people = hands.people().map(p => [p.id, p.x, p.y]);
     out.title = !(rd(LA.MAIN_STATE, 1)[0] >> 1 & 1) && out.cb2 !== CA.CB2_FIELD && rd32(LA.STORAGE_PTR) < 0x02000000;
     for (const f of m.flags || []) out.flags[f] = hands.flag(f);
     for (const v of m.vars || []) out.vars[v] = hands.rrVar(v);
@@ -634,21 +634,26 @@ function candyKeys(p, g, press) {
   return 0;   // a screen fading in or out: wait
 }
 /** (v151) The goal { kind: 'use', id }: from the map, Start -> Bag -> the Items pocket -> that item -> Use, for one that
- *  works on the spot (a Repel). Done once there's one fewer; then it backs out as the candies do. */
+ *  works on the spot (a Repel). Done once there's one fewer; then it backs out as the candies do. (v152) `pocket` 1: a Key
+ *  Item used on the map (the Old Rod): it isn't used up, so it's done once the map is back after Use. */
 function useKeys(p, g, press) {
-  const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f), c = bagFind(0, g.id);
+  const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f), key = g.pocket === 1, c = bagFind(key ? 1 : 0, g.id);
   if (p.n0 == null) p.n0 = c.n;
-  if (!p.done && c.n < p.n0) { p.done = true; p.why = 'done'; }
-  if (!p.done && c.n <= 0) { p.done = true; p.why = 'none'; }
+  if (key && c.at < 0) { pilotEnd(false, 'none'); return 0; }
+  if (key && p.used && cb2 !== CA.CB2_BAG) { if (cb2 === CA.CB2_FIELD || cb2 === PA.CB2_BATTLE) pilotEnd(true, 'done'); return 0; }
+  if (!key && !p.done && c.n < p.n0) { p.done = true; p.why = 'done'; }
+  if (!key && !p.done && c.n <= 0) { p.done = true; p.why = 'none'; }
   const move = (k, left) => { if (cursorPress(p, left) > 80) { pilotEnd(false, 'stuck'); return 0; } return press(k, 10); };
   if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
   if (cb2 === CA.CB2_BAG) {
     if (has(CA.T_BAG_BUSY)) return 0;
-    if (has(CA.T_ITEM_MENU)) return p.done ? press(K.B, 16) : rd(CA.MENU_CUR, 1)[0] !== 0 ? move(K.UP) : press(K.A, 30);
+    if (has(CA.T_ITEM_MENU)) { if (p.done) return press(K.B, 16); if (rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP); p.used = key; return press(K.A, 30); }
+    if (key && p.used) return 0;   // the bag closing
     if (!has(CA.T_BAG)) return press(K.B, 24);   // "... used the Repel": on
     if (p.done) return press(K.B, 40);
-    if (rd16(CA.BAG_POCKET) !== 0) return move(K.LEFT);
-    const at = rd16(CA.BAG_ROW) + rd16(CA.BAG_TOP);
+    const pk = rd16(CA.BAG_POCKET), want = key ? 1 : 0;
+    if (pk !== want) return move(pk < want ? K.RIGHT : K.LEFT);
+    const top = key ? 2 : 0, at = rd16(CA.BAG_ROW + top) + rd16(CA.BAG_TOP + top);
     if (at !== c.at) return move(at < c.at ? K.DOWN : K.UP, Math.abs(at - c.at));
     return press(K.A, 24);
   }

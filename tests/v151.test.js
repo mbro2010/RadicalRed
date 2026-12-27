@@ -5,9 +5,9 @@ const { bot } = require('./v149.test.js');
 const J = JSON.stringify, MON = 'GL.party = [mon(1)]; S.roster = [{ pid: 1, s: 158, lv: 15, box: "party", key: "a" }]';
 
 test('v151 bot: Infinite Repel on in the forest though Pewter City\'s catch is still to come, off once it\'s there', () => {
-  const run = bot(); run(MON + '; S.run.enc = Object.fromEntries(CP_CATCH.slice(0, 5).map(c => [c[0], { r: "caught" }])); S.run.beaten = [3, 4]');
+  const run = bot(); run(MON + '; S.run.enc = Object.fromEntries(CP_CATCH.filter(c => !c[2]).map(c => [c[0], { r: "caught" }])); S.run.beaten = [3, 4]');
   let g = run('next(here(1, 0, { 0x1057: 1 }))'); assert(g.kind === 'skill' && run('CP.skill') === 1 && /Repel on/.test(run('CP.say')), J(g));
-  g = run('next(here(1, 0, { 0x1057: 1, 0x1045: 1 }))'); assert(g.kind === 'hunt' && g.n === 2, 'then on its way with it on: ' + J(g));
+  g = run('next(here(1, 0, { 0x1057: 1, 0x1045: 1 }))'); assert(g.kind === 'go' && g.n === 2, 'then on its way with it on: ' + J(g));
   g = run('next(here(3, 2, { 0x1057: 1, 0x1045: 1 }))'); assert(g.kind === 'skill' && /Repel off/.test(run('CP.say')), J(g));
   g = run('next(here(3, 2, { 0x1057: 1 }))'); assert(g.kind === 'hunt', J(g));
 });

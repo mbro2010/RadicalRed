@@ -30,6 +30,8 @@
     // what it's doing, 2 when it takes keys, +0x1E22 its page of keys, +0x1E23 its cursor's sprite)
     // the party menu (its cursor: 0-5 the Pokémon, two to a row, 6 OK, 7 Cancel) and Radical Red's own variables (0x5000 on)
     CB2_PARTY: 0x0811EBA1, T_PICK: 0x0811FB29, T_PICKED: 0x090B6231, PARTY_SLOT: 0x0203B0A9, VARS: 0x0203B374,
+    // (v152) the game's own variables (from 0x4000) in the save block, the ordinary Repel's steps left among them, and Infinite Repel being on
+    VARS_SB1: 0x1000, REPEL_STEPS: 0x4020, REPEL_ON: 0x1045,
     TEXT: 0x02021D18, MENU: 0x0203ADE4, T_CHOICE: 0x0809CC99, T_YESNO: 0x0809CE55, T_LIST: 0x080CBB29, T_LISTMENU: 0x08106ECD, T_NAMING: 0x0809DD89, NAMING: 0x0203998C,
   };
   const CHARS = { 0: ' ', 0xAB: '!', 0xAC: '?', 0xAD: '.', 0xAE: '-', 0xB0: '…', 0xB4: '’', 0xB8: ',', 0xBA: '/', 0xF0: ':', 0x1B: 'é' };
@@ -135,6 +137,8 @@
     }
     /** One of Radical Red's own variables (0x5000-0x51FF). */
     const rrVar = v => rd16(A.VARS + 2 * (v - 0x5000));
+    /** The steps an ordinary Repel still has (0: none is working). */
+    const repelSteps = () => rd16(rd32(A.SB1) + A.VARS_SB1 + 2 * (A.REPEL_STEPS - 0x4000));
     function playerObj() { return A.OBJ + A.OBJ_SIZE * (rd8(A.AVATAR + 4) & 15); }
     /** The player: map, tile (where it stands or is stepping to), height, facing, surfing, and whether it can move. */
     function me() {
@@ -342,6 +346,9 @@
     // (row: its line in the menu, 0 the top; a list of rows answers it that many times, one after the other; none fits: why 'ask', with the question and the menu's cursor); a naming
     // screen takes the next of `type` (none left: whatever it suggests); `pick` is who to enter, in order, when it asks you to
     // choose Pokémon (their places in the party menu).
+    // (`one`: the place in the party of the one Pokémon to pick when a person asks for one.)
+    // { kind: 'pace', g, n }: up and down on plain ground there until an ordinary Repel has worn off (v152); a hunt never
+    // paces with a Repel working (why: 'repel').
     // { kind: 'skill', answers } opens the skills menu (L: Auto Run, Infinite Repel, PokéVial, Time Changer) and goes on as
     // 'through' (none came up: why 'nomenu'). Each ends with { ok, why } (why: 'arrived', 'blocked', 'noway',
     // 'script' when the game took over on the way, 'slow').
@@ -360,13 +367,13 @@
       return !!m && m.beh[(x + tx) / 2 + (y + ty) / 2 * m.w] === COUNTER;
     }
     /** The ways from (x, y) that stay in the grass of map (g, n), on tiles you can stand on and with nothing that starts there. */
-    function grassWays(g, n, x, y) {
-      const m = mapOf(g, n), ok = (a, b) => a >= 0 && b >= 0 && a < m.w && b < m.h && GRASS.has(m.beh[a + b * m.w]) && !(m.tiles[a + b * m.w] >> 10 & 3) && !m.coords.some(c => c.x === a && c.y === b);
+    function grassWays(g, n, x, y, bare) {   // bare: on plain ground instead (behaviour 0)
+      const m = mapOf(g, n), ok = (a, b) => a >= 0 && b >= 0 && a < m.w && b < m.h && (bare ? m.beh[a + b * m.w] === 0 : GRASS.has(m.beh[a + b * m.w])) && !(m.tiles[a + b * m.w] >> 10 & 3) && !m.coords.some(c => c.x === a && c.y === b);
       return m && ok(x, y) ? Object.keys(DIRS).filter(d => ok(x + DIRS[d][0], y + DIRS[d][1])) : [];
     }
     function targetOf(gl) {
       const mk = gl.g * 256 + gl.n;
-      if (gl.kind === 'hunt') return (k, x, y) => k === mk && grassWays(gl.g, gl.n, x, y).length > 0;
+      if (gl.kind === 'hunt' || gl.kind === 'pace') return (k, x, y) => k === mk && grassWays(gl.g, gl.n, x, y, gl.kind === 'pace').length > 0;
       if (gl.near) {
         const [tx, ty] = gl.near;
         return (k, x, y) => k === mk && beside(gl.g, gl.n, x, y, tx, ty);
@@ -418,10 +425,14 @@
      *  last tile so you don't walk past it. */
     function walking(gl, p) {
       const mk = p.g * 256 + p.n, done = targetOf(gl);
-      if (gl.kind === 'hunt' && done(mk, p.x, p.y)) {   // to and fro between two tiles of grass
+      // (v152) never to and fro in the grass with a Repel working: nothing would come. The page turns it off first, or
+      // walks it off ({ kind: 'pace' }: up and down out of the grass until the ordinary one's steps are used up)
+      if (gl.kind === 'hunt' && mk === gl.g * 256 + gl.n && (flag(A.REPEL_ON) || repelSteps())) { if (p.moving) { held = 0; return 0; } end(false, 'repel', { steps: repelSteps() }); return 0; }
+      if (gl.kind === 'pace' && !repelSteps()) { if (p.moving) { held = 0; return 0; } end(true, 'off'); return 0; }
+      if ((gl.kind === 'hunt' || gl.kind === 'pace') && done(mk, p.x, p.y)) {   // to and fro between two tiles of grass
         const at = p.x + ',' + p.y;
         if (at !== gl.paceAt || gl.still > 45) {
-          const ways = grassWays(p.g, p.n, p.x, p.y), back = gl.pace && OPP[gl.pace];
+          const ways = grassWays(p.g, p.n, p.x, p.y, gl.kind === 'pace'), back = gl.pace && OPP[gl.pace];
           gl.pace = gl.still > 45 ? ways[(ways.indexOf(gl.pace) + 1) % ways.length] : ways.includes(back) ? back : ways[0];
           gl.paceAt = at; gl.still = 0;
         } else gl.still++;
@@ -481,6 +492,7 @@
       const cb2 = rd32(A.CB2), T = tasks();
       if (cb2 === A.CB2_BATTLE) { end(true, 'battle'); return 0; }
       if (T.has(A.T_NAMING)) return naming(gl);
+      if (cb2 === A.CB2_PARTY && gl.one != null) return pickOne(gl);
       if (cb2 === A.CB2_PARTY && gl.pick) return picking(gl, T);
       gl.nm = null;
       if (T.has(A.T_CHOICE) || T.has(A.T_YESNO) || T.has(A.T_LIST)) {
@@ -500,6 +512,18 @@
       if (p.free) { if (++gl.open >= 24) end(true, 'free', { said: gl.said || [] }); return 0; }
       gl.open = 0;
       return press('A', 9);
+    }
+    /** (v152) One Pokémon asked for ("Which Pokémon?": the Nature Change): the cursor to its place in the party, then A. */
+    function pickOne(gl) {
+      const P = gl.po || (gl.po = { n: 0, moves: 0 });
+      if (P.done || ++P.n < 40) return 0;   // it fades in, or out again
+      const at = rd8(A.PARTY_SLOT), want = gl.one;
+      if (at !== want) {
+        if (++P.moves > 40) { end(false, 'menu', { q: 'Choose a Pokémon' }); return 0; }
+        return press(at > 5 || (at >> 1) > (want >> 1) ? 'UP' : (at >> 1) < (want >> 1) ? 'DOWN' : at < want ? 'RIGHT' : 'LEFT', 12);
+      }
+      P.done = true;
+      return press('A', 40);
     }
     /** Choosing Pokémon for a battle: the cursor to each, A and Enter (the small menu's first line), then OK. */
     function picking(gl, T) {
@@ -561,7 +585,7 @@
       return held;
     }
 
-    return { start, keys, take, me, people, mapOf, findWay, liveGrid, flag, rrVar, busy: () => !!goal, stop: why => { if (goal) end(false, why || 'stopped'); } };
+    return { start, keys, take, me, repelSteps, people, mapOf, findWay, liveGrid, flag, rrVar, busy: () => !!goal, stop: why => { if (goal) end(false, why || 'stopped'); } };
   }
 
   root.createHands = createHands;

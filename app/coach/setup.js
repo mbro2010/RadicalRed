@@ -199,8 +199,8 @@
   }
   /** (v142) Whether the set-up has anything it can do for this plan now: steps to press, a nature to change or one of the
    *  six to level. Before, a plan with only natures left had no button. */
-  function setupCan(res) {
-    try { return setupSteps(res).length > 0 || setupNats(res).length > 0 || setupLvlWho(res).length > 0; } catch (e) { return false; }
+  function setupCan(res, noNats) {   // noNats (v152): but for the natures
+    try { return setupSteps(res).length > 0 || (!noNats && setupNats(res).length > 0) || setupLvlWho(res).length > 0; } catch (e) { return false; }
   }
   /** (v142) The set-up is at work (between its rounds too). */
   const setupBusy = () => !!(GL.setup || GL.setupLvl);
@@ -239,7 +239,7 @@
       if (done.length < nats.length) flash('The Coach couldn’t change every nature: they change on the map, with no menu open. The rest stay on the checklist.');
       return setupParty(res, bi, Object.assign({}, opt || {}, { natDone: true }));
     })();
-    setupBegin({ res, bi, speed: PLAY.speed });
+    setupBegin({ res, bi, speed: PLAY.speed, nats: !!(opt && opt.natDone === 'man') });   // (v152) 'man': whoever asked sees to the natures (Coach plays has the Nature Change man do them)
     return Promise.resolve();
   }
   // ---------------- (v142) the set-up in rounds: compare, press, read back, again ----------------

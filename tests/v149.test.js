@@ -40,7 +40,7 @@ function bot() {   // tests/v150.test.js uses it too
   pg.run(`window.createFlow = __FLOW; S.run = newRun(1, { mode: 'normal' }); syncMode(); S.roster = []; TIERS = { starters: [{ s: 158, name: 'Totodile', gen: 2, ball: 2, overall: 9 }, { s: 1, name: 'Bulbasaur', gen: 1, ball: 0, overall: 5 }] };
     did = []; PLAY = { inGame: true, speed: 1, overlay() {}, hands: g => { did.push(g); return did.length; }, pilot: () => 1, look: () => Promise.resolve(null) };
     CP.on = true; GL.pc = []; GL.st = { phase: 'overworld', balls: 5, g: 3, n: 1, badgeList: [] };
-    here = (g, n, flags, items, vars) => ({ vars: Object.assign({ 0x5132: 0, 0x5129: 0, 0x513B: 1 }, vars), me: { g, n, x: 1, y: 1, free: true }, flags: Object.assign({ 0x1040: 1, 0x103F: 1, 0x109D: 1, 0x829: 1, 0x914: 1, 0x1047: 1, 0x1058: 0, 0x240: 1, 0x996: 1, 0x1CD: 1 }, flags), items: Object.assign({ 68: 900, 349: 0 }, items) });
+    here = (g, n, flags, items, vars) => ({ vars: Object.assign({ 0x5132: 0, 0x5129: 0, 0x512A: 0, 0x513B: 1 }, vars), me: { g, n, x: 1, y: 1, free: true, repel: 0, face: 'S' }, flags: Object.assign({ 0x1040: 1, 0x103F: 1, 0x109D: 1, 0x829: 1, 0x914: 1, 0x1047: 1, 0x1058: 0, 0x240: 1, 0x996: 1, 0x1CD: 1 }, flags), items: Object.assign({ 68: 900, 349: 0 }, items) });
     mon = (pid, more) => Object.assign({ pid, s: 158, lv: 15, hp: 40, maxHp: 40, mv: [33] }, more); next = w => { did.length = 0; CP.busy = 0; cpDecide(w); return did[0] || null; };`);
   return pg.run;
 }
@@ -59,9 +59,10 @@ test('v149 bot: one catch an area, everyone to the cap first, and no more huntin
   let g = run('next(here(3, 1, {}, { 68: 0 }))'); assert(g.kind === 'talk' && g.id === 6, 'Rare Candies first: ' + JSON.stringify(g));
   g = run('next(here(3, 1))'); assert(!g && run('lvls') === 1, 'then levels');
   run('GL.party[0].lv = 15; S.roster[0].lv = 15');
-  g = run('next(here(3, 1))'); assert(g.kind === 'hunt' && g.n === 19, 'Route 1: ' + JSON.stringify(g));
-  run('S.run.enc = { "Route 1": { r: "caught" }, "Viridian City": { r: "caught" }, "Route 22": { r: "failed" } }');
-  g = run('next(here(3, 1))'); assert(g.kind === 'hunt' && g.n === 20, 'a failed catch counts too, so Route 2: ' + JSON.stringify(g));
+  g = run('next(here(3, 1))'); assert(g.kind === 'go' && g.n === 19, 'Route 1: ' + JSON.stringify(g));
+  g = run('next(here(3, 19))'); assert(g.kind === 'hunt' && g.n === 19, 'Route 1: ' + JSON.stringify(g));
+  run('S.run.enc = { "Route 1": { r: "caught" }, "Pallet Town": { r: "caught" }, "Route 21": { r: "caught" }, "Viridian City": { r: "caught" }, "Route 22": { r: "failed" } }');
+  g = run('next(here(3, 1))'); assert(g.kind === 'go' && g.n === 20, 'a failed catch counts too, so Route 2: ' + JSON.stringify(g));
   run('S.run.enc["Route 2"] = S.run.enc["Viridian Forest"] = { r: "caught" }; cpReady = () => false');
   g = run('next(here(1, 0))'); assert(g.kind === 'go' && g.g === 3 && g.n === 2, 'on through the forest: ' + JSON.stringify(g));
   run('S.run.beaten = [3, 4, 5]; S.run.enc["Pewter City"] = { r: "caught" }'); g = run('next(here(6, 2))'); assert(g.kind === 'talk' && g.id === 1, 'Brock: ' + JSON.stringify(g));

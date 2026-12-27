@@ -11,6 +11,20 @@ became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let th
 too. The walking coach came back in v149 as "Coach plays" (below).
 
 
+**v152 (built, not published: waits for the player's yes; v151 `1798381822-4de2` is live): three faults seen while watching "Coach plays".**
+- **Pacing with Infinite Repel on.** Reproduced on v151 at 3x: the `hunt` goal walks to the area and starts pacing by itself, and since v151 that
+  walk has the Repel on, so it went to and fro in Pewter City's grass for two minutes of game time, until the step gave up ("slow"). Also there,
+  as the player's note suspected: four tries at "off" per area, then it hunted anyway. Now the walk is a goal of its own (`go`), the hands end
+  a hunt at once on its map while either Repel works (`why: 'repel'`; the ordinary one's steps are game variable 0x4020), an ordinary Repel is
+  walked off out of the grass (`pace`), and if Infinite Repel won't go off after 8 tries that catch is left out. Tries start again each time one took.
+- **Pokémon Centers.** In a Center with anyone hurt or the PokéVial used (0x5129 under 0x512A), the nurse; in a town with a Center the
+  nurse before the Vial; the Vial is filled up before Falkner and Brock. The plan's natures are changed by the man right of the nurse (id 5 in 5.4, 8 in 6.5),
+  one Pokémon at a time (hands `one`: its place in the party; his list is `ADV.NATURE_CHANGE`, in order), no longer in the game's memory on this page
+  (`setupParty` with `natDone: 'man'`). His new personality is followed by the run's record as on the player's own page (`relinkRerolled`).
+- **Two more catches.** Route 21's grass (map 3.39) is right below Pallet Town, no Surf: the woman and her Stufful in the gap leave with the Pokédex (flag 0x829).
+  Pallet Town by fishing at (9, 16) facing south: pilot goal `use` with `pocket: 1` uses a Key Item (the Old Rod, 0x106); a bite needs no timing.
+- Not come up in the full runs, only in single tests: an ordinary Repel still working on arrival, and Infinite Repel refusing to go off.
+
 **v151 (live since 2026-12-27 14:30 UTC at the player's word: `1798381822-4de2`, from 6142dfe, 5 files over v150; v150 `1798343427-f66d` is the version to go back to; not tried on a phone): Coach plays without the forest's wild fights, and a New run button.** The
 player, watching v150: no Infinite Repel in the forest, wild fights drawing it out, and no way to start a new run.
 - **Infinite Repel after Anne:** the catch loop came before the line that turns it on, so with Pewter City's catch next it stayed off for the ~50
