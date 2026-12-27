@@ -19,9 +19,9 @@ the Coach. (The old run and battle logs hold no positions, only area names.) `co
   Coach plays, the last three runs, up to about 1 MB. Saved every 20 s of play and when you leave the app. Past runs' Run log card says it's recording.
 - Cost: 0.17 µs per look at the tile, 16 µs per look at the bag: 0.014% of a frame; on the page 1.31 ms a frame against 1.29 without it (noise). A Coach run to Brock is 1,731 steps in 6 KB.
 - Checked: against the true tile each frame on 100-odd tiles, nothing wrong; the last tile before a map change can be left out (the next walk starts after it). A shop purchase, a reload, leaving mid-walk, back to the title.
-- Nothing learns from it yet. Next (order is the player's call): Coach plays past Brock in stretches, and lessons from its runs.
+- Nothing learns from it yet. Next, in the player's order: the lessons ("learning first"), then Coach plays past Brock in stretches.
 
-**v152 (built, not published: waits for the player's yes; v151 `1798381822-4de2` is live): three faults seen while watching "Coach plays".**
+**v152 (live, version `1798392822-46ac`; rollback v151 `1798381822-4de2`): three faults seen while watching "Coach plays".**
 - **Pacing with Infinite Repel on.** Reproduced on v151 at 3x: the `hunt` goal walks to the area and starts pacing by itself, and since v151 that
   walk has the Repel on, so it went to and fro in Pewter City's grass for two minutes of game time, until the step gave up ("slow"). Also there,
   as the player's note suspected: four tries at "off" per area, then it hunted anyway. Now the walk is a goal of its own (`go`), the hands end
