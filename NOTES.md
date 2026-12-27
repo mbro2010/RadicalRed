@@ -11,7 +11,7 @@ became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let th
 too. The walking coach came back in v149 as "Coach plays" (below).
 
 
-**v149 (built 2026-12-26, not published yet): "Coach plays", first piece: a new save to Brock's badge.** The player asked
+**v149 (live since 2026-12-27 at the player's word: `1798333326-5d88`, from d8fdf79, 13 files over v148, four of them new; v148 `1798254747-081d` is the version to go back to; the gate found no difference from v148; not tried on a phone yet): "Coach plays", first piece: a new save to Brock's badge.** The player asked
 to watch the Coach do a whole run by itself, starting small: from a new save through Brock, then gym by gym.
 - **Where.** The start screen links to `app/plays.html`: `index.html` plus five lines of its own (`tests/v149.test.js`
   checks nothing else differs, so change `index.html` and make the same change there). `window.COACH_PLAYS` makes
@@ -1345,7 +1345,7 @@ resume points came back (on v134 neither did).
 
 `tests/moves.test.js` runs the same list. Add a case there when the player reports a wrong call.
 
-**v148 (live since 2026-12-26 at the player's word: `1798254747-081d`, from e74681d, 23 files over v146, two of them new; v146 `1798231518-2efc` is the version to go back to): team cards (v145), team set-up (v144) and better teams (v147) as one update**, on top of the live v146. The player: "Yes, all three together". Their own entries follow. New with the join:
+**v148 (live 2026-12-26 until v149: `1798254747-081d`, from e74681d, 23 files over v146, two of them new; v146 `1798231518-2efc` is the version to go back to): team cards (v145), team set-up (v144) and better teams (v147) as one update**, on top of the live v146. The player: "Yes, all three together". Their own entries follow. New with the join:
 - **How sure the pick is, on the six cards** (`next/six.js`): the sentence (`sureText`) under the cards, so they keep the room they had, and two words in the title ("still looking", "clear pick", "close call": `sureShort`), left out sideways and wherever they'd take a second line (`nxSixFit`). `deepChoice` is the one place that says what you can do about it: More has Stop looking or Think harder,
   and a better team found once you'd begun setting up is a button of its own, with Carry on beside it. While it looks, only its line is written again, not the cards (`nxSixKeep`).
 - One set-up state for all of it: `nxSixState` asks v144's `setupState` and `setupCan`, and `setupCensusCheck` has v145's wait for the map with v144's list of who was there.
@@ -1603,7 +1603,7 @@ Files: `sim.js`, `engine.js`, `ai.js`, `advice.js`, `live.js`, `coach/live.js`, 
 (356 tests, none skipped), `tests/v136.test.js` (14, all failing on v135), the phone check upright and sideways.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v148 is live since 2026-12-26 at the player's word: `1798254747-081d`, from e74681d, 23 files over v146; before it v146 `1798231518-2efc`, from 6fea5fc, the version to go back to; before that v143 `1798144467-1e4b`, from 0d168d5, v141 `1798120237-f03b`, from d3290a3, v140 `1798091196-df63`, from c810583, v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v149 is live since 2026-12-27 at the player's word: `1798333326-5d88`, from d8fdf79, 13 files over v148; before it v148 `1798254747-081d`, from e74681d, the version to go back to; before that v146 `1798231518-2efc`, from 6fea5fc; before that v143 `1798144467-1e4b`, from 0d168d5, v141 `1798120237-f03b`, from d3290a3, v140 `1798091196-df63`, from c810583, v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
   version `1798058168-4cc7`, from 03f525b, 6 files over v137; v137, `1798049114-f8b0`, from a576957, is the version to go
   back to. v136 was `1798033665-c984`, from 885e35d. v135 was `1798000794-d61d`, from 756418b. v133 was `1797977485-81cf`, from 5c87b05. v132 was `1797967957-0613`, from b3510b1. v119 to v132 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
   `next/signal.js`, `play.js`, `emu/play-worker.js`). Every served
