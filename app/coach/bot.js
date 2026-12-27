@@ -9,8 +9,8 @@
  * catch, no fight that can be walked around, and a lost battle ends the run. */
 'use strict';
   const CP = { on: false, busy: 0, say: '', why: null, over: false, timer: 0, thinking: false, tries: new Map(), last: '', wild: null, hunts: {}, answer: null, healed: 0, log: [], w: null, soft: null, skip: new Set() };
-  const CPF = { GRIND: 0x1032, DEX: 0x829, RUN: 0x914, REPEL: 0x1057, REPEL_ON: 0x1045, VIAL: 0x1047, CLOCK: 0x1058, ROD: 0x240, GLASSES: 0x996, CODES: [['Woyaopp', 0x1040], ['SO2Toxic', 0x103F], ['EZCatch', 0x109D]] };
-  const CPI = { CANDY: 0x44, PARCEL: 349 };
+  const CPF = { GRIND: 0x1032, DEX: 0x829, RUN: 0x914, REPEL: 0x1057, REPEL_ON: 0x1045, VIAL: 0x1047, CLOCK: 0x1058, ROD: 0x240, GLASSES: 0x996, BALL: 0x1CD, CODES: [['Woyaopp', 0x1040], ['SO2Toxic', 0x103F], ['EZCatch', 0x109D]] };
+  const CPI = { CANDY: 0x44, PARCEL: 349, REPEL: 0x56 };
   /** Radical Red's variables: the time of day you set (1 day, 2 night, 0 the clock's), the PokéVial's uses left, and
    *  whether you've been in Viridian's Pokémon Center. */
   const CPV = { CLOCK: 0x5132, VIAL: 0x5129, CENTER: 0x513B };
@@ -29,6 +29,7 @@
     { key: 'vial', say: 'The PokéVial puzzle…', have: w => w.flags[CPF.VIAL], map: CPM.TEACHER, id: 1, max: 5 },
     { key: 'glasses', say: 'Taking the Wise Glasses…', have: w => w.flags[CPF.GLASSES], map: CPM.TEACHER, id: 2 },
     { key: 'rod', say: 'Getting the Old Rod from the Fishing Guru…', have: w => w.flags[CPF.ROD], map: CPM.VIRIDIAN, id: 12 },
+    { key: 'repel', say: 'Picking up a Repel for the forest…', have: w => w.flags[CPF.BALL], map: CPM.VIRIDIAN, id: 9 },
   ];
   /** The PokéVial puzzle (rrdata's trial solutions: wins whatever the Shedinja do): who to enter, by their places in the
    *  menu, and what each does. Skarmory lays Spikes and makes room for Gible, whose Iron Barbs and the Spikes take five;
@@ -45,9 +46,11 @@
     // with the game up the line is the first thing in the Coach's panel (the page's top is out of the way then)
     if (game && panel && el.parentNode !== panel) panel.prepend(el); else if (!game && home && el.parentNode !== home) home.insertBefore(el, document.getElementById('play'));
     const btn = CP.on ? '<button class="btn small" data-cp="stop">Stop</button>'
-      : CP.over ? '<button class="btn small primary" data-cp="again">Start over</button>'
-      : `<button class="btn small primary" data-cp="go">${game || (S.roster.length && !S.run.cpOver) ? 'Carry on' : 'Coach plays'}</button>`;
-    const html = `<span class="cp-say">${CP.on ? '🤖 ' : ''}${esc(CP.say || 'The Coach plays a new game by itself, up to Brock. Any button takes over.')}${CP.why ? `<small>${esc(CP.why)}</small>` : ''}</span>${btn}${CP.on ? '' : `<button class="btn small ghost" data-go="runs">Its runs${S.history.length ? ` (${S.history.length})` : ''}</button>`}${CP.on || game ? '' : '<a class="btn small ghost" href="index.html">Back</a>'}`;
+      : CP.over || S.run.cpOver ? '<button class="btn small primary" data-cp="again">New run</button>'
+      : game || S.roster.length ? '<button class="btn small primary" data-cp="go">Carry on</button><button class="btn small" data-cp="new">New run</button>'
+      : '<button class="btn small primary" data-cp="go">Coach plays</button>';
+    const html = CP.ask && !CP.on ? `<span class="cp-say">End run ${S.run.no || 1} and start a new one?<small>It goes on the list of the Coach’s runs, and its save is replaced.</small></span><button class="btn small primary" data-cp="again">New run</button><button class="btn small" data-cp="keep">Keep this run</button>`
+      : `<span class="cp-say">${CP.on ? '🤖 ' : ''}${esc(CP.say || 'The Coach plays a new game by itself, up to Brock. Any button takes over.')}${CP.why ? `<small>${esc(CP.why)}</small>` : ''}</span>${btn}${CP.on ? '' : `<button class="btn small ghost" data-go="runs">Its runs${S.history.length ? ` (${S.history.length})` : ''}</button>`}${CP.on || game ? '' : '<a class="btn small ghost" href="index.html">Back</a>'}`;
     if (el.innerHTML !== html && CP.html !== html) { CP.html = html; el.innerHTML = html; }
   }
   function cpSay(say, why) { if (say !== CP.say) { CP.log.push([Date.now(), say]); if (CP.log.length > 200) CP.log.shift(); } CP.say = say; CP.why = why || null; cpPaint(); }
@@ -80,7 +83,7 @@
     if (fresh) cpFresh();
     if (fresh || !PLAY.inGame) { if (!(await PLAY.playsStart(fresh))) { cpSay('Pick your game file first.'); return; } }
     Object.assign(CP, { on: true, over: false, busy: 0, thinking: false, last: '', why: null });
-    CP.tries.clear(); CP.skip.clear();
+    CP.tries.clear(); CP.skip.clear(); CP.ask = false;
     PLAY.hands({ kind: 'wait', n: 1 });   // the game thread knows the Coach has the controls (battle messages go by faster)
     cpSay('Starting…');
     if (!CP.timer) CP.timer = setInterval(cpTick, 250);
@@ -103,6 +106,8 @@
   }
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-cp]'); if (!b) return;
+    const ask = b.dataset.cp === 'new'; CP.ask = ask;   // one question first, so a slip doesn't end a run
+    if (ask || b.dataset.cp === 'keep') { cpPaint(); return; }
     if (b.dataset.cp === 'stop') { pilotStop(null); candyStop(); setupStop(); cpStop('Stopped.', 'Carry on lets the Coach go on from here.'); }
     else cpStart(b.dataset.cp === 'again');
   });
@@ -157,7 +162,7 @@
     if (CP.busy || cpBusy()) return;
     S.run.lvlAsked = capNow();   // it levels by itself (cpDecide): no need to ask
     if (GL.ask && GL.ask.kind !== 'lost') GL.ask = null;
-    const w = await PLAY.look({ flags: [CPF.GRIND, CPF.DEX, CPF.RUN, CPF.REPEL, CPF.REPEL_ON, CPF.VIAL, CPF.CLOCK, CPF.ROD, CPF.GLASSES, ...CPF.CODES.map(c => c[1])], vars: Object.values(CPV), items: [[0, CPI.CANDY], [1, CPI.PARCEL]] });
+    const w = await PLAY.look({ flags: [CPF.GRIND, CPF.DEX, CPF.RUN, CPF.REPEL, CPF.REPEL_ON, CPF.VIAL, CPF.CLOCK, CPF.ROD, CPF.GLASSES, CPF.BALL, ...CPF.CODES.map(c => c[1])], vars: Object.values(CPV), items: [[0, CPI.CANDY], [1, CPI.PARCEL], [0, CPI.REPEL]] });
     if (!CP.on || !w || GL.battle || CP.busy || cpBusy()) return;
     const title = !GL.st || GL.st.phase === 'title' || !w.me;
     if (title || !w.me.free) { cpTalk(title); return; }
@@ -243,7 +248,9 @@
       if ((S.run.enc || {})[area] || (CP.hunts[area] || 0) >= 30) continue;
       if (!(GL.st.balls > 0)) break;
       if (cpWorn(0.35) && cpHeal(here)) return;
-      if (w.flags[CPF.REPEL_ON] && cpSkill('off:' + area, CPS.REPEL, 'Infinite Repel off: there’s a Pokémon to catch here…')) return;
+      // Infinite Repel stays on for the walk there and goes off on the map it hunts on
+      if (at(map) ? w.flags[CPF.REPEL_ON] && cpSkill('off:' + area, CPS.REPEL, 'Infinite Repel off: there’s a Pokémon to catch here…')
+        : w.flags[CPF.REPEL] && !w.flags[CPF.REPEL_ON] && cpSkill('on:' + area, CPS.REPEL, 'Infinite Repel on…')) return;
       if (cpClock(area, w)) return;
       if (at(map)) CP.hunts[area] = (CP.hunts[area] || 0) + 1;
       cpDo(`Looking for the first encounter on ${area}…`, { kind: 'hunt', g: map[0], n: map[1] }); return;
@@ -252,6 +259,12 @@
     const f = CP_FIGHTS.find(x => !S.run.beaten.includes(x.bi)), b = f && D.bosses[f.bi];
     if (!f) { if (!cpTried('nofight', 20)) return; return; }
     if (cpReady(f, b, here)) return;
+    // the forest before Anne (she gives the Infinite Repel): the ordinary one from Viridian City, used where the grass
+    // that can't be walked round begins (its 100 steps are enough from there)
+    if (at(CPM.FOREST) && w.items[CPI.REPEL] > 0 && !w.flags[CPF.REPEL]) {
+      if (w.me.y > 30 && cpExtra('spot', 12)) { cpDo('On the way through Viridian Forest…', cpGo(CPM.FOREST, { x: 40, y: 24 })); CP.soft = 'spot'; return; }
+      if (cpExtra('spray', 3)) { cpSay('Using a Repel for the long grass…'); CP.pilot = PLAY.pilot({ kind: 'use', id: CPI.REPEL }); CP.pilotAt = Date.now(); CP.busy = -1; return; }
+    }
     if (f.id == null) { cpDo(`On the way through Viridian Forest: ${b.n} is next…`, cpGo(f.to)); return; }
     if (!at(f.to)) { cpDo(`To ${b.n}…`, cpGo(f.to)); return; }
     if (cpTried('talk:' + f.bi, 5, `${b.n} didn’t start a battle.`)) return;

@@ -111,7 +111,7 @@ under Network access in the environment's settings to use it; the skills work wi
 
 **Phase 3 (HOLD):**
 - Walking coach (see "Set aside"). **STARTED** (v149, at the player's word, 2026-12-26): "Coach plays", a new save through
-  Brock; then gym by gym. v150 (live): the player's fix list after watching it. The rest of this phase still waits.
+  Brock; then gym by gym. v150 (live) and v151 (built, not published): the player's fix list after watching it. The rest of this phase still waits.
 - Self-learning runs: record predicted vs actual each turn, deaths with cause, boss results; apply lessons
   automatically and show a droppable "lessons learned" card after each run.
 - A random real first name for the trainer each run (max 7 letters) and fitting nicknames for catches (max 10).

@@ -11,6 +11,18 @@ became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let th
 too. The walking coach came back in v149 as "Coach plays" (below).
 
 
+**v151 (built 2026-12-27, NOT published: ask the player first; v150 `1798343427-f66d` is live and the version to go back to): Coach plays without the forest's wild fights, and a New run button.** The
+player, watching v150: no Infinite Repel in the forest, wild fights drawing it out, and no way to start a new run.
+- **Infinite Repel after Anne:** the catch loop came before the line that turns it on, so with Pewter City's catch next it stayed off for the ~50
+  grass tiles left. Now it's on for the walk to any catch and goes off on the map it hunts on.
+- **Before Anne** (she gives it): at least 27 grass tiles can't be walked round. Viridian City has a Repel on the ground (id 9, flag 0x1CD);
+  it's picked up and used at (40, 24), where that grass starts (100 steps, Anne is ~50 on). New pilot goal `use` (`useKeys`): an Items-pocket item that works on the spot.
+- Counted in the game, forest fights besides its own catch: v150 2, 8 and 2; v151 none in 8 crossings.
+- Tried and put back: grass at 8 a tile in `findWay` went round a few tiles into trainer Rick's sight. Trainers not on screen yet aren't in the sights when the way is planned.
+- **New run** is beside Carry on whenever the Coach is stopped (before: only after a run had ended), with one question first. The run left goes on the list as stopped; the next starter is up.
+- **Black screen:** the first tap on a phone goes full screen, and before the game is up this page's bar isn't in the Play section, so "Its runs" as a first tap went black. On `PLAYS` only Carry on and New run may do it (`play.js`).
+- The start screen's words have a line of their own, so four buttons don't squeeze them.
+
 **v150 (live since 2026-12-27 03:50 UTC at the player's word: `1798343427-f66d`, from 590ecf3, 7 files over v149; v149 `1798333326-5d88` is the version to go back to; the gate found no difference; not tried on a phone): what the player saw missing from "Coach plays".**
 They watched it on their phone and listed: no Auto Run, 400 candies of 900, no Time Changer, no PokéVial, no visit to Viridian's Center, no Old
 Rod, no Infinite Repel, battle dialogue too slow, a new starter every run, and its runs kept apart from theirs.

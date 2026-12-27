@@ -1,6 +1,9 @@
 /* Coach plays (plays.html): the line above the game that says what the Coach is doing, with its button. */
 .cp-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 14px; }
 .cp-bar .cp-say { flex: 1; min-width: 0; }
+/* on the start screen the words have a line of their own */
+.nx-wrap > .cp-bar { flex-wrap: wrap; }
+.nx-wrap > .cp-bar .cp-say { flex: 1 0 100%; }
 .cp-bar .cp-say small { display: block; opacity: .75; }
 /* the start screen is only for picking the game file here: the Coach starts its own new game */
 .cp .nx-start > .nx-go:not(.nx-go-wait), .cp .nx-others-btn, .cp .nx-others, .cp .nx-runline { display: none; }

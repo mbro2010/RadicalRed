@@ -15,7 +15,7 @@
   'use strict';
   const K = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
   const GBA_FPS = 59.7275;
-  const APP_VERSION = 'v150';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
+  const APP_VERSION = 'v151';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
   const LOCAL_ONLY = 'Saved in this browser only, not your Claude account. Browsers can clear that (Safari on iPhone may when it closes).';
 
   // ---------------- this browser's storage (IndexedDB), with an in-memory stand-in where it's blocked ----------------
@@ -954,6 +954,8 @@
         const OWN_TAP = '[data-p="rom"], [data-p="save"], [data-p="full"], input[type="file"], label, .dropzone';
         const first = e => {
           if (e.target && e.target.closest && e.target.closest(OWN_TAP)) return;
+          // (v151) Coach plays has nothing but its bar until its game is up, and the bar isn't in the Play section then: black
+          if (PLAYS && view !== 'game' && !(e.target && e.target.closest && e.target.closest('[data-cp="go"], [data-cp="again"]'))) return;
           document.removeEventListener('pointerup', first, true);
           if (!document.fullscreenElement) host.requestFullscreen().catch(() => {});
         };

@@ -40,7 +40,7 @@ function bot() {   // tests/v150.test.js uses it too
   pg.run(`window.createFlow = __FLOW; S.run = newRun(1, { mode: 'normal' }); syncMode(); S.roster = []; TIERS = { starters: [{ s: 158, name: 'Totodile', gen: 2, ball: 2, overall: 9 }, { s: 1, name: 'Bulbasaur', gen: 1, ball: 0, overall: 5 }] };
     did = []; PLAY = { inGame: true, speed: 1, overlay() {}, hands: g => { did.push(g); return did.length; }, pilot: () => 1, look: () => Promise.resolve(null) };
     CP.on = true; GL.pc = []; GL.st = { phase: 'overworld', balls: 5, g: 3, n: 1, badgeList: [] };
-    here = (g, n, flags, items, vars) => ({ vars: Object.assign({ 0x5132: 0, 0x5129: 0, 0x513B: 1 }, vars), me: { g, n, x: 1, y: 1, free: true }, flags: Object.assign({ 0x1040: 1, 0x103F: 1, 0x109D: 1, 0x829: 1, 0x914: 1, 0x1047: 1, 0x1058: 0, 0x240: 1, 0x996: 1 }, flags), items: Object.assign({ 68: 900, 349: 0 }, items) });
+    here = (g, n, flags, items, vars) => ({ vars: Object.assign({ 0x5132: 0, 0x5129: 0, 0x513B: 1 }, vars), me: { g, n, x: 1, y: 1, free: true }, flags: Object.assign({ 0x1040: 1, 0x103F: 1, 0x109D: 1, 0x829: 1, 0x914: 1, 0x1047: 1, 0x1058: 0, 0x240: 1, 0x996: 1, 0x1CD: 1 }, flags), items: Object.assign({ 68: 900, 349: 0 }, items) });
     mon = (pid, more) => Object.assign({ pid, s: 158, lv: 15, hp: 40, maxHp: 40, mv: [33] }, more); next = w => { did.length = 0; CP.busy = 0; cpDecide(w); return did[0] || null; };`);
   return pg.run;
 }

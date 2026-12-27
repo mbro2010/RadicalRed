@@ -292,7 +292,7 @@
       return { ctx, p, mk };
     }
     /** The cheapest way from where the player is to any place `done` accepts (A*-less Dijkstra: maps are small).
-     *  Steps cost 1; a trainer's sight costs 40 (avoid unneeded fights), grass 2 (wild Pokémon), a trigger tile 8. */
+     *  Steps cost 1; a trainer's sight costs 40 (avoid unneeded fights), grass 2 (wild Pokémon; at 8 it went round a few tiles of the forest into a trainer's sight), a trigger tile 8. */
     function findWay(done, opts = {}) {
       const { ctx, p, mk } = searchContext(opts);
       const start = [mk, p.x, p.y, p.z, p.surf];

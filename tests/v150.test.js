@@ -28,7 +28,7 @@ test('v150 bot: 900 Rare Candies, the PokéVial, the glasses, the Old Rod and th
 });
 test('v150 bot: Infinite Repel off to hunt and on to travel; the time of day the catch advice asks for', () => {
   const run = bot(); run(MON + '; lvlStart = () => {}; catchFor = () => ({ time: "night" })');
-  let g = run('next(here(3, 1, { 0x1057: 1, 0x1045: 1 }))'); assert(g.kind === 'skill' && run('CP.skill') === 1, 'repel off: ' + J(g));
+  let g = run('next(here(3, 19, { 0x1057: 1, 0x1045: 1 }))'); assert(g.kind === 'skill' && run('CP.skill') === 1, 'repel off: ' + J(g));
   g = run('next(here(3, 1, { 0x1058: 1 }))'); assert(g.kind === 'skill' && run('CP.skill') === 3 && run('CP.clock') === 1, 'night: ' + J(g));
   g = run('next(here(3, 1, { 0x1058: 1 }, {}, { 0x5132: 2 }))'); assert(g.kind === 'hunt', 'already night: ' + J(g));
   run('S.run.enc = Object.fromEntries(CP_CATCH.map(c => [c[0], { r: "caught" }])); cpReady = () => false; S.run.beaten = [3, 4]');

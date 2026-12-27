@@ -10,7 +10,7 @@ try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game r
 try { self.importScripts('hands.js'); } catch (e) { /* no Coach plays then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v150';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v151';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -473,6 +473,7 @@ function pilotKeys() {
   if (p.frames > 60 * (g.kind === 'candy' || g.kind === 'forget' ? 240 : g.kind === 'party' ? 120 : 30)) { pilotEnd(false, 'slow', { done: p.stepsDone }); return 0; }
   const press = (k, gap) => { p.key = k; p.hold = 2; p.gap = gap || 8; p.presses++; return k; };
   if (g.kind === 'candy') return candyKeys(p, g, press);
+  if (g.kind === 'use') return useKeys(p, g, press);
   if (g.kind === 'forget') return forgetKeys(p, g, press);
   if (g.kind === 'party') return setupKeys(p, g, press);
   if (g.kind === 'press') { if (p.presses) { pilotEnd(true); return 0; } return press(K[g.key] || K.B, 6); }
@@ -631,6 +632,28 @@ function candyKeys(p, g, press) {
   }
   if (cb2 === CA.CB2_FIELD) return fieldKeys(p, 2, has, press, move, (ok, why) => pilotEnd(ok, why));
   return 0;   // a screen fading in or out: wait
+}
+/** (v151) The goal { kind: 'use', id }: from the map, Start -> Bag -> the Items pocket -> that item -> Use, for one that
+ *  works on the spot (a Repel). Done once there's one fewer; then it backs out as the candies do. */
+function useKeys(p, g, press) {
+  const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f), c = bagFind(0, g.id);
+  if (p.n0 == null) p.n0 = c.n;
+  if (!p.done && c.n < p.n0) { p.done = true; p.why = 'done'; }
+  if (!p.done && c.n <= 0) { p.done = true; p.why = 'none'; }
+  const move = (k, left) => { if (cursorPress(p, left) > 80) { pilotEnd(false, 'stuck'); return 0; } return press(k, 10); };
+  if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
+  if (cb2 === CA.CB2_BAG) {
+    if (has(CA.T_BAG_BUSY)) return 0;
+    if (has(CA.T_ITEM_MENU)) return p.done ? press(K.B, 16) : rd(CA.MENU_CUR, 1)[0] !== 0 ? move(K.UP) : press(K.A, 30);
+    if (!has(CA.T_BAG)) return press(K.B, 24);   // "... used the Repel": on
+    if (p.done) return press(K.B, 40);
+    if (rd16(CA.BAG_POCKET) !== 0) return move(K.LEFT);
+    const at = rd16(CA.BAG_ROW) + rd16(CA.BAG_TOP);
+    if (at !== c.at) return move(at < c.at ? K.DOWN : K.UP, Math.abs(at - c.at));
+    return press(K.A, 24);
+  }
+  if (cb2 === CA.CB2_FIELD) return fieldKeys(p, 2, has, press, move, (ok, why) => pilotEnd(ok, why));
+  return 0;
 }
 // ---------------- (v79) the move to forget, picked for you ----------------
 // The goal { kind: 'forget', slot }: the summary screen that picks the move to forget is up (a Rare Candy or an
