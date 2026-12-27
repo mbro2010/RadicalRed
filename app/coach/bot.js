@@ -107,6 +107,7 @@
     S.run.skipped = [0];   // the rival's early battle on Route 22 can be walked around
     syncMode();   // Normal's teams and level caps (the page may have opened on the other difficulty)
     CP.hunts = {}; CP.healed = 0; CP.stocked = false;
+    CP.setups = new Map(); CP.lvlSkip = null;   // (v155) kept from the runs before, the third run on had no set-ups: no items, and nobody out of the box for the fallen
     store.saveRun();
   }
   document.addEventListener('click', e => {

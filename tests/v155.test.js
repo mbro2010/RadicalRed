@@ -1,6 +1,7 @@
 // v155: what keeps a Pokémon in (a binding move, Mean Look, Ingrain) and Leech Seed, read from the game; and a switch the game refuses.
 const { D, SR, SIM, E, test, assert, mon, mid, sid } = require('./lib');
 const { nextPage } = require('./page');
+const { bot } = require('./v149.test.js');
 const LIVE = require('../app/live.js')(D, SR);
 const J = JSON.stringify;
 test('v155 reader: the turns a binding move has left, Mean Look, Ingrain and Leech Seed from the game\'s flags', () => {
@@ -38,4 +39,8 @@ test('v155 page: the game refuses a switch for a reason the Coach can\'t see: no
   assert(run('stops.length') === 0 && run('can()') === false && run('!!GL.pilot') === true);
   run('go()'); assert(run('stops.length') === 1, 'not round and round');
   run('GL.battle.turn = 4'); assert(run('can()') === true, 'the next turn it may try again');
+});
+test('v155 bot: every new run sets its party up afresh, however many came before on the same page', () => {
+  const run = bot(); run('GL.party = [mon(1)]; S.roster = [{ pid: 1, s: 158, lv: 15, box: "party", key: "a" }]; CP.setups = new Map([["6|k", 2]]); CP.lvlSkip = "x"; cpFresh()');
+  assert(run('CP.setups.size') === 0 && run('CP.lvlSkip') === null);
 });
