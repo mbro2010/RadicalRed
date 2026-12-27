@@ -15,7 +15,7 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
-**v153 (built, not published: waits for the player's yes): the recorder.** The player's ask: all their movements tracked from now on, so finished runs can teach
+**v153 (live, version `1798404684-0214`; rollback v152 `1798392822-46ac`): the recorder.** Quick gate against v152 before publishing: nothing got worse, and both choose with the same files. The player's ask: all their movements tracked from now on, so finished runs can teach
 the Coach. (The old run and battle logs hold no positions, only area names.) `coach/track.js` keeps it; the game thread only reads (`trackWalk`, `trackBag`).
 - Kept: the walk (a start tile and packed steps per map), heals (nurse, PokéVial or item), every change of the five bag pockets and the money with where, and a line where a loaded
   save jumps. Catches, team changes, faints and battles were in the run and battle logs already. The formats are at the top of `track.js`.
@@ -25,7 +25,7 @@ the Coach. (The old run and battle logs hold no positions, only area names.) `co
 - Checked: against the true tile each frame on 100-odd tiles, nothing wrong; the last tile before a map change can be left out (the next walk starts after it). A shop purchase, a reload, leaving mid-walk, back to the title.
 - Nothing learns from it yet. Next, in the player's order: the lessons ("learning first"), then Coach plays past Brock in stretches.
 
-**v152 (live, version `1798392822-46ac`; rollback v151 `1798381822-4de2`): three faults seen while watching "Coach plays".**
+**v152 (was live, version `1798392822-46ac`; rollback v151 `1798381822-4de2`): three faults seen while watching "Coach plays".**
 - **Pacing with Infinite Repel on.** Reproduced on v151 at 3x: the `hunt` goal walks to the area and starts pacing by itself, and since v151 that
   walk has the Repel on, so it went to and fro in Pewter City's grass for two minutes of game time, until the step gave up ("slow"). Also there,
   as the player's note suspected: four tries at "off" per area, then it hunted anyway. Now the walk is a goal of its own (`go`), the hands end
