@@ -11,7 +11,7 @@ became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let th
 too. The walking coach came back in v149 as "Coach plays" (below).
 
 
-**v151 (built 2026-12-27, NOT published: ask the player first; v150 `1798343427-f66d` is live and the version to go back to): Coach plays without the forest's wild fights, and a New run button.** The
+**v151 (live since 2026-12-27 14:30 UTC at the player's word: `1798381822-4de2`, from 6142dfe, 5 files over v150; v150 `1798343427-f66d` is the version to go back to; not tried on a phone): Coach plays without the forest's wild fights, and a New run button.** The
 player, watching v150: no Infinite Repel in the forest, wild fights drawing it out, and no way to start a new run.
 - **Infinite Repel after Anne:** the catch loop came before the line that turns it on, so with Pewter City's catch next it stayed off for the ~50
   grass tiles left. Now it's on for the walk to any catch and goes off on the map it hunts on.
@@ -23,7 +23,7 @@ player, watching v150: no Infinite Repel in the forest, wild fights drawing it o
 - **Black screen:** the first tap on a phone goes full screen, and before the game is up this page's bar isn't in the Play section, so "Its runs" as a first tap went black. On `PLAYS` only Carry on and New run may do it (`play.js`).
 - The start screen's words have a line of their own, so four buttons don't squeeze them.
 
-**v150 (live since 2026-12-27 03:50 UTC at the player's word: `1798343427-f66d`, from 590ecf3, 7 files over v149; v149 `1798333326-5d88` is the version to go back to; the gate found no difference; not tried on a phone): what the player saw missing from "Coach plays".**
+**v150 (live 2026-12-27 until v151: `1798343427-f66d`, from 590ecf3, 7 files over v149; v149 `1798333326-5d88` is the version to go back to; the gate found no difference; not tried on a phone): what the player saw missing from "Coach plays".**
 They watched it on their phone and listed: no Auto Run, 400 candies of 900, no Time Changer, no PokéVial, no visit to Viridian's Center, no Old
 Rod, no Infinite Repel, battle dialogue too slow, a new starter every run, and its runs kept apart from theirs.
 - **Why they were missed:** v149 only knew what the run can't do without. None was a failure of the hands.
@@ -1639,7 +1639,7 @@ Files: `sim.js`, `engine.js`, `ai.js`, `advice.js`, `live.js`, `coach/live.js`, 
 (356 tests, none skipped), `tests/v136.test.js` (14, all failing on v135), the phone check upright and sideways.
 
 **Publishing the page.**
-- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v150 is live since 2026-12-27: `1798343427-f66d`, from 590ecf3, 7 files over v149; before it v149 `1798333326-5d88`, from d8fdf79, the version to go back to; before that v148 `1798254747-081d`, from e74681d; before that v146 `1798231518-2efc`, from 6fea5fc; before that v143 `1798144467-1e4b`, from 0d168d5, v141 `1798120237-f03b`, from d3290a3, v140 `1798091196-df63`, from c810583, v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
+- The artifact: https://claude.ai/artifact/R4jep3eWZkndVGjKbyLBji (v151 is live since 2026-12-27: `1798381822-4de2`, from 6142dfe, 5 files over v150; before it v150 `1798343427-f66d`, from 590ecf3, the version to go back to; before that v149 `1798333326-5d88`, from d8fdf79; before that v148 `1798254747-081d`, from e74681d; before that v146 `1798231518-2efc`, from 6fea5fc; before that v143 `1798144467-1e4b`, from 0d168d5, v141 `1798120237-f03b`, from d3290a3, v140 `1798091196-df63`, from c810583, v139 `1798080563-6859`, from 115844e; before that v138, since 2026-12-23:
   version `1798058168-4cc7`, from 03f525b, 6 files over v137; v137, `1798049114-f8b0`, from a576957, is the version to go
   back to. v136 was `1798033665-c984`, from 885e35d. v135 was `1798000794-d61d`, from 756418b. v133 was `1797977485-81cf`, from 5c87b05. v132 was `1797967957-0613`, from b3510b1. v119 to v132 are in their own entries above. v118 was `1797691776-717f`, from 55a1624, 6 files over v117 (`rrdata.json`, `coach/routes.js`, `coach/draw.js`,
   `next/signal.js`, `play.js`, `emu/play-worker.js`). Every served
