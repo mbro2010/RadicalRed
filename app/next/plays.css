@@ -5,3 +5,4 @@
 /* the start screen is only for picking the game file here: the Coach starts its own new game */
 .cp .nx-start > .nx-go:not(.nx-go-wait), .cp .nx-others-btn, .cp .nx-others, .cp .nx-runline { display: none; }
 .cp-bar a.btn { color: inherit; text-decoration: none; }
+.cp-run-t { font-size: 18px; }

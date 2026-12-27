@@ -11,6 +11,29 @@ became the Coach's page. v51 (after Phase 1, asked for on its own) pauses Let th
 too. The walking coach came back in v149 as "Coach plays" (below).
 
 
+**v150 (built 2026-12-27, NOT published: ask the player first; v149 `1798333326-5d88` is live and the version to go back to): what the player saw missing from "Coach plays".**
+They watched it on their phone and listed: no Auto Run, 400 candies of 900, no Time Changer, no PokéVial, no visit to Viridian's Center, no Old
+Rod, no Infinite Repel, battle dialogue too slow, a new starter every run, and its runs kept apart from theirs.
+- **Why they were missed:** v149 only knew what the run can't do without. None was a failure of the hands.
+- **The skills menu (L on the map):** goal `skill` (`emu/hands.js`) opens it and answers it. Lines: 0 Auto Run (on = flag 0x914), 1 Infinite
+  Repel (yours at flag 0x1057, from Anne in the forest; on = 0x1045), 2 PokéVial (0x1047; uses left = var 0x5129), 3 Time Changer (0x1058; var
+  0x5132: 0 the clock, 1 day, 2 night, 3 dusk). Radical Red's own variables (0x5000 on) are at 0x0203B374, two bytes each (`rrVar`).
+- **Pickups** (`CP_EXTRAS`, each known by its flag, tried a few times, then left out: `cpExtra`, `CP.soft`; none can stop a run): the aide in
+  Oak's lab (his answers: yes, Pancham, 5 PM, Never), the Center (var 0x513B), candies to 900 (400 a talk), the PokéVial puzzle and
+  the Wise Glasses in the same house, the Old Rod. The PokéRider flew to Viridian in a test without the Center visited too (the city's own
+  flag is enough), and landed at the same door; the Coach goes in anyway, as asked.
+- **The PokéVial puzzle:** goal `through` takes `pick` (places in the party menu) for the screen that asks who to enter (its task changes after
+  the first choice: `T_PICK`, `T_PICKED`). Skarmory, Gible, Fletchling: Spikes, Gible's Iron Barbs, Brave Bird (`CP_PUZZLE`). Losing it isn't
+  losing the run (`GL.last.trial`).
+- **Two more catches:** Viridian City and Pewter City have grass. Pewter's comes after Anne. The Time Changer is set to the
+  time `catchFor` wants before each hunt, Infinite Repel goes off for a hunt and on after; the PokéVial heals when it's not at a Center.
+- **Battle messages** (`briskKeys`, `emu/play-worker.js`, only while the Coach has the controls): one that waits for a button gets it at once;
+  the 64 frames the game holds each other message are cut to 20 by moving on its own count (gPauseCounterBattle, 0x02023E7C). Animations, HP
+  bars and menus keep their time.
+- **Starters:** the best on the tier list its runs haven't used (`cpStarter`, `rrcoach:plays:starters`), round again after all 27.
+- **Its runs:** `cpKeep` puts each run (through Brock, lost, or stopped by starting over) on `S.history` under `rrcoach:plays`, shown as "The Coach's
+  runs" on its page only (`cpRunsHTML`; "Its runs" in the bar). It doesn't call `learnFromRun`.
+
 **v149 (live since 2026-12-27 at the player's word: `1798333326-5d88`, from d8fdf79, 13 files over v148, four of them new; v148 `1798254747-081d` is the version to go back to; the gate found no difference from v148; not tried on a phone yet): "Coach plays", first piece: a new save to Brock's badge.** The player asked
 to watch the Coach do a whole run by itself, starting small: from a new save through Brock, then gym by gym.
 - **Where.** The start screen links to `app/plays.html`: `index.html` plus five lines of its own (`tests/v149.test.js`

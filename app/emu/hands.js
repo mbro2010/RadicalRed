@@ -28,6 +28,8 @@
     // what the game says: its text (gStringVar4), the open menu (+2: its cursor), the tasks that wait on a menu, a
     // yes/no box and the naming screen, and the naming screen's own state (a pointer: +0x1800 what's typed, +0x1E10
     // what it's doing, 2 when it takes keys, +0x1E22 its page of keys, +0x1E23 its cursor's sprite)
+    // the party menu (its cursor: 0-5 the Pokémon, two to a row, 6 OK, 7 Cancel) and Radical Red's own variables (0x5000 on)
+    CB2_PARTY: 0x0811EBA1, T_PICK: 0x0811FB29, T_PICKED: 0x090B6231, PARTY_SLOT: 0x0203B0A9, VARS: 0x0203B374,
     TEXT: 0x02021D18, MENU: 0x0203ADE4, T_CHOICE: 0x0809CC99, T_YESNO: 0x0809CE55, T_LIST: 0x080CBB29, T_LISTMENU: 0x08106ECD, T_NAMING: 0x0809DD89, NAMING: 0x0203998C,
   };
   const CHARS = { 0: ' ', 0xAB: '!', 0xAC: '?', 0xAD: '.', 0xAE: '-', 0xB0: '…', 0xB4: '’', 0xB8: ',', 0xBA: '/', 0xF0: ':', 0x1B: 'é' };
@@ -131,6 +133,8 @@
       if (!(sb1 >= 0x02000000)) return false;
       return !!(rd8(sb1 + 0xEE0 + (f >> 3)) >> (f & 7) & 1);
     }
+    /** One of Radical Red's own variables (0x5000-0x51FF). */
+    const rrVar = v => rd16(A.VARS + 2 * (v - 0x5000));
     function playerObj() { return A.OBJ + A.OBJ_SIZE * (rd8(A.AVATAR + 4) & 15); }
     /** The player: map, tile (where it stands or is stepping to), height, facing, surfing, and whether it can move. */
     function me() {
@@ -336,7 +340,10 @@
     // { kind: 'through', answers: [[pattern, row], ...], type: [words] } gets through what the game says until you can
     // move again (or a battle starts): A for each message; a menu's answer is the first pattern its question matches
     // (row: its line in the menu, 0 the top; a list of rows answers it that many times, one after the other; none fits: why 'ask', with the question and the menu's cursor); a naming
-    // screen takes the next of `type` (none left: whatever it suggests). Each ends with { ok, why } (why: 'arrived', 'blocked', 'noway',
+    // screen takes the next of `type` (none left: whatever it suggests); `pick` is who to enter, in order, when it asks you to
+    // choose Pokémon (their places in the party menu).
+    // { kind: 'skill', answers } opens the skills menu (L: Auto Run, Infinite Repel, PokéVial, Time Changer) and goes on as
+    // 'through' (none came up: why 'nomenu'). Each ends with { ok, why } (why: 'arrived', 'blocked', 'noway',
     // 'script' when the game took over on the way, 'slow').
     let goal = null, held = 0, gap = 0, tap = 0, report = null;
     function end(ok, why, extra) { const g = goal; goal = null; held = 0; report = Object.assign({ id: g && (g.hid != null ? g.hid : g.id), ok, why, at: where() }, extra || {}); }
@@ -387,6 +394,11 @@
       if (gl.kind === 'press') { held = KEY[gl.key] || 0; tap = 3; gap = gl.gap || 10; gl.kind = 'pressed'; return held; }
       if (gl.kind === 'pressed') { end(true, 'pressed'); return 0; }
       if (gl.kind === 'wait') { if (gl.frames >= (gl.n || 60)) end(true, 'waited'); return 0; }
+      if (gl.kind === 'skill') {
+        if (!p.free) { gl.kind = 'through'; return 0; }
+        if (++gl.tries > 4) { end(false, 'nomenu'); return 0; }
+        return press('L', 45);
+      }
       if (gl.kind === 'through') return through(gl, p);
       if (!p.free) {
         // the game has taken over: through a door that's expected (wait for the next map); anything else is the page's
@@ -469,6 +481,7 @@
       const cb2 = rd32(A.CB2), T = tasks();
       if (cb2 === A.CB2_BATTLE) { end(true, 'battle'); return 0; }
       if (T.has(A.T_NAMING)) return naming(gl);
+      if (cb2 === A.CB2_PARTY && gl.pick) return picking(gl, T);
       gl.nm = null;
       if (T.has(A.T_CHOICE) || T.has(A.T_YESNO) || T.has(A.T_LIST)) {
         gl.open = 0;
@@ -487,6 +500,19 @@
       if (p.free) { if (++gl.open >= 24) end(true, 'free', { said: gl.said || [] }); return 0; }
       gl.open = 0;
       return press('A', 9);
+    }
+    /** Choosing Pokémon for a battle: the cursor to each, A and Enter (the small menu's first line), then OK. */
+    function picking(gl, T) {
+      const P = gl.pk || (gl.pk = { i: 0, n: 0, moves: 0 });
+      if (P.menu) { P.menu = false; P.i++; return press('A', 40); }   // the small menu has a task of its own
+      if (!(T.has(A.T_PICK) || T.has(A.T_PICKED)) || ++P.n < 30) return 0;   // it fades in (after the first choice the list has another task)
+      const at = rd8(A.PARTY_SLOT), want = P.i < gl.pick.length ? gl.pick[P.i] : 6;
+      if (at !== want) {
+        if (++P.moves > 40) { end(false, 'menu', { q: 'Choose Pokémon' }); return 0; }
+        return press(at > 5 || want < 6 && (at >> 1) > (want >> 1) ? 'UP' : want > 5 || (at >> 1) < (want >> 1) ? 'DOWN' : at < want ? 'RIGHT' : 'LEFT', 12);
+      }
+      if (want < 6) P.menu = true; else gl.pk = null;
+      return press('A', 40);
     }
     /** A word on the naming screen: the page of keys it's on, the cursor to the letter, A; then Start and A. */
     function naming(gl) {
@@ -535,7 +561,7 @@
       return held;
     }
 
-    return { start, keys, take, me, people, mapOf, findWay, liveGrid, flag, busy: () => !!goal, stop: why => { if (goal) end(false, why || 'stopped'); } };
+    return { start, keys, take, me, people, mapOf, findWay, liveGrid, flag, rrVar, busy: () => !!goal, stop: why => { if (goal) end(false, why || 'stopped'); } };
   }
 
   root.createHands = createHands;

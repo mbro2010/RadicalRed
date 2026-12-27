@@ -8,13 +8,32 @@
  * The rules: the first encounter of each area only, dupes and shiny clauses, everyone to the level cap right after a
  * catch, no fight that can be walked around, and a lost battle ends the run. */
 'use strict';
-  const CP = { on: false, busy: 0, say: '', why: null, over: false, timer: 0, thinking: false, tries: new Map(), last: '', wild: null, hunts: {}, answer: null, healed: 0, log: [] };
-  const CPF = { GRIND: 0x1032, DEX: 0x829, CODES: [['Woyaopp', 0x1040], ['SO2Toxic', 0x103F], ['EZCatch', 0x109D]] };
+  const CP = { on: false, busy: 0, say: '', why: null, over: false, timer: 0, thinking: false, tries: new Map(), last: '', wild: null, hunts: {}, answer: null, healed: 0, log: [], w: null, soft: null, skip: new Set() };
+  const CPF = { GRIND: 0x1032, DEX: 0x829, RUN: 0x914, REPEL: 0x1057, REPEL_ON: 0x1045, VIAL: 0x1047, CLOCK: 0x1058, ROD: 0x240, GLASSES: 0x996, CODES: [['Woyaopp', 0x1040], ['SO2Toxic', 0x103F], ['EZCatch', 0x109D]] };
   const CPI = { CANDY: 0x44, PARCEL: 349 };
+  /** Radical Red's variables: the time of day you set (1 day, 2 night, 0 the clock's), the PokéVial's uses left, and
+   *  whether you've been in Viridian's Pokémon Center. */
+  const CPV = { CLOCK: 0x5132, VIAL: 0x5129, CENTER: 0x513B };
+  /** The skills menu's lines (L on the map). */
+  const CPS = { RUN: 0, REPEL: 1, VIAL: 2, CLOCK: 3 };
+  const CANDY_MAX = 900;   // what the youngster gives before the bag is full (400 a talk, by the hundred)
   /** The maps it goes to: [group, number]. */
-  const CPM = { ROOM: [4, 1], PALLET: [3, 0], LAB: [4, 3], ROUTE1: [3, 19], VIRIDIAN: [3, 1], MART: [5, 3], CENTER1: [5, 4], ROUTE22: [3, 41], ROUTE2: [3, 20], FOREST: [1, 0], PEWTER: [3, 2], CENTER2: [6, 5], MUSEUM: [6, 1], GYM: [6, 2] };
+  const CPM = { ROOM: [4, 1], PALLET: [3, 0], LAB: [4, 3], ROUTE1: [3, 19], VIRIDIAN: [3, 1], MART: [5, 3], CENTER1: [5, 4], TEACHER: [5, 2], ROUTE22: [3, 41], ROUTE2: [3, 20], FOREST: [1, 0], PEWTER: [3, 2], CENTER2: [6, 5], MUSEUM: [6, 1], GYM: [6, 2] };
   /** The areas with grass on the way, in the order it catches there. */
-  const CP_CATCH = [['Route 1', CPM.ROUTE1], ['Route 22', CPM.ROUTE22], ['Route 2', CPM.ROUTE2], ['Viridian Forest', CPM.FOREST]];
+  const CP_CATCH = [['Route 1', CPM.ROUTE1], ['Viridian City', CPM.VIRIDIAN], ['Route 22', CPM.ROUTE22], ['Route 2', CPM.ROUTE2], ['Viridian Forest', CPM.FOREST], ['Pewter City', CPM.PEWTER, 4]];   // the last: only after that fight
+  /** What it picks up on the way, each once: how it knows it has it, where, and who to talk to (none: being there is
+   *  enough). One that won't work is left out after a few tries; the run goes on without it. */
+  const CP_EXTRAS = [
+    { key: 'center', say: 'Into Viridian’s Pokémon Center, to come back to…', have: w => w.vars[CPV.CENTER], map: CPM.CENTER1 },
+    { key: 'candy', say: 'Filling the bag with Rare Candies…', have: w => w.items[CPI.CANDY] >= CANDY_MAX || CP.stocked || w.items[CPI.CANDY] >= 60 && Object.keys(S.run.enc || {}).length > 1, map: CPM.VIRIDIAN, id: 6, max: 5 },
+    { key: 'vial', say: 'The PokéVial puzzle…', have: w => w.flags[CPF.VIAL], map: CPM.TEACHER, id: 1, max: 5 },
+    { key: 'glasses', say: 'Taking the Wise Glasses…', have: w => w.flags[CPF.GLASSES], map: CPM.TEACHER, id: 2 },
+    { key: 'rod', say: 'Getting the Old Rod from the Fishing Guru…', have: w => w.flags[CPF.ROD], map: CPM.VIRIDIAN, id: 12 },
+  ];
+  /** The PokéVial puzzle (rrdata's trial solutions: wins whatever the Shedinja do): who to enter, by their places in the
+   *  menu, and what each does. Skarmory lays Spikes and makes room for Gible, whose Iron Barbs and the Spikes take five;
+   *  Fletchling's Brave Bird takes the last. */
+  const CP_PUZZLE = { pick: [1, 2, 5], SPIKES: { s: 227, id: 191 }, BARBS: { s: 496, id: 317 }, LAST: { s: 769, id: 361 } };
   /** The fights on the way (bosses by their place in the list): where each is, and who to talk to (none: they stop you). */
   const CP_FIGHTS = [{ bi: 3, to: CPM.PEWTER, from: CPM.FOREST }, { bi: 4, to: CPM.PEWTER, from: CPM.FOREST }, { bi: 5, to: CPM.MUSEUM, id: 6 }, { bi: 6, to: CPM.GYM, id: 1 }];
   const cpGo = ([g, n], more) => Object.assign({ kind: 'go', g, n }, more || {});
@@ -28,16 +47,29 @@
     const btn = CP.on ? '<button class="btn small" data-cp="stop">Stop</button>'
       : CP.over ? '<button class="btn small primary" data-cp="again">Start over</button>'
       : `<button class="btn small primary" data-cp="go">${game || (S.roster.length && !S.run.cpOver) ? 'Carry on' : 'Coach plays'}</button>`;
-    const html = `<span class="cp-say">${CP.on ? '🤖 ' : ''}${esc(CP.say || 'The Coach plays a new game by itself, up to Brock. Any button takes over.')}${CP.why ? `<small>${esc(CP.why)}</small>` : ''}</span>${btn}${CP.on || game ? '' : '<a class="btn small ghost" href="index.html">Back</a>'}`;
+    const html = `<span class="cp-say">${CP.on ? '🤖 ' : ''}${esc(CP.say || 'The Coach plays a new game by itself, up to Brock. Any button takes over.')}${CP.why ? `<small>${esc(CP.why)}</small>` : ''}</span>${btn}${CP.on ? '' : `<button class="btn small ghost" data-go="runs">Its runs${S.history.length ? ` (${S.history.length})` : ''}</button>`}${CP.on || game ? '' : '<a class="btn small ghost" href="index.html">Back</a>'}`;
     if (el.innerHTML !== html && CP.html !== html) { CP.html = html; el.innerHTML = html; }
   }
   function cpSay(say, why) { if (say !== CP.say) { CP.log.push([Date.now(), say]); if (CP.log.length > 200) CP.log.shift(); } CP.say = say; CP.why = why || null; cpPaint(); }
   function cpStop(say, why, over) {
     CP.on = false; CP.busy = 0; CP.over = !!over;
-    if (over) { S.run.cpOver = true; store.saveRun(); }
+    if (over) { S.run.cpOver = true; cpKeep(GL.st && GL.st.badgeList && GL.st.badgeList.length ? 'brock' : 'wipe'); store.saveRun(); }
     if (CP.timer) { clearInterval(CP.timer); CP.timer = 0; }
     if (PLAY) PLAY.hands(null);
     cpSay(say, why);
+  }
+  /** This run onto the Coach's own list (S.history on this page, kept in this browser apart from yours), once: how it
+   *  ended, its starter, team, catches and who fell, and how long the Coach played. The last 60 are kept. */
+  function cpKeep(result) {
+    const r = runSummary(), no = S.run.no || 1, was = S.history.find(h => h.id === S.run.cpKept), L = GL.last, st = S.run.cpStarter || S.run.starter || (S.roster.find(m => /starter/i.test(m.met || '')) || {}).s || null;
+    const h = { id: was ? was.id : uid(), no, result: was ? was.result : result, endedAt: was ? was.endedAt : result === 'wipe' && L && L.result === 'lost' ? (L.t && L.t.b ? L.t.b.n : 'a wild Pokémon') : '', notes: '', starter: st,
+      started: S.run.started || (S.roster.length ? Math.min(...S.roster.map(m => m.ord || Date.now())) : Date.now()), ended: was ? was.ended : Date.now(), mins: Math.round((S.run.cpMs || 0) / 60000),
+      progress: { milestones: r.milestones, cap: r.cap, beaten: r.beaten, lastBeaten: r.lastBeaten }, mode: r.mode, enc: { caught: r.caught, missed: r.missed, areas: r.areas },
+      encList: Object.entries(S.run.enc || {}).filter(([, e]) => e).map(([area, e]) => ({ area, r: e.r || null, s: e.s != null ? e.s : null })),
+      team: S.roster.map(m => ({ s: m.s, lv: m.lv, nick: m.nick || '', box: m.box, met: m.met || '', died: m.died || null })) };
+    S.history = [h].concat(S.history.filter(x => x.id !== h.id)).slice(0, 60);
+    S.run.cpKept = h.id; store.saveLocal();
+    if (st) cpUsed([...new Set(cpUsed().concat(st))]);
   }
   /** You pressed a button: the controls are yours. */
   function cpKeys() { if (CP.on) cpStop('You have the controls.', 'Carry on lets the Coach go on from here.'); }
@@ -48,21 +80,25 @@
     if (fresh) cpFresh();
     if (fresh || !PLAY.inGame) { if (!(await PLAY.playsStart(fresh))) { cpSay('Pick your game file first.'); return; } }
     Object.assign(CP, { on: true, over: false, busy: 0, thinking: false, last: '', why: null });
-    CP.tries.clear();
+    CP.tries.clear(); CP.skip.clear();
+    PLAY.hands({ kind: 'wait', n: 1 });   // the game thread knows the Coach has the controls (battle messages go by faster)
     cpSay('Starting…');
     if (!CP.timer) CP.timer = setInterval(cpTick, 250);
   }
   /** A new run of the Coach's own. Its last three runs' logs and plans stay in this browser; older ones go, so they can't
    *  fill the storage your own page uses too. */
   function cpFresh() {
+    if (S.roster.length) cpKeep(S.run.beaten.includes(6) ? 'brock' : S.run.cpOver ? 'wipe' : 'quit');   // the run before goes on the list, if it isn't there
     try {
       const old = (S.run.no || 0) - 2, mine = new RegExp(`^${LS_KEY}:(?:runlog:run-|plans:)(\\d+)`);
       for (const k of Object.keys(localStorage)) { const m = mine.exec(k); if (m && +m[1] < old) localStorage.removeItem(k); }
     } catch (e) { /* storage blocked */ }
-    S.roster = []; S.run = newRun((S.run.no || 0) + 1, { mode: 'normal' }); S.plans = {}; S.planBoss = null;
+    const no = S.roster.length || S.history.length ? Math.max(S.run.no || 0, ...S.history.map(h => h.no || 0)) + 1 : 1;
+    S.roster = []; S.run = newRun(no, { mode: 'normal' }); S.plans = {}; S.planBoss = null;
+    S.run.started = Date.now();
     S.run.skipped = [0];   // the rival's early battle on Route 22 can be walked around
     syncMode();   // Normal's teams and level caps (the page may have opened on the other difficulty)
-    CP.hunts = {}; CP.healed = 0;
+    CP.hunts = {}; CP.healed = 0; CP.stocked = false;
     store.saveRun();
   }
   document.addEventListener('click', e => {
@@ -78,6 +114,12 @@
     if (!CP.on || m.id !== CP.busy) return;
     CP.busy = 0; CP.did = m;
     if (m.why === 'you') { cpKeys(); return; }
+    if (CP.soft) {   // something it can do without: left out after a few tries
+      const k = CP.soft; CP.soft = null;
+      if (m.why === 'script' && (CP.waylaid = (CP.waylaid || 0) + 1) < 60) CP.tries.set('x:' + k, (CP.tries.get('x:' + k) || 1) - 1);   // a wild Pokémon on the way: not its fault
+      if (m.why === 'ask' || m.why === 'menu' || m.why === 'typing') { CP.skip.add(k); PLAY.hands({ kind: 'press', key: 'B' }); }
+      return;
+    }
     if (m.why === 'ask' || m.why === 'menu' || m.why === 'typing') { cpStop('The Coach is stuck: the game asked something it has no answer for.', m.q || m.why); return; }
     if (!m.ok && !['script', 'stopped', 'replaced', 'nobody'].includes(m.why)) cpTried('hands:' + m.why + ':' + CP.last, 4, `It couldn’t get there (${m.why}).`);
   }
@@ -91,11 +133,13 @@
   }
   function cpDo(say, goal) {
     CP.last = JSON.stringify([goal.kind, goal.g, goal.n, goal.x, goal.y, goal.id]);
-    cpSay(say);
+    CP.soft = null; cpSay(say);
     CP.busy = PLAY.hands(goal) || 0;
     CP.busyAt = Date.now();
   }
   async function cpTick() {
+    const now = Date.now(), gone = now - (CP.tickAt || now); CP.tickAt = now;
+    if (CP.on && !document.hidden && gone < 60000) S.run.cpMs = (S.run.cpMs || 0) + gone;   // how long it has played (saved with the run)
     if (!CP.on || CP.thinking || document.hidden) return;
     CP.thinking = true;
     try { await cpStep(); } catch (e) { cpStop('The Coach hit a snag in its own steps.', String(e && e.message || e).slice(0, 160)); if (typeof console !== 'undefined') console.warn('coach plays', e); }
@@ -104,7 +148,7 @@
   async function cpStep() {
     if (!PLAY || !PLAY.inGame) { cpStop('The game stopped.', null); return; }
     const L = GL.last;
-    if (L && L.result === 'lost' && L.at !== CP.lostAt && S.run.balls) {
+    if (L && L.result === 'lost' && !L.trial && L.at !== CP.lostAt && S.run.balls) {
       CP.lostAt = L.at; GL.ask = null;
       cpStop(`The run is over: lost to ${L.t && L.t.b ? L.t.b.n : 'a wild Pokémon'}.`, `${S.roster.length} caught, ${S.roster.filter(m => m.box === 'dead').length} fainted.`, true); return;
     }
@@ -113,29 +157,43 @@
     if (CP.busy || cpBusy()) return;
     S.run.lvlAsked = capNow();   // it levels by itself (cpDecide): no need to ask
     if (GL.ask && GL.ask.kind !== 'lost') GL.ask = null;
-    const w = await PLAY.look({ flags: [CPF.GRIND, CPF.DEX, ...CPF.CODES.map(c => c[1])], items: [[0, CPI.CANDY], [1, CPI.PARCEL]] });
+    const w = await PLAY.look({ flags: [CPF.GRIND, CPF.DEX, CPF.RUN, CPF.REPEL, CPF.REPEL_ON, CPF.VIAL, CPF.CLOCK, CPF.ROD, CPF.GLASSES, ...CPF.CODES.map(c => c[1])], vars: Object.values(CPV), items: [[0, CPI.CANDY], [1, CPI.PARCEL]] });
     if (!CP.on || !w || GL.battle || CP.busy || cpBusy()) return;
     const title = !GL.st || GL.st.phase === 'title' || !w.me;
     if (title || !w.me.free) { cpTalk(title); return; }
-    CP.waits = 0;
+    CP.waits = 0; CP.w = w;
     cpDecide(w);
   }
   /** What to say to whoever is asking (the first line that fits; the row of the menu). */
   function cpAnswers() {
     const best = cpStarter(), gen = best ? best.gen : 1;
     return [['without any custom options', 1], ['option would you like to customize', [1, 3]], ['cheat code', 0],
-      ['preference on which region', gen > 1 ? 0 : 1], ['instead of Kanto', Math.max(0, gen - 2)], ['nickname', 1], ['.', 0]];
+      ['preference on which region', gen > 1 ? 0 : 1], ['instead of Kanto', Math.max(0, gen - 2)], ['nickname', 1],
+      ['skill would you like', CP.skill == null ? 0 : CP.skill], ['time of day would you like', CP.clock || 0],
+      // the aide's three questions, and the PokéVial puzzle: Start Battle, and again until the tries are used up
+      ['night specific evolution', 1], ['night-time encounters start', 0], ['final version', 2],
+      ['What would you like to do', 3], ['attempt this trial another time', (CP.tries.get('puzzle') || 0) < 4 ? 0 : 1], ['.', 0]];
   }
   /** The game is talking (or it's the title and Oak's welcome): through it. */
   function cpTalk(title) {
     if (title && !CP.titleAt) CP.titleAt = Date.now();
-    cpDo(title ? 'Starting a new game…' : CP.say || 'Talking…', { kind: 'through', answers: cpAnswers(), type: CP.type && CP.type.length ? CP.type : ['Coach', 'Terry'], limit: 60 * 300 });
+    cpDo(title ? 'Starting a new game…' : CP.say || 'Talking…', { kind: 'through', pick: CP_PUZZLE.pick, answers: cpAnswers(), type: CP.type && CP.type.length ? CP.type : ['Coach', 'Terry'], limit: 60 * 300 });
     CP.type = null;
   }
-  /** The starter the Coach's tier list puts first (for this difficulty). */
+  /** This run's starter: the best on the Coach's tier list (for this difficulty) that its runs haven't used yet; once all
+   *  27 have had a run, round again. Settled at the start of the run and kept with it. */
   function cpStarter() {
     if (!TIERS || TIERS.error || !TIERS.starters) { loadTiers(); return null; }
-    return TIERS.starters.slice().sort((a, b) => b.overall - a.overall)[0];
+    const all = TIERS.starters.slice().sort((a, b) => b.overall - a.overall), mine = S.run.cpStarter && all.find(x => x.s === S.run.cpStarter);
+    if (mine) return mine;
+    let used = cpUsed(); if (all.every(x => used.includes(x.s))) { used = []; cpUsed([]); }
+    const pick = all.find(x => !used.includes(x.s));
+    S.run.cpStarter = pick.s; store.saveRun();
+    return pick;
+  }
+  /** The starters its runs have used since the last time round (kept in this browser). */
+  function cpUsed(set) {
+    try { if (set) localStorage.setItem(LS_KEY + ':starters', JSON.stringify(set)); return JSON.parse(localStorage.getItem(LS_KEY + ':starters') || '[]'); } catch (e) { return set || []; }
   }
 
   // ---------------- what to do next, from the game as it is ----------------
@@ -143,6 +201,7 @@
     const here = [w.me.g, w.me.n], at = m => here[0] === m[0] && here[1] === m[1];
     const party = GL.party.filter(Boolean), has = CPF.CODES.filter(c => !w.flags[c[1]]).map(c => c[0]);
     if (!cpStarter()) return;   // the tier list is on its way
+    if (!w.flags[CPF.RUN] && cpSkill('run', CPS.RUN, 'Turning on Auto Run…')) return;
     // the start: the codes typed at the console in the bedroom, the starter, the rival, the parcel
     if (!party.length) {
       if (has.length && at(CPM.ROOM)) {
@@ -152,13 +211,22 @@
       if (at(CPM.LAB)) { const s = cpStarter(); cpDo(`Taking ${s.name} as the starter…`, { kind: 'talk', id: 4 + s.ball }); return; }
       cpDo('Off to Professor Oak…', cpGo(CPM.ROUTE1, { x: 12, y: 36 })); return;
     }
+    if (S.run.cpStarter && S.run.cpTook !== S.run.cpStarter) { S.run.cpTook = S.run.starter = S.run.cpStarter; cpUsed([...new Set(cpUsed().concat(S.run.cpStarter))]); store.saveRun(); }
+    // the aide in the lab: the Time Changer, for three questions (past the rival, who stops you on the way)
+    if (at(CPM.LAB) && !w.flags[CPF.CLOCK] && cpExtra('clock', 6)) { CP.soft = null; cpDo('Asking Oak’s aide for the Time Changer…', { kind: 'talk', id: 1 }); CP.soft = 'clock'; return; }
     if (!w.flags[CPF.DEX]) {
       if (!w.items[CPI.PARCEL]) { cpDo(at(CPM.LAB) ? 'Out of the lab…' : 'To Viridian City for Oak’s parcel…', cpGo(CPM.MART)); return; }
       if (at(CPM.LAB)) cpDo('Giving Oak his parcel…', { kind: 'talk', id: 4 }); else cpDo('Taking the parcel back to Oak…', cpGo(CPM.LAB));
       return;
     }
     if (GL.st.badgeList && GL.st.badgeList.length) { cpStop('Through Brock! That’s as far as the Coach plays for now.', cpTally(), true); return; }
-    // the Rare Candies the first code brings (the youngster in Viridian City), then everyone to the level cap
+    // what's worth picking up in Viridian City (the Rare Candies the first code brings among it), each once
+    if (w.items[CPI.CANDY] >= CANDY_MAX) CP.stocked = true;
+    for (const x of CP_EXTRAS) {
+      if (x.have(w) || at(CPM.FOREST) || S.run.beaten.includes(3) || !cpExtra(x.key, (x.max || 3) + (at(x.map) ? 0 : 3))) continue;
+      cpDo(x.say, at(x.map) && x.id ? { kind: 'talk', id: x.id } : cpGo(x.map)); CP.soft = x.key; return;
+    }
+    // everyone to the level cap
     if (!GL.pc) return;   // the PC is read every few seconds
     const under = lvlWho(lvlTop());
     if (under.party.length + under.pc.length && !(CP.lvlSkip === lvlRefKey())) {
@@ -170,13 +238,17 @@
     CP.tries.delete('lvl');
     if (cpBury()) return;
     // a catch in each area with grass
-    for (const [area, map] of CP_CATCH) {
+    for (const [area, map, after] of CP_CATCH) {
+      if (after && !S.run.beaten.includes(after)) continue;
       if ((S.run.enc || {})[area] || (CP.hunts[area] || 0) >= 30) continue;
       if (!(GL.st.balls > 0)) break;
       if (cpWorn(0.35) && cpHeal(here)) return;
+      if (w.flags[CPF.REPEL_ON] && cpSkill('off:' + area, CPS.REPEL, 'Infinite Repel off: there’s a Pokémon to catch here…')) return;
+      if (cpClock(area, w)) return;
       if (at(map)) CP.hunts[area] = (CP.hunts[area] || 0) + 1;
       cpDo(`Looking for the first encounter on ${area}…`, { kind: 'hunt', g: map[0], n: map[1] }); return;
     }
+    if (w.flags[CPF.REPEL] && !w.flags[CPF.REPEL_ON] && cpSkill('on:' + S.run.beaten.length, CPS.REPEL, 'Infinite Repel on…')) return;
     const f = CP_FIGHTS.find(x => !S.run.beaten.includes(x.bi)), b = f && D.bosses[f.bi];
     if (!f) { if (!cpTried('nofight', 20)) return; return; }
     if (cpReady(f, b, here)) return;
@@ -184,6 +256,30 @@
     if (!at(f.to)) { cpDo(`To ${b.n}…`, cpGo(f.to)); return; }
     if (cpTried('talk:' + f.bi, 5, `${b.n} didn’t start a battle.`)) return;
     cpDo(`Challenging ${b.n}…`, { kind: 'talk', id: f.id });
+  }
+  /** Whether to try something it can do without once more: `max` tries, then it's left out for this session. */
+  function cpExtra(key, max) {
+    if (CP.skip.has(key)) return false;
+    const n = (CP.tries.get('x:' + key) || 0) + 1; CP.tries.set('x:' + key, n);
+    if (n > max) { CP.skip.add(key); return false; }
+    return true;
+  }
+  /** A line of the skills menu (L); `key` says what it's for, so each use gets its own few tries. */
+  function cpSkill(key, row, say) {
+    if (!cpExtra('skill:' + key, key === 'run' ? 12 : 4)) return false;
+    CP.skill = row;
+    cpDo(say, { kind: 'skill', answers: cpAnswers() }); CP.soft = 'skill:' + key;
+    return true;
+  }
+  /** The time of day the catch advice wants in an area, set with the Time Changer. true while that's what it does. */
+  function cpClock(area, w) {
+    if (!w.flags[CPF.CLOCK] || CP.skip.has('skill:clock:' + area)) return false;
+    let C = null; const a = D.areas.find(x => x.n === area);
+    try { C = a && catchFor(a); } catch (e) { C = null; }
+    const want = C && C.time === 'day' ? 1 : C && C.time === 'night' ? 2 : 0;
+    if (!want || w.vars[CPV.CLOCK] === want) return false;
+    CP.clock = want - 1;
+    return cpSkill('clock:' + area, CPS.CLOCK, `Setting the time to ${C.time} for ${area}…`);
   }
   const cpTally = () => `${S.roster.length} Pokémon, ${S.roster.filter(m => m.box === 'dead').length} fainted.`;
   /** Fainted Pokémon go into the PC. */
@@ -214,7 +310,9 @@
   function cpHeal(here) {
     const north = S.run.beaten.includes(4) && S.run.enc['Viridian Forest'] || here[0] === 6 || (here[0] === 3 && here[1] === 2), c = north ? CPM.CENTER2 : CPM.CENTER1;
     if (cpTried('heal', 12, 'The Pokémon Center didn’t heal the team.')) return true;
-    if (here[0] === c[0] && here[1] === c[1]) cpDo('Healing at the Pokémon Center…', { kind: 'talk', id: north ? 3 : 1 });
+    const in_ = here[0] === c[0] && here[1] === c[1];
+    if (!in_ && CP.w && CP.w.flags[CPF.VIAL] && CP.w.vars[CPV.VIAL] > 0 && cpSkill('heal:' + CP.w.vars[CPV.VIAL], CPS.VIAL, `Healing with the PokéVial (${CP.w.vars[CPV.VIAL]} left)…`)) return true;
+    if (in_) cpDo('Healing at the Pokémon Center…', { kind: 'talk', id: north ? 3 : 1 });
     else cpDo('To the Pokémon Center…', cpGo(c));
     return true;
   }
@@ -245,6 +343,7 @@
   // ---------------- in battle ----------------
   function cpBattle() {
     const B = GL.battle, st = GL.st;
+    if (B.trial && !(B.kind === 'wild')) { cpPuzzle(B, st); return; }
     if (B.double) { cpStop('A double battle: the Coach doesn’t press for those yet.', null); return; }
     const wild = B.kind === 'wild';
     if (!wild) {
@@ -255,17 +354,40 @@
     }
     if (GL.pilot) pilotStop(null);
     if (B.foeS == null || !GL.enemy[0]) return;
-    const W = CP.wild && CP.wild.B === B ? CP.wild : (CP.wild = { B, id: 0, n: 0 });
-    if (W.id) { if (Date.now() - W.at > 40000) W.id = 0; return; }
+    const W = cpTurn(B); if (!W) return;
     const call = encounterCall(B.area, B.foeS, B.shiny, B.encOn, B.foePid), take = (call.kind === 'first' || call.kind === 'shiny') && st.balls > 0;
     cpSay(`${take ? 'Catching' : 'Running from'} a wild ${spName(B.foeS)}…`);
-    const r = LIVE.pilotRule({ ctl: st.ctl, cb2: st.cb2, text: GL.textNow, still: Date.now() - GL.seenAt, act: { kind: take ? 'ball' : 'run' }, wait: false, sendIn: sendInPick(B) });
+    cpPress(W, { kind: take ? 'ball' : 'run' }, sendInPick(B));
+  }
+  /** What it has pressed in this battle ({ B, id, n }), or null while a press is on its way. */
+  function cpTurn(B) {
+    const W = CP.wild && CP.wild.B === B ? CP.wild : (CP.wild = { B, id: 0, n: 0 });
+    if (W.id) { if (Date.now() - W.at > 40000) W.id = 0; return null; }
+    return W;
+  }
+  /** The next press of a battle it plays without the autopilot: this act at the menu, this Pokémon when one is asked for. */
+  function cpPress(W, act, sendIn) {
+    const st = GL.st, r = LIVE.pilotRule({ ctl: st.ctl, cb2: st.cb2, text: GL.textNow, still: Date.now() - GL.seenAt, act, wait: false, sendIn });
     if (!r) return;
     if (r.pause) { cpAnswer(r.pause); return; }
     if (!r.goal) return;
     if (++W.n > 120) { cpStop('The Coach is stuck in this battle.', null); return; }
     W.id = CP.pilot = PLAY.pilot(r.goal); W.at = Date.now();
     if (r.goal.kind === 'press') GL.seenAt = Date.now();
+  }
+  /** The PokéVial puzzle's battle, with the three it lends (CP_PUZZLE). */
+  function cpPuzzle(B, st) {
+    cpSay('The PokéVial puzzle: Spikes, then Gible, then Fletchling…');
+    if (GL.pilot) pilotStop(null);
+    const W = cpTurn(B); if (!W) return;
+    if (!W.seen) { W.seen = true; CP.tries.set('puzzle', (CP.tries.get('puzzle') || 0) + 1); }
+    const Z = CP_PUZZLE, up = x => GL.party.find(g => g && g.s === x.s && g.hp > 0), out = GL.mons[0] && GL.mons[0].s;
+    const menu = st.ctl === LIVE.CTL.ACTION || st.ctl === LIVE.CTL.MOVE, gible = up(Z.BARBS);
+    let act = null;
+    if (out === Z.SPIKES.s) act = (W.spikes || 0) < 1 || !gible ? { kind: 'move', id: Z.SPIKES.id } : { kind: 'switch', pid: gible.pid };
+    else if (out === Z.BARBS.s) act = { kind: 'move', id: Z.BARBS.id }; else if (out === Z.LAST.s) act = { kind: 'move', id: Z.LAST.id };
+    const n = W.n; cpPress(W, act, up(Z.LAST) || gible || up(Z.SPIKES));
+    if (menu && act && act.id === Z.SPIKES.id && W.n > n) W.spikes = (W.spikes || 0) + 1;
   }
   /** A question in battle: no nicknames; a new move by the Coach's advice. */
   function cpAnswer(text) {
@@ -287,6 +409,20 @@
     }
     if (k && k.kind === 'stop?') { press('A'); return; }
     press(/nickname/i.test(text) ? 'B' : 'A');
+  }
+  // ---------------- the Coach's own runs, to look back at (Past runs on this page: runs.js renderRuns) ----------------
+  const CP_ENDS = { brock: ['Beat Brock', 'v-safe'], wipe: ['Lost', 'v-lose'], quit: ['Stopped', 'v-risky'] };
+  function cpRunsHTML() {
+    const H = S.history, n = s => esc((E.sp(s) || {}).n || '?'), won = H.filter(h => h.result === 'brock').length;
+    const live = S.roster.length && !S.run.cpKept ? `<div class="card"><div class="row"><b class="grow cp-run-t">Run ${S.run.no || 1}</b><span class="verdict v-ok">Going on</span></div>${teamIcons(S.roster)}</div>` : '';
+    return `<section class="section"><div class="head"><h2>The Coach’s runs</h2><span class="muted small">${H.length ? `${H.length} run${H.length > 1 ? 's' : ''} · ${won} through Brock` : ''}</span></div>
+      <p class="small muted" style="margin:0">The runs the Coach played by itself. They’re kept on this page only; your own runs are on your Coach page, untouched.</p>${live}
+      ${H.map(h => { const [label, cls] = CP_ENDS[h.result] || ['Ended', 'v-ok'], dead = (h.team || []).filter(m => m.box === 'dead');
+    return `<div class="card" data-hist="${esc(h.id)}"><div class="row"><b class="grow cp-run-t">Run ${h.no || '?'}</b><span class="verdict ${cls}">${label}</span></div>
+          <div class="small">${fmtDate(h.ended)}${h.starter ? ` · starter ${n(h.starter)}` : ''}${h.mins ? ` · ${h.mins} min` : ''}</div>
+          <dl class="kv">${h.endedAt ? `<dt>Lost to</dt><dd>${esc(h.endedAt)}</dd>` : ''}<dt>Catches</dt><dd>${(h.encList || []).map(e => `${esc(e.area)}: ${e.s != null ? n(e.s) : '?'}${e.r === 'caught' ? '' : ' (got away)'}`).join(', ') || 'none'}</dd>
+            <dt>Fainted</dt><dd>${dead.length ? dead.map(m => `${n(m.s)}${m.died && m.died.before ? ` (before ${esc(m.died.before)})` : ''}`).join(', ') : 'nobody'}</dd></dl>
+          ${teamIcons(h.team || [])}<div class="row"><button class="btn small ghost" data-delhist="${esc(h.id)}">Delete…</button></div></div>`; }).join('') || (live ? '' : '<div class="empty">Nothing yet. Each run the Coach finishes shows up here.</div>')}</section>`;
   }
   cpPaint();
   setInterval(cpPaint, 1000);   // the game can stop or start from the page's other buttons

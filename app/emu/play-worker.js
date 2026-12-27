@@ -10,7 +10,7 @@ try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game r
 try { self.importScripts('hands.js'); } catch (e) { /* no Coach plays then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v149';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v150';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -81,7 +81,7 @@ function runOne() {
   const t = performance.now();
   if (keys && t - keysAt > KEY_HOLD) keys = 0;   // (v120) the page stopped confirming the held buttons: let go
   if (rec && !pilot) recFrame(keys);   // (v89) your presses, for the cheat codes typed again later
-  core.frame((pilot ? keys | pilotKeys() : keys) | (bootFrames ? bootKeys() : hands ? handsKeys() : 0));
+  core.frame((pilot ? keys | pilotKeys() : keys) | (bootFrames ? bootKeys() : hands ? handsKeys() | (brisk && !pilot && !keys ? briskKeys() : 0) : 0));
   const s = core.audio();
   if (s.length && audible()) { audioChunks.push(s.slice()); audioLen += s.length; }
   if (core.savesSettled()) { const save = core.save(); post({ type: 'saved', save: save.buffer, frame: core.frameCount() }, [save.buffer]); }
@@ -161,6 +161,7 @@ function fastFrames() {
 }
 
 // ---------------- Coach plays: the hands (hands.js) walk, talk and answer, one goal at a time ----------------
+let brisk = false;  // the Coach has the controls: battle messages don't wait (briskKeys)
 let hands = null;   // made at the page's first goal or look; the usual game never has them
 function handsNow() {
   if (!hands && core && self.createHands) hands = self.createHands({ rd8: a => core.read(a, 1)[0], rd16, rd32, read: (a, n) => core.read(a, n) });
@@ -172,9 +173,29 @@ function handsKeys() {
   if (r) post(Object.assign({ type: 'hands' }, r));
   return k;
 }
+/** (v150) Battle messages, brisk while the Coach plays: a message that waits for a button gets its B at once, and the
+ *  second the game holds each message for (its waitmessage command, 64 frames) is cut to BR.SHOW. The move animations, HP
+ *  bars and menus keep their own time. Nothing is pressed while you'd be choosing (a menu's controller is up) or while it
+ *  asks something (the text ends in a question mark, or the script is at a Yes/No). The one write is the hold's own count
+ *  (gPauseCounterBattle). */
+const BR = { INSTR: 0x02023D74, EXEC: 0x02023BC8, HOLD: 0x02023E7C, WAIT: 0x12, SHOW: 20, ASK: [0x5A, 0x5B, 0x67, 0xF3], n: 0 };
+function briskKeys() {
+  if (rd32(LA.CB2) !== PA.CB2_BATTLE) { BR.n = 0; return 0; }
+  const ip = rd32(BR.INSTR); if (!(ip >= 0x02000000 && ip < 0x0A000000)) return 0;
+  const op = rd(ip, 1)[0], ctl = rd32(PA.CTRL);
+  if (op === BR.WAIT && !rd32(BR.EXEC)) {
+    const held = rd16(BR.HOLD), want = rd16(ip + 1);
+    if (held >= BR.SHOW && held < want && want <= 0x100) { const e = core.ewram(), o = BR.HOLD - 0x02000000; e[o] = want & 0xFF; e[o + 1] = want >> 8; }
+    return 0;
+  }
+  if (ctl === PA.ACT_MENU || ctl === PA.MOVE_MENU || BR.ASK.includes(op)) { BR.n = 0; return 0; }
+  const t = rd(LA.TEXT, 200), end = t.indexOf(0xFF);
+  if (end > 0 && t[end - 1] === 0xAC) { BR.n = 0; return 0; }
+  return ++BR.n > 20 && BR.n % 10 < 2 ? PA.K.B : 0;
+}
 /** Where the player is, who's around, and the flags and bag items the page asks about. */
 function look(m) {
-  const out = { type: 'look', id: m.id, me: null, title: true, flags: {}, items: {} };
+  const out = { type: 'look', id: m.id, me: null, title: true, flags: {}, items: {}, vars: {} };
   try {
     const sb1 = core && !bootFrames ? rd32(LA.SB1_PTR) : 0;
     if (!handsNow() || !(sb1 >= 0x02000000 && sb1 + 0x1000 < 0x02040000)) return out;
@@ -182,6 +203,7 @@ function look(m) {
     out.me = hands.me(); out.people = hands.people().map(p => [p.id, p.x, p.y]);
     out.title = !(rd(LA.MAIN_STATE, 1)[0] >> 1 & 1) && out.cb2 !== CA.CB2_FIELD && rd32(LA.STORAGE_PTR) < 0x02000000;
     for (const f of m.flags || []) out.flags[f] = hands.flag(f);
+    for (const v of m.vars || []) out.vars[v] = hands.rrVar(v);
     for (const [pocket, id] of m.items || []) out.items[id] = Math.max(0, bagFind(pocket, id).n || 0);
   } catch (e) { out.err = String(e && e.message || e); }
   return out;
@@ -1342,7 +1364,7 @@ self.onmessage = async ev => {
         setRunning(false);
         const module = await boot();
         if (core) { try { core.x.emu_unload(); } catch (e) { /* a fresh core below */ } }
-        core = await GBACore.create(module); hands = null;
+        core = await GBACore.create(module); hands = null; brisk = false;
         const rom = new Uint8Array(m.rom);
         textPatch = !!(m.patches && m.patches.text);
         skipOn = !!(m.patches && m.patches.intro);
@@ -1363,6 +1385,7 @@ self.onmessage = async ev => {
         break;
       case 'hands':
         if (!handsNow()) { post({ type: 'hands', id: m.id, ok: false, why: 'nogame' }); break; }
+        brisk = !!m.goal;
         if (m.goal) hands.start(Object.assign({}, m.goal, { hid: m.id, id: m.goal.id })); else hands.stop('stopped');
         break;
       case 'look': post(look(m)); break;

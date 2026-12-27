@@ -445,7 +445,7 @@
     if (B.check && B.check.ctl && B.check.ctl.cancel) B.check.ctl.cancel();
     if (B.prompt) closeTurn(B);
     const result = st.phase === 'title' ? null : st.result;   // a reset ends a battle with no result
-    GL.last = { kind: B.kind, result, t: B.t, foeS: B.foeS, at: Date.now(), checks: B.checks };
+    GL.last = { kind: B.kind, result, t: B.t, foeS: B.foeS, at: Date.now(), checks: B.checks, trial: B.trial || undefined };
     if (!result || !following()) return;
     if (B.scripted && result === 'won' && !(S.run.tr || {})[TOWER_MAROWAK]) { setTrainer(TOWER_MAROWAK, 'won'); store.saveRun(); }
     if (B.kind === 'wild' && result === 'caught') candyAfterCatch(B);   // Rare Candies to the cap (coach/candy.js)

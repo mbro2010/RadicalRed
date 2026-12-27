@@ -145,6 +145,7 @@
     return `<section class="section"><div class="head"><h2>Insights</h2></div><div class="card" style="gap:10px">${parts.join('')}</div></section>`;
   }
   function renderRuns() {
+    const own = typeof cpRunsHTML === 'function' ? cpRunsHTML() : null;   // Coach plays (coach/bot.js): its own runs, on its own page
     const r = runSummary();
     const runNo = S.run.no || S.history.length + 1;
     const wins = S.history.filter(h => h.result === 'win').length;
@@ -175,6 +176,7 @@
           ${teamIcons(h.team || [])}
           <div class="row"><button class="btn small ghost" data-delhist="${esc(h.id)}">Delete…</button></div></div>`;
       }).join('') : '<div class="empty">Finished runs show up here: how far you got, your team, who fell and where.</div>'}</section>`;
+    if (own != null) html = own;
     html += runLogHTML() + battleLogsHTML();
     main.innerHTML = html;
     const end = $('#run-end'); if (end) end.onclick = () => openEndRun(alive().length ? 'quit' : 'wipe');
