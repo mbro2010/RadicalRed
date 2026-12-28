@@ -22,13 +22,14 @@ test('v160 bot: the way to someone is a goal to them, wherever they are, and a f
   for (let i = 0; i < 30; i++) { run(`next(here(3, 28, ${flags()})); CP.busy = 5; cpHands({ id: 5, ok: false, why: "script" })`); assert(run('CP.on') === true, i + ': ' + run('CP.why')); }
   for (let i = 0; i < 7; i++) run(`next(here(3, 28, ${flags()}))`); assert(run('CP.on') === false, 'but talking to them again and again with no battle stops it');
 });
-test('v160 bot: no way through right now is waited out before it gives up', () => {
-  const run = bot(); run(MON + upTo(35)); let waits = 0, n = 0;
-  while (run('CP.on') === true && n++ < 30) {
-    run(`next(here(1, 81, ${flags()})); CP.busy = 5; PLAY.last = null; const h0 = PLAY.hands; PLAY.hands = g => { PLAY.last = g; return 6; }; cpHands({ id: 5, ok: false, why: "noway" }); PLAY.hands = h0`.replace('const h0', 'var h0'));
-    if (run('PLAY.last && PLAY.last.kind') === 'wait') waits++;
-  }
-  assert(waits >= 8 && n < 30 && run('CP.on') === false, J([waits, n]));   // half a minute, then it says so
+test('v160 bot: back from a Pokémon Center before Archer, the fossil in the way comes first', () => {
+  const run = bot(); run(MON + upTo(9));
+  let g = run(`next(here(16, 0, ${flags({ 0x2F: 0, 0x30: 0 })}))`); assert(g.kind === 'go' && g.g === 1 && g.n === 3 && J(g.near) === '[13,7]', J(g));
+  g = run(`next(here(16, 0, ${flags()}))`); assert(g.g === 1 && g.n === 3 && g.x === 5 && g.y === 7, J(g));
+  if (!ROM) return;
+  const W = world(); W.set({ flags: [0x820] }); W.place(16, 0, 7, 6);
+  assert(W.way([1, 3, 13, 7, 1]) && !W.way([1, 3, 5, 7]), 'the fossils bar the way to Archer');
+  W.set({ flags: [0x2F, 0x30] }); W.place(16, 0, 7, 6); assert(W.way([1, 3, 5, 7]), 'not once they are gone');
 });
 test('v160 bot: no hunting in the Pokémon Tower before the Silph Scope', () => {
   const run = bot(); run(MON + upTo(44) + 'delete S.run.enc["Pokémon Tower"]');

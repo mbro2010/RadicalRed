@@ -254,13 +254,7 @@
     if (m.why === 'script' && CP.talk && (CP.waylaid = (CP.waylaid || 0) + 1) < 200) CP.tries.set(CP.talk, Math.max(0, (CP.tries.get(CP.talk) || 0) - 1));
     if (m.why === 'lift') { CP.floor = m.row; if (!cpTried('lift:' + m.row, 12, 'The lift didn’t go there.')) cpDo(CP.say, { kind: 'look', x: m.panel[0], y: m.panel[1] }); return; }   // (v160) its panel: the menu that opens gets that line (cpAnswers)
     if (m.why === 'ask' || m.why === 'menu' || m.why === 'typing') { cpStop('The Coach is stuck: the game asked something it has no answer for.', m.q || m.why); return; }
-    if (!m.ok && !['script', 'stopped', 'replaced'].includes(m.why)) {
-      const key = 'hands:' + m.why + ':' + CP.last;
-      if (cpTried(key, m.why === 'nobody' ? 20 : m.why === 'slow' ? 12 : m.why === 'noway' ? 10 : 4, `It couldn’t get there (${m.why}).`)) return;
-      // no way through: it can be only someone standing in the way (four tries in a second ended a test run inside the
-      // Route 4 Pokémon Center), so from the second time it stands a few seconds first
-      if (m.why === 'noway' && CP.tries.get(key) > 1) cpDo(CP.say, { kind: 'wait', n: 180 });
-    }
+    if (!m.ok && !['script', 'stopped', 'replaced'].includes(m.why)) cpTried('hands:' + m.why + ':' + CP.last, m.why === 'nobody' ? 20 : m.why === 'slow' ? 12 : 4, `It couldn’t get there (${m.why}).`);
   }
   /** The same thing again and again without getting anywhere: stop and say where. */
   function cpTried(key, max, why) {
@@ -430,9 +424,10 @@
       if (cpExtra('spray', 3)) { cpSay('Using a Repel for the long grass…'); cpUse({ kind: 'use', id: CPI.REPEL }); return; }
     }
     if (f.id == null && !f.at) { cpDo(f.from ? `On the way through Viridian Forest: ${b.n} is next…` : `To ${b.n}…`, cpGo(f.to)); return; }
+    // the two fossils stand in the way past Miguel: one is yours, and he takes the other. Before the way to Archer is asked
+    // for, from wherever it is (a Pokémon Center in between, for a nature): until one is taken there is none
+    if (f.bi === 9 && !CPF.FOSSIL.some(x => w.flags[x])) { if (!at(f.to)) cpDo('To the fossils…', cpGo(f.to, { near: [13, 7] })); else if (!cpTried('fossil', 8, 'The fossil didn’t go into the bag.')) cpDo('Taking a fossil…', w.me.n === f.to[1] && Math.abs(w.me.x - 13) + Math.abs(w.me.y - 7) === 1 ? { kind: 'talk', id: 1 } : cpGo(f.to, { near: [13, 7] })); return; }   // the walk can lead through another floor
     if (!at(f.to)) { cpDo(`To ${b.n}…`, f.id != null && !f.two ? { kind: 'talk', g: f.to[0], n: f.to[1], id: f.id } : cpGo(f.to, f.at ? { x: f.at[0], y: f.at[1] } : null)); return; }   // (v160) to where they stand: a map can be in two parts
-    // the two fossils stand in the way past Miguel: one is yours, and he takes the other
-    if (f.bi === 9 && !CPF.FOSSIL.some(x => w.flags[x])) { if (!cpTried('fossil', 8, 'The fossil didn’t go into the bag.')) cpDo('Taking a fossil…', w.me.n === f.to[1] && Math.abs(w.me.x - 13) + Math.abs(w.me.y - 7) === 1 ? { kind: 'talk', id: 1 } : cpGo(f.to, { near: [13, 7] })); return; }   // the walk can lead through another floor
     CP.talk = 'talk:' + f.bi;
     if (cpTried(CP.talk, 5, `${b.n} didn’t start a battle.`)) return;
     if (f.at) { cpDo(`On to ${b.n}…`, cpGo(f.to, { x: f.at[0], y: f.at[1] })); return; }
