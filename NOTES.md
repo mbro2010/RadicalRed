@@ -15,6 +15,24 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
+**v156 (built, not published: waits for the player's yes): the boss's move read, scored as the game scores it.** Every logged single-battle boss turn was rebuilt and put
+  to the game's own AI (tools/game_ai.py) beside the Coach's. The Bulldoze misses weren't a missing Speed rule: most were ties the Coach always gave to one side, and Protect.
+  - *Equal attacks* (`pass`): `AIRandom() & 1`, so the sampled odds now flip it; Rock Tomb and Bulldoze do the same damage and read 100% / 0% where the game has 50 / 50.
+  - *Bad poison never counts for the foe* (`foeResidual`), at any count; plain poison and burn do, and its own bad poison does. Protect gets its bonus only when it is in
+    danger too (the foe can knock it out in two) or the foe is trapped or about to faint. Varoom never once used Protect after its own Toxic, the Coach read it every time.
+  - *Self-Destruct, Explosion*: 4 off unless it's the only knockout, +4 back unless it can wait (faster and not knocked out this turn, slower and not in two, with a two-hit
+    knockout of its own); a type it can't hit doesn't lose 15.
+  - *Focus Energy* +1 status bonus (+2 with Super Luck, Sniper, Scope Lens), read live from status2 0x00100000; *Light Screen and Reflect* +15 for a screen setter (was 7), when
+    anyone on the team has an attack of the kind; *Safeguard* +1 for clerics and screen setters; *Fire Spin* and the like only while the AI can stay in itself (`ShouldTrap`).
+  - *Magnitude* is worked out at power 1; *Sucker Punch* earns nothing while the AI is faster anyway, and loses 9 (not 10) into no attack; *Haze* never loses 10; *Encore* loses
+    10 only when slower with nothing predicted; *Helping Hand* alone, *Fling* with no item, *Guard Split* with the better defences: 10 off; *Parting Shot* loses 10 while it can
+    lower both stats (the game's own slip).
+  - First pick right: Coach plays' runs 264 of 326 to 273 (the game's own AI on the same rebuilt turns: 279), the player's logs 312 of 439 to 338 (345); no fight read worse.
+    On 240 turns played after, not used for any of this: 179 to 194, Brock 57 to 70 of 87. On 1,000 random positions the same top move in 961 (953), every score in 772 (734).
+  - What's left at Brock is dice: +3 at random on Bulldoze and Rock Tomb, and true ties.
+  - Tests: `v156.test.js` (made-up positions, every score checked in the game). Two older tests stood on lucky dice and have sturdier set-ups (`sim.test.js`, `check.test.js`).
+  - Release: v153 (62f831f) with the v155 and v156 changes, without v154.
+
 **v155 (built, not published: waits for the player's yes): a Pokémon that's held in, and Coach plays' set-ups.** Built to go out without v154: the release is
   v153 (62f831f) with the two v155 commits on top (only the version lines clash).
   - The Coach advised a switch the game refuses: `volatileOf` (live.js) didn't read a binding move's turns (status2 0xE000, 0x8000 = 4 left), Mean Look and the like
@@ -2329,7 +2347,7 @@ What the game does that the public engine source doesn't, or that the port had w
 
 Agreement over 1,400 positions (four sets, both modes; two up to cap 30, two across the whole game): the same switch-or-stay decision in **90%**, the same top move in **92%**, every move's score the same in **64%**. On the first 800 it was 75%, 90% and 53% before these fixes. By level cap (switch / top move): up to 30, 90% / 93%; 31-50, 83% / 83%; 51-70, 91% / 90%; past 70, 94% / 91%. On the 3,696 set-up positions above, every one of the 14,784 move scores is now the game's (85.6% at the start of this round, then 91.8%, 96.2%, 99.9%). On the turns that cost Pokémon in simulated runs (95 positions), every move's score matches in 72, the top move in 93 and the switch decision in 94.
 
-What still differs: the game scores Sleep Talk while awake and First Impression after the first turn (the simulator doesn't offer them, so the Coach has 0 where the game has 90; the AI's choice is the same); Self-Destruct and Explosion bonuses; Fillet Away and some Sleep Powder and U-turn scores; coin-flip ties, where the Coach keeps one side; which of two equal moves it expects you to use (Wrap or Supersonic), which decides some switches; and in the harness, Hidden Power's type (every IV is 31).
+What still differs: the game scores Sleep Talk while awake and First Impression after the first turn (the simulator doesn't offer them, so the Coach has 0 where the game has 90; the AI's choice is the same); Fillet Away and some Sleep Powder and U-turn scores; coin-flip ties, where the expected dice keep one side (the sampled odds share them since v156); which of two equal moves it expects you to use (Wrap or Supersonic), which decides some switches; and in the harness, Hidden Power's type (every IV is 31).
 
 ## Fight logs and the prep list
 

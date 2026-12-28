@@ -149,7 +149,7 @@
     if (itemName(m) === 'Leftovers' && !gross) d -= m.maxHp / 16;
     return Math.floor(d);
   }
-  /** (v156) What the AI counts for its foe: everything but bad poison. At any count, on the 142 logged positions tried with
+  /** (v156) What the AI counts for its foe: everything but bad poison. At any count, on every logged position tried with
    *  it, a badly poisoned foe scores as a healthy one, where plain poison or a burn changes 227 of 789 scores (its own bad
    *  poison does count): Brock's Varoom never once used Protect to wait out the Toxic it had landed. */
   const foeResidual = (st, m, gross) => (m && m.status === 'tox' && m.ability !== 'Poison Heal' ? residual(st, Object.assign({}, m, { status: '' }), gross) : residual(st, m, gross));
@@ -972,7 +972,7 @@
         if (c.predicted && meta(c.predicted).eff === 111) return -10;
         if (foe.ability === 'Damp' && !mold) return -10;
         if (!bench(st, me.side).length && bench(st, foe.side).length) return -10;
-        // (v156) 4 off unless it's the only knockout; explosionWorth (below) gives them back. Every score checked in the game
+        // (v156) 4 off unless it's the only knockout; the bonus in positives (EFFECT_EXPLOSION) gives them back. Every score checked in the game
         const last = alive(st, foe.side).length === 1;
         if (c.kos(me, foe, id, 1) ? !last && c.attacks(me).some(x => x !== id && c.kos(me, foe, x, 1)) : true) return -4;
       }
