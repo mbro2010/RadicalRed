@@ -15,7 +15,7 @@
   'use strict';
   const K = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
   const GBA_FPS = 59.7275;
-  const APP_VERSION = 'v158';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
+  const APP_VERSION = 'v159';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
   const LOCAL_ONLY = 'Saved in this browser only, not your Claude account. Browsers can clear that (Safari on iPhone may when it closes).';
 
   // ---------------- this browser's storage (IndexedDB), with an in-memory stand-in where it's blocked ----------------
@@ -619,6 +619,22 @@
       return pendingSnap;
     }
 
+    /** (v159) A second, older resume point: the game on the map just before the Coach sets the party up. The usual one is
+     *  replaced every 20 seconds, so when a set-up froze the game it kept the frozen one. Kept only from the map (never
+     *  from a menu, frozen or not). It isn't waited for: the set-up's own buttons come after it in the game thread. */
+    function markBefore() {
+      if (!playing || !worker || !rom) return;
+      const sha1 = rom.sha1;
+      ask('snapshot').then(async m => {
+        if (m && m.state && m.map) await store.put('resume-before', { rom: sha1, at: Date.now(), state: m.state, save: m.save });
+      }).catch(() => {});
+    }
+    /** (v159) That spot, when the resume point came soon enough after it to be of use: { at, state, save }. */
+    async function beforeSpot(resume) {
+      const b = resume ? await store.get('resume-before').catch(() => null) : null;
+      return b && b.state && rom && b.rom === rom.sha1 && b.at < resume.at && resume.at - b.at < 30 * 60000 ? b : null;
+    }
+
     /** (v158) When you last played here, kept apart from the resume point: a browser that drops or refuses the big one
      *  (it happens when space is short) used to leave only an older save on the start screen, without a word. */
     const LEFT = 'rr-left-v1' + (PLAYS ? '-plays' : '');
@@ -635,6 +651,7 @@
       const r = await store.get('resume').catch(() => null);
       if (r && r.save) await backup(new Uint8Array(r.save), 'game').catch(() => null);
       await store.del('resume').catch(() => {});
+      await store.del('resume-before').catch(() => {});
       leftAt(null);
     }
     /** (v158) The spot you left off at, when starting from this save (at: when it was made; null: not known) would drop it: { at }. */
@@ -1035,6 +1052,7 @@
       }
       const resume = await store.get('resume').catch(() => null);
       const resumeOk = resume && resume.rom === rom.sha1 && resume.state;
+      const before = resumeOk ? await beforeSpot(resume) : null;   // (v159)
       const saves = await allSaves().catch(() => []);
       if (saves.length) scanSaves();
       const last = saves[0] || null;
@@ -1043,7 +1061,7 @@
       const romLine = `${esc(rom.known || rom.title || 'GBA game')} · ${esc(rom.name)}`;
       // another layout can draw the start its own way, with the same buttons (data-p) and the same backups
       if (env.setupView) {
-        const h = env.setupView({ rom, resume: resumeOk ? { at: resume.at, sum: resume.save ? summarize(new Uint8Array(resume.save)) : null } : null, last, saves, preview, late: !!resumeOk, lost: lost ? lostText(lost) : '', confirm: confirmAsk, romLine, when, ago, partyLine, savesList });
+        const h = env.setupView({ rom, resume: resumeOk ? { at: resume.at, sum: resume.save ? summarize(new Uint8Array(resume.save)) : null } : null, last, saves, preview, late: !!resumeOk, before: before ? { at: before.at } : null, lost: lost ? lostText(lost) : '', confirm: confirmAsk, romLine, when, ago, partyLine, savesList });
         if (h != null) { el.innerHTML = h; return; }
       }
       let body;
@@ -1060,6 +1078,7 @@
         const opts = [];
         if (lost) opts.push(`<p class="small">${lostText(lost)}</p>`);
         if (resumeOk) opts.push(`<button class="btn primary big" data-p="resume-point">Carry on where you left off<small>${esc(ago(resume.at))}</small></button>`);
+        if (before) opts.push(`<button class="btn big" data-p="resume-before">Before the last party set-up<small>${esc(ago(before.at))} · if the game froze after it</small></button>`);
         if (last) opts.push(`<button class="btn ${resumeOk ? '' : 'primary '}big" data-p="last-save">Play from your last save<small>${esc(when(last.at))} · ${esc(partyLine(last.party))}</small></button>`);
         opts.push(`<button class="btn ${resumeOk || last ? '' : 'primary '}big" data-p="save">Load a save file<small>a .sav from My Boy, or a .zip you downloaded here</small></button>`);
         opts.push(`<button class="btn big" data-p="new">New game<small>start without a save</small></button>`);
@@ -1220,6 +1239,13 @@
           if (r && r.state) start({ save: new Uint8Array(r.save), state: r.state, at: r.at }); else { message = { kind: 'note', text: 'That resume point is gone; play from your last save instead.' }; draw(); }
           break;
         }
+        case 'resume-before': {
+          const r = await store.get('resume').catch(() => null), k = await beforeSpot(r);
+          if (!k) { message = { kind: 'note', text: 'That spot is gone; carry on where you left off, or play from your last save.' }; draw(); break; }
+          confirmAsk = { text: `Go back to just before the last party set-up (${ago(k.at)})? What you did after it is dropped for good.`, yes: 'Go back', stay: true, run: async () => { await dropResume(); start({ save: new Uint8Array(k.save), state: k.state, at: k.at }); } };
+          draw();
+          break;
+        }
         case 'last-save': {
           const saves = await allSaves().catch(() => []);
           const s = saves[0]; if (!s) break;
@@ -1346,7 +1372,7 @@
         if (!rom) { draw(); return false; }
         const r = fresh ? null : await store.get('resume').catch(() => null);
         if (playing) await quit();   // the game that's up makes room first
-        if (fresh) await store.del('resume').catch(() => {});
+        if (fresh) { await store.del('resume').catch(() => {}); await store.del('resume-before').catch(() => {}); }
         await start(r && r.state ? { save: new Uint8Array(r.save), state: r.state } : { save: null });
         return playing;
       },
@@ -1364,6 +1390,7 @@
         if (env.onLive) { try { env.onLive({ type: 'live-stop' }); } catch (e) { /* the Coach's own trouble */ } }
         if (between) await between();
         await store.del('resume').catch(() => {});
+        await store.del('resume-before').catch(() => {});
         await start({ save: null, label: 'New game' });
       },
       /** This page's version and the game thread's, in a line (the menus show it). */
@@ -1411,6 +1438,8 @@
         worker.postMessage({ type: 'pilot', id, goal: goal || null });
         return id;
       },
+      /** (v159) The Coach is about to set the party up: the game as it is now is kept as a second resume point. */
+      mark() { if (view === 'game') markBefore(); },
       /** Coach plays: one goal for the hands (emu/hands.js: walk, talk, answer), or null to stop. Returns its id; the
        *  answer comes to env.onHands. */
       hands(goal) {

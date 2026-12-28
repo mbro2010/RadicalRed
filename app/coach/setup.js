@@ -257,6 +257,7 @@
     const J = Object.assign({ round: 0, tries: new Map(), skip: new Map(), last: false, lvl: false, done: 0, steps: [], missed: [], nolearn: [], pre: null, was: '', at: Date.now(), census: setupPc() ? setupCensus() : null }, o);
     if (J.res) { J.res.begun = Date.now(); keepPlan(J.bi != null ? J.bi : planBossOf(J.res), J.res); }   // (v147) from here on a better team is an offer, not a swap
     GL.setup = { job: J, res: J.res, bi: J.bi, steps: [], speed: J.speed, busy: null, at: J.at };
+    if (PLAY && PLAY.mark && !J.marked) { J.marked = true; PLAY.mark(); }   // (v159) a spot to go back to, from before it
     setupRound();
   }
   /** The steps this round can press: the ones left out for now aren't in it, nor what needs one of them first (a
@@ -346,7 +347,7 @@
     for (const x of nolearn) if (x.why !== 'notm') setupNoLearn().set(x.pid + ':' + x.move, x.why);   // (v142) a TM you find later is taught then
     const b = D.bosses[J.bi];
     // (v98) every round goes in the run log, how it ended included, so a stop can be looked into after
-    if (U.steps.length) runLog('setup', { f: b ? b.n : null, why, done, of: U.steps.length, ops: U.steps.map(x => x.op[0]).join(''), retry: 0, round: J.round, at: bad ? stepSig(bad) : undefined, missed: missed.length || undefined, nolearn: nolearn.length ? nolearn.map(x => x.why).join(',') : undefined });
+    if (U.steps.length) runLog('setup', { f: b ? b.n : null, why, done, of: U.steps.length, ops: U.steps.map(x => x.op[0]).join(''), retry: 0, round: J.round, at: bad ? stepSig(bad) : undefined, missed: missed.length || undefined, nolearn: nolearn.length ? nolearn.map(x => x.why).join(',') : undefined , froze: m && m.froze && m.froze.length ? m.froze : undefined });   // (v159) froze: where the game froze and was put back
     if (SETUP_FINAL.has(why)) { setupFinish(why); return; }
     if (why === 'done') { J.open = false; J.was = U.steps.map(stepSig).join('|'); U.timer = setTimeout(setupRound, 700); paintSoon(true); return; }
     if (why === 'nopc' || why === 'pcfull') { for (const s of U.steps) if (s.op === 'deposit' || (why === 'nopc' && s.op === 'withdraw')) J.skip.set(stepSig(s), why); }   // none of them can work

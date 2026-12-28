@@ -225,7 +225,7 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
   // an Oran Berry (the Berry Pouch) given, the Nugget switched over to the other (the berry goes back), an item not in
   // the bag skipped, the two switched, an item taken; each checked in the game
   {
-    const e0 = core.ewram(), P = ADDR.PARTY - 0x02000000, pocket = k => rd32(ADDR.POCKETS + 8 * k) - 0x02000000;
+    let e0 = core.ewram(); const P = ADDR.PARTY - 0x02000000, pocket = k => rd32(ADDR.POCKETS + 8 * k) - 0x02000000;   // (v159) and again after each set-up: keeping the machine before a step can grow the core's memory
     e0.copyWithin(P + 100, P, P + 100); e0[P + 100] ^= 0x5A; e0[ADDR.PARTY_N - 0x02000000] = 2;
     const put = (k, id, n) => { const b = pocket(k); let i = 0; while (e0[b + 4 * i] | e0[b + 4 * i + 1] << 8) { if ((e0[b + 4 * i] | e0[b + 4 * i + 1] << 8) === id) return; i++; } e0.set([id & 255, id >> 8, n, 0], b + 4 * i); };
     put(0, 110, 2); put(4, 139, 3); put(1, 365, 1);   // 2 Nuggets, 3 Oran Berries, the Berry Pouch
@@ -237,7 +237,7 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
     w.send({ type: 'speed', speed: 3 });
     w.send({ type: 'pilot', id: 78, goal: { kind: 'party', steps: [{ op: 'give', pid: p0, item: 139 }, { op: 'give', pid: p1, item: 110 }, { op: 'give', pid: p0, item: 110 },
       { op: 'give', pid: p1, item: 300 }, { op: 'swap', pid: p0, with: p1 }, { op: 'take', pid: p1 }] } });
-    until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the party set-up');
+    until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the party set-up'); e0 = core.ewram();
     w.send({ type: 'speed', speed: 1 });
     const r = w.box.posted.find(m => m.type === 'pilot');
     assert(r.ok && r.why === 'done' && r.done === 5 && JSON.stringify(r.missed) === '[300]', 'five changes, the missing item skipped: ' + JSON.stringify(r));
@@ -252,7 +252,7 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
   // v57: the PC from anywhere (Start, Right, PC): a second Pokémon put in Box 1 and taken out again, each checked in
   // the game; then back on the map with the Start menu closed on its first page
   {
-    const e0 = core.ewram(), P = ADDR.PARTY - 0x02000000, box1 = PCM.LAYOUT.box[0];
+    let e0 = core.ewram(); const P = ADDR.PARTY - 0x02000000, box1 = PCM.LAYOUT.box[0];
     // the second page needs the Pokédex (flag 0x829, in the save's flags at 0xEE0) and flag 0x91E (Radical Red's own,
     // from 0x0203B174 for flags 0x900 on); this new game has neither yet
     const F1 = rd32(0x03005008) + 0xEE0 + (0x829 >> 3) - 0x02000000, F2 = 0x0203B174 + (0x1E >> 3) - 0x02000000, f0 = [e0[F1], e0[F2]];
@@ -264,7 +264,7 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
       w.box.posted.length = 0;
       w.send({ type: 'speed', speed: 3 });
       w.send({ type: 'pilot', id, goal: { kind: 'party', steps } });
-      until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the PC');
+      until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the PC'); e0 = core.ewram();
       w.send({ type: 'speed', speed: 1 });
       return w.box.posted.find(m => m.type === 'pilot');
     };
@@ -286,7 +286,7 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
   // stop the set-up ('nomon'); and a scene at the start (the player locked) used to spend its Start presses in a second
   // and a half ('busy'). Now it waits for the scene and finds the party slot by slot.
   {
-    const e0 = core.ewram(), P = ADDR.PARTY - 0x02000000;
+    let e0 = core.ewram(); const P = ADDR.PARTY - 0x02000000;
     const F1 = rd32(0x03005008) + 0xEE0 + (0x829 >> 3) - 0x02000000, F2 = 0x0203B174 + (0x1E >> 3) - 0x02000000, f0 = [e0[F1], e0[F2]];
     e0[F1] |= 1 << (0x829 & 7); e0[F2] |= 1 << (0x91E & 7);
     const fill = salt => { for (let k = 1; k < 6; k++) { e0.copyWithin(P + 100 * k, P, P + 100); e0[P + 100 * k] ^= salt + k; } e0[ADDR.PARTY_N - 0x02000000] = 6; };
@@ -337,14 +337,14 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
   // it, the starter at Lv 30 gets two moves into free slots, one over a named move (the summary screen picks it), and a
   // move not in the relearner's list is skipped ('nolist'); each checked in the party data, then back on the map
   {
-    const e0 = core.ewram(), P = ADDR.PARTY - 0x02000000, FR = 0x0203B174 + (0x749 >> 3) - 0x02000000, fr0 = e0[FR];
+    let e0 = core.ewram(); const P = ADDR.PARTY - 0x02000000, FR = 0x0203B174 + (0x749 >> 3) - 0x02000000, fr0 = e0[FR];
     const was = e0.slice(P, P + 100), pid = rd32(ADDR.PARTY), sp = rd(ADDR.PARTY + 32, 2), species = sp[0] | sp[1] << 8;
     const moves = () => [0, 1, 2, 3].map(k => { const b = rd(ADDR.PARTY + 44 + 2 * k, 2); return b[0] | b[1] << 8; });
     const run = (id, steps) => {
       w.box.posted.length = 0;
       w.send({ type: 'speed', speed: 3 });
       w.send({ type: 'pilot', id, goal: { kind: 'party', steps } });
-      until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the relearns');
+      until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the relearns'); e0 = core.ewram();
       w.send({ type: 'speed', speed: 1 });
       return w.box.posted.find(m => m.type === 'pilot');
     };
@@ -377,7 +377,7 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
   // Hardcore bans is refused by the game ("Not Able!") and skipped ('tmodd'), a TM not in the case is skipped ('notm');
   // the held items stay, the TMs aren't used up, and the game is back on the map
   {
-    const e0 = core.ewram(), P = ADDR.PARTY - 0x02000000, pocket = k => rd32(ADDR.POCKETS + 8 * k) - 0x02000000;
+    let e0 = core.ewram(); const P = ADDR.PARTY - 0x02000000, pocket = k => rd32(ADDR.POCKETS + 8 * k) - 0x02000000;
     const was = e0.slice(P, P + 200), bag = [1, 3].map(k => [pocket(k), e0.slice(pocket(k), pocket(k) + 4 * 60)]);
     const sp = rd(ADDR.PARTY + 32, 2), species = sp[0] | sp[1] << 8;
     const itemOf = t => +Object.keys(D.items).find(id => D.items[id].n === (t < 120 ? 'TM' + String(t + 1).padStart(2, '0') : 'HM' + String(t - 119).padStart(2, '0')));
@@ -395,7 +395,7 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
     w.box.posted.length = 0;
     w.send({ type: 'speed', speed: 3 });
     w.send({ type: 'pilot', id: 87, goal: { kind: 'party', steps: [tm(p0, ok[2], 45), tm(p0, no[0], 33), tm(p1, ok[1], 77), tm(p0, ok[3], 33), tm(p0, ok[0], null, [33, mv(ok[2]), 77])] } });
-    until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the TMs');
+    until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the TMs'); e0 = core.ewram();
     w.send({ type: 'speed', speed: 1 });
     const r = w.box.posted.find(m => m.type === 'pilot');
     assert(r.ok && r.why === 'done' && r.done === 3 && r.nolearn.map(x => x.move + x.why).join() === `${mv(no[0])}tmodd,${mv(ok[3])}notm`, 'three taught, the banned one and the one not in the case skipped: ' + JSON.stringify(r));
@@ -410,7 +410,7 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
   // pocket of 100 with a Nugget given from its end, then a Rare Candy used from its top. Before, the set-up stopped 'stuck' after 60
   // cursor presses in one step (80 for the Rare Candies), wherever in the list that was
   {
-    const e0 = core.ewram(), P = ADDR.PARTY - 0x02000000, pocket = k => rd32(ADDR.POCKETS + 8 * k) - 0x02000000, name = id => (D.items[id] || {}).n || '';
+    let e0 = core.ewram(); const P = ADDR.PARTY - 0x02000000, pocket = k => rd32(ADDR.POCKETS + 8 * k) - 0x02000000, name = id => (D.items[id] || {}).n || '';
     const was = e0.slice(P, P + 100), bag = [[0, 450], [1, 75], [3, 128]].map(([k, n]) => [pocket(k), e0.slice(pocket(k), pocket(k) + 4 * n)]);
     const fill = (k, ids) => { ids.forEach((id, i) => e0.set([id & 255, id >> 8, 1, 0], pocket(k) + 4 * i)); e0.fill(0, pocket(k) + 4 * ids.length, pocket(k) + 4 * ids.length + 4); };
     const itemOf = t => +Object.keys(D.items).find(id => name(id) === (t < 120 ? 'TM' + String(t + 1).padStart(2, '0') : 'HM' + String(t - 119).padStart(2, '0')));
@@ -425,7 +425,7 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
     const run = goal => {
       w.box.posted.length = 0;
       w.send({ type: 'speed', speed: 3 }); w.send({ type: 'pilot', id: 89, goal });
-      until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 400, 'the long lists'); w.send({ type: 'speed', speed: 1 });
+      until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 400, 'the long lists'); e0 = core.ewram(); w.send({ type: 'speed', speed: 1 });
       return w.box.posted.find(m => m.type === 'pilot');
     };
     let r = run({ kind: 'party', steps: [{ op: 'give', pid, item: 110 }, step(far, 45), step(near, 33)] });
@@ -445,7 +445,7 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
   // v126: the nature button: a Pokémon's nature written in the game (a new personality) in the party and in the PC. The
   // game works a Pokémon's stats out again when it comes out of the PC: they have to be the ones the Coach wrote
   {
-    const e0 = core.ewram(), P = ADDR.PARTY - 0x02000000, box1 = PCM.LAYOUT.box[0];
+    let e0 = core.ewram(); const P = ADDR.PARTY - 0x02000000, box1 = PCM.LAYOUT.box[0];
     const F1 = rd32(0x03005008) + 0xEE0 + (0x829 >> 3) - 0x02000000, F2 = 0x0203B174 + (0x1E >> 3) - 0x02000000, f0 = [e0[F1], e0[F2]];
     e0[F1] |= 1 << (0x829 & 7); e0[F2] |= 1 << (0x91E & 7);
     const sp = rd(ADDR.PARTY + 32, 2), species = sp[0] | sp[1] << 8, base = E.sp(species).s, x50 = SR.expFor(E.sp(species).gr, 50);
@@ -456,7 +456,7 @@ test('play worker (needs RR_ROM): a catch at 3x with a full party goes to Box 1;
       const pid = op === 'deposit' ? pid1() : rd32(box1);
       w.box.posted.length = 0;
       w.send({ type: 'speed', speed: 3 }); w.send({ type: 'pilot', id: 88, goal: { kind: 'party', steps: [{ op, pid }] } });
-      until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the PC'); w.send({ type: 'speed', speed: 1 });
+      until(() => w.box.posted.some(m => m.type === 'pilot'), 60 * 240, 'the PC'); e0 = core.ewram(); w.send({ type: 'speed', speed: 1 });
       const r = w.box.posted.find(m => m.type === 'pilot'); assert(r.ok && r.done === 1, op + ': ' + JSON.stringify(r));
     };
     const nature = (pid, nat) => { w.box.posted.length = 0; w.send({ type: 'nature', id: 1, pid, nat, base }); return w.box.posted.find(m => m.type === 'natured'); };

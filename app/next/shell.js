@@ -52,6 +52,7 @@
       top = `<button class="nx-go" data-p="new"><span class="nx-go-text"><span class="nx-go-big">New game</span><span class="nx-go-sub">No saves yet. Have one from My Boy? Open Other saves.</span></span><span class="nx-go-arrow" aria-hidden="true"></span></button>`;
     }
     const other = [];
+    if (m.before) other.push(`<button class="btn big" data-p="resume-before">Before the last party set-up<small>${esc(m.ago(m.before.at))} · if the game froze after it</small></button>`);   // (v159)
     if (m.resume && m.last) other.push(`<button class="btn big" data-p="last-save">Your last save<small>${esc(m.when(m.last.at))} · ${esc(m.partyLine(m.last.party))}</small></button>`);
     other.push('<button class="btn big" data-p="save">Load a save file<small>a .sav from My Boy, or a .zip you downloaded here</small></button>');
     if (m.resume || m.last) other.push('<button class="btn big" data-p="new">New game<small>start without a save; your backups stay</small></button>');

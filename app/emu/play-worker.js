@@ -10,7 +10,7 @@ try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game r
 try { self.importScripts('hands.js'); } catch (e) { /* no Coach plays then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v158';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v159';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -489,11 +489,62 @@ function replayKeys(p, g) {
 }
 function pilotEnd(ok, why, more) {
   const p = pilot; if (!p) return;
+  // (v159) a set-up that ends in a frozen game: back to the kept moment, and on from there unless it was you who stopped it
+  if (p.goal && p.goal.kind === 'party' && !ok && why !== 'battle' && p.still >= FROZE.SURE) {
+    const on = why !== 'you' && why !== 'replaced' && (p.froze || 0) < FROZE.TRIES;
+    if (thaw(p, on) && on) return;
+  }
   pilot = null;
   // (v142) a set-up's answer comes after the party and the PC as they are now, so the page compares the plan with this
   // and not with a read from before the last step; at: the step it was on when it ended
   if (p.goal && p.goal.kind === 'party' && live && core) freshParty();
-  post(Object.assign({ type: 'pilot', id: p.id, ok, why: why || null, at: p.si || 0, presses: p.presses, lv: p.lvSeen != null ? p.lvSeen : null, used: p.used || 0, done: p.stepsDone || 0, missed: p.missed || [] }, more));
+  post(Object.assign({ type: 'pilot', id: p.id, ok, why: why || null, at: p.si || 0, presses: p.presses, lv: p.lvSeen != null ? p.lvSeen : null, used: p.used || 0, done: p.stepsDone || 0, missed: p.missed || [], froze: p.seen || undefined }, more));
+}
+// (v159) Player's report: the game froze in the party menu in the middle of a set-up (both Pokémon of a swap off the screen, no
+// button answered), and the resume point kept it frozen. What the game trips over isn't known: thousands of the same
+// set-ups went through. So a set-up can't end in a frozen game any more: the whole machine is kept in memory before each
+// step, at a moment the game takes buttons, and a game that hasn't changed at all for STILL frames (whatever is pressed;
+// the longest wait in a set-up is about two seconds) goes back to it and tries that step again, a little later each time.
+// A set-up only opens menus, so nothing but its own presses since then is undone. More than TRIES times at one step:
+// left to the set-up's own limits, which end it back at the kept moment.
+const FROZE = { STILL: 1200, SURE: 180, TRIES: 2 };
+/** What moves when a menu takes a button: which screen, its tasks, every cursor the set-up uses. */
+function menuSig() {
+  const h = [rd32(LA.CB2), activeTasks().join()];
+  for (const [a, n] of [[PM.SLOT2 - 2, 6], [CA.MENU_CUR, 1], [PC.AREA, 2], [CA.BAG_ROW, 16], [CA.BAG_TOP, 16], [PM.POUCH_ROW, 4], [CA.ITEM, 2], [LA.PARTY_N, 1]]) h.push(rd(a, n).join('.'));
+  const box = rd32(PC.CUR_BOX); if (box >= 0x02000000 && box < 0x02040000) h.push(rd(box, 1)[0]);
+  for (let s = 0; s < 6; s++) h.push(rd(LA.PARTY + 100 * s, 4).join('.'), heldItem(s), (partyMoves(s) || []).join('.'));
+  return h.join('|');
+}
+/** Keeps the whole machine before a step, once a step, when the game is waiting for a button (the map, or the party menu's list). */
+function keepBefore(p) {
+  if (p.keptAt === p.si) return;
+  const cb2 = rd32(LA.CB2);
+  if (cb2 === PA.CB2_PARTY) { const t = activeTasks(); if (!t.includes(CA.T_PICK) || t.includes(PM.T_CTX) || rd(CA.PARTY_ACTION, 1)[0] !== 0) return; }
+  else if (cb2 !== CA.CB2_FIELD || p.presses) return;   // the map: only before the first press
+  p.keptAt = p.si; p.froze = 0;
+  try { p.kept = { state: core.saveState(), at: pilotCopy(p) }; } catch (e) { p.kept = null; }   // no memory for it: as before v159
+}
+function pilotCopy(p) { const o = {}; for (const k in p) if (k !== 'kept' && k !== 'goal' && k !== 'seen') o[k] = p[k] && typeof p[k] === 'object' ? JSON.parse(JSON.stringify(p[k])) : p[k]; return o; }
+/** Back to the kept moment: the game, and (again: true) the set-up as it was then. false: there is none, or it won't load. */
+function thaw(p, again) {
+  const k = p.kept; if (!k || !core) return false;
+  const log = (p.seen = p.seen || []);
+  if (log.length < 6) log.push({ at: p.si, cb2: rd32(LA.CB2).toString(16), act: rd(CA.PARTY_ACTION, 1)[0], tasks: activeTasks().map(t => t.toString(16)).join() });   // for the run log: where it froze
+  try { core.loadState(k.state); } catch (e) { p.kept = null; return false; }
+  if (!again) return true;
+  const keep = { goal: p.goal, kept: k, seen: p.seen, froze: (p.froze || 0) + 1, presses: p.presses };
+  for (const x of Object.keys(p)) delete p[x];
+  Object.assign(p, pilotCopy(k.at), keep, { key: 0, hold: 0, gap: 40 + 37 * keep.froze, still: 0, sig: null });
+  return true;
+}
+/** Every frame of a set-up: true when the game was frozen and has just gone back. */
+function frozen(p) {
+  if (p.frames % 4) return false;
+  const sig = menuSig();
+  if (sig !== p.sig) { p.sig = sig; p.still = 0; return false; }
+  p.still = (p.still || 0) + 4;
+  return p.still >= FROZE.STILL && (p.froze || 0) < FROZE.TRIES && thaw(p, true);
 }
 /** One step on a grid of two columns toward `want`: the column first, then the row. */
 function gridKey(at, want) {
@@ -520,6 +571,7 @@ function pilotKeys() {
   const p = pilot, K = PA.K, g = p.goal;
   p.frames++;
   if (g.kind === 'replay') return replayKeys(p, g);
+  if (g.kind === 'party' && frozen(p)) return 0;
   if (p.hold > 0) { p.hold--; return p.key; }
   if (p.gap > 0) { p.gap--; return 0; }
   // (v125) the time is counted from the last step done (a set-up's step, a candy's level): a long set-up at fast-forward
@@ -531,7 +583,7 @@ function pilotKeys() {
   if (g.kind === 'candy') return candyKeys(p, g, press);
   if (g.kind === 'use') return useKeys(p, g, press);
   if (g.kind === 'forget') return forgetKeys(p, g, press);
-  if (g.kind === 'party') return setupKeys(p, g, press);
+  if (g.kind === 'party') { keepBefore(p); return setupKeys(p, g, press); }
   if (g.kind === 'press') { if (p.presses) { pilotEnd(true); return 0; } return press(K[g.key] || K.B, 6); }
   if (g.kind === 'pair') return pairKeys(p, g, press);
   const cb2 = rd32(LA.CB2), ctl = rd32(PA.CTRL), menu = ctl === PA.ACT_MENU || ctl === PA.MOVE_MENU;
@@ -1542,7 +1594,7 @@ self.onmessage = async ev => {
         // the whole machine plus the save as it is now: resuming from both continues exactly here
         if (!core) { post({ type: 'snapshot', id: m.id, state: null }); break; }
         const state = core.saveState(), save = core.save();
-        post({ type: 'snapshot', id: m.id, state: state.buffer, save: save.buffer, frame: core.frameCount() }, [state.buffer, save.buffer]);
+        post({ type: 'snapshot', id: m.id, map: !pilot && rd32(LA.CB2) === OVERWORLD, state: state.buffer, save: save.buffer, frame: core.frameCount() }, [state.buffer, save.buffer]);
         break;
       }
       case 'save': {
