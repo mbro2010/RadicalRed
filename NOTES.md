@@ -15,13 +15,13 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
-**v159 (built and tested, not published): a set-up can't leave the game frozen.** Reported: during the party set-up the game froze in the party menu right after a swap (both Pokémon of the swap off the screen, no button answered) and the 20-second resume point kept it frozen.
+**v159 (live, version `1798440451-af74`; rollback v155 `1798418935-9b1d`; v156 and v158 went out with it, v154 and v157 didn't): a set-up can't leave the game frozen.** Reported: during the party set-up the game froze in the party menu right after a swap (both Pokémon of the swap off the screen, no button answered) and the 20-second resume point kept it frozen.
 - **The cause isn't found.** Not reproduced in several thousand swaps in the real game: random orders (slots 5 and 6 often), whole set-ups (PC, items, swaps), random species, items and conditions, a snapshot every 7 or 31 frames. The game's heap has room there and doesn't leak. The set-up already waited for the swap to end (task `0x08123271`).
 - So the game thread guards it (`play-worker.js` `FROZE`, `frozen`, `keepBefore`, `thaw`): the whole machine is kept in memory before each step, at a moment the party list takes buttons; nothing changed in the menus (`menuSig`) for 1200 frames (longest seen in a set-up: 108) means frozen: back to it, the step again a little later, twice at most. A set-up that ends or is stopped with nothing moving for 180 frames goes back too. Only the set-up's own presses are undone. Where it froze goes in the run log (`setup` event, `froze`): look there if it happens again.
 - Second resume point (`play.js` `markBefore`, store key `resume-before`): kept at each set-up's start, only from the map; on the start screen under Other saves ("Before the last party set-up") while the usual one is at most 30 minutes later; it asks first.
 - Tested with the game's tasks killed on purpose in the middle of set-ups: they went back and finished (party menu, PC, bag, Berry Pouch). Only set-ups are guarded, not the Rare Candies.
 
-**v158 (built and tested in the game, not published): a save older than the run.** A yes to build and test, not to publish.
+**v158 (live since v159): a save older than the run.**
 - **Before a later spot goes** (play.js `laterSpot`, `dropText`, `dropResume`): Your last save, Play from it, a save file and New game all say so when the spot you left off at is later, with Carry on where you left off first. The dropped spot's own in-game save is backed up first. `rr-left-v1` (localStorage) is when you last played here: with it later than the last save and no spot kept, the start screen says the browser didn't keep it.
 - **Roll my run back** (coach/older.js): the game marks every trainer beaten (flag 0x500 + trainer id; the worker's `beat` reads 0x500-0x7FF, never writes). Once per game loaded, out walking, two looks alike: the run's wins and trainers the game doesn't have, plus catches, faints and missed encounters from after the save's time (`GL.from`, known for saves made here). It asks; Yes rolls back (with Undo), No is kept (`run.olderKeep`) and never asked again. Guards: a badge counts as its leader beaten; one win missing from the middle, or a single one after a resume, says nothing; nothing after the Champion (the League's own script clears its marks).
 - It can't put back: missed encounters with no time on them (before v158: `enc.at` is new), and a catch with no time (`got` is new; `ord` is rewritten by reordering) goes through the older question, askGone, which now also opens its area again. PokéVial, items and levels are read from the game anyway. Not on Coach plays.
@@ -30,7 +30,7 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
 - Found on the way: a Pokémon whose nature was changed after the save came back as a second one (`sameMon` wouldn't match a lower level), and a PC read on the title screen was never taken in, so boxed ones kept their later level (`boxTick`).
 - Tests: `v158.test.js`. In the game: a save from right after Brock loaded into a run past Misty, on a copy.
 
-**v157 (built, being tested, not published): Coach plays goes on from Brock to Misty.** A yes to build and test, not to publish. New saves only.
+**v157 (built and tested, not published; a release needs building on v159): Coach plays goes on from Brock to Misty.** Fresh runs from the title screen: 7 of 7 beat Misty, 0 to 3 fainted, all at Misty or Archer. A yes to build and test, not to publish. New saves only.
 - **Route** (`CP_FIGHTS`): Sally (Route 3, `id`), Miguel (Mt. Moon 1.3, stepped on at 14,11: `at`), Archer (step at 5,7), Misty (7.5, id 3). `refill`: a Center on the way, so the
   PokéVial is filled first. Centers: Route 4 (16.0, nature man id 7) and Cerulean City (7.3, id 8). Left out on purpose (all can be walked round): Terry, the Nugget Bridge five, Bugsy.
 - **The fossils** (1.3 at 13,7 and 14,7; flags 0x2F, 0x30) stand in the way past Miguel: it takes the first. It walks next to it first (`go` with `near`), then `talk`: a talk goal
@@ -45,7 +45,7 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
 - **The end** is the second badge (`CP_LAST`, result `misty`). A run that ended at Brock offers "On to Misty" (`cpFurther`) and its line in the list is updated.
 - Tests: `v157.test.js` (made-up fixtures, the double's presses on a little battle).
 
-**v156 (built, not published: waits for the player's yes): the boss's move read, scored as the game scores it.** Every logged single-battle boss turn was rebuilt and put
+**v156 (live since v159): the boss's move read, scored as the game scores it.** Every logged single-battle boss turn was rebuilt and put
   to the game's own AI (tools/game_ai.py) beside the Coach's. The Bulldoze misses weren't a missing Speed rule: most were ties the Coach always gave to one side, and Protect.
   - *Equal attacks* (`pass`): `AIRandom() & 1`, so the sampled odds now flip it; Rock Tomb and Bulldoze do the same damage and read 100% / 0% where the game has 50 / 50.
   - *Bad poison never counts for the foe* (`foeResidual`), at any count; plain poison and burn do, and its own bad poison does. Protect gets its bonus only when it is in
@@ -65,7 +65,7 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
   - Tests: `v156.test.js` (made-up positions, every score checked in the game). Two older tests stood on lucky dice and have sturdier set-ups (`sim.test.js`, `check.test.js`).
   - Release: v153 (62f831f) with the v155 and v156 changes, without v154.
 
-**v155 (live, version `1798418935-9b1d`; rollback v153 `1798404684-0214`): a Pokémon that's held in, and Coach plays' set-ups.** Built to go out without v154: the release is
+**v155 (was live, version `1798418935-9b1d`; rollback v153 `1798404684-0214`): a Pokémon that's held in, and Coach plays' set-ups.** Built to go out without v154: the release is
   v153 (62f831f) with the two v155 commits on top (only the version lines clash).
   - The Coach advised a switch the game refuses: `volatileOf` (live.js) didn't read a binding move's turns (status2 0xE000, 0x8000 = 4 left), Mean Look and the like
     (0x04000000), Ingrain (status3 0x400) or Leech Seed (status3 0x4). Now `SIM.holdFromGame` puts them on the simulator's battle. Checked in the real game: Fire Spin's count
