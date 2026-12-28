@@ -158,16 +158,17 @@
   }
   /** (v86) The game's TM Case while it runs is the truth, as a save's is when you load one (coach/extras.js): every TM in
    *  it counts as yours, and a TM the Coach thought you'd picked up on the way but the case doesn't have is one you
-   *  missed. inCase: a Set of TM indexes (v138: empty too). Saves the run only when something changed. */
+   *  missed. inCase: a Set of TM indexes (v138: empty too). exact (v158): the TMs your run has and the case doesn't go too.
+   *  Saves the run only when something changed. */
   let TMCASE_SIG = null;
-  function syncTMCase(inCase) {
+  function syncTMCase(inCase, exact) {
     // (v138) and again when the Coach would count another TM as picked up (a new place reached) or the run is another one:
     // the case hadn't changed, so those guesses stayed
-    const auto = [...tmsAuto()], sig = [S.run.no || 1, [...inCase].sort((a, b) => a - b).join('.'), auto.sort((a, b) => a - b).join('.')].join('|');
+    const auto = [...tmsAuto()], sig = [S.run.no || 1, [...inCase].sort((a, b) => a - b).join('.'), auto.sort((a, b) => a - b).join('.'), (S.run.tms || []).join('.'), exact ? 1 : 0].join('|');
     if (sig === TMCASE_SIG) return false;
     TMCASE_SIG = sig;
     S.run.tmCaseAt = Date.now();
-    const tms = [...new Set((S.run.tms || []).concat([...inCase]))].sort((x, y) => x - y);
+    const tms = [...new Set((exact ? [] : S.run.tms || []).concat([...inCase]))].sort((x, y) => x - y);
     const no = auto.filter(t => !inCase.has(t)).concat((S.run.tmNo || []).filter(t => !inCase.has(t))).filter((t, k, a) => a.indexOf(t) === k).sort((x, y) => x - y);
     if (tms.join('.') === (S.run.tms || []).join('.') && no.join('.') === (S.run.tmNo || []).join('.')) return false;
     S.run.tms = tms; S.run.tmNo = no;

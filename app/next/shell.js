@@ -37,16 +37,17 @@
       top = `<div class="card nx-pick"><h2>${esc(m.preview.name)}</h2>
         <p>${esc(m.partyLine(m.preview.party))} · ${m.preview.badges} badge${m.preview.badges === 1 ? '' : 's'}</p>
         <div class="row"><button class="btn primary" data-p="preview-play">Play from this save</button><button class="btn" data-p="preview-cancel">Cancel</button></div>
+        ${m.late ? `<p class="small">You left off here ${esc(m.ago(m.resume.at))}. Playing from this file drops that spot for good.</p>` : ''}
         <p class="small muted">It’s backed up first. The file itself is left as it is.</p></div>`;
     } else if (m.confirm) {
       top = `<div class="card nx-pick"><p><b>${esc(m.confirm.text)}</b></p>
-        <div class="row"><button class="btn primary" data-p="confirm-yes">${esc(m.confirm.yes)}</button><button class="btn" data-p="confirm-no">Cancel</button></div></div>`;
+        <div class="row">${m.confirm.stay ? '<button class="btn primary" data-p="resume-point">Carry on where you left off</button>' : ''}<button class="btn${m.confirm.stay ? '' : ' primary'}" data-p="confirm-yes">${esc(m.confirm.yes)}</button><button class="btn" data-p="confirm-no">Cancel</button></div></div>`;
     } else if (m.resume || m.last) {
       const r = m.resume, sum = r ? r.sum || (m.last && { party: m.last.party, badges: m.last.badges }) : { party: m.last.party, badges: m.last.badges };
       top = `<button class="nx-go" data-p="${r ? 'resume-point' : 'last-save'}">
         <span class="nx-go-text"><span class="nx-go-big">Continue</span>
         <span class="nx-go-sub">${r ? `Where you left off, ${esc(m.ago(r.at))}` : `Your save from ${esc(m.when(m.last.at))}`}</span>
-        ${nxPartyRow(sum)}</span><span class="nx-go-arrow" aria-hidden="true"></span></button>`;
+        ${nxPartyRow(sum)}</span><span class="nx-go-arrow" aria-hidden="true"></span></button>${m.lost ? `<p class="nx-line">${m.lost}</p>` : ''}`;
     } else {
       top = `<button class="nx-go" data-p="new"><span class="nx-go-text"><span class="nx-go-big">New game</span><span class="nx-go-sub">No saves yet. Have one from My Boy? Open Other saves.</span></span><span class="nx-go-arrow" aria-hidden="true"></span></button>`;
     }
@@ -57,7 +58,7 @@
     const list = m.saves && m.saves.length ? `<h3>Backups (${m.saves.length})</h3>${m.savesList(m.saves)}` : '';
     return `<div class="nx-start">${top}
       ${m.preview || m.confirm ? '' : `<button class="linkbtn nx-others-btn" data-nx="others" aria-expanded="${NXS.others}" aria-controls="nx-others">Other saves</button>`}
-      ${m.preview || m.confirm || PLAYS ? '' : '<a class="btn big nx-plays" href="plays.html">Coach plays<small>Watch the Coach play a new game by itself, up to Brock. Your saves and your run stay as they are.</small></a>'}
+      ${m.preview || m.confirm || PLAYS ? '' : '<a class="btn big nx-plays" href="plays.html">Coach plays<small>Watch the Coach play a new game by itself, up to Misty. Your saves and your run stay as they are.</small></a>'}
       <div class="card nx-others" id="nx-others"${NXS.others && !m.preview && !m.confirm ? '' : ' hidden'}>
         <div class="play-opts">${other.join('')}</div>${list}
         <p class="small muted">${m.romLine} <button class="linkbtn" data-p="rom">Change</button></p>

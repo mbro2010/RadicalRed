@@ -562,10 +562,26 @@
     return t ? `First: find an answer to ${t[0]}, which beats you most` : 'First: catch help or get better moves';
   }
   function keyDiffNow(res, bi) { const keep = S.planBoss; S.planBoss = bi; try { return keyDiff(res.inputs, planInputsKey()); } finally { S.planBoss = keep; } }
+  /** (v158) The TMs the plan teaches that aren't in your TM Case (nor the move known by now): it can't be set up as it is, and
+   *  its odds count on a move you can't teach. [{ m, t }] A plan only ever uses the TMs you have (movePools), so these went
+   *  since: an older save, or one your run had wrong. */
+  function planNoTM(res) {
+    if (!res || !res.setupBy || !planFits(res)) return [];
+    const have = new Set(tmsHave());
+    return res.lineup.flatMap(i => {
+      const k = (res.roster[i] || {}).key, m = S.roster.find(r => r.key === k), x = res.setupBy[k];
+      return m && x ? (x.teach || []).filter(t => t.tm != null && !have.has(t.tm) && !(m.mv || []).includes(t.id)).map(t => ({ m, t })) : [];
+    });
+  }
   /** (v95) In words, for the cards: how the plan stands against your team now. { warn, note, redo } where warn is a
    *  difference to fix or a real drop in odds (redo: plan again), note a quiet line that the plan still holds. */
   function planStanding(res) {
     if (!res) return { warn: '', note: '', redo: false };
+    const no = planNoTM(res);
+    if (no.length) {
+      const tms = [...new Set(no.map(x => x.t.tm))].map(t => `${tmName(t)}${tmOnWay(t) ? ` (${tmOnWay(t)})` : ''}`);
+      return { warn: `This plan teaches ${listAnd(no.map(({ m, t }) => `${planShort(m, res)} ${mvName(t.id)}`))}, but ${listAnd(tms)} ${tms.length > 1 ? 'aren’t' : 'isn’t'} in your TM Case, so its odds don’t hold. Plan again.`, note: '', redo: true, cant: true };
+    }
     const diffs = planDiffs(res), c = res.check, pc = v => Math.round(100 * v) + '%';
     // (v127) your six as set up, played again: well under the plan's odds asks to plan again; else the card says so
     const rl = realNow(res);
@@ -675,7 +691,7 @@
    *  always searches again, the plan you have in the race too. Returns the plan's promise, or null when it stood. */
   function planAgain(key, where, harder, quiet) {
     const res = S.plans[key], f = (D.bosses[S.planBoss] || {}).n || null;
-    const old = res && planFits(res) ? res : null;
+    const old = res && planFits(res) && !planNoTM(res).length ? res : null;   // (v158) one it can't set up any more isn't in the race
     if (!harder && old && old.basis && old.basis === planBasis() && !(old.check && old.check.drop)) {
       runLog('planKept', { f, where, why: 'nothing changed' });
       flash(`Nothing that changes this fight has changed since this plan (your Pokémon, the level cap, your items and moves, what the Coach knows of ${f || 'them'}), so it stands.${res.deep || deepOn(S.planBoss) ? '' : ' Think harder searches longer.'}`);

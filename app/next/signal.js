@@ -240,7 +240,7 @@
     const clean = oddsNow(res).pNoLoss, top = !hold && clean != null;
     return { ico, head, tone: st.redo ? 'warn' : top && clean < 0.8 ? '' : nxTone(w),
       warn: other || fix,
-      big: hold ? `Don’t fight yet: you win ${nxPct(w)}` : top ? `Nobody faints: ${nxOdds(clean)}` : `You win ${nxPct(w)}`, sub: `${top ? `You win ${nxOdds(w)} · ` : ''}${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${nIt - todo.length} of ${nIt} done, ${O.next ? `next: ${O.next.short || O.next.txt.replace(/ ?<small>.*?<\/small>/g, '')}` : O.short}` : `${lead ? ' · ' : ''}all set up`}`,
+      big: st.cant ? `Plan ${esc(b.n)} again: a TM is missing` : hold ? `Don’t fight yet: you win ${nxPct(w)}` : top ? `Nobody faints: ${nxOdds(clean)}` : `You win ${nxPct(w)}`, sub: st.cant ? 'Its odds counted on a TM you don’t have' : `${top ? `You win ${nxOdds(w)} · ` : ''}${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${nIt - todo.length} of ${nIt} done, ${O.next ? `next: ${O.next.short || O.next.txt.replace(/ ?<small>.*?<\/small>/g, '')}` : O.short}` : `${lead ? ' · ' : ''}all set up`}`,
       body: (fix && other ? `<p class="nx-line"><b>${fix}</b></p>` : '') + foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + [sureText(res, b.i), planWhyText(res), planEvenText(res), tmTipText(res)].filter(Boolean).map((x, i) => `<p class="nx-line small${offer && !i ? ' nx-must' : ''}">${esc(x)}</p>`).join('') + list,
       act: (offer ? deep : '') + (stop ? setup + redo.replace(' primary', '') : redo + (st.redo ? '' : offer ? setup.replace(' primary', '') : setup)) + (offer ? '' : deep) + full };   // (v144) a stopped set-up's Carry on always shows
   }
@@ -350,7 +350,7 @@
   /** The Coach's question, short, with the whole of it under. */
   function nxAskView() {
     const A = GL.ask;
-    const big = { match: 'Log this game into your run?', lost: 'You lost. End the run?', gone: 'Pokémon missing from your game', lvlall: 'Level up Pokémon?', mode: `Your game is on ${A.to === 'normal' ? 'Normal' : 'Hardcore'}` }[A.kind] || 'The Coach has a question';
+    const big = { match: 'Log this game into your run?', lost: 'You lost. End the run?', gone: 'Pokémon missing from your game', lvlall: 'Level up Pokémon?', older: 'Your game is older than your run', mode: `Your game is on ${A.to === 'normal' ? 'Normal' : 'Hardcore'}` }[A.kind] || 'The Coach has a question';
     return { ico: nxIco(null), head: 'The Coach asks', big, sub: '', tone: 'warn', body: `<p class="nx-line">${A.html}</p>`,
       act: A.buttons.map(([v, l, p]) => `<button class="btn nx-act${p ? ' primary' : ''}" data-pc="ask" data-v="${v}">${esc(l)}</button>`).join('') };
   }

@@ -95,8 +95,8 @@
       // (Dec 13) the first thing to set up, named (not just a count)
       const first = O.next ? `next: ${O.next.short || O.next.txt}` : O.short;
       const all = prepItems(pres).filter(x => !x.info).length, st = planStanding(pres);
-      bits.push(`win ${Math.round(100 * oddsNow(pres).pWin)}%${lead ? ` · lead ${esc(monShort(lead))}` : ''}${todo ? ` · ${all - todo} of ${all} done, ${first}` : ' · all set up'}`);
-      if (st.redo) bits.push('<b class="lc-warn">odds dropped: plan again</b>');
+      bits.push(`${st.cant ? '' : `win ${Math.round(100 * oddsNow(pres).pWin)}%`}${lead ? ` · lead ${esc(monShort(lead))}` : ''}${todo ? ` · ${all - todo} of ${all} done, ${first}` : ' · all set up'}`);
+      if (st.redo) bits.push(`<b class="lc-warn">${st.cant ? 'a TM is missing' : 'odds dropped'}: plan again</b>`);
     }
     bits.push(top > cap ? `<b class="lc-warn">over the level cap (${cap})</b>` : `cap ${cap}`);
     const hurt = party.filter(g => g.maxHp > 0 && g.hp > 0 && g.hp / g.maxHp < 0.5);
@@ -123,7 +123,7 @@
     if (pres && pres.odds) {
       const st = planStanding(pres);
       const items = prepItems(pres).filter(x => !x.info), O = prepOpen(items), todo = O.todo, p = oddsNow(pres).pWin, win = `you win ${Math.round(100 * p)}%`;
-      if (st.redo) return { kicker: `${fname}: plan again`, big: 'Your odds dropped since this plan', tone: 'warn', small: esc(st.warn) };
+      if (st.redo) return { kicker: `${fname}: plan again`, big: st.cant ? 'It teaches a TM you don’t have' : 'Your odds dropped since this plan', tone: 'warn', small: esc(st.warn) };
       if (O.next) return { kicker: `Get ready for ${fname} · ${items.length - todo.length} of ${items.length} done`, big: `Next: ${O.next.txt}`, small: `${st.warn ? esc(st.warn) + ' ' : ''}Set up as the plan says, ${win}.${holdOff(p) ? ' Even then don’t fight yet: ' + esc(fixFirst(pres, fight.i)) + '.' : ''} Each step ticks itself off when your game shows it.` };
       if (holdOff(p)) {
         return { kicker: `${fname}: you win only ${Math.round(100 * p)}%`, big: 'Don’t fight yet', tone: 'warn', small: `${esc(fixFirst(pres, fight.i))}. Then plan again.` };
@@ -208,7 +208,7 @@
       const order = planOrder(res).map(k => S.roster.find(r => r.key === k)).filter(Boolean);
       const items = prepItems(res), todo = items.filter(x => !x.ok && !x.info).length;
       const st = planStanding(res);
-      plan = `${st.warn ? `<p class="small lc-warn">⚠️ ${esc(st.warn)}</p>` : st.note ? `<p class="small muted">${esc(st.note)}</p>` : ''}<p class="small"><b>The plan:</b> you win ${Math.round(100 * res.odds.pWin)}% (${Math.round(100 * res.odds.pNoLoss)}% with nobody fainting). Lead with <b>${esc(order[0] ? monShort(order[0]) : '?')}</b>${order.length > 1 ? `, then ${esc(order.slice(1).map(monShort).join(', '))}` : ''}.</p>
+      plan = `${st.warn ? `<p class="small lc-warn">⚠️ ${esc(st.warn)}</p>` : st.note ? `<p class="small muted">${esc(st.note)}</p>` : ''}<p class="small"><b>The plan:</b> ${st.cant ? '' : `you win ${Math.round(100 * res.odds.pWin)}% (${Math.round(100 * res.odds.pNoLoss)}% with nobody fainting). `}Lead with <b>${esc(order[0] ? monShort(order[0]) : '?')}</b>${order.length > 1 ? `, then ${esc(order.slice(1).map(monShort).join(', '))}` : ''}.</p>
 ${lowOdds(res)}
 ${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t => t ? `<p class="small"><b>${esc(t)}</b></p>` : '')(sureText(res, b.i))}${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planEvenText(res))}
         <div class="lbl">${todo ? `Get ready: ${items.filter(x => !x.info).length - todo} of ${items.filter(x => !x.info).length} done (each one ticks itself off when your game shows it done)` : 'You’re set up for this plan'}</div>
@@ -442,7 +442,7 @@ ${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t 
     if (what === 'fullplan') { S.planBoss = +b.dataset.bi; go('fight'); return; }
     if (what === 'enc') {   // set an area's encounter by hand when the Coach got it wrong
       const area = b.dataset.area, prev = (S.run.enc || {})[area] || null, v = b.dataset.v;
-      setEnc(area, v === 'undo' ? null : v === 'skip' ? { r: 'skipped' } : { r: 'failed' });
+      setEnc(area, v === 'undo' ? null : v === 'skip' ? { r: 'skipped', at: Date.now() } : { r: 'failed', at: Date.now() });
       if (v === 'undo') S.run.encKeep = (S.run.encKeep || []).filter(x => x !== area);
       addNote(v === 'undo' ? `Your encounter on ${esc(area)} is open again.` : v === 'skip' ? `No encounter on ${esc(area)}.` : `Missed your encounter on ${esc(area)}.`, () => setEnc(area, prev));
       paintSoon(true);
@@ -460,6 +460,7 @@ ${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t 
         if (v === 'remove') dropGone(rs);
         else { S.run.goneKeep = [...new Set((S.run.goneKeep || []).concat(rs.map(r => r.pid)))]; store.saveRun(); }
       }
+      else if (ask && ask.kind === 'older') olderAnswer(ask, v);   // (v158) coach/older.js
       else if (ask && ask.kind === 'lvlall') lvlAnswer(ask, v);   // (v79) "Level up Pokémon?" (coach/candy.js)
       else if (ask && ask.kind === 'mode' && v === 'mode') { S.run.mode = ask.to; store.saveRun(); render(); addNote(`The Coach is on ${ask.to === 'normal' ? 'Normal + Minimal Grinding' : 'Hardcore'} now, like your game.`, null); }
       paintSoon(true);

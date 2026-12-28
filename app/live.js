@@ -202,14 +202,17 @@
     return ((pid >>> 0) & 0xFF) < gd ? 'F' : 'M';
   }
   /** Could `was` (a Pokemon in your run) be `now` (one in the game, or a later record of one) with a new personality?
-   *  Where both know where it was met, that decides (with its family, and never fewer levels). A record from before
+   *  Where both know where it was met, that decides (with its family). A record from before
    *  then has to fit everything the Nature Change keeps: family, gender, the ability bit, IVs and nickname, and it has
    *  no more levels or EVs than now. */
   function sameMon(was, now) {
     if (!was || !now || !was.pid || !now.pid || was.pid === now.pid) return false;
-    if (familyOf(was.s) !== familyOf(now.s) || (was.lv || 0) > (now.lv || 0)) return false;
+    if (familyOf(was.s) !== familyOf(now.s)) return false;
     const a = was.born || bornOf(was), b = now.born || bornOf(now);
+    // (v158) also at a lower level: a save from before its Nature Change and the levels since. Before, a team loaded from an
+    // older save was added again beside the one your run had
     if (a && b) return a.join() === b.join();
+    if ((was.lv || 0) > (now.lv || 0)) return false;
     if (((was.pid ^ now.pid) & 1) !== 0) return false;
     if (![was.s, now.s].some(s => genderOf(s, was.pid) === genderOf(s, now.pid))) return false;
     if (Array.isArray(was.iv) && Array.isArray(now.iv) && !was.ivGuess && !now.ivGuess && was.iv.join() !== now.iv.join()) return false;

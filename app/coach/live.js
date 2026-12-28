@@ -415,6 +415,9 @@
     if (!GL.st || document.hidden) return;
     let now = false;
     autoPlan();
+    if (GL.tmLess) tmCaseIn();   // (v158)
+    boxTick();
+    if (typeof olderTick === 'function') olderTick();   // (v158) coach/older.js
     const L = GL.learn;
     if (L && L.done && Date.now() - L.doneAt > 8000) { GL.learn = null; now = true; }
     else if (L && !L.done) checkLearnDone();

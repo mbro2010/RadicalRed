@@ -127,6 +127,8 @@
         case 'died': return `Died: ${e.mon}${e.before ? ' at ' + e.before : ''}${e.cause ? ' (' + e.cause + ')' : ''}`;
         case 'plan': return `Planned ${e.f}${e.quiet ? ' (from the card)' : ''}: ${e.win}% win, ${e.clean}% no losses · bring ${(e.six || []).join(', ')}${(e.lead || []).length ? ' · lead ' + e.lead.join(', ') : ''} · changes: ${e.changes}${(e.scored || []).length ? `\n    scored with: ${e.scored.join(' | ')}` : ''}`;
         case 'planFail': return `Planning ${e.f} failed: ${e.err}`;
+        case 'older': return `This game is older than the run: without ${(e.wins || []).join(', ') || 'no win'}${e.tr ? `, ${e.tr} trainers` : ''}${(e.mons || []).length ? `; not caught: ${e.mons.join(', ')}` : ''}${(e.faints || []).length ? `; not fainted: ${e.faints.join(', ')}` : ''}`;   // (v158)
+        case 'rollback': return `Run rolled back to match the game: ${(e.wins || []).join(', ') || 'no win'}${e.tr ? `, ${e.tr} trainers` : ''} not beaten${(e.mons || []).length ? `; off the team: ${e.mons.join(', ')}` : ''}${(e.faints || []).length ? `; alive again: ${e.faints.join(', ')}` : ''}`;
         case 'nature': return `Nature changed in the game: ${e.mon} is ${e.nat} now`;   // (v126)
         case 'planStopped': return `Planning ${e.f} stopped: ${e.err || 'another fight asked for'}`;   // (v122)
         case 'planAgain': return `You pressed Plan again for ${e.f} (${e.where})`;

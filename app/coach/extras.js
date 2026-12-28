@@ -598,7 +598,8 @@
         const { changed, dead } = importMons(p.party.map(m => Object.assign({}, m, { box: 'party' })).concat($('#im-boxes').checked ? p.boxes.map(m => Object.assign({}, m, { box: 'box' })) : []));
         if ($('#im-bag') && $('#im-bag').checked && p.bag) {
           const inCase = new Set(p.bag.map(x => tmOfItem(x.id)).filter(t => t != null));
-          S.run.tms = [...new Set((S.run.tms || []).concat([...inCase]))].sort((x, y) => x - y);
+          // (v158) and the ones your run had that the case doesn't are gone too
+          S.run.tms = [...new Set((inCase.size ? [] : S.run.tms || []).concat([...inCase]))].sort((x, y) => x - y);
           // the save's TM case is the truth: TMs the Coach thought you'd picked up but your case doesn't have, you missed
           if (inCase.size) S.run.tmNo = [...tmsAuto()].filter(t => !inCase.has(t)).concat(S.run.tmNo || []).filter((t, k, a) => a.indexOf(t) === k).sort((x, y) => x - y);
           S.run.bag = [...new Set((S.run.bag || []).concat(p.bag.filter(x => tmOfItem(x.id) == null && (D.items[x.id] || {}).c).map(x => x.id)))];

@@ -10,7 +10,7 @@ try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game r
 try { self.importScripts('hands.js'); } catch (e) { /* no Coach plays then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v157';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v158';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -163,6 +163,15 @@ function fastFrames() {
 // ---------------- Coach plays: the hands (hands.js) walk, talk and answer, one goal at a time ----------------
 let brisk = false;  // the Coach has the controls: battle messages don't wait (briskKeys)
 let hands = null;   // made at the page's first goal or look; the usual game never has them
+/** (v158) Which of these trainers the game has as beaten: its own mark for each (flag 0x500 + the trainer's id). Reads only. */
+function beatOf(ids) {
+  try {
+    const sb1 = core && !bootFrames ? rd32(LA.SB1_PTR) : 0;
+    if (!(sb1 >= 0x02000000 && sb1 + 0x1000 < 0x02040000)) return { ok: false, beat: [] };
+    const f = rd(sb1 + 0xEE0 + 0xA0, 0x60);   // 0x500 to 0x7FF
+    return { ok: true, beat: (ids || []).filter(i => i >= 0 && i < 0x300 && f[i >> 3] >> (i & 7) & 1) };
+  } catch (e) { return { ok: false, beat: [] }; }
+}
 function handsNow() {
   if (!hands && core && self.createHands) hands = self.createHands({ rd8: a => core.read(a, 1)[0], rd16, rd32, read: (a, n) => core.read(a, n) });
   return hands;
@@ -1544,6 +1553,7 @@ self.onmessage = async ev => {
         break;
       }
       case 'reset': if (core) { core.reset(); bootFrames = skipOn ? BOOT_FRAMES : 0; pcDue = !!pcLayout; present(); if (live) liveSample(true); } break;
+      case 'beat': post(Object.assign({ type: 'beat', id: m.id }, beatOf(m.ids))); break;   // (v158)
       case 'nature': post(Object.assign({ type: 'natured', id: m.id }, natureSet(m))); break;   // (v126)
       case 'pcRestore': {
         // Pokémon from a backup whose PC is good, after a repair (play.js: onPc); the game is where pcCheck left it

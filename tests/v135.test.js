@@ -63,7 +63,7 @@ function playParts() {
   const t = read('play.js');
   const cut = (a, b) => { const i = t.indexOf(a), j = t.indexOf(b, i); assert(i >= 0 && j > i, 'play.js still has ' + a); return t.slice(i, j); };
   const sent = [], timers = [], notes = [];
-  const code = `let playing = true, running = false, worker, workerReady = 1, message, view, pendingSnap = null, snapId = 0, lastSnapshot = 0, rom = { sha1: 'x' }, actx = null, anode = null, settings = { sound: true, volume: 1 };
+  const code = `const PLAYS = false; let playing = true, running = false, worker, workerReady = 1, message, view, pendingSnap = null, snapId = 0, lastSnapshot = 0, rom = { sha1: 'x' }, actx = null, anode = null, settings = { sound: true, volume: 1 };
     let store, cloudBackup, known = new Set(), cloudIndex = [];
     const draw = () => {}, cleanup = () => {}, toast = () => {}, rememberPc = () => {}, pcFlagOf = () => null, summarize = () => ({ party: [], badges: 0 }), loadCloudIndex = async () => {};
     ${cut('function crashed(text)', 'function onWorker')} ${cut('/** Keeps the resume point', 'async function start(')} ${t.includes('let soundFor') ? cut('let soundFor', 'function pauseSound') : cut('async function startSound', 'function pauseSound')} ${cut('async function knownShas', '/** Every backup, newes')}

@@ -42,7 +42,7 @@
   /** Everything from the game thread comes in here: the status, your party and boxes, the battle and its text. */
   function onLive(m) {
     if (!LIVE || !m || !D) return;
-    if (m.type === 'live-reset' || m.type === 'live-stop') { resetLive(m.type === 'live-stop'); return; }
+    if (m.type === 'live-reset' || m.type === 'live-stop') { resetLive(m.type === 'live-stop'); GL.from = m.from ? Object.assign({ till: Date.now() }, m.from) : null; return; }
     if (m.trk) { try { trackIn(m.trk); } catch (e) { /* the recorder's trouble never stops the Coach */ } if (!m.st && !m.party && !m.text && !m.ftext && !m.pcb && !m.box && !m.enemy && !m.mons && !m.bx) return; }
     const prev = GL.st;
     if (m.st) GL.st = LIVE.decodeStatus(m.st);
@@ -76,7 +76,7 @@
     if (m.st && st.balls > 0 && !S.run.balls) noteBalls();
     // (v86) coach/team.js. (v138) An empty TM Case counts too, once you're in the game (not on the title screen): before, a
     // new run's free TMs along the way counted as yours until the first one was picked up
-    if (m.st && st.tmCase && (st.tmCase.size || (following() && (st.phase === 'overworld' || st.phase === 'battle'))) && typeof syncTMCase === 'function') syncTMCase(st.tmCase);
+    if (m.st) tmCaseIn();
     if (st.phase === 'battle' && !GL.battle) { startBattle(); now = true; }
     if (m.text) {
       const s = GL.textNow = LIVE.text(new Uint8Array(m.text));
@@ -122,6 +122,17 @@
     if (GL.battle && GL.battle.prompt && !GL.battle.turnLines.length && (m.mons || m.bx || m.enemy || m.party || m.st)) refreshAdvice(false);
     paintSoon(now);
   }
+  /** The game's TM Case, into your run (coach/team.js). (v158) Out walking or in a battle of your run's game it's the truth both
+   *  ways: a TM your run has and the case doesn't goes (an older save, one ticked by mistake), once it reads the same for two
+   *  seconds. Elsewhere (the title screen, a game not logged) TMs are only added, as before. */
+  function tmCaseIn() {
+    const st = GL.st; if (!st || !st.tmCase || typeof syncTMCase !== 'function') return;
+    const sure = following() && (st.phase === 'overworld' || st.phase === 'battle');
+    if (!st.tmCase.size && !sure) return;
+    const less = sure && (S.run.tms || []).some(t => !st.tmCase.has(t)) ? [...st.tmCase].join('.') : null;
+    if (less == null) GL.tmLess = null; else if (!GL.tmLess || GL.tmLess.sig !== less) GL.tmLess = { sig: less, at: Date.now() };
+    syncTMCase(st.tmCase, !!GL.tmLess && Date.now() - GL.tmLess.at >= 2000);
+  }
   /** Your party in the order the battle counts it (LIVE.battleOrder): while the battle's party menu is open the game
    *  keeps the party in the menu's order, and the battle's indexes (who is out) don't follow it. */
   function fieldOrder(p) {
@@ -134,7 +145,8 @@
   function resetLive(stopped) {
     if (GL.battle && GL.battle.check && GL.battle.check.ctl && GL.battle.check.ctl.cancel) GL.battle.check.ctl.cancel();
     Object.assign(GL, { st: null, party: [], partyRaw: null, bx: null, enemy: [], mons: [], box: null, pc: null, fresh: true, battle: null, last: null, ask: null, decided: null, inArea: false, lastWild: null, pendingCatch: null, pilot: null, seenKey: '', seenAt: 0,
-      learn: null, offered: new Map(), grew: new Map(), levels: new Map(), natureTalk: null, textNow: '', ftextNow: '', planPick: null, healAt: 0, centerAt: 0, codes: null });
+      learn: null, offered: new Map(), grew: new Map(), levels: new Map(), natureTalk: null, textNow: '', ftextNow: '', planPick: null, healAt: 0, centerAt: 0, codes: null,
+      from: null, olderDone: false, olderWait: false, olderSince: 0, olderSig: '', tmLess: null, boxOwed: false });
     GL.ignore = { pid: new Set(), dead: new Set() };
     GL.loanPids = new Set(); GL.partnerPids = new Set(); GL.loanNoted = false; GL.goneAsked = new Set();
     if (stopped && GL.tick) { clearInterval(GL.tick); GL.tick = 0; }
@@ -478,7 +490,7 @@
           else GL.pendingCatch = { area, pid: B.foePid, s: foe, at: Date.now() };
         } else if (result !== 'drew') {
           const prev = (S.run.enc || {})[area];
-          setEnc(area, { s: foe, r: 'failed' });
+          setEnc(area, { s: foe, r: 'failed', at: Date.now() });
           const how = { won: 'it fainted', ran: 'you ran', fled: 'it fled', lost: 'you lost', teleported: 'you teleported away', 'mon-teleported': 'it teleported away' }[result] || 'it got away';
           addNote(`Missed ${esc(spName(foe))} on ${esc(area)} (${how}): that was your encounter there.`, () => setEnc(area, prev || null));
         }
@@ -709,6 +721,7 @@
    *  aside. Keep is remembered (one at the Day Care, or traded away, is still yours to keep). */
   function askGone(partyPids, boxPids) {
     const st = GL.st, f = (st && st.trial) || {};
+    if (!PLAYS && !GL.olderDone && PLAY && PLAY.beat && Date.now() - (GL.olderSince || Date.now()) < 30000) { GL.boxOwed = true; return; }   // (v158) first whether the whole game is older (coach/older.js)
     if (GL.ask || !GL.box || GL.battle || !following() || !st || st.phase !== 'overworld' || f.pick || f.view || f.rent) return;
     // (Dec 14, v66) only out walking, never with the PC (or any other screen) open: moving a Pokémon in the PC holds it
     // outside both the party and the boxes for a moment, which read as missing
@@ -738,6 +751,9 @@
     if (!rs.length) return;
     S.roster = S.roster.filter(r => !rs.includes(r));
     for (const r of rs) { GL.ignore.pid.add(r.pid); store.deleteMon(r.key); }
+    // (v158) an encounter whose Pokémon isn't in this game didn't happen in it: the area is open again
+    const keys = new Set(rs.map(r => r.key)), opened = Object.entries(S.run.enc || {}).filter(([, e]) => e && keys.has(e.key));
+    for (const [a] of opened) setEnc(a, null);
     let moved = null;
     const fam = new Set(rs.filter(r => r.met === 'Starter').map(r => familyOf(r.s)));
     if (fam.size && !S.roster.some(r => r.met === 'Starter')) {
@@ -746,6 +762,7 @@
     }
     addNote(`Took ${listAnd(rs.map(r => esc(monShort(r))))} off your team${moved ? `; your ${esc(monShort(moved.r))} is your starter` : ''}.`, () => {
       for (const r of rs) { GL.ignore.pid.delete(r.pid); if (!S.roster.includes(r)) S.roster.push(r); store.saveMon(r); }
+      for (const [a, e] of opened) setEnc(a, e);
       if (moved) { moved.r.met = moved.met; store.saveMon(moved.r); }
       S.roster.sort((a, b) => (a.ord || 0) - (b.ord || 0));
       S.run.goneKeep = [...new Set((S.run.goneKeep || []).concat(rs.map(r => r.pid)))];
@@ -781,6 +798,9 @@
   const shownStats = g => (g.stats ? [g.maxHp, g.stats.atk, g.stats.def, g.stats.spa, g.stats.spd, g.stats.spe] : null);
   function syncTeam(boxFresh) {
     const st = GL.st;
+    // (v158) starting from a save, the PC is first read on the title screen and not sent again while nothing in it changes:
+    // taken in once you're out walking (boxTick). Before, a boxed Pokémon kept its later level after an older save
+    if (boxFresh) GL.boxOwed = !!st && (st.phase === 'title' || st.phase === 'other');
     if (!st || st.phase === 'title' || st.phase === 'other') return;
     decideFollow();
     if (!following()) return;
@@ -808,7 +828,7 @@
       if (!r && !importing && !caughtNow(g) && (r = relinkRerolled(g, partyPids, boxPids))) changed.add(r);
       if (!r) {
         const met = importing ? 'From your game' : metFor(g, firstEver && !added);
-        r = Object.assign({ key: 'mon-' + uid(), pid: g.pid, met, ord: Date.now() + added, box: where }, fields);
+        r = Object.assign({ key: 'mon-' + uid(), pid: g.pid, met, ord: Date.now() + added, got: Date.now(), box: where }, fields);
         if (isShiny(g)) r.shiny = true;   // the shiny clause: never an area's encounter
         if (stats) r.statsAt = { lv: g.lv, s: g.s, st: stats, ivr: g.iv.map(v => [v, v]) };
         S.roster.push(r); changed.add(r); added++;
@@ -829,7 +849,7 @@
       const sig = x => JSON.stringify([x.s, x.lv, x.nat, x.ab, x.it || null, x.mv, x.nick || '', x.box, x.iv || null, x.ev || null, x.born || null]);
       const snap = { s: r.s, lv: r.lv, nat: r.nat, ab: r.ab, it: r.it || null, mv: (r.mv || []).slice(), box: r.box };
       const before = sig(r), evolvedFrom = r.s !== g.s && r.box !== 'dead' ? r.s : null;
-      if (r.nat != null && g.nat !== r.nat && r.box !== 'dead' && D.natures[g.nat]) addNote(`${esc(monShort(r))} is ${esc(D.natures[g.nat].n)} now.`, null);
+      if (r.nat != null && g.nat !== r.nat && g.lv >= r.lv && r.box !== 'dead' && D.natures[g.nat]) addNote(`${esc(monShort(r))} is ${esc(D.natures[g.nat].n)} now.`, null);
       Object.assign(r, fields);
       if (stats) r.statsAt = { lv: g.lv, s: g.s, st: stats, ivr: g.iv.map(v => [v, v]) };
       if (r.box !== 'dead') r.box = where;
@@ -838,7 +858,7 @@
         // (v94) the run log: what changed on it, in words (EVs alone aren't worth a line)
         if (r.box !== 'dead' || snap.box !== 'dead') { const d = monDiff(snap, r); if (d.length) teamLog.push(`${monShort(r)}: ${d.join('; ')}`); }
       }
-      if (evolvedFrom != null) addNote(`${esc(spName(evolvedFrom))} evolved into ${esc(spName(r.s))}!`, null);
+      if (evolvedFrom != null && g.lv >= snap.lv) addNote(`${esc(spName(evolvedFrom))} evolved into ${esc(spName(r.s))}!`, null);
     }
     if (importing && added) addNote(`Added your ${added} Pokémon from the game to your run.`, null);
     // copies logged before the Coach knew a Nature Change keeps the Pokémon (once the PC was read: none is still there)
@@ -861,6 +881,13 @@
     if (changed.size && typeof planWatch === 'function') { try { planWatch(); } catch (e) { /* the log never stops the Coach */ } }
     if (changed.size) { if (S.screen === 'coach') renderStatus(); else render(); }
     if (boxFresh && !lent.length) askGone(partyPids, boxPids);
+  }
+  /** (v158) Once a second: a PC read that came too early taken in, and, after starting from a save, the second look askGone
+   *  waits for (the PC is only sent when it changes, so it seldom came). */
+  function boxTick() {
+    const st = GL.st;
+    if (!st || st.phase !== 'overworld' || GL.battle || !GL.box || !following() || Date.now() < (GL.goneHold || 0)) return;
+    if (GL.boxOwed || (GL.goneSeen && GL.from && GL.from.kind === 'save' && Date.now() - GL.goneSeen.at >= 3000)) syncTeam(true);
   }
   /** One the game has just now from a battle: caught, not one of yours with a new personality. */
   const caughtNow = g => !!((GL.battle && GL.battle.foePid === g.pid) || (GL.pendingCatch && GL.pendingCatch.pid === g.pid) || (GL.lastWild && GL.lastWild.pid === g.pid));

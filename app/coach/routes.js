@@ -160,8 +160,8 @@
       const sid = +b.dataset.got, area = b.dataset.area;
       openEditor(null, { s: sid, lv: +b.dataset.lv, met: area, onSave: m => { setEnc(area, { s: sid, r: 'caught', key: m.key }); celebrateCatch(m.s, m.box); } });
     });
-    main.querySelectorAll('[data-fail]').forEach(b => b.onclick = () => { setEnc(b.dataset.area, { s: +b.dataset.fail, r: 'failed' }); render(); });
-    main.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => { setEnc(b.dataset.skip, { r: 'skipped' }); render(); });
+    main.querySelectorAll('[data-fail]').forEach(b => b.onclick = () => { setEnc(b.dataset.area, { s: +b.dataset.fail, r: 'failed', at: Date.now() }); render(); });
+    main.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => { setEnc(b.dataset.skip, { r: 'skipped', at: Date.now() }); render(); });
     main.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { setEnc(b.dataset.undo, null); render(); });
     main.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => { S.planBoss = +b.dataset.plan; go('fight'); });
     main.querySelectorAll('[data-best]').forEach(b => b.onclick = () => compareSpecies(D.areas.find(a => a.n === b.dataset.best)));

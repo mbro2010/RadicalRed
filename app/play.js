@@ -15,7 +15,7 @@
   'use strict';
   const K = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
   const GBA_FPS = 59.7275;
-  const APP_VERSION = 'v157';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
+  const APP_VERSION = 'v158';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
   const LOCAL_ONLY = 'Saved in this browser only, not your Claude account. Browsers can clear that (Safari on iPhone may when it closes).';
 
   // ---------------- this browser's storage (IndexedDB), with an in-memory stand-in where it's blocked ----------------
@@ -503,7 +503,7 @@
         case 'frame': if (ctx2d) ctx2d.putImageData(new ImageData(new Uint8ClampedArray(m.pixels), 240, 160), 0, 0); break;
         case 'stats': stats = m; showSpeed(); break;
         case 'saved': onSaved(new Uint8Array(m.save)); break;
-        case 'snapshot': case 'save': case 'pcRestored': case 'natured': if (pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } break;
+        case 'snapshot': case 'save': case 'pcRestored': case 'natured': case 'beat': if (pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } break;
         case 'pc': onPc(m).catch(() => {}); break;
         case 'note': note(m.message); break;
         case 'live': if (env.onLive) { try { env.onLive(m); } catch (e) { /* the Coach's trouble never stops the game */ } } break;
@@ -613,13 +613,42 @@
         if (m && m.state && rom) {
           lastSnapshot = Date.now();
           try { await store.put('resume', { rom: rom.sha1, at: lastSnapshot, state: m.state, save: m.save }); } catch (e) { /* the next one may work */ }
+          leftAt({ rom: rom.sha1, at: lastSnapshot });
         }
       }).finally(() => { pendingSnap = null; });
       return pendingSnap;
     }
 
+    /** (v158) When you last played here, kept apart from the resume point: a browser that drops or refuses the big one
+     *  (it happens when space is short) used to leave only an older save on the start screen, without a word. */
+    const LEFT = 'rr-left-v1' + (PLAYS ? '-plays' : '');
+    function leftAt(v) {
+      try {
+        if (v === undefined) return JSON.parse(localStorage.getItem(LEFT) || 'null');
+        if (v) localStorage.setItem(LEFT, JSON.stringify(v)); else localStorage.removeItem(LEFT);
+      } catch (e) { /* no storage: nothing to say then */ }
+      return null;
+    }
+    /** (v158) Another start is taking the resume point's place. A save the game finished just before the page closed can be
+     *  in it alone: that is backed up first. */
+    async function dropResume() {
+      const r = await store.get('resume').catch(() => null);
+      if (r && r.save) await backup(new Uint8Array(r.save), 'game').catch(() => null);
+      await store.del('resume').catch(() => {});
+      leftAt(null);
+    }
+    /** (v158) The spot you left off at, when starting from this save (at: when it was made; null: not known) would drop it: { at }. */
+    async function laterSpot(at) {
+      if (playing) return { at: Date.now() };
+      const r = await store.get('resume').catch(() => null);
+      return r && r.state && rom && r.rom === rom.sha1 && !(at != null && at >= r.at) ? { at: r.at } : null;
+    }
+    const madeAt = s => (s && s.from === 'game' ? s.at : null);   // a file's backup says when it was loaded here, not when it was saved
+    const lostText = l => `Your browser didn’t keep the spot you left off at (${esc(ago(l.at))}). This save is from before that, so what you did after it is gone.`;
+    const dropText = (what, late) => `${what} is older than the spot you left off at (${ago(late.at)}). Playing from it drops that spot for good, with everything you did since that save.`;
+
     async function start(from) {
-      // from: { save: Uint8Array | null, state: ArrayBuffer | null, label }
+      // from: { save: Uint8Array | null, state: ArrayBuffer | null, label, at (v158: when that save or spot was made, if known) }
       message = null; preview = null; confirmAsk = null;
       loading = true; draw();
       try {
@@ -638,7 +667,7 @@
         sentKeys = -1; sendKeys(); sendSpeed();
         worker.postMessage({ type: 'sound', on: settings.sound });
         // the live Coach: a fresh look at this game, then what changes as you play
-        if (env.onLive) { try { env.onLive({ type: 'live-reset' }); } catch (e) { /* see above */ } worker.postMessage({ type: 'live', on: true }); }
+        if (env.onLive) { try { env.onLive({ type: 'live-reset', from: { kind: res.resumed ? 'resume' : from.save ? 'save' : 'new', at: from.at != null && (res.resumed || !from.state) ? from.at : null } }); } catch (e) { /* see above */ } worker.postMessage({ type: 'live', on: true }); }
         draw();
         if (res.resumed) toast('Carrying on where you left off');
         else if (from.label) toast(from.label);
@@ -735,7 +764,7 @@
     }
     async function playPreview() {
       const p = preview; if (!p) return;
-      await store.del('resume').catch(() => {});
+      await dropResume();
       const r = await backup(p.bytes, p.from || 'myboy').catch(() => null);
       start({ save: p.bytes, label: (p.from === 'file' ? 'Playing from your save file' : 'Playing from your My Boy save') + (r ? ' (backed up)' : '') });
     }
@@ -1009,10 +1038,12 @@
       const saves = await allSaves().catch(() => []);
       if (saves.length) scanSaves();
       const last = saves[0] || null;
+      // (v158) you played on after that save, and the browser no longer has the spot
+      const left = resumeOk ? null : leftAt(), lost = left && last && left.rom === rom.sha1 && left.at - last.at > 60000 ? { at: left.at } : null;
       const romLine = `${esc(rom.known || rom.title || 'GBA game')} · ${esc(rom.name)}`;
       // another layout can draw the start its own way, with the same buttons (data-p) and the same backups
       if (env.setupView) {
-        const h = env.setupView({ rom, resume: resumeOk ? { at: resume.at, sum: resume.save ? summarize(new Uint8Array(resume.save)) : null } : null, last, saves, preview, confirm: confirmAsk, romLine, when, ago, partyLine, savesList });
+        const h = env.setupView({ rom, resume: resumeOk ? { at: resume.at, sum: resume.save ? summarize(new Uint8Array(resume.save)) : null } : null, last, saves, preview, late: !!resumeOk, lost: lost ? lostText(lost) : '', confirm: confirmAsk, romLine, when, ago, partyLine, savesList });
         if (h != null) { el.innerHTML = h; return; }
       }
       let body;
@@ -1021,11 +1052,13 @@
           <b>${esc(preview.name)}</b>
           <span>${esc(partyLine(preview.party))} · ${preview.badges} badge${preview.badges === 1 ? '' : 's'}</span>
           <div class="row"><button class="btn primary" data-p="preview-play">Play from this save</button><button class="btn" data-p="preview-cancel">Cancel</button></div>
+          ${resumeOk ? `<span class="small">You left off here ${esc(ago(resume.at))}. Playing from this file drops that spot for good.</span>` : ''}
           <span class="small muted">It’s backed up first. The file itself is left as it is.</span></div>`;
       } else if (confirmAsk) {
-        body = `<div class="play-choice"><b>${esc(confirmAsk.text)}</b><div class="row"><button class="btn primary" data-p="confirm-yes">${esc(confirmAsk.yes)}</button><button class="btn" data-p="confirm-no">Cancel</button></div></div>`;
+        body = `<div class="play-choice"><b>${esc(confirmAsk.text)}</b><div class="row">${confirmAsk.stay ? '<button class="btn primary" data-p="resume-point">Carry on where you left off</button>' : ''}<button class="btn${confirmAsk.stay ? '' : ' primary'}" data-p="confirm-yes">${esc(confirmAsk.yes)}</button><button class="btn" data-p="confirm-no">Cancel</button></div></div>`;
       } else {
         const opts = [];
+        if (lost) opts.push(`<p class="small">${lostText(lost)}</p>`);
         if (resumeOk) opts.push(`<button class="btn primary big" data-p="resume-point">Carry on where you left off<small>${esc(ago(resume.at))}</small></button>`);
         if (last) opts.push(`<button class="btn ${resumeOk ? '' : 'primary '}big" data-p="last-save">Play from your last save<small>${esc(when(last.at))} · ${esc(partyLine(last.party))}</small></button>`);
         opts.push(`<button class="btn ${resumeOk || last ? '' : 'primary '}big" data-p="save">Load a save file<small>a .sav from My Boy, or a .zip you downloaded here</small></button>`);
@@ -1184,20 +1217,27 @@
         case 'preview-cancel': preview = null; draw(); break;
         case 'resume-point': {
           const r = await store.get('resume').catch(() => null);
-          if (r && r.state) start({ save: new Uint8Array(r.save), state: r.state }); else { message = { kind: 'note', text: 'That resume point is gone; play from your last save instead.' }; draw(); }
+          if (r && r.state) start({ save: new Uint8Array(r.save), state: r.state, at: r.at }); else { message = { kind: 'note', text: 'That resume point is gone; play from your last save instead.' }; draw(); }
           break;
         }
         case 'last-save': {
           const saves = await allSaves().catch(() => []);
-          if (!saves[0]) break;
-          try { const bytes = await saveBytes(saves[0]); await store.del('resume').catch(() => {}); start({ save: bytes, label: 'Playing from your save of ' + when(saves[0].at) }); }
-          catch (err) { message = { kind: 'error', text: 'That save couldn’t be loaded (' + err.message + ').' }; draw(); }
+          const s = saves[0]; if (!s) break;
+          const run = async () => {
+            try { const bytes = await saveBytes(s); await dropResume(); start({ save: bytes, at: madeAt(s), label: 'Playing from your save of ' + when(s.at) }); }
+            catch (err) { message = { kind: 'error', text: 'That save couldn’t be loaded (' + err.message + ').' }; draw(); }
+          };
+          // (v158) the spot you left off at is later than the save: say so before it goes. It used to go without a word
+          const late = await laterSpot(madeAt(s));
+          if (!late) { await run(); break; }
+          confirmAsk = { text: dropText(`Your save of ${when(s.at)}`, late), yes: 'Play from the save', stay: true, run };
+          draw();
           break;
         }
         case 'new': {
           const saves = await allSaves().catch(() => []);
           if (saves.length || (await store.get('resume').catch(() => null))) {
-            confirmAsk = { text: 'Start a new game without a save? Your backups stay in the list.', yes: 'New game', run: async () => { await store.del('resume').catch(() => {}); start({ save: null, label: 'New game' }); } };
+            confirmAsk = { text: `Start a new game without a save? Your backups stay in the list.${(await laterSpot(null)) ? ' The spot you left off at is dropped for good.' : ''}`, yes: 'New game', run: async () => { await dropResume(); start({ save: null, label: 'New game' }); } };
             draw();
           } else start({ save: null, label: 'New game' });
           break;
@@ -1235,11 +1275,13 @@
         case 'undo-del': undoDeletes(); break;
         case 'from': {
           const s = await savedAt(b); if (!s) break;
+          const late = await laterSpot(madeAt(s));   // (v158) as for your last save, above
           confirmAsk = {
-            text: `Play from the save of ${when(s.at)}? ${playing ? 'The game restarts from it; anything since your last save in the game is left behind. ' : ''}Every backup stays.`,
-            yes: 'Play from it',
+            text: playing ? `Play from the save of ${when(s.at)}? The game restarts from it: where you are now is dropped for good, with everything you did since that save. Every backup stays.`
+              : late ? `${dropText(`Your save of ${when(s.at)}`, late)} Every backup stays.` : `Play from the save of ${when(s.at)}? Every backup stays.`,
+            yes: 'Play from it', stay: !playing && !!late,
             run: async () => {
-              try { const bytes = await saveBytes(s); if (playing) await snapshot(); await store.del('resume').catch(() => {}); panel = null; start({ save: bytes, label: 'Playing from your save of ' + when(s.at) }); }
+              try { const bytes = await saveBytes(s); if (playing) await snapshot(); await dropResume(); panel = null; start({ save: bytes, at: madeAt(s), label: 'Playing from your save of ' + when(s.at) }); }
               catch (err) { message = { kind: 'error', text: 'That save couldn’t be loaded (' + err.message + ').' }; draw(); }
             },
           };
@@ -1379,6 +1421,8 @@
       },
       /** Coach plays: where the game is ({ me, people, flags, items }). */
       look(what) { return PLAYS && worker && view === 'game' ? ask('look', what) : Promise.resolve(null); },
+      /** (v158) Which of these trainers the game has as beaten (its own mark for each): { ok, beat: [ids] }. It only reads. */
+      beat(ids) { return worker && view === 'game' ? ask('beat', { ids }) : Promise.resolve({ ok: false, beat: [] }); },
       /** (v126) A Pokémon's nature changed in the game's memory (party or PC): { ok, pid (its new personality), why }. */
       nature(pid, nat, base) {
         if (!worker || view !== 'game') return Promise.resolve({ ok: false, why: 'gone' });

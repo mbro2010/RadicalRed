@@ -9,12 +9,12 @@
   const DEEP_SAFE = 0.97;   // this often nobody faints: nothing worth a longer search
   const deepSafe = res => !!(res && res.odds && res.odds.pNoLoss >= DEEP_SAFE);
   /** A plan the deeper search can work on (or carry on with, after a stop or a reload; another round is on new dice). */
-  const deepCan = res => !!(res && res.odds && !res.doubles && !res.better && !S.example && !workerBroken && typeof Worker !== 'undefined');
+  const deepCan = res => !!(res && res.odds && !planNoTM(res).length && !res.doubles && !res.better && !S.example && !workerBroken && typeof Worker !== 'undefined');
   const deepOn = bi => !!(S.deep && (bi == null || S.deep.bi === bi));
   const deepName = bi => (D.bosses[bi] || {}).n || null;
   /** The plan you have, in this roster, its changes counted as made. Null when one of its six is gone. */
   function planKept(old, roster) {
-    if (!old || !planFits(old)) return null;
+    if (!old || !planFits(old) || planNoTM(old).length) return null;   // (v158) nor when it teaches a TM you don't have
     try {
       const at = i => roster.findIndex(r => r.key === (old.roster[i] || {}).key);
       const idxs = old.lineup.map(at), lead = old.doubles ? [].concat(old.lead).map(at) : at(old.lead), specs = plannedSpecs(old);
@@ -44,7 +44,7 @@
    *  plan once neither a battle nor a set-up is going on. */
   function deepTick(J) {
     if (S.deep !== J) return;
-    if (S.plans[J.key] !== J.res || !planFits(J.res)) { deepStop('the plan is gone'); return; }
+    if (S.plans[J.key] !== J.res || !planFits(J.res) || planNoTM(J.res).length) { deepStop('the plan is gone'); return; }
     const B = typeof GL !== 'undefined' && GL.battle;
     if (B && B.t && B.t.b && B.t.b.i === J.bi) { deepStop('the fight began'); return; }
     if (!!B !== J.hold) { J.hold = !!B; deepHold(J.hold); }
@@ -134,7 +134,7 @@
   /** What you can do about it: { pc (the button), t (its word), sub (what it means), main } or null: take the better team;
    *  stop looking; look further (after a stop or a reload). */
   function deepChoice(res, bi) {
-    if (!res || !res.odds) return null;
+    if (!res || !res.odds || planNoTM(res).length) return null;
     if (deepOn(bi) && S.deep.res === res) return { pc: 'deepstop', t: 'Stop looking', sub: 'For a better team' };
     if (res.better) return { pc: 'better', t: 'Use the better team', sub: 'Found since you set up', main: true };
     if (deepSafe(res) || (!deepCan(res) && res.harder)) return null;

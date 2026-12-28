@@ -278,7 +278,7 @@
       lvlLog: Array.isArray(run.lvlLog) ? run.lvlLog.slice(-60) : [],
       route: Array.isArray(run.route) ? run.route.filter(m => m && typeof m === 'object' && m.at != null).map(m => Object.assign({}, m)) : [],
       sugOff: typeof run.sugOff === 'string' ? run.sugOff : null,
-      encKeep: Array.isArray(run.encKeep) ? run.encKeep.slice() : [], giftKeep: Array.isArray(run.giftKeep) ? run.giftKeep.slice() : [], loanKeep: Array.isArray(run.loanKeep) ? run.loanKeep.slice() : [],
+      encKeep: Array.isArray(run.encKeep) ? run.encKeep.slice() : [], giftKeep: Array.isArray(run.giftKeep) ? run.giftKeep.slice() : [], loanKeep: Array.isArray(run.loanKeep) ? run.loanKeep.slice() : [], olderKeep: Array.isArray(run.olderKeep) ? run.olderKeep.slice() : [],
       goneKeep: Array.isArray(run.goneKeep) ? run.goneKeep.slice() : [], apart: Array.isArray(run.apart) ? run.apart.slice() : [],
       balls: run.balls || null,
       // (v94) the fight you planned (v93's lock): it wasn't saved to your account, so a reload let it go
@@ -410,7 +410,7 @@
     },
     async saveMon(m) {
       if (S.example) return;
-      const body = { s: m.s, nick: m.nick || '', lv: m.lv, nat: m.nat, ab: m.ab, it: m.it || null, mv: m.mv, box: m.box, met: m.met || '', ord: m.ord || Date.now(), pid: m.pid || null, died: m.died || null, noEvo: !!m.noEvo,
+      const body = { s: m.s, nick: m.nick || '', lv: m.lv, nat: m.nat, ab: m.ab, it: m.it || null, mv: m.mv, box: m.box, met: m.met || '', ord: m.ord || Date.now(), got: m.got || null, pid: m.pid || null, died: m.died || null, noEvo: !!m.noEvo,
         iv: m.iv || null, ev: m.ev || null, ivGuess: !!m.ivGuess, statsAt: m.statsAt || null, born: m.born || null };
       if (this.mode === 'db') { try { await this.put(m.key, plain(body)); } catch (e) { flash('Couldn’t save to your account (' + e.code + ').'); } }
       else this.saveLocal();
@@ -518,7 +518,7 @@
         no: S.run.no || 1, started: S.run.started || null, starter: S.run.starter || null,
         skipped: S.run.skipped || [], passed: S.run.passed || [], variants: S.run.variants || {}, postgame: !!S.run.postgame, care: !!S.run.care, tr: S.run.tr || {}, at: S.run.at || null, mode: modeNow(),
         prep: S.run.prep != null ? S.run.prep : null, route: S.run.route || [], sugOff: S.run.sugOff || null, tmNo: S.run.tmNo || [],
-        encKeep: S.run.encKeep || [], giftKeep: S.run.giftKeep || [], loanKeep: S.run.loanKeep || [], goneKeep: S.run.goneKeep || [], apart: S.run.apart || [], balls: S.run.balls || null, lvlAsked: Number.isInteger(S.run.lvlAsked) ? S.run.lvlAsked : null, lvlV: 81, lvlLog: (S.run.lvlLog || []).slice(-60), planLock: S.run.planLock || null })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
+        encKeep: S.run.encKeep || [], giftKeep: S.run.giftKeep || [], loanKeep: S.run.loanKeep || [], olderKeep: S.run.olderKeep || [], goneKeep: S.run.goneKeep || [], apart: S.run.apart || [], balls: S.run.balls || null, lvlAsked: Number.isInteger(S.run.lvlAsked) ? S.run.lvlAsked : null, lvlV: 81, lvlLog: (S.run.lvlLog || []).slice(-60), planLock: S.run.planLock || null })); } catch (e) { flash('Couldn’t save progress (' + e.code + ').'); } }
       else this.saveLocal();
     },
   };

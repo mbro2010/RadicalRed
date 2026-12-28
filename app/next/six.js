@@ -93,12 +93,12 @@
     const res = P.res, list = nxSixList(res), st = nxSixState(res, list), stand = planStanding(res), o = oddsNow(res), hold = holdOff(o.pWin), stop = st.busy || st.ready ? null : setupStopped(b.i);
     const todo = !st.can && st.seen && !st.ready && !GL.battle, at = st.busy ? `Setting up${st.seen ? `, ${st.match} of ${st.of}` : ''}` : st.ready ? (st.of === 6 ? 'All six are ready' : `All ${st.of} are ready`) : todo ? `${st.match} of ${st.of} ready, ${st.left.length} to do` : title;
     // (nobody faints is a win too, so over 99% of that needs no second number)
-    const odds = o.pNoLoss == null ? `You win ${nxOdds(o.pWin)}` : `Nobody faints ${nxOdds(o.pNoLoss)}${o.pNoLoss >= 0.995 ? '' : `, <i>you</i> win ${nxOdds(o.pWin)}`}`;
+    const odds = stand.cant ? 'The odds don’t hold now' : o.pNoLoss == null ? `You win ${nxOdds(o.pWin)}` : `Nobody faints ${nxOdds(o.pNoLoss)}${o.pNoLoss >= 0.995 ? '' : `, <i>you</i> win ${nxOdds(o.pWin)}`}`;
     // (v148) how sure the pick is (coach/deeper.js): two words in the title where there's room, the sentence under the cards
     const sure = stand.redo ? '' : sureText(res, b.i), tag = stand.redo || o !== res.odds ? '' : sureShort(res, b.i);
     const rule = bossRule(b.i), bad = rule ? alive().filter(m => breaksRule(rule, m)) : [];
     // each warning short for the title's line, where it's always in view, and whole under the cards; the first one that matters
-    const warn = [hold ? [`Don’t fight yet: you win ${nxOdds(o.pWin)}`, `Don’t fight yet. ${esc(fixFirst(res, b.i))}.`] : null, stand.redo ? ['Your odds dropped: plan again', esc(stand.warn)] : null,
+    const warn = [stand.cant ? ['A TM is missing: plan again', esc(stand.warn)] : hold ? [`Don’t fight yet: you win ${nxOdds(o.pWin)}`, `Don’t fight yet. ${esc(fixFirst(res, b.i))}.`] : null, stand.redo && !stand.cant ? ['Your odds dropped: plan again', esc(stand.warn)] : null,
       bad.length ? ['Gym rule broken: see below', `Gym rule: put ${listAnd(bad.map(m => esc(monShort(m))))} in your PC before you talk to ${n}.`] : null,
       stop ? ['The set-up stopped partway', `The set-up stopped: ${esc(stop.txt)}.`] : null, stand.warn && !stand.redo ? ['Not all as planned: see below', esc(stand.warn)] : null].filter(Boolean);
     return { b, title: at, res, list, st, odds, warn, redo: stand.redo, stop, hold, sure, tag };
