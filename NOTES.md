@@ -27,7 +27,9 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
   - *Magnitude* is worked out at power 1; *Sucker Punch* earns nothing while the AI is faster anyway, and loses 9 (not 10) into no attack; *Haze* never loses 10; *Encore* loses
     10 only when slower with nothing predicted; *Helping Hand* alone, *Fling* with no item, *Guard Split* with the better defences: 10 off; *Parting Shot* loses 10 while it can
     lower both stats (the game's own slip).
-  - First pick right: Coach plays' runs 264 of 326 to 273 (the game's own AI on the same rebuilt turns: 279), the player's logs 312 of 439 to 338 (345); no fight read worse.
+  - *Healing first* (`ShouldSwitchToAvoidDeath`): it doesn't switch out of a knockout when it is faster and can heal and live through the hit (Roost: 18% switches, any other move
+    in its place 76%; the public source doesn't have the check). Speed decides, not the priority of a move it expects. Whether Parting Shot counts as a way out ignores the 10 above.
+  - First pick right: Coach plays' runs 264 of 326 to 273 (the game's own AI on the same rebuilt turns: 279), and closer to the game on saved fights too; no fight read worse.
     On 240 turns played after, not used for any of this: 179 to 194, Brock 57 to 70 of 87. On 1,000 random positions the same top move in 961 (953), every score in 772 (734).
   - What's left at Brock is dice: +3 at random on Bulldoze and Rock Tomb, and true ties.
   - Tests: `v156.test.js` (made-up positions, every score checked in the game). Two older tests stood on lucky dice and have sturdier set-ups (`sim.test.js`, `check.test.js`).

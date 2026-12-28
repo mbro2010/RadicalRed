@@ -24,6 +24,8 @@ const CASES = {
   help: [[you, bench], [B('Growlithe', 15, ['Helping Hand', 'Bite', 'Flame Wheel', 'Haze']), bench], {}],
   boom: [[you, bench], [B('Voltorb', 15, ['Self-Destruct', 'Swift', 'Spark', 'Charge Beam']), bench], { pHp: 0.1 }],
   tie: [[you, bench], [B('Onix', 15, ['Rock Tomb', 'Bulldoze']), bench], {}],
+  roost: [[B('Phanpy', 15, ['Ice Shard', 'Rollout', 'Rapid Spin', 'Growl'], { nature: 'Adamant', item: 'Never-Melt Ice' }), bench], [B('Rufflet', 15, ['Aerial Ace', 'Rock Tomb', 'Rock Smash', 'Roost']), B('Magnemite', 15, ['Spark', 'Tackle'])], { aHp: 0.3, pHp: 0.6 }],
+  parting: [[you, bench], [B('Persian', 15, ['Swift', 'Water Pulse', 'Parting Shot', 'Shock Wave']), B('Geodude', 15, ['Rock Throw', 'Tackle'])], {}],
   mag: [[you, bench], [B('Phanpy', 15, ['Magnitude', 'Ice Shard', 'Rollout', 'Flail']), bench], {}],
 };
 const list = (k, status) => { const [p, a, o] = CASES[k]; return SIM.bossPolicy({ noSwitch: true }).choose(setUp(p, a, Object.assign({}, o, { pStatus: status || '' })), 'a', SIM.expectedDice(), true, true).scores.map(s => s.score).join(' '); };
@@ -45,6 +47,12 @@ test('ai (game, v156): two equal attacks share the odds, whichever comes first i
   const [p, a, o] = CASES.tie, n = {};
   for (let i = 0; i < 80; i++) { const m = E.mv(SIM.bossPolicy({ noSwitch: true }).choose(setUp(p, a, o), 'a', SIM.mulberry32(50 + i), true, true).id).f; n[m] = (n[m] || 0) + 1; }
   assert(n['Rock Tomb'] >= 20 && n.Bulldoze >= 20, JSON.stringify(n));
+}));
+test('ai (game, v156): it stays in to heal when it is fast enough, instead of dodging a knockout by switching', () => normal(() => {
+  const [p, a, o] = CASES.roost;
+  const share = moves => { let n = 0; for (let i = 0; i < 80; i++) { const b = moves ? [Object.assign({}, a[0], { mv: a[0].mv.slice(0, 3) }), a[1]] : a; n += SIM.bossPolicy().choose(setUp(p, b, o), 'a', SIM.mulberry32(50 + i), true, true).type === 'switch'; } return n / 80; };
+  const withRoost = share(false), without = share(true);
+  assert(withRoost < 0.45 && without > 0.6, `switches ${withRoost} with Roost, ${without} without`);
 }));
 test('live (v156): Focus Energy is read from the game and put into the battle', () => {
   const v = LIVE.volatileOf({ s: 1, status2: 0x00100000, types: [0, 0] }, null, 0), w = LIVE.volatileOf({ s: 1, status2: 0, types: [0, 0] }, null, 0);

@@ -1645,7 +1645,7 @@
     if (me.moves.some(id => meta(id).eff === 111)) return false;     // singles: a Pokemon with Protect stalls instead
     if (!damaging) return true;                                      // no usable move at all
     if (me.sub && !foe.moves.some(id => meta(id).cat !== 'X' && meta(id).sound)) return false;   // hiding behind a Substitute
-    if (me.moves.some(id => PIVOT_NAMES.has(meta(id).name) && negatives(c, id) === 0)) return false;   // pivots switch on their own
+    if (me.moves.some(id => PIVOT_NAMES.has(meta(id).name) && (negatives(c, id) === 0 || meta(id).name === 'Parting Shot'))) return false;   // pivots switch on their own
     const s = c.myStrongest, dmg = s ? c.dmg(me, foe, s) : 0;
     if (dmg >= foe.hp) return false;                                 // can knock it out
     const rec = recoveryPerTurn(st, foe);
@@ -1850,10 +1850,11 @@
     if (!cooldown && ((me.status === 'tox' && (me.toxic || 0) >= 2) || me.seeded) && me.hp > me.maxHp / 3) {
       for (const r of ranked.slice(0, 2)) if (r.flags & (F.WALLS | F.RESIST_ALL) && wontDoTooMuch(c, r)) return { to: r.i, why: 'shake off end-of-turn damage' };
     }
-    // would be knocked out before moving
+    // would be knocked out before moving; (v156) not when it can heal first and live (Radical Red's own condition: with
+    // Roost a Rufflet about to go down switches 18% of the time, with any other move there 76%)
     if (!cooldown && !me.destinyBond && p && meta(p).cat !== 'X' && !(me.status === 'par' && me.hp < me.maxHp / 3 && !['Quick Feet', 'Natural Cure'].includes(me.ability))) {
       const aiFirst = c.myStrongest && c.firstVs(me, foe, c.myStrongest, p);
-      if (!aiFirst && c.foeKOsMe && hazardDamage(st, side, me) < me.maxHp / 3 && (me.hp > me.maxHp / 5 || ranked[0].score >= SW.MAX)) {
+      if (!aiFirst && c.foeKOsMe && !canHealFirst(c, true) && hazardDamage(st, side, me) < me.maxHp / 3 && (me.hp > me.maxHp / 5 || ranked[0].score >= SW.MAX)) {
         for (const r of ranked) {
           const immune = c.dmg(foe, r.m, p) === 0;
           if ((r.flags & (F.OUTSPEEDS | F.WALLS | F.RESIST_ALL) && immune)
@@ -1935,12 +1936,12 @@
   }
   /** CanHealFirstToPreventKnockOut: a healing move (or Protect against the expected move) that goes first and keeps it
    *  out of knockout range. */
-  function canHealFirst(c) {
+  function canHealFirst(c, healOnly) {
     const { st, me, foe } = c;
     for (const id of usable(me, st)) {
       const mm = meta(id);
-      if (!(HEAL_EFFECTS.has(mm.eff) || mm.eff === 3 || mm.eff === 8 || mm.eff === 111)) continue;
-      if (!c.hitsFirst(id)) continue;
+      if (!(HEAL_EFFECTS.has(mm.eff) || (!healOnly && (mm.eff === 3 || mm.eff === 8 || mm.eff === 111)))) continue;
+      if (!c.firstVs(me, foe, id, null)) continue;   // (v156) by Speed: a priority move it expects doesn't count
       if (mm.eff === 111) { if (c.predicted && meta(c.predicted).cat !== 'X') return true; continue; }
       const heal = mm.cat !== 'X' ? Math.floor(c.dmg(me, foe, id) / 2) : healAmount(c, id);
       const after = Math.min(me.maxHp, me.hp + heal);
