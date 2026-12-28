@@ -789,7 +789,7 @@
     if (sim.size > 1) {
       const d = sim.policies.p.decide(sim, 'p');
       // (v83) the partner trainer's Pokémon: its trainer picks, so no pick for it
-      out.recs = me.map((m, k) => ({ who: m.name, label: actionLabel(sim, 'p', d.acts[k]), partner: !!(m.spec && m.spec.partner) })).filter(x => !x.partner);
+      out.recs = me.map((m, k) => ({ who: m.name, label: actionLabel(sim, 'p', d.acts[k]), act: dblAct(m, d.acts[k]), partner: !!(m.spec && m.spec.partner) })).filter(x => !x.partner);
       if (me.some(m => m.spec && m.spec.partner)) out.partnerOut = me.filter(m => m.spec && m.spec.partner).map(m => m.name);
       out.rec = out.recs.map(x => `${x.who}: ${x.label}`).join('; ');
       // (v96) what their AI will most likely do with each of theirs, so double battles get the same prediction check
@@ -927,7 +927,7 @@
     try { cands = SIM.doublesCands(sim, 'p'); } catch (e) { B.check = null; return; }
     if (cands.length < 2) { B.check = null; return; }
     const me = SIM.actives(sim, 'p');
-    const recsOf = cands.map(c => me.map((m, k) => ({ who: m.name, label: actionLabel(sim, 'p', c.acts[k]), partner: !!(m.spec && m.spec.partner) })).filter(x => !x.partner));
+    const recsOf = cands.map(c => me.map((m, k) => ({ who: m.name, label: actionLabel(sim, 'p', c.acts[k]), act: dblAct(m, c.acts[k]), partner: !!(m.spec && m.spec.partner) })).filter(x => !x.partner));
     const job = B.check = { sig, dbl: true, state: 'running', frac: 0, res: null, lead: null, ctl: {}, at: Date.now(), recsOf, keys: cands.map(c => c.key) };
     const plain = SIM.cloneState(sim); plain.policies = null; plain.log = []; plain.events = [];
     const input = { st: plain, cands };
@@ -956,6 +956,13 @@
     B.lockedD = { turn: B.turn, who, recs, src, key };
     return recs;
   }
+  /** (v157) One battler's half of a doubles pick, as the game thread presses it (play-worker.js pairKeys): which of yours
+   *  (k), the move and who it's aimed at (the battle's own number: theirs 1 and 3, yours 0 and 2), or who comes in. */
+  function dblAct(m, a) {
+    if (!a) return null;
+    if (a.type === 'switch') { const g = GL.party.filter(Boolean)[a.to]; return g ? { k: m.slot || 0, kind: 'switch', pid: g.pid } : null; }
+    return { k: m.slot || 0, kind: 'move', id: a.id, z: !!a.z, at: a.target && (E.mv(a.id) || {}).tg === 0 ? 2 * a.target.slot + (a.target.side === 'a' ? 1 : 0) : null };
+  }
   /** (v96) One line on the doubles check for the card: how often the pick won when played out. */
   function dblCheckLine(B) {
     const j = B.check, adv = B.adv;
@@ -975,7 +982,7 @@
    *  yours (a new move, a nickname) and carries on once you've answered; it stops when the battle ends, when you press a
    *  button or Stop, and when the step is yours to take (a double battle, a Z-Move, throwing a ball), saying why. */
   function pilotStart() {
-    const B = GL.battle; if (!B || !PLAY || !PLAY.inGame || B.double) return;
+    const B = GL.battle; if (!B || !PLAY || !PLAY.inGame || (B.double && !PLAYS)) return;   // (v157) doubles: Coach plays only for now
     GL.pilot = { B, busy: null, tried: new Set(), paused: null, at: Date.now() };
     GL.seenAt = Date.now();
     if (!GL.pilotTimer) GL.pilotTimer = setInterval(() => { if (GL.pilot) paintSoon(false); else { clearInterval(GL.pilotTimer); GL.pilotTimer = 0; } }, 300);
@@ -1038,10 +1045,13 @@
     const bc = ctx.next && (ctx.next.act || ctx.next.sendIn) ? ctx : B.kind === 'wild' ? wildContext(B) : trainerContext(B);
     const next = bc.next || {};
     // (v99) it waits for the played-out check's answer (the card shows the leader so far meanwhile)
-    const wait = B.kind !== 'wild' && checking(B);
-    const r = LIVE.pilotRule({ ctl: st.ctl, cb2: st.cb2, text: GL.textNow, still: Date.now() - GL.seenAt, act: next.act || null, wait, sendIn: next.sendIn || null, shut: refusedNow(B) });
+    const wait = B.kind !== 'wild' && (checking(B) || !!(B.double && B.adv && B.adv.recs && !dblRecs(B)));
+    // (v157) a double: whichever of yours the game asks, and one goal for both
+    const ctl = B.double && st.ctl2 && [LIVE.CTL.ACTION, LIVE.CTL.MOVE, LIVE.CTL.PARTY].includes(st.ctl2) ? st.ctl2 : st.ctl;
+    if (PLAYS && B.double && B.adv && B.adv.recs) next.act = dblGoal(B);
+    const r = LIVE.pilotRule({ ctl, cb2: st.cb2, text: GL.textNow, still: Date.now() - GL.seenAt, act: next.act || null, wait, sendIn: next.sendIn || null, shut: refusedNow(B) });
     // the menu is up and no pick comes (the Coach couldn't read the turn): give it 10 seconds, then hand over
-    const atMenu = st.cb2 === LIVE.CB2.BATTLE && (st.ctl === LIVE.CTL.ACTION || st.ctl === LIVE.CTL.MOVE);
+    const atMenu = st.cb2 === LIVE.CB2.BATTLE && (ctl === LIVE.CTL.ACTION || ctl === LIVE.CTL.MOVE);
     if (atMenu && !next.act && !wait) { if (!P.noPick) P.noPick = Date.now(); else if (Date.now() - P.noPick > 10000) { pilotStop('The Coach has no pick for this turn, so the controls are yours.'); return; } }
     else P.noPick = 0;
     if (!r) return;
@@ -1058,6 +1068,14 @@
     const id = PLAY.pilot(g);
     if (!id) { pilotStop(null); return; }
     P.busy = { id, goal: g, at: Date.now() };
+  }
+  /** (v157) The turn's pair in a double as one goal, or null while it's thought through (or one half can't be pressed). */
+  function dblGoal(B) {
+    const recs = dblRecs(B); if (!recs) return null;
+    const acts = recs.map(x => x.act);
+    if (!acts.length || acts.some(a => !a)) return null;
+    if (acts.some(a => a.z)) return { kind: 'you', why: 'The Coach’s pick here is a Z-Move: use it yourself (the Coach doesn’t press for Z-Moves yet).' };
+    return { kind: 'pair', acts, id: JSON.stringify(acts), label: recs.map(x => `${x.who}: ${x.label}`).join('; ') };
   }
   /** Who to send in when yours is down and the party menu asks: the planner's pick against the foe that's out. */
   // (v82, Dec 14) A Volt Switch got no pick. Before, a pick came for a pivot only when the turn's

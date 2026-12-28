@@ -449,7 +449,7 @@ function liveSample(force) {
 // Cancel); picking a Pokemon there opens a small menu with Shift first.
 const PA = {
   CTRL: 0x03004FE0, ACT_CUR: 0x02023FF8, MOVE_CUR: 0x02023FFC, PARTY_SLOT: 0x0203B0A9,
-  ACT_MENU: 0x0802E439, MOVE_MENU: 0x0802EA11, CB2_BATTLE: 0x08011101, CB2_PARTY: 0x0811EBA1,
+  TARGET_MENU: 0x0802E675, TARGET: 0x03004FF4, ACT_MENU: 0x0802E439, MOVE_MENU: 0x0802EA11, CB2_BATTLE: 0x08011101, CB2_PARTY: 0x0811EBA1,
   K: { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 },
 };
 let pilot = null;   // { id, goal, hold, gap, key, frames, presses, moves, ... } while a goal is being carried out
@@ -524,6 +524,7 @@ function pilotKeys() {
   if (g.kind === 'forget') return forgetKeys(p, g, press);
   if (g.kind === 'party') return setupKeys(p, g, press);
   if (g.kind === 'press') { if (p.presses) { pilotEnd(true); return 0; } return press(K[g.key] || K.B, 6); }
+  if (g.kind === 'pair') return pairKeys(p, g, press);
   const cb2 = rd32(LA.CB2), ctl = rd32(PA.CTRL), menu = ctl === PA.ACT_MENU || ctl === PA.MOVE_MENU;
   // the choice is in: once the battle carries on (your controller out of its menus for a moment), the game has taken it
   if (p.chosen && cb2 === PA.CB2_BATTLE && !menu) { if (++p.out >= 12) pilotEnd(true); return 0; }
@@ -560,6 +561,56 @@ function pilotKeys() {
     return press(K.A, 40);
   }
   return 0;   // a message, a fade, someone else's turn: wait
+}
+
+/** (v157) A double battle's turn: { kind: 'pair', acts: [{ k, kind: 'move', id, foe } | { k, kind: 'switch', pid }] }, k 0 your
+ *  left battler, 1 your right one. The game asks each in turn (each has its own controller and cursors: battlers 0 and 2),
+ *  the target after a move that needs one (gMultiUsePlayerCursor, battlers 1 and 3 theirs, 0 and 2 yours). `at` is the
+ *  battler the move is aimed at. It answers once both choices are in and the turn is under way. */
+function pairKeys(p, g, press) {
+  const K = PA.K, cb2 = rd32(LA.CB2), ctl = [0, 1].map(k => rd32(PA.CTRL + 8 * k)), asks = c => c === PA.ACT_MENU || c === PA.MOVE_MENU || c === PA.TARGET_MENU;
+  if (!p.in) p.in = [false, false];
+  if (cb2 === PA.CB2_PARTY) {
+    const a = g.acts.find(x => x.k === p.now);
+    if (!a || a.kind !== 'switch') { pilotEnd(false, 'party'); return 0; }
+    if (!p.inParty) { p.inParty = true; p.picked = false; p.wait = 0; p.gap = 30; return 0; }
+    if (p.in[a.k]) { if (++p.wait > 150) pilotEnd(false, 'refused'); return 0; }
+    if (p.picked) { p.in[a.k] = true; return press(K.A, 20); }
+    const slot = partySlotOf(a.pid);
+    if (slot < 0) { pilotEnd(false, 'nomon'); return 0; }
+    const at = rd(PA.PARTY_SLOT, 1)[0];
+    if (at !== slot) { if (++p.moves > 24) { pilotEnd(false, 'stuck'); return 0; } return press(at > 5 ? K.UP : gridKey(at, slot)); }
+    p.picked = true;
+    return press(K.A, 40);
+  }
+  p.inParty = false;
+  if (cb2 !== PA.CB2_BATTLE) return 0;
+  const k = ctl.findIndex(asks);
+  if (k < 0) { if (g.acts.every(a => p.in[a.k]) && ++p.out >= 12) pilotEnd(true); return 0; }
+  p.out = 0; p.now = k;
+  const a = g.acts.find(x => x.k === k);
+  if (!a) { pilotEnd(false, 'nopick'); return 0; }
+  const c = ctl[k], cur = b => rd(b + 2 * k, 1)[0];
+  if (c === PA.ACT_MENU) {
+    if (p.in[k]) { pilotEnd(false, 'refused'); return 0; }
+    const want = a.kind === 'switch' ? 2 : 0, at = cur(PA.ACT_CUR);
+    if (at !== want) { if (++p.moves > 24) { pilotEnd(false, 'stuck'); return 0; } return press(gridKey(at, want)); }
+    return press(K.A, 12);
+  }
+  if (a.kind !== 'move') return press(K.B, 12);
+  if (c === PA.MOVE_MENU) {
+    const mv = rd(LA.MONS + 0x58 * 2 * k + 0x0C, 8), slot = [0, 1, 2, 3].findIndex(i => (mv[2 * i] | mv[2 * i + 1] << 8) === a.id);
+    if (slot < 0) { pilotEnd(false, 'nomove'); return 0; }
+    if (p.in[k]) { pilotEnd(false, 'refused'); return 0; }
+    const at = cur(PA.MOVE_CUR);
+    if (at !== slot) { if (++p.moves > 24) { pilotEnd(false, 'stuck'); return 0; } return press(gridKey(at, slot)); }
+    p.in[k] = true;   // a move that asks for its target comes back through the target menu
+    return press(K.A, 14);
+  }
+  const at = rd(PA.TARGET, 1)[0];
+  if (a.at != null && at !== a.at) { if (++p.moves > 24) { pilotEnd(false, 'stuck'); return 0; } return press(K.RIGHT, 10); }
+  p.in[k] = true;
+  return press(K.A, 14);
 }
 
 // ---------------- Rare Candies up to a level, anywhere out of battle (v55) ----------------

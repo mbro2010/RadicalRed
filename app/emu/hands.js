@@ -31,7 +31,7 @@
     // the party menu (its cursor: 0-5 the Pokémon, two to a row, 6 OK, 7 Cancel) and Radical Red's own variables (0x5000 on)
     CB2_PARTY: 0x0811EBA1, T_PICK: 0x0811FB29, T_PICKED: 0x090B6231, PARTY_SLOT: 0x0203B0A9, VARS: 0x0203B374,
     // (v152) the game's own variables (from 0x4000) in the save block, the ordinary Repel's steps left among them, and Infinite Repel being on
-    VARS_SB1: 0x1000, REPEL_STEPS: 0x4020, REPEL_ON: 0x1045,
+    VARS_SB1: 0x1000, REPEL_STEPS: 0x4020, REPEL_ON: 0x1045, LOOKING: 0x1048,
     TEXT: 0x02021D18, MENU: 0x0203ADE4, T_CHOICE: 0x0809CC99, T_YESNO: 0x0809CE55, T_LIST: 0x080CBB29, T_LISTMENU: 0x08106ECD, T_NAMING: 0x0809DD89, NAMING: 0x0203998C,
   };
   const CHARS = { 0: ' ', 0xAB: '!', 0xAC: '?', 0xAD: '.', 0xAE: '-', 0xB0: '…', 0xB4: '’', 0xB8: ',', 0xBA: '/', 0xF0: ':', 0x1B: 'é' };
@@ -55,7 +55,7 @@
   const CONN = { 1: 'S', 2: 'N', 3: 'W', 4: 'E' };
   const WANDERS = new Set([2, 3, 4, 5, 6]);
   for (let k = 0x19; k < 0x35; k++) WANDERS.add(k);
-  const UNDEF = 0x3FF;
+  const UNDEF = 0x3FF, WILD = 0x8000;   // WILD (v157): wild Pokémon appear there on foot (the tile's encounter type is 1): grass, and a cave's floor
 
   function createHands(mem) {
     const { rd8, rd16, rd32 } = mem;
@@ -70,7 +70,7 @@
       const k = ts + ':' + count;
       if (attrCache.has(k)) return attrCache.get(k);
       const p = rd32(ts + 0x14), out = new Uint16Array(count);
-      if (p >= 0x08000000) for (let i = 0; i < count; i++) out[i] = rd32(p + 4 * i) & 0x1FF;
+      if (p >= 0x08000000) for (let i = 0; i < count; i++) { const a = rd32(p + 4 * i); out[i] = a & 0x1FF | ((a >>> 24 & 7) === 1 ? WILD : 0); }
       attrCache.set(k, out);
       return out;
     }
@@ -87,11 +87,11 @@
       if (!(h >= 0x08000000)) { maps.set(key, null); return null; }
       const lay = rd32(h), w = rd32(lay), ht = rd32(lay + 4), data = rd32(lay + 12);
       const prim = attrs(rd32(lay + 16), 640), sec = attrs(rd32(lay + 20), 384);
-      const tiles = new Uint16Array(w * ht), beh = new Uint16Array(w * ht);
+      const tiles = new Uint16Array(w * ht), beh = new Uint16Array(w * ht), wild = new Uint8Array(w * ht);
       for (let i = 0; i < w * ht; i++) {
-        const t = rd16(data + 2 * i), mt = t & 0x3FF;
+        const t = rd16(data + 2 * i), mt = t & 0x3FF, b = mt < 640 ? (prim ? prim[mt] : 0) : (sec ? sec[mt - 640] || 0 : 0);
         tiles[i] = t;
-        beh[i] = mt < 640 ? (prim ? prim[mt] : 0) : (sec ? sec[mt - 640] || 0 : 0);
+        beh[i] = b & 0x1FF; wild[i] = b & WILD ? 1 : 0;
       }
       const ev = rd32(h + 4);
       const nObj = rd8(ev), nWarp = rd8(ev + 1), nCoord = rd8(ev + 2), nBg = rd8(ev + 3);
@@ -123,7 +123,7 @@
       }
       const warpAt = new Map();
       warps.forEach((wp, i) => warpAt.set(wp.x + ',' + wp.y, i));
-      const m = { g, n, w, h: ht, tiles, beh, objects, warps, coords, bgs, connections, warpAt };
+      const m = { g, n, w, h: ht, tiles, beh, wild, objects, warps, coords, bgs, connections, warpAt };
       maps.set(key, m);
       return m;
     }
@@ -172,7 +172,7 @@
       for (let i = 0; i < w * h; i++) {
         const t = raw[2 * i] | raw[2 * i + 1] << 8, mt = t & 0x3FF;
         tiles[i] = t;
-        beh[i] = mt === UNDEF ? 0 : mt < 640 ? (prim ? prim[mt] : 0) : (sec ? sec[mt - 640] || 0 : 0);
+        beh[i] = (mt === UNDEF ? 0 : mt < 640 ? (prim ? prim[mt] : 0) : (sec ? sec[mt - 640] || 0 : 0)) & 0x1FF;
       }
       return { w, h, tiles, beh };
     }
@@ -368,7 +368,7 @@
     }
     /** The ways from (x, y) that stay in the grass of map (g, n), on tiles you can stand on and with nothing that starts there. */
     function grassWays(g, n, x, y, bare) {   // bare: on plain ground instead (behaviour 0)
-      const m = mapOf(g, n), ok = (a, b) => a >= 0 && b >= 0 && a < m.w && b < m.h && (bare ? m.beh[a + b * m.w] === 0 : GRASS.has(m.beh[a + b * m.w])) && !(m.tiles[a + b * m.w] >> 10 & 3) && !m.coords.some(c => c.x === a && c.y === b);
+      const m = mapOf(g, n), ok = (a, b) => a >= 0 && b >= 0 && a < m.w && b < m.h && (bare ? m.beh[a + b * m.w] === 0 && !m.wild[a + b * m.w] : !!m.wild[a + b * m.w]) && !(m.tiles[a + b * m.w] >> 10 & 3) && !m.warpAt.has(a + ',' + b) && !m.coords.some(c => c.x === a && c.y === b);
       return m && ok(x, y) ? Object.keys(DIRS).filter(d => ok(x + DIRS[d][0], y + DIRS[d][1])) : [];
     }
     function targetOf(gl) {
@@ -494,14 +494,18 @@
       if (T.has(A.T_NAMING)) return naming(gl);
       if (cb2 === A.CB2_PARTY && gl.one != null) return pickOne(gl);
       if (cb2 === A.CB2_PARTY && gl.pick) return picking(gl, T);
-      gl.nm = null;
+      gl.nm = null; gl.pk = null;
       if (T.has(A.T_CHOICE) || T.has(A.T_YESNO) || T.has(A.T_LIST)) {
         gl.open = 0;
         let at = rd8(A.MENU + 2);
         if (T.has(A.T_LIST)) { const l = listTask(); if (!l) return 0; at = l.at; }
         if (!gl.menu) { gl.menu = { n: 0 }; }
         if (++gl.menu.n < 12) return 0;   // the menu is drawn, and the last press let go
-        const q = said(), a0 = (gl.answers || []).find(([re, row]) => new RegExp(re, 'i').test(q) && !(Array.isArray(row) && !row.length)), a = a0 && [a0[0], Array.isArray(a0[1]) ? a0[1][0] : a0[1]];
+        const q = said();
+        // (v157) the question and the cursor have to hold still before a press: both can still be the last menu's for a moment
+        if (q !== gl.menu.q || at !== gl.menu.at) { gl.menu.q = q; gl.menu.at = at; gl.menu.same = 0; return 0; }
+        if (++gl.menu.same < 6) return 0;
+        const a0 = (gl.answers || []).find(([re, row]) => new RegExp(re, 'i').test(q) && !(Array.isArray(row) && !row.length)), a = a0 && [a0[0], Array.isArray(a0[1]) ? a0[1][0] : a0[1]];
         if (!a) { end(false, 'ask', { q, cur: at, yesno: T.has(A.T_YESNO) }); return 0; }
         if (gl.menu.moves > 24) { end(false, 'menu', { q }); return 0; }
         if (at !== a[1]) { gl.menu.moves = (gl.menu.moves || 0) + 1; return press(at < a[1] ? 'DOWN' : 'UP', 8); }
@@ -527,7 +531,14 @@
     }
     /** Choosing Pokémon for a battle: the cursor to each, A and Enter (the small menu's first line), then OK. */
     function picking(gl, T) {
-      const P = gl.pk || (gl.pk = { i: 0, n: 0, moves: 0 });
+      const P = gl.pk || (gl.pk = { i: 0, n: 0, moves: 0, back: 0 });
+      // (v157) a trial's "View Your Team": the same screen, but nobody can be entered ("Not Able"), so out of it again
+      // (B, then yes to leaving; the next B in case a small menu was open)
+      if (flag(A.LOOKING)) {
+        if (++P.n < 60) return 0;
+        if (++P.back > 12) { end(false, 'menu', { q: 'View Your Team' }); return 0; }
+        return press(P.back % 3 === 2 ? 'A' : 'B', 50);
+      }
       if (P.menu) { P.menu = false; P.i++; return press('A', 40); }   // the small menu has a task of its own
       if (!(T.has(A.T_PICK) || T.has(A.T_PICKED)) || ++P.n < 30) return 0;   // it fades in (after the first choice the list has another task)
       const at = rd8(A.PARTY_SLOT), want = P.i < gl.pick.length ? gl.pick[P.i] : 6;
