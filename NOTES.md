@@ -15,9 +15,17 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
-**v160 (built, not published): Coach plays goes on from Misty to the Champion.** A yes to build and test, not to publish. New saves only.
+**After v160, on this branch, not live: the barrier before Giovanni in the Rocket Hideout.** An ordinary run healed between the last Grunt and Giovanni and then found no way in: the barrier's
+script asks whether two trainers are beaten (`checktrainerflag`, 0x60) and adds up (`addvar`, 0x17), and `entered()` in hands.js knew neither, so seen from outside it stayed shut. It reads both now.
+Every fight from Misty to the end of Victory Road then has a way from a Pokémon Center (asked offline with a kept save's flags). Live v160 stops there if it heals in between; the run can go on once this is out.
+
+**v160 (live, version `1798501564-f95c`; rollback v159.1 `1798482856-280d`): Coach plays goes on from Misty to the Champion.** Built from the v159.1 release with v160's commits, without v154 (learning). New saves only.
+- **Before it went out**: 591 tests on the release build, 0 failed; the gate against v159.1: no pick changed on 118 turns, the 12 plans the same. Ordinary runs reach and lose at Lt. Surge, one got to
+  the first Giovanni and stuck (above).
+- **The fossils**: back from a Pokémon Center between Miguel and Archer there was no way to Archer until one is taken; it goes to them first now, from wherever it is.
+- **A catch test that came and went** (Box 1, 0 there): the wild Pokémon broke out of ball after ball and knocked the test's starter out. The test keeps it at full HP now; the app was never at fault.
 - **What was proven, and what wasn't.** The route was walked in the real game from Misty to the Champion's end screen, in pieces from kept saves, by a strengthened test copy
-  (its own stats raised, no planning after Lt. Surge). That proves the steps, not that the Coach wins the fights: no ordinary run has been past Misty on it yet.
+  (its own stats raised, no planning after Lt. Surge). That proves the steps, not that the Coach wins the fights.
 - **Route** (`CP_FIGHTS`, `CP_LAST`): `done` may be a function, `past` drops a step once that fight is won (Victory Road's boulders go back when you leave), `two` is a League member
   with two teams (var 0x513E). It ends at any of the Champion's three teams. "To X" is a `talk` goal with the map in it, so it works from anywhere; a battle on the way isn't a failed try.
 - **hands.js**: `push` (a boulder to a tile, `pushWay`), `look` from below, item balls in the way are picked up, rocks in water aren't crossed, the Seafoam Islands are never entered.
@@ -34,7 +42,7 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
   Not proven: whether the two Grunts beside the first Giovanni can be left out, and Blaine's quiz doors (the walk needs only Zac; in the game some opened only by beating the trainer).
 - Tests: `v160.test.js`; `romworld.js` asks hands.js for ways on the ROM's maps without playing.
 
-**v159.1 (live, version `1798482856-280d`; rollback v159 `1798440451-af74`): v159 plus v157, Coach plays up to Misty.** Built from the v159 release with v157's three commits, without v154 (learning) and v160. 579 tests, 0 failed; three fresh runs in the game, three past Misty; a run that ended at Brock on v159 offers On to Misty and carries on. The gate wasn't run to its end: the files it measures (engine, sim, advice, data) are the same as v159's.
+**v159.1 (was live, version `1798482856-280d`; rollback v159 `1798440451-af74`): v159 plus v157, Coach plays up to Misty.** Built from the v159 release with v157's three commits, without v154 (learning) and v160. 579 tests, 0 failed; three fresh runs in the game, three past Misty; a run that ended at Brock on v159 offers On to Misty and carries on. The gate wasn't run to its end: the files it measures (engine, sim, advice, data) are the same as v159's.
 
 **v159 (was live, version `1798440451-af74`; rollback v155 `1798418935-9b1d`; v156 and v158 went out with it, v154 and v157 didn't): a set-up can't leave the game frozen.** Reported: during the party set-up the game froze in the party menu right after a swap (both Pokémon of the swap off the screen, no button answered) and the 20-second resume point kept it frozen.
 - **The cause isn't found.** Not reproduced in several thousand swaps in the real game: random orders (slots 5 and 6 often), whole set-ups (PC, items, swaps), random species, items and conditions, a snapshot every 7 or 31 frames. The game's heap has room there and doesn't leak. The set-up already waited for the swap to end (task `0x08123271`).

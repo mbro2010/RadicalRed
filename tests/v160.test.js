@@ -94,3 +94,11 @@ test('v160 ways (needs RR_ROM): from Misty to the Champion there is one for ever
   push([1, 39, 11, 19], 5, 20, 16); W.set({ vars: { 0x4064: 100 } }); push([1, 40, 2, 9], 11, 2, 19); W.set({ vars: { 0x4065: 100 } }); push([1, 41, 34, 10], 10, 7, 7); W.set({ vars: { 0x4067: 100 } });
   push([1, 41, 8, 7], 8, 34, 18); push([1, 40, 34, 19], 12, 14, 19); W.set({ vars: { 0x4066: 100 } }); ok([1, 40, 15, 19], [3, 9]); ok([13, 0, 11, 15], [1, 75]);
 });
+
+test('v160 (needs RR_ROM): the barrier before Giovanni in the Rocket Hideout is open once both Grunts are beaten, seen from outside too', () => {
+  if (!ROM) { console.log('     (skipped: set RR_ROM to a Radical Red 4.1 ROM)'); return; }
+  const W = world(), m = W.H.mapOf(1, 45), solid = () => [...W.H.entered(m).tiles.values()].filter(t => t[1]).length;
+  assert(solid() > 0, 'shut to begin with');
+  W.set({ flags: [0x66e] }); assert(solid() > 0, 'one Grunt is not enough');
+  W.set({ flags: [0x66f] }); assert(solid() === 0, 'open after both');
+});

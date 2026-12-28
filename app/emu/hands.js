@@ -173,6 +173,8 @@
           else if (op === 0x19 || op === 0x1A) vars.set(half(p + 1), val(half(p + 3)));
           else if (op === 0x21 || op === 0x22) cmp = Math.sign(val(half(p + 1)) - (op === 0x21 ? half(p + 3) : val(half(p + 3))));
           else if (op === 0x2B) cmp = flag(half(p + 1)) ? 0 : -1;
+          else if (op === 0x60) cmp = flag(0x500 + val(half(p + 1))) ? 0 : -1;   // a trainer beaten: the barrier before Giovanni in the Rocket Hideout
+          else if (op === 0x17) vars.set(half(p + 1), val(half(p + 1)) + half(p + 3) & 0xFFFF);
           else if (op === 0x63) at.set(half(p + 1), [val(half(p + 3)), val(half(p + 5))]);
           else if (op === 0xA2) tiles.set(val(half(p + 1)) + ',' + val(half(p + 3)), [half(p + 5), half(p + 7)]);
           const len = SCRIPT_LEN[op]; if (len == null) break;
