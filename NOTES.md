@@ -15,6 +15,21 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
+**v157 (built, being tested, not published): Coach plays goes on from Brock to Misty.** A yes to build and test, not to publish. New saves only.
+- **Route** (`CP_FIGHTS`): Sally (Route 3, `id`), Miguel (Mt. Moon 1.3, stepped on at 14,11: `at`), Archer (step at 5,7), Misty (7.5, id 3). `refill`: a Center on the way, so the
+  PokéVial is filled first. Centers: Route 4 (16.0, nature man id 7) and Cerulean City (7.3, id 8). Left out on purpose (all can be walked round): Terry, the Nugget Bridge five, Bugsy.
+- **The fossils** (1.3 at 13,7 and 14,7; flags 0x2F, 0x30) stand in the way past Miguel: it takes the first. It walks next to it first (`go` with `near`), then `talk`: a talk goal
+  can't cross floors, and from the ladder at (17, 31) the way leads through 1.2.
+- **Catches**: Route 3, Route 4, Mt. Moon. Caves: `mapOf().wild` is the metatile's encounter kind (attribute bits 24-26), so the hunt paces on cave floors too. None in Cerulean
+  City: its water can't be reached from the road.
+- **Doubles are pressed (Coach plays only)**: one goal for the turn, `{ kind: 'pair', acts: [{ k, kind, id | pid, at }] }` (`pairKeys`, play-worker.js). Battlers 0 and 2 have their own
+  controllers (0x03004FE0 + 8k) and cursors; the target menu is controller 0x090AB46D with its cursor at 0x03004FF4 (1 and 3 theirs, 0 and 2 yours). A side with one left is asked once.
+- **The PokéVial puzzle's rare stop, found**: the teacher's menu got "View Your Team" instead of "Start Battle" (question and cursor read a moment too early). That screen looks the same
+  but nobody can be entered ("Not Able": flag 0x1048), so it waited for good. Now a menu has to hold still for 6 frames, and `picking` backs out of the view screen.
+- **A page closed in the middle of a Rare Candy** (a move to learn, the party menu, the bag, the Start menu open) is backed out of on Carry on.
+- **The end** is the second badge (`CP_LAST`, result `misty`). A run that ended at Brock offers "On to Misty" (`cpFurther`) and its line in the list is updated.
+- Tests: `v157.test.js` (made-up fixtures, the double's presses on a little battle).
+
 **v156 (built, not published: waits for the player's yes): the boss's move read, scored as the game scores it.** Every logged single-battle boss turn was rebuilt and put
   to the game's own AI (tools/game_ai.py) beside the Coach's. The Bulldoze misses weren't a missing Speed rule: most were ties the Coach always gave to one side, and Protect.
   - *Equal attacks* (`pass`): `AIRandom() & 1`, so the sampled odds now flip it; Rock Tomb and Bulldoze do the same damage and read 100% / 0% where the game has 50 / 50.
