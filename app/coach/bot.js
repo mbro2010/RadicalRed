@@ -26,7 +26,7 @@
   /** The areas to catch in on the way, in that order: in the grass, or by fishing (where to stand by the water, and the
    *  water it faces). (v152) Pallet Town has only its water, and Route 21's grass is just south of it, no Surf needed. */
   const CP_CATCH = [['Route 1', CPM.ROUTE1], ['Pallet Town', CPM.PALLET, 0, [9, 17]], ['Route 21', CPM.ROUTE21], ['Viridian City', CPM.VIRIDIAN], ['Route 22', CPM.ROUTE22], ['Route 2', CPM.ROUTE2], ['Viridian Forest', CPM.FOREST], ['Pewter City', CPM.PEWTER, 4],   // a third entry: only after that fight
-    ['Route 3', CPM.ROUTE3, 7], ['Route 4', CPM.ROUTE4, 7], ['Mt. Moon', CPM.MOON1, 7], ['Cerulean City', CPM.CERULEAN, 9, [4, 13]]];
+    ['Route 3', CPM.ROUTE3, 7], ['Route 4', CPM.ROUTE4, 7], ['Mt. Moon', CPM.MOON1, 7]];   // (Cerulean City's water can't be reached from the road)
   /** What it picks up on the way, each once: how it knows it has it, where, and who to talk to (none: being there is
    *  enough). One that won't work is left out after a few tries; the run goes on without it. */
   const CP_EXTRAS = [
@@ -198,7 +198,8 @@
       ['free of charge', CP.nat ? 0 : 1], ['Which nature', CP.nat ? CP.nat.row : 20],
       // the aide's three questions, and the PokéVial puzzle: Start Battle, and again until the tries are used up
       ['night specific evolution', 1], ['night-time encounters start', 0], ['final version', 2],
-      ['What would you like to do', 3], ['attempt this trial another time', (CP.tries.get('puzzle') || 0) < 4 ? 0 : 1], ['.', 0]];
+      ['What would you like to do', 3], ['Should a move be (deleted|forgotten)|delete an older move|delete a move', 1], ['stop (trying to teach|learning)', 0],
+      ['attempt this trial another time', (CP.tries.get('puzzle') || 0) < 4 ? 0 : 1], ['.', 0]];
   }
   /** The game is talking (or it's the title and Oak's welcome): through it. */
   function cpTalk(title) {
@@ -282,7 +283,7 @@
       if (w.flags[CPF.REPEL_ON]) { if (!cpRepel(w, false)) CP.hunts[area] = 99; return; }   // it won't go off: on without this catch
       if (w.me.repel) { if (cpTried('pace:' + area, 6, 'The Repel didn’t wear off.')) return; cpDo(`Walking off the Repel (${w.me.repel} steps left)…`, { kind: 'pace', g: map[0], n: map[1] }); return; }
       if (!water && cpClock(area, w)) return;
-      if (water && !(w.me.x === water[0] && w.me.y === water[1] - 1 && w.me.face === 'S' || w.me.x === water[0] - 1 && w.me.y === water[1] && w.me.face === 'E')) { cpDo(`To the water in ${area}…`, cpGo(map, { near: water })); return; }
+      if (water && !(w.me.x === water[0] && w.me.y === water[1] - 1 && w.me.face === 'S')) { cpDo(`To the water in ${area}…`, cpGo(map, { near: water })); return; }
       CP.hunts[area] = (CP.hunts[area] || 0) + 1;
       if (water) { cpSay(`Fishing for the first encounter in ${area}…`); cpUse({ kind: 'use', id: CPI.ROD, pocket: 1 }); return; }
       cpDo(`Looking for the first encounter on ${area}…`, { kind: 'hunt', g: map[0], n: map[1] }); return;
@@ -300,7 +301,7 @@
     if (f.id == null && !f.at) { cpDo(`On the way through Viridian Forest: ${b.n} is next…`, cpGo(f.to)); return; }
     if (!at(f.to)) { cpDo(`To ${b.n}…`, cpGo(f.to)); return; }
     // the two fossils stand in the way past Miguel: one is yours, and he takes the other
-    if (f.bi === 9 && !CPF.FOSSIL.some(x => w.flags[x])) { if (!cpTried('fossil', 5, 'The fossil didn’t go into the bag.')) cpDo('Taking a fossil…', { kind: 'talk', id: 1 }); return; }
+    if (f.bi === 9 && !CPF.FOSSIL.some(x => w.flags[x])) { if (!cpTried('fossil', 8, 'The fossil didn’t go into the bag.')) cpDo('Taking a fossil…', w.me.n === f.to[1] && Math.abs(w.me.x - 13) + Math.abs(w.me.y - 7) === 1 ? { kind: 'talk', id: 1 } : cpGo(f.to, { near: [13, 7] })); return; }   // the walk can lead through another floor
     if (cpTried('talk:' + f.bi, 5, `${b.n} didn’t start a battle.`)) return;
     if (f.at) { cpDo(`On to ${b.n}…`, cpGo(f.to, { x: f.at[0], y: f.at[1] })); return; }
     cpDo(`Challenging ${b.n}…`, { kind: 'talk', id: f.id });

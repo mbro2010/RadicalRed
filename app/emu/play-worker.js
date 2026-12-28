@@ -449,7 +449,7 @@ function liveSample(force) {
 // Cancel); picking a Pokemon there opens a small menu with Shift first.
 const PA = {
   CTRL: 0x03004FE0, ACT_CUR: 0x02023FF8, MOVE_CUR: 0x02023FFC, PARTY_SLOT: 0x0203B0A9,
-  TARGET_MENU: 0x0802E675, TARGET: 0x03004FF4, ACT_MENU: 0x0802E439, MOVE_MENU: 0x0802EA11, CB2_BATTLE: 0x08011101, CB2_PARTY: 0x0811EBA1,
+  TARGET_MENU: 0x090AB46D, TARGET: 0x03004FF4, ACT_MENU: 0x0802E439, MOVE_MENU: 0x0802EA11, CB2_BATTLE: 0x08011101, CB2_PARTY: 0x0811EBA1,
   K: { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 },
 };
 let pilot = null;   // { id, goal, hold, gap, key, frames, presses, moves, ... } while a goal is being carried out

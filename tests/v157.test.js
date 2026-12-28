@@ -29,7 +29,8 @@ test('v157 bot: the Pokémon Center to use moves along with it', () => {
 });
 test('v157 bot: past Miguel it takes a fossil before Archer', () => {
   const run = bot(); run(MON + DONE + 'S.run.beaten = [3, 4, 5, 6, 7, 8]; cpReady = () => false; cpHeal = () => false');
-  let g = run('next(here(1, 3))'); assert(g.kind === 'talk' && g.id === 1 && /fossil/.test(run('CP.say')), J(g));
+  let g = run('next(here(1, 3))'); assert(g.kind === 'go' && g.near.join() === '13,7' && /fossil/.test(run('CP.say')), J(g));
+  run('w = here(1, 3); w.me.x = 13; w.me.y = 8'); g = run('next(w)'); assert(g.kind === 'talk' && g.id === 1, J(g));
   g = run('next(here(1, 3, { 0x2F: 1 }))'); assert(g.kind === 'go' && /Archer/.test(run('CP.say')), J(g));
 });
 

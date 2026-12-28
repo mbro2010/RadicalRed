@@ -29,7 +29,7 @@
     // yes/no box and the naming screen, and the naming screen's own state (a pointer: +0x1800 what's typed, +0x1E10
     // what it's doing, 2 when it takes keys, +0x1E22 its page of keys, +0x1E23 its cursor's sprite)
     // the party menu (its cursor: 0-5 the Pokémon, two to a row, 6 OK, 7 Cancel) and Radical Red's own variables (0x5000 on)
-    CB2_PARTY: 0x0811EBA1, T_PICK: 0x0811FB29, T_PICKED: 0x090B6231, PARTY_SLOT: 0x0203B0A9, VARS: 0x0203B374,
+    CB2_PARTY: 0x0811EBA1, CB2_BAG: 0x08107EE1, T_PICK: 0x0811FB29, T_PICKED: 0x090B6231, PARTY_SLOT: 0x0203B0A9, VARS: 0x0203B374,
     // (v152) the game's own variables (from 0x4000) in the save block, the ordinary Repel's steps left among them, and Infinite Repel being on
     VARS_SB1: 0x1000, REPEL_STEPS: 0x4020, REPEL_ON: 0x1045, LOOKING: 0x1048,
     TEXT: 0x02021D18, MENU: 0x0203ADE4, T_CHOICE: 0x0809CC99, T_YESNO: 0x0809CE55, T_LIST: 0x080CBB29, T_LISTMENU: 0x08106ECD, T_NAMING: 0x0809DD89, NAMING: 0x0203998C,
@@ -493,8 +493,13 @@
       if (cb2 === A.CB2_BATTLE) { end(true, 'battle'); return 0; }
       if (T.has(A.T_NAMING)) return naming(gl);
       if (cb2 === A.CB2_PARTY && gl.one != null) return pickOne(gl);
-      if (cb2 === A.CB2_PARTY && gl.pick) return picking(gl, T);
-      gl.nm = null; gl.pk = null;
+      // (v157) the party menu with something said in it (a move to learn, left half way when the page was closed): through it too
+      if (cb2 === A.CB2_PARTY && gl.pick && !(T.has(A.T_PICK) || T.has(A.T_PICKED) || (gl.pk && gl.pk.menu) || flag(A.LOOKING))) gl.odd = (gl.odd || 0) + 1; else gl.odd = 0;
+      // your own Pokémon menu (the kind a Rare Candy or Start opens, gPartyMenu.menuType 0), nobody to choose: out of it
+      if (cb2 === A.CB2_PARTY && gl.pick && T.has(A.T_PICK) && !(rd8(A.PARTY_SLOT - 1) & 15)) { gl.own = (gl.own || 0) + 1; if (gl.own > 30) { gl.bail = true; return press('B', 40); } return 0; }
+      if (cb2 === A.CB2_PARTY && gl.pick && gl.odd < 180) return picking(gl, T);
+      if (cb2 === A.CB2_BAG) { gl.bail = true; return press('B', 30); }   // and out of the bag behind it, and the Start menu
+      gl.nm = null; if (cb2 !== A.CB2_PARTY) gl.pk = null;
       if (T.has(A.T_CHOICE) || T.has(A.T_YESNO) || T.has(A.T_LIST)) {
         gl.open = 0;
         let at = rd8(A.MENU + 2);
@@ -515,7 +520,7 @@
       gl.menu = null;
       if (p.free) { if (++gl.open >= 24) end(true, 'free', { said: gl.said || [] }); return 0; }
       gl.open = 0;
-      return press('A', 9);
+      return press(gl.bail ? 'B' : 'A', 9);
     }
     /** (v152) One Pokémon asked for ("Which Pokémon?": the Nature Change): the cursor to its place in the party, then A. */
     function pickOne(gl) {
