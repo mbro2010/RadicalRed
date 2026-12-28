@@ -10,7 +10,7 @@ try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game r
 try { self.importScripts('hands.js'); } catch (e) { /* no Coach plays then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v159';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v160';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -173,7 +173,7 @@ function beatOf(ids) {
   } catch (e) { return { ok: false, beat: [] }; }
 }
 function handsNow() {
-  if (!hands && core && self.createHands) hands = self.createHands({ rd8: a => core.read(a, 1)[0], rd16, rd32, read: (a, n) => core.read(a, n) });
+  if (!hands && core && self.createHands) hands = self.createHands({ rd8: a => core.read(a, 1)[0], rd16, rd32, read: (a, n) => core.read(a, n), has: id => bagFind(3, id).n > 0 || bagFind(1, id).n > 0 });
   return hands;
 }
 function handsKeys() {

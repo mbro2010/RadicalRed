@@ -6,15 +6,14 @@ const J = JSON.stringify, read = f => fs.readFileSync(path.join(__dirname, '../a
 const DONE = 'S.run.enc = Object.fromEntries(CP_CATCH.map(c => [c[0], { r: "caught" }])); ';
 
 test('v157 bot: every fight up to Misty has its place in the list, in order, and the optional ones are left out', () => {
-  const run = bot(), f = JSON.parse(run('JSON.stringify(CP_FIGHTS.map(f => f.bi))'));
+  const run = bot(), f = JSON.parse(run('JSON.stringify(CP_FIGHTS.map(f => f.bi))')).slice(0, 8);
   assert(J(f) === J([3, 4, 5, 6, 7, 8, 9, 21]), J(f));
-  const n = JSON.parse(run('JSON.stringify(CP_FIGHTS.map(f => D.bosses[f.bi].n))'));
+  const n = JSON.parse(run('JSON.stringify(CP_FIGHTS.slice(0, 8).map(f => D.bosses[f.bi].n))'));
   assert(/Sally/.test(n[4]) && /Miguel/.test(n[5]) && /Archer/.test(n[6]) && /Misty/.test(n[7]), J(n));
 });
-test('v157 bot: a badge is not the end any more: it stops after the second', () => {
+test('v157 bot: a badge is not the end any more', () => {
   const s = read('coach/bot.js');
-  assert(/CP_LAST = \{ badges: 2, result: 'misty'/.test(s) && /badgeList\.length >= CP_LAST\.badges\) \{ cpStop/.test(s));
-  assert(!/cpStop\('A double battle/.test(s), 'and doubles don\'t stop it');
+  assert(!/badgeList\.length >= CP_LAST/.test(s) && !/cpStop\('A double battle/.test(s), 'and doubles don\'t stop it');
 });
 test('v157 bot: a run that ended at Brock\'s badge can go on; a lost one can\'t', () => {
   const run = bot();

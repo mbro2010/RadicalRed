@@ -15,6 +15,20 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
+**v160 (built, not published): Coach plays goes on from Misty to the Champion.** A yes to build and test, not to publish. New saves only.
+- **What was proven, and what wasn't.** The route was walked in the real game from Misty to the Champion's end screen, in pieces from kept saves, by a strengthened test copy
+  (its own stats raised, no planning after Lt. Surge). That proves the steps, not that the Coach wins the fights: no ordinary run has been past Misty on it yet.
+- **Route** (`CP_FIGHTS`, `CP_LAST`): `done` may be a function, `past` drops a step once that fight is won (Victory Road's boulders go back when you leave), `two` is a League member
+  with two teams (var 0x513E). It ends at any of the Champion's three teams. "To X" is a `talk` goal with the map in it, so it works from anywhere; a battle on the way isn't a failed try.
+- **hands.js**: `push` (a boulder to a tile, `pushWay`), `look` from below, item balls in the way are picked up, rocks in water aren't crossed, the Seafoam Islands are never entered.
+  People are told apart by map: a neighbouring map's had the same ids.
+- **The creator's battle** (trainer 24, map 3.9 at 11,7, before the League's door): Gigalith Lv 250 with only Explosion, then five Shedinja Lv 250 with only Super Slam. A tile starts it, so the
+  extraction never saw it; it is in the data now (`extract_world.py`). save.js took no level over 100, so the page read no foe and had no pick: up to 250 now.
+- **Levels in the boxes** (save.js `expFor`): the game's own table is a point under the plain formula at some levels, so a boxed Pokémon could read one level low, and the levelling ran again after
+  every win. Checked against all six tables in the ROM. This one is in the live version too.
+- **The Pokémon Tower without the Silph Scope**: throwing a Ball at a "Ghost" and playing on restarted the game in the test. Cause not found (the game or the emulator). It hunts there only with the Scope.
+- Tests: `v160.test.js`; `romworld.js` asks hands.js for ways on the ROM's maps without playing.
+
 **v159 (live, version `1798440451-af74`; rollback v155 `1798418935-9b1d`; v156 and v158 went out with it, v154 and v157 didn't): a set-up can't leave the game frozen.** Reported: during the party set-up the game froze in the party menu right after a swap (both Pokémon of the swap off the screen, no button answered) and the 20-second resume point kept it frozen.
 - **The cause isn't found.** Not reproduced in several thousand swaps in the real game: random orders (slots 5 and 6 often), whole set-ups (PC, items, swaps), random species, items and conditions, a snapshot every 7 or 31 frames. The game's heap has room there and doesn't leak. The set-up already waited for the swap to end (task `0x08123271`).
 - So the game thread guards it (`play-worker.js` `FROZE`, `frozen`, `keepBefore`, `thaw`): the whole machine is kept in memory before each step, at a moment the party list takes buttons; nothing changed in the menus (`menuSig`) for 1200 frames (longest seen in a set-up: 108) means frozen: back to it, the step again a little later, twice at most. A set-up that ends or is stopped with nothing moving for 180 frames goes back too. Only the set-up's own presses are undone. Where it froze goes in the run log (`setup` event, `froze`): look there if it happens again.

@@ -244,6 +244,9 @@ for key, mp in maps.items():
             if f'{key[0]}.{key[1]}' not in mks:
                 mks.append(f'{key[0]}.{key[1]}')
 
+# (v160) the hack's creator, before the Pokemon League's door: started by a tile you step on (3.9 at 11,7), not by a person
+trainer_maps = {'24': ['Pokémon League'], **trainer_maps}
+trainer_keys = {'24': ['3.9'], **trainer_keys}
 with open(os.path.join(OUT, 'evolutions.json'), 'w') as f:
     json.dump(evolutions, f, indent=0)
 with open(os.path.join(OUT, 'maps.json'), 'w') as f:

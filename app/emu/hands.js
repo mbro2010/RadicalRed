@@ -55,6 +55,25 @@
   const CONN = { 1: 'S', 2: 'N', 3: 'W', 4: 'E' };
   const WANDERS = new Set([2, 3, 4, 5, 6]);
   for (let k = 0x19; k < 0x35; k++) WANDERS.add(k);
+  // (v160) things in the way a field move clears, by their picture: the badge and the HM it takes (the game's own table)
+  const CLEARS = { 95: [0x821, 0x153], 96: [0x825, 0x158], 92: [], 208: [] };   // the small tree: Cut (Cascade Badge), the rock: Rock Smash; items on the floor: picked up
+  const can = (gfx, flag, mem) => { const c = CLEARS[gfx]; return !!c && (!c.length || flag(c[0]) && !!mem.has && mem.has(c[1])); };
+  // (v160) triggers that send you back: while the variable is at the first number, unless you have all of the flags: the
+  // gym town's gate (its own badge), the S.S. Anne's sailor, Saffron's four thirsty guards (the Tea), Routes 12 and 16
+  // (Erika's and Sabrina's badges)
+  const STOPS = { 0x4053: [0, [0x234]], 0x4062: [0, [0x2A6]], 0x5055: [0, [0x823, 0x825], [3 * 256 + 30, 25 * 256 + 1]] };   // (the last: only on these maps)
+  // (v160) lifts: the cab, its panel, what it needs, and where each line of its menu lets you out (their scripts' setdynamicwarp)
+  const LIFTS = {
+    [256 + 46]: { panel: [0, 2], need: 0x2A5, floors: [[1, 42, 24, 25], [1, 43, 28, 16], [1, 45, 20, 23]] },   // Rocket Hideout (the Lift Key)
+    [256 + 58]: { panel: [0, 2], floors: [47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57].map((n, i) => [1, n, [22, 22, 22, 22, 22, 20, 23, 22, 24, 13, 13][i], 3]) },   // Silph Co.
+  };
+  // floor tiles that slide you: on until one turns you, one stops you, or something is in the way
+  const SPIN = { 0x54: 'E', 0x55: 'W', 0x56: 'N', 0x57: 'S' }, SPIN_STOP = 0x58;
+  const SHUN = new Set([83, 84, 85, 86, 87].map(n => 256 + n));   // the Seafoam Islands: currents and holes carry you off the way (Cinnabar Island is also reached from Pallet Town)
+  const SURF = [0x824, 0x155];   // the Soul Badge and HM03: facing water and pressing A asks to surf
+  const CARD_KEY = 0x192, KEY_DOORS = [0x27A, 0x28D];   // Silph Co.'s doors: each a sign whose script looks at its own flag, then for the Card Key
+  // the bytes after each script command a map's own script can hold on the way in (tools/script_walk.py)
+  const SCRIPT_LEN = { 0x00: 0, 0x01: 0, 0x16: 4, 0x17: 4, 0x18: 4, 0x19: 4, 0x1A: 4, 0x21: 4, 0x22: 4, 0x23: 4, 0x25: 2, 0x26: 4, 0x28: 2, 0x29: 2, 0x2A: 2, 0x2B: 2, 0x3F: 7, 0x42: 4, 0x43: 0, 0x47: 4, 0x53: 2, 0x55: 2, 0x57: 6, 0x59: 4, 0x60: 2, 0x61: 2, 0x62: 2, 0x63: 6, 0x64: 2, 0x65: 3, 0xA2: 8, 0xA3: 0, 0xA4: 2, 0xA6: 1, 0xA7: 2, 0xAF: 4, 0xB0: 4, 0xD0: 2 };
   const UNDEF = 0x3FF, WILD = 0x8000;   // WILD (v157): wild Pokémon appear there on foot (the tile's encounter type is 1): grass, and a cave's floor
 
   function createHands(mem) {
@@ -123,9 +142,44 @@
       }
       const warpAt = new Map();
       warps.forEach((wp, i) => warpAt.set(wp.x + ',' + wp.y, i));
-      const m = { g, n, w, h: ht, tiles, beh, wild, objects, warps, coords, bgs, connections, warpAt };
+      // what the map's own script does as you come in (type 3) and as it loads (type 1)
+      const onEnter = [];
+      for (let p = rd32(h + 8), k = 0; p >= 0x08000000 && k < 16 && rd8(p); k++, p += 5) if (rd8(p) === 3 || rd8(p) === 1) onEnter.push(word(p + 1));
+      const m = { g, n, w, h: ht, tiles, beh, wild, objects, warps, coords, bgs, connections, warpAt, onEnter, doors: new Map(), attr: mt => (mt < 640 ? (prim ? prim[mt] : 0) : (sec ? sec[mt - 640] || 0 : 0)) & 0x1FF };
+      for (const b of bgs) if (b.kind < 5 && b.data >= 0x08000000) for (let i = 0; i < 14; i++) if (rd8(b.data + i) === 0x2B) { const f = half(b.data + i + 1); if (f >= KEY_DOORS[0] && f <= KEY_DOORS[1]) m.doors.set(b.x + ',' + b.y, f); break; }
       maps.set(key, m);
       return m;
+    }
+
+    const half = a => rd8(a) | rd8(a + 1) << 8, word = a => (half(a) | half(a + 2) << 16) >>> 0;   // scripts aren't aligned
+    /** (v160) What a map's own script changes before you see it: people put somewhere else, doors opened (setobjectxyperm,
+     *  setmetatile), by the flags and variables as they are now. Only what those hang on is followed; it stops at the
+     *  first command it doesn't know. { at: Map(id -> [x, y]), tiles: Map('x,y' -> [metatile, solid]) } */
+    function entered(m) {
+      const at = new Map(), tiles = new Map(), vars = new Map();
+      const val = v => (v < 0x4000 ? v : vars.has(v) ? vars.get(v) : v < 0x4010 || v >= 0x8000 ? 0 : rrVar(v));
+      for (const p0 of m.onEnter) {
+        let p = p0, cmp = 0; const back = [];
+        const test = c => (c === 0 ? cmp < 0 : c === 1 ? cmp === 0 : c === 2 ? cmp > 0 : c === 3 ? cmp <= 0 : c === 4 ? cmp >= 0 : cmp !== 0);
+        for (let n = 0; n < 1500 && p >= 0x08000000 && p < 0x0A000000; n++) {
+          const op = rd8(p);
+          if (op === 2) break;
+          if (op === 3) { if (!back.length) break; p = back.pop(); continue; }
+          if (op === 4) { back.push(p + 5); p = word(p + 1); continue; }
+          if (op === 5) { p = word(p + 1); continue; }
+          if (op === 6) { p = test(rd8(p + 1)) ? word(p + 2) : p + 6; continue; }
+          if (op === 7) { if (test(rd8(p + 1))) { back.push(p + 6); p = word(p + 2); } else p += 6; continue; }
+          if (op === 0x16) vars.set(half(p + 1), half(p + 3));
+          else if (op === 0x19 || op === 0x1A) vars.set(half(p + 1), val(half(p + 3)));
+          else if (op === 0x21 || op === 0x22) cmp = Math.sign(val(half(p + 1)) - (op === 0x21 ? half(p + 3) : val(half(p + 3))));
+          else if (op === 0x2B) cmp = flag(half(p + 1)) ? 0 : -1;
+          else if (op === 0x63) at.set(half(p + 1), [val(half(p + 3)), val(half(p + 5))]);
+          else if (op === 0xA2) tiles.set(val(half(p + 1)) + ',' + val(half(p + 3)), [half(p + 5), half(p + 7)]);
+          const len = SCRIPT_LEN[op]; if (len == null) break;
+          p += 1 + len;
+        }
+      }
+      return { at, tiles };
     }
 
     // ---------------- where the player is, and what's around ----------------
@@ -135,8 +189,8 @@
       if (!(sb1 >= 0x02000000)) return false;
       return !!(rd8(sb1 + 0xEE0 + (f >> 3)) >> (f & 7) & 1);
     }
-    /** One of Radical Red's own variables (0x5000-0x51FF). */
-    const rrVar = v => rd16(A.VARS + 2 * (v - 0x5000));
+    /** One of Radical Red's own variables (0x5000-0x51FF), or of the game's (0x4000-0x40FF). */
+    const rrVar = v => rd16(v >= 0x5000 ? A.VARS + 2 * (v - 0x5000) : rd32(A.SB1) + A.VARS_SB1 + 2 * (v - 0x4000));
     /** The steps an ordinary Repel still has (0: none is working). */
     const repelSteps = () => rd16(rd32(A.SB1) + A.VARS_SB1 + 2 * (A.REPEL_STEPS - 0x4000));
     function playerObj() { return A.OBJ + A.OBJ_SIZE * (rd8(A.AVATAR + 4) & 15); }
@@ -162,6 +216,19 @@
           z: rd8(a + 0xB) & 15, face: FACE[rd8(a + 0x18) & 15] || 'S', sight: rd8(a + 0x1D), hidden: !!(rd32(a) & 0x2000) });
       }
       return out;
+    }
+    /** That person of the map you're on (over a seam someone of the last map can still be in memory, with an id of theirs). */
+    const who = (id, p) => people().find(q => q.id === id && q.g === (p.g & 255) && q.n === (p.n & 255));
+    /** A boulder of the map you're on, in view or not: out of view, where the game keeps it (its copy of the map's people,
+     *  which a push writes to); null once its flag hides it (down a hole). */
+    function boulder(id, p) {
+      const o = who(id, p); if (o) return o;
+      for (let i = 0, a = rd32(A.SB1) + 0x8E0; i < 64; i++, a += 24) {
+        if (rd8(a) !== id) continue;
+        const f = rd16(a + 20); if (f && flag(f)) return null;
+        const x = s16(rd16(a + 4)), y = s16(rd16(a + 6)); return { id, x, y, px: x, py: y, far: true };
+      }
+      return null;
     }
     /** The map as the game has it in memory now (setmetatile changes, the seams with the maps next to it). */
     function liveGrid() {
@@ -201,6 +268,21 @@
       }
       return out;
     }
+    /** (v160) The same for a map you're not on, from the ROM: where its trainers stand and which way they look. */
+    function farSights(m) {
+      const out = new Set();
+      for (const o of m.objects) {
+        if (!o.trainer || !o.sight || o.flag && flag(o.flag)) continue;
+        const tid = trainerOf(m, o.id); if (tid != null && flag(0x500 + tid)) continue;
+        const looks = { 7: 'N', 8: 'S', 9: 'W', 10: 'E' }[o.move] || 'NSWE';
+        for (const d of looks) for (let k = 1; k <= Math.min(o.sight, 8); k++) {
+          const x = o.x + DIRS[d][0] * k, y = o.y + DIRS[d][1] * k;
+          if (x < 0 || y < 0 || x >= m.w || y >= m.h || m.tiles[x + y * m.w] >> 10 & 3) break;
+          out.add(x + ',' + y);
+        }
+      }
+      return out;
+    }
     /** Every way out of a tile: [direction, map, x, y, height, kind] (kind: step, jump, door, seam). */
     function exits(ctx, mk, x, y, z, surf) {
       const out = [];
@@ -208,7 +290,12 @@
       if (!m) return out;
       const here = ctx.tile(mk, x, y);
       const through = (d, map, k, tx, ty, arrow) => {   // a door, stairs or mat: you come out at the warp it names
-        const wp = map.warps[map.warpAt.get(tx + ',' + ty)], dk = wp.to[0] * 256 + wp.to[1], dm = ctx.map(dk);
+        const wp = map.warps[map.warpAt.get(tx + ',' + ty)], lift = wp.to[0] === 127 && LIFTS[k];
+        if (lift && (!lift.need || flag(lift.need))) {
+          for (const [g, n, x1, y1] of lift.floors) { const t = ctx.tile(g * 256 + n, x1, y1); out.push([d, g * 256 + n, x1, y1, t && t.elev !== 0 && t.elev !== 15 ? t.elev : 3, 'door', false, { k, x: tx, y: ty, arrow }]); }
+          return true;
+        }
+        const dk = wp.to[0] * 256 + wp.to[1], dm = ctx.map(dk);
         if (wp.to[0] === 127 || !dm || wp.toWarp >= dm.warps.length) return false;
         const dw = dm.warps[wp.toWarp], dt = ctx.tile(dk, dw.x, dw.y);
         out.push([d, dk, dw.x, dw.y, dt && dt.elev !== 0 && dt.elev !== 15 ? dt.elev : 3, 'door', false, { k, x: tx, y: ty, arrow }]);
@@ -244,13 +331,26 @@
         }
         const warpHere = nm.warpAt.has(nx + ',' + ny) && WARP_BEH.has(nt.beh);
         if (ctx.blocked(nk, nx, ny)) continue;
+        if (SPIN[nt.beh]) {   // it slides you: where it lets you go
+          let sx = nx, sy = ny, sd = SPIN[nt.beh], n = 0;
+          for (; n < 80; n++) {
+            const ax = sx + DIRS[sd][0], ay = sy + DIRS[sd][1], at = ctx.inside(nk, ax, ay) ? ctx.tile(nk, ax, ay) : null;
+            if (!at || at.col || ctx.blocked(nk, ax, ay)) break;
+            sx = ax; sy = ay;
+            if (at.beh === SPIN_STOP) break;
+            if (SPIN[at.beh]) sd = SPIN[at.beh];
+          }
+          if (n < 80) out.push([d, nk, sx, sy, z, 'slide', false]);
+          continue;
+        }
+        const door = nt.col && ctx.opens(nk, nx, ny);
         const water = SURFABLE.has(nt.beh) || nt.beh === WATERFALL;
         if (water) {
-          if (!ctx.canSurf || nt.beh === WATERFALL) continue;
+          if (!ctx.canSurf || nt.beh === WATERFALL || nt.col) continue;   // (a rock in the water)
           out.push([d, nk, nx, ny, 1, kind, true]);
           continue;
         }
-        if (nt.col && !warpHere) continue;
+        if (nt.col && !warpHere && !door) continue;
         if (surf) { if (nt.elev !== 3) continue; }
         else if (z !== 0 && z !== 15 && nt.elev !== 0 && nt.elev !== 15 && nt.elev !== z) continue;
         const nz = nt.elev === 15 ? z : nt.elev;
@@ -262,12 +362,19 @@
     /** What the search needs: tiles and who stands where, from memory for the map you're on and the ROM elsewhere. */
     function searchContext(opts) {
       const p = me(), mk = p.g * 256 + p.n, grid = liveGrid(), m = mapOf(p.g, p.n);
-      const here = people(), occupied = new Set();
+      const here = people().filter(q => q.g === (p.g & 255) && q.n === (p.n & 255)), occupied = new Set(), clear = new Set(), seen = new Map();
+      const into = k => { let e = seen.get(k); if (!e) { const mm = mapOf(k >> 8, k & 255); try { e = entered(mm); } catch (x) { e = { at: new Map(), tiles: new Map() }; } seen.set(k, e); } return e; };
+      const cuts = o => can(o.gfx, flag, mem);
+      const far = new Map(), sees = (k, x, y) => { let e = far.get(k); if (!e) { e = opts.trainers === 'fight' ? new Set() : farSights(mapOf(k >> 8, k & 255)); far.set(k, e); } return e.has(x + ',' + y); };
       // the Pokémon walking behind you isn't one of the map's own people, and it steps out of your way
-      for (const q of here) { if (m && !m.objects.some(o => o.id === q.id)) continue; occupied.add(q.x + ',' + q.y); if (q.px !== q.x || q.py !== q.y) occupied.add(q.px + ',' + q.py); }
+      for (const q of here) { if (m && !m.objects.some(o => o.id === q.id)) continue; if (cuts(q)) { clear.add(q.x + ',' + q.y); continue; } occupied.add(q.x + ',' + q.y); if (q.px !== q.x || q.py !== q.y) occupied.add(q.px + ',' + q.py); }
+      // (v160) those out of view aren't in memory: where the map puts them, or a way past a tree or a guard looks open until you get there
+      if (m) { const at = into(mk).at; for (const o of m.objects) { if (here.some(q => q.id === o.id) || o.flag && flag(o.flag) || WANDERS.has(o.move)) continue; const [x, y] = at.get(o.id) || [o.x, o.y]; if (Math.abs(x - p.x) < 8 && Math.abs(y - p.y) < 6) continue; (cuts(o) ? clear : occupied).add(x + ',' + y); } }
       const sights = opts.trainers === 'fight' ? new Map() : sightTiles(m, p, grid, opts);
       const ctx = {
-        canSurf: !!opts.surf, sights, occupied, grid, home: mk,
+        canSurf: !!opts.surf || flag(SURF[0]) && !!mem.has && mem.has(SURF[1]), sights, sees, occupied, grid, home: mk,
+        opens: ctxDoor,
+        clear: (k, x, y) => (k === mk ? clear.has(x + ',' + y) : mapOf(k >> 8, k & 255).objects.some(o => o.x === x && o.y === y && cuts(o))),
         map: k => (k === mk ? { w: m.w, h: m.h, warps: m.warps, warpAt: m.warpAt, connections: m.connections, live: true } : mapOf(k >> 8, k & 255)),
         inside(k, x, y) {
           if (k === mk) return x + 7 >= 0 && y + 7 >= 0 && x + 7 < grid.w && y + 7 < grid.h && x >= -7 && y >= -7;
@@ -281,13 +388,16 @@
           }
           const mm = mapOf(k >> 8, k & 255);
           if (!mm || x < 0 || y < 0 || x >= mm.w || y >= mm.h) return null;
-          const i = x + y * mm.w, t = mm.tiles[i];
+          const i = x + y * mm.w, t = mm.tiles[i], e = into(k).tiles.get(x + ',' + y);
+          if (e) return { mt: e[0], col: e[1] ? 1 : 0, elev: t >> 12, beh: mm.attr(e[0]) };
           return { mt: t & 0x3FF, col: t >> 10 & 3, elev: t >> 12, beh: mm.beh[i] };
         },
         blocked(k, x, y) {
+          for (const c of mapOf(k >> 8, k & 255).coords) if (c.x === x && c.y === y && STOPS[c.v] && c.value === STOPS[c.v][0] && (!STOPS[c.v][2] || STOPS[c.v][2].includes(k)) && rrVar(c.v) === c.value && !STOPS[c.v][1].every(flag)) return true;
           if (k === mk) return occupied.has(x + ',' + y);
           const mm = mapOf(k >> 8, k & 255);
-          return !!mm && mm.objects.some(o => o.x === x && o.y === y && !WANDERS.has(o.move) && !(o.flag && o.flag < 0x900 && flag(o.flag)));
+          const at = into(k).at;
+          return !!mm && mm.objects.some(o => { const q = at.get(o.id); return (q ? q[0] : o.x) === x && (q ? q[1] : o.y) === y && !WANDERS.has(o.move) && !(o.flag && flag(o.flag)) && !cuts(o); });
         },
       };
       // the map you're on: its own size for "inside" (the seams are found through connections)
@@ -307,7 +417,7 @@
       const push = it => { heap.push(it); let i = heap.length - 1; while (i) { const j = (i - 1) >> 1; if (heap[j][0] <= heap[i][0]) break; [heap[i], heap[j]] = [heap[j], heap[i]]; i = j; } };
       const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let s = i; if (l < heap.length && heap[l][0] < heap[s][0]) s = l; if (r < heap.length && heap[r][0] < heap[s][0]) s = r; if (s === i) break; [heap[i], heap[s]] = [heap[s], heap[i]]; i = s; } } return top; };
       let found = null, expanded = 0;
-      while (heap.length && expanded < (opts.budget || 60000)) {
+      while (heap.length && expanded < (opts.budget || 250000)) {
         const [c, s] = pop();
         const k = key(s);
         if (c > dist.get(k)) continue;
@@ -315,14 +425,16 @@
         if (done(s[0], s[1], s[2], s)) { found = s; break; }
         for (const e of exits(ctx, s[0], s[1], s[2], s[3], s[4])) {
           const [d, nk, nx, ny, nz, kind, surf, via] = e;
+          if (SHUN.has(nk) && !SHUN.has(mk)) continue;
           let cost = kind === 'jump' ? 2 : 1;
+          if (ctx.clear(nk, nx, ny) || ctx.opens(nk, nx, ny)) cost += 8;
           if (nk === mk) {
-            if (ctx.sights.has(nx + ',' + ny)) cost += 40;
+            if (ctx.sights.has(nx + ',' + ny)) cost += opts.sight || 40;
             const t = ctx.tile(nk, nx, ny);
             if (t && GRASS.has(t.beh)) cost += opts.grass == null ? 2 : opts.grass;
             const mm = mapOf(nk >> 8, nk & 255);
             if (mm.coords.some(cv => cv.x === nx && cv.y === ny)) cost += 8;
-          }
+          } else if (ctx.sees(nk, nx, ny)) cost += opts.sight || 40;
           const ns = [nk, nx, ny, nz, surf];
           const nkey = key(ns), nc = c + cost;
           if (!dist.has(nkey) || nc < dist.get(nkey)) { dist.set(nkey, nc); prev.set(nkey, [k, s, d, kind, via]); push([nc, ns]); }
@@ -336,9 +448,59 @@
       return { steps, end: found, cost: dist.get(key(found)) };
     }
 
+    /** (v160) How to push the boulder `id` of the map you're on to (tx, ty) (a floor switch, or a hole: Victory Road):
+     *  the directions to walk, one a tile; the boulder goes along where you walk into it. Out of trainers' sight when
+     *  there is such a way. null: none (leaving the map puts the boulders back). */
+    function pushWay(id, tx, ty) {
+      const { ctx, p, mk } = searchContext({ trainers: 'avoid' }), o = boulder(id, me()), m = mapOf(p.g, p.n);
+      if (!o) return null;
+      const w = m.w, N = w * m.h, open = new Uint8Array(N), lv = new Uint8Array(N), seen = new Uint8Array(N);
+      for (let y = 0; y < m.h; y++) for (let x = 0; x < w; x++) {
+        const i = x + y * w, t = ctx.tile(mk, x, y), me_ = x === p.x && y === p.y;
+        if (!t || t.mt === UNDEF || t.col || SURFABLE.has(t.beh) || LEDGE[t.beh]) continue;
+        if (!(x === o.x && y === o.y) && !me_ && ctx.occupied.has(x + ',' + y)) continue;
+        open[i] = m.warpAt.has(x + ',' + y) && !me_ && !ARROW[t.beh] ? 2 : 1; lv[i] = t.elev;
+        if (ctx.sights.has(x + ',' + y)) seen[i] = 1;
+      }
+      const level = (a, b) => !lv[a] || !lv[b] || lv[a] === 15 || lv[b] === 15 || lv[a] === lv[b];
+      const goal = tx + ty * w, step = { N: -w, S: w, W: -1, E: 1 };
+      for (const shy of [true, false]) {
+        const from = new Map(), s0 = (o.x + o.y * w) * N + p.x + p.y * w, line = [s0]; from.set(s0, null);
+        for (let h = 0; h < line.length; h++) {
+          const s = line[h], b = Math.floor(s / N), at = s % N;
+          if (b === goal) { const out = []; for (let k = s; from.get(k); k = from.get(k)[0]) out.unshift(from.get(k)[1]); return out; }
+          for (const d of 'NSWE') {
+            const to = at + step[d]; if (open[to] !== 1 && to !== b || !level(at, to) || shy && seen[to] && !seen[at]) continue;
+            let nb = b;
+            if (to === b) { nb = b + step[d]; if (!open[nb] || open[nb] === 2 && nb !== goal || !level(b, nb)) continue; }
+            const ns = nb * N + to; if (!from.has(ns)) { from.set(ns, [s, d]); line.push(ns); }
+          }
+          if (line.length > 600000) break;
+        }
+      }
+      return null;
+    }
+    /** One frame of pushing: the next tile of that way, worked out again after every one. */
+    function pushing(gl, p) {
+      const o = boulder(gl.id, p);
+      if (!o || (o.x === gl.x && o.y === gl.y)) { if (p.moving) return 0; end(true, 'pushed'); return 0; }
+      if (p.moving || o.x !== o.px || o.y !== o.py) { gl.still = 0; return 0; }
+      const at = [p.x, p.y, o.x, o.y].join();
+      if (at !== gl.at) {
+        if (!gl.way || !gl.way.length || gl.next !== at) { gl.way = pushWay(gl.id, gl.x, gl.y); if (!gl.way) { end(false, 'noway'); return 0; } }
+        gl.at = at; gl.still = 0; gl.d = gl.way.shift();
+        if (gl.d == null) { end(false, 'blocked'); return 0; }
+        const [dx, dy] = DIRS[gl.d], hit = p.x + dx === o.x && p.y + dy === o.y;
+        gl.next = [p.x + dx, p.y + dy, o.x + (hit ? dx : 0), o.y + (hit ? dy : 0)].join();
+      }
+      if (++gl.still > 90) { gl.at = null; gl.way = null; if (++gl.tries > 6) { end(false, 'blocked'); return 0; } }
+      held = DKEY[gl.d]; return held;
+    }
+
     // ---------------- goals ----------------
     // goal kinds (from the page): { kind: 'go', g, n, x, y } stand on a tile; { kind: 'go', g, n } get onto that map; { kind: 'go', g, n, near: [x, y] } next to
-    // a tile, facing it; { kind: 'talk', id } talk to a person here; { kind: 'look', x, y } press A at a tile next to you;
+    // a tile, facing it; { kind: 'talk', id } talk to a person here; { kind: 'look', x, y } press A at a tile next to you (south: from below it);
+    // { kind: 'push', id, x, y } push that boulder there (Strength is on: talk to one first);
     // { kind: 'press', key }; { kind: 'wait', n }; { kind: 'hunt', g, n } walk to the nearest grass of that map and pace
     // there until something happens (a wild Pokémon: why 'script');
     // { kind: 'through', answers: [[pattern, row], ...], type: [words] } gets through what the game says until you can
@@ -378,6 +540,7 @@
         const [tx, ty] = gl.near;
         return (k, x, y) => k === mk && beside(gl.g, gl.n, x, y, tx, ty);
       }
+      if (gl.maps) { const all = new Set(gl.maps.map(m => m[0] * 256 + m[1])); return k => all.has(k); }   // (v160) whichever of these is nearest
       if (gl.x == null) return k => k === mk;   // anywhere on that map
       return (k, x, y) => k === mk && x === gl.x && y === gl.y;
     }
@@ -385,7 +548,7 @@
       const done = targetOf(gl);
       const way = findWay(done, gl.opts || {});
       if (!way) return false;
-      gl.plan = way.steps; gl.idx = 0; gl.planAt = p.g * 256 + p.n;
+      gl.plan = way.steps; gl.end = way.end; gl.idx = 0; gl.planAt = p.g * 256 + p.n;
       return true;
     }
     /** The keys to press this frame (0 = none), and the goal moves on. */
@@ -417,12 +580,13 @@
       }
       gl.started = true;
       // between two maps where you are and the map can be out of step for a few frames: nothing pressed until they agree
-      try { const k = gl.kind === 'talk' || gl.kind === 'look' ? facing(gl, p) : walking(gl, p); gl.off = 0; return k; }
+      try { const k = gl.kind === 'push' ? pushing(gl, p) : gl.kind === 'talk' || gl.kind === 'look' ? facing(gl, p) : walking(gl, p); gl.off = 0; return k; }
       catch (e) { held = 0; if ((gl.off = (gl.off || 0) + 1) > 120) end(false, 'read', { err: String(e && e.message || e).slice(0, 120) }); return 0; }
     }
     /** One frame of walking a goal: hold the key for the step that starts on the tile the player is on (or stepping
      *  to, so the next step's key is down as this one ends and the walk doesn't stop at corners); let go before the
      *  last tile so you don't walk past it. */
+    const ctxDoor = (k, x, y) => { const f = mapOf(k >> 8, k & 255).doors.get(x + ',' + y); return !!f && flag(CARD_KEY) && !flag(f); };
     function walking(gl, p) {
       const mk = p.g * 256 + p.n, done = targetOf(gl);
       // (v152) never to and fro in the grass with a Repel working: nothing would come. The page turns it off first, or
@@ -453,16 +617,31 @@
       }
       let d = null, step = null;
       const i = gl.plan.findIndex(s => s.from[0] === mk && s.from[1] === p.x && s.from[2] === p.y);
+      if (rd8(A.AVATAR) & 0x40) { held = 0; return 0; }   // the floor is sliding you
       if (i >= 0) { step = gl.plan[i]; d = step.d; }
       else {
         if (p.moving) return held;
         else { gl.plan = null; held = 0; return 0; }
       }
+      if (step.kind === 'slide' && p.moving && gl.last !== mk + ':' + p.x + ',' + p.y) { held = 0; return 0; }   // stand still first
       if (step.kind === 'door') gl.doorAt = gl.frames;
+      if (step.kind === 'door' && LIFTS[mk]) {   // out of a lift: only to the floor it was sent to last
+        const to = gl.plan[i + 1] ? gl.plan[i + 1].from : gl.end, w = rd32(A.SB1) + 0x14;
+        if (to[0] !== s8(rd8(w)) * 256 + s8(rd8(w + 1)) || to[1] !== s16(rd16(w + 4)) || to[2] !== s16(rd16(w + 6))) {
+          if (p.moving) { held = 0; return 0; }
+          end(false, 'lift', { row: LIFTS[mk].floors.findIndex(f => f[0] * 256 + f[1] === to[0]), panel: LIFTS[mk].panel }); return 0;
+        }
+      }
       // the same tile for a while with a key down: someone stepped in the way; plan again
       const at = mk + ':' + p.x + ',' + p.y;
       if (at === gl.last) gl.still++; else { gl.still = 0; gl.last = at; }
       if (gl.still > 45) { gl.still = 0; gl.plan = null; held = 0; gap = 12; gl.tries++; return 0; }
+      // (v160) a small tree on the way: face it and press A; the game asks, and the page answers yes
+      if (gl.still > 4 && !p.moving) {
+        const [dx, dy] = DIRS[d], o = people().find(q => q.x === p.x + dx && q.y === p.y + dy && can(q.gfx, flag, mem));
+        const g = !p.surf && liveGrid(), wet = g && SURFABLE.has(g.beh[p.x + dx + 7 + (p.y + dy + 7) * g.w]);
+        if ((o || wet || ctxDoor(mk, p.x + dx, p.y + dy)) && p.face === d) { gl.still = 0; gl.plan = null; return press('A', 30); }
+      }
       held = DKEY[d];
       return held;
     }
@@ -578,19 +757,26 @@
     /** Talk to a person or look at a tile: get next to it, face it, press A once; then the game's script runs. */
     function facing(gl, p) {
       let tx = gl.x, ty = gl.y;
-      if (gl.kind === 'talk') {
+      if (gl.g == null) { gl.g = p.g; gl.n = p.n; }   // the map you asked for it on: the way there can lead through another one
+      const here = p.g === gl.g && p.n === gl.n;
+      if (gl.kind === 'talk' && !here) {
+        const at = mapOf(gl.g, gl.n).objects.find(o => o.id === gl.id);
+        if (!at || at.flag && flag(at.flag)) { end(false, 'nobody'); return 0; }
+        tx = at.x; ty = at.y;
+      } else if (gl.kind === 'talk') {
         // someone out of view isn't in memory: where the map puts them, until they come into view
         const at = mapOf(p.g, p.n).objects.find(o => o.id === gl.id);
-        const who = people().find(q => q.id === gl.id) || (at && Math.abs(at.x - p.x) + Math.abs(at.y - p.y) > 5 && !(at.flag && flag(at.flag)) ? at : null);
-        if (!who) { end(false, 'nobody'); return 0; }
-        tx = who.x; ty = who.y;
+        const them = who(gl.id, p) || (at && Math.abs(at.x - p.x) + Math.abs(at.y - p.y) > 5 && !(at.flag && flag(at.flag)) ? at : null);
+        if (!them) { end(false, 'nobody'); return 0; }
+        tx = them.x; ty = them.y;
       }
-      if (!beside(p.g, p.n, p.x, p.y, tx, ty)) {
+      const spot = gl.south ? [tx, ty + 1] : null;   // a sign you read from below
+      if (!here || (spot ? p.x !== spot[0] || p.y !== spot[1] : !beside(p.g, p.n, p.x, p.y, tx, ty))) {
         // walk next to it first
-        if (!gl.sub || gl.sub.tx !== tx || gl.sub.ty !== ty) gl.sub = { tx, ty, kind: 'go', g: p.g, n: p.n, near: [tx, ty], plan: null, idx: 0, tries: 0, still: 0, opts: gl.opts };
+        if (!gl.sub || gl.sub.tx !== tx || gl.sub.ty !== ty) gl.sub = { tx, ty, kind: 'go', g: gl.g, n: gl.n, near: spot ? null : [tx, ty], x: spot && spot[0], y: spot && spot[1], plan: null, idx: 0, tries: 0, still: 0, opts: gl.opts };
         if (gl.sub.tries > 40) { end(false, 'blocked'); return 0; }
         const k = walking(gl.sub, p);
-        if (!goal) { goal = gl; if (report && !report.ok) { const r = report; report = null; end(false, r.why); } else report = null; }
+        if (!goal) { goal = gl; if (report && !report.ok) { const r = report; report = null; end(false, r.why, r.panel ? { row: r.row, panel: r.panel } : null); } else report = null; }
         return k;
       }
       const d = dirTo(p, tx, ty);
@@ -601,7 +787,7 @@
       return held;
     }
 
-    return { start, keys, take, me, repelSteps, people, mapOf, findWay, liveGrid, flag, rrVar, busy: () => !!goal, stop: why => { if (goal) end(false, why || 'stopped'); } };
+    return { start, keys, take, me, entered, pushWay, repelSteps, people, mapOf, findWay, liveGrid, flag, rrVar, busy: () => !!goal, stop: why => { if (goal) end(false, why || 'stopped'); } };
   }
 
   root.createHands = createHands;

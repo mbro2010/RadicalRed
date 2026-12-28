@@ -34,14 +34,16 @@
   Object.assign(CHARS, { 0x00: ' ', 0xAB: '!', 0xAC: '?', 0xAD: '.', 0xAE: '-', 0xB0: '…', 0xB1: '“', 0xB2: '”', 0xB3: '‘', 0xB4: '’', 0xB5: '♂', 0xB6: '♀', 0xB8: ',', 0xBA: '/', 0xF0: ':' });
   const text = (b, o, n) => { let s = ''; for (let i = 0; i < n && b[o + i] !== 0xFF; i++) s += CHARS[b[o + i]] || ''; return s.trim(); };
 
+  // (v160: as Radical Red's own table has it: a point under the plain formula at a few levels)
   // experience needed for each level, by growth rate (0 medium fast, 1 erratic, 2 fluctuating, 3 medium slow, 4 fast, 5 slow)
+  const OFF2 = new Set([5, 37, 45, 85]);
   function expFor(rate, n) {
     if (n <= 1) return 0;
     const c = n * n * n;
     switch (rate) {
-      case 1: return n <= 50 ? Math.floor(c * (100 - n) / 50) : n <= 68 ? Math.floor(c * (150 - n) / 100) : n <= 98 ? Math.floor(c * Math.floor((1911 - 10 * n) / 3) / 500) : Math.floor(c * (160 - n) / 100);
-      case 2: return n <= 15 ? Math.floor(c * (Math.floor((n + 1) / 3) + 24) / 50) : n <= 36 ? Math.floor(c * (n + 14) / 50) : Math.floor(c * (Math.floor(n / 2) + 32) / 50);
-      case 3: return Math.floor(6 * c / 5) - 15 * n * n + 100 * n - 140;
+      case 1: return n <= 50 ? Math.floor(c * (100 - n) / 50) : n <= 68 ? Math.floor(c * (150 - n) / 100) : n <= 98 ? Math.floor(c * (1911 - 10 * n) / 1500) : Math.floor(c * (160 - n) / 100);
+      case 2: return n <= 15 ? Math.floor(c * (Math.floor((n + 1) / 3) + 24) / 50) - (OFF2.has(n) ? 1 : 0) : n <= 36 ? Math.floor(c * (n + 14) / 50) : Math.floor(c * (Math.floor(n / 2) + 32) / 50) - (OFF2.has(n) ? 1 : 0);
+      case 3: return Math.floor(6 * c / 5) - 15 * n * n + 100 * n - 140 - (n % 10 === 5 ? 1 : 0);
       case 4: return Math.floor(4 * c / 5);
       case 5: return Math.floor(5 * c / 4);
       default: return c;
@@ -70,7 +72,7 @@
       const ivw = u32(raw, M + 4);
       const iv = [ivw & 31, ivw >>> 5 & 31, ivw >>> 10 & 31, ivw >>> 20 & 31, ivw >>> 25 & 31, ivw >>> 15 & 31];   // hp atk def spa spd spe
       const ev = [raw[Ev], raw[Ev + 1], raw[Ev + 2], raw[Ev + 4], raw[Ev + 5], raw[Ev + 3]];
-      const ok = species.has(s) && mv.length > 0 && mv.every(m => moves.has(m)) && exp < 2000000;
+      const ok = species.has(s) && mv.length > 0 && mv.every(m => moves.has(m)) && exp < 40000000;
       // met level (the low 7 bits of misc's origin word); CFRU keeps the ball in growth's spare byte (its 26 balls don't
       // fit vanilla's 4 bits)
       return ok ? { s, item, exp, mv, iv, ev, egg: !!(ivw >>> 30 & 1), hidden: !!(ivw >>> 31 & 1), metAt: raw[M + 1], metLv: raw[M + 2] & 0x7F, ball: raw[G + 10] } : null;
@@ -78,7 +80,7 @@
     const r = tryLayout('GAEM', 0) || tryLayout(ORDERS[pid % 24], (pid ^ otid) >>> 0);
     if (!r || r.egg) return null;
     const sp = species.get(r.s);
-    const lv = inParty && b[o + 84] >= 1 && b[o + 84] <= 100 ? b[o + 84] : levelFromExp(sp.gr || 0, r.exp);
+    const lv = inParty && b[o + 84] >= 1 && b[o + 84] <= 250 ? b[o + 84] : levelFromExp(sp.gr || 0, r.exp);
     const ab = r.hidden && sp.a[2] ? sp.a[2] : (pid & 1) && sp.a[1] ? sp.a[1] : sp.a[0];
     const out = {
       s: r.s, lv, nat: pid % 25, ab, it: r.item && D.items[r.item] ? r.item : null, mv: r.mv, iv: r.iv, ev: r.ev,
