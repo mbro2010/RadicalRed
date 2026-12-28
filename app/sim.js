@@ -684,6 +684,7 @@
     if (v.sub) m.sub = v.sub;
     if (v.recharge) m.recharge = true;
     if ('charged' in v) m.charged = v.charged || 0;
+    if ('focus' in v) m.focus = !!v.focus;   // (v156)
     if ('destinyBond' in v) { m.destinyBond = !!v.destinyBond; m.cursed = !!v.cursed; }   // (v136)
     if (v.flashFire != null) m.flashFire = !!v.flashFire;
     if ('swCooldown' in v) m.swCooldown = v.swCooldown || 0;

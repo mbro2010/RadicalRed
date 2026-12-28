@@ -452,6 +452,7 @@
       torment: !!(s2 & 0x80000000), recharge: !!(s2 & 0x400000), sub: s2 & 0x01000000 ? Math.max(1, (x && x.subHp) || 0) : 0,
       held: s2 & 0x1000 && x ? x.lockedMove : null, rampage: (s2 >>> 10) & 3,
       invuln: s3 & 0x40 ? 'air' : s3 & 0x80 ? 'under' : s3 & 0x40000 ? 'water' : s3 & 0x02000000 ? 'gone' : null,
+      focus: !!(s2 & 0x00100000),   // (v156) Focus Energy
       destinyBond: !!(s2 & 0x02000000), cursed: !!(s2 & 0x10000000),   // (v136)
       bound: (s2 >>> 13) & 7, trapped: !!(s2 & 0x04000000), rooted: !!(s3 & 0x400), seededBy: s3 & 4 ? s3 & 3 : null,   // (v155)
       charged: s3 & 0x200 ? Math.max(1, (x && x.chargeTurns) || 0) : 0,

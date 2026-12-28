@@ -149,6 +149,11 @@
     if (itemName(m) === 'Leftovers' && !gross) d -= m.maxHp / 16;
     return Math.floor(d);
   }
+  /** (v156) What the AI counts for its foe: everything but bad poison. At any count, on the 142 logged positions tried with
+   *  it, a badly poisoned foe scores as a healthy one, where plain poison or a burn changes 227 of 789 scores (its own bad
+   *  poison does count): Brock's Varoom never once used Protect to wait out the Toxic it had landed. */
+  const foeResidual = (st, m, gross) => (m && m.status === 'tox' && m.ability !== 'Poison Heal' ? residual(st, Object.assign({}, m, { status: '' }), gross) : residual(st, m, gross));
+  const foeFaintsResidual = (st, m) => { const r = foeResidual(st, m); return r > 0 && m.hp <= r; };
   const willFaintResidual = (st, m) => { const r = residual(st, m); return r > 0 && m.hp <= r; };
   const takingResidual = (st, m) => residual(st, m) > 0;
 
@@ -242,7 +247,7 @@
     function rollsOf(from, to, id, z, rec) {
       const mm = meta(id);
       const hits = z ? 0 : mm.multihit ? (from.ability === 'Skill Link' ? mm.multihit[1] : 2) : 0;
-      return E.rawRolls(specOf(from), specOf(to), id, Object.assign({ hits, crit: mm.alwaysCrit && !z, z }, fieldOpts(st, to.side),
+      return E.rawRolls(specOf(from), specOf(to), id, Object.assign({ hits, crit: mm.alwaysCrit && !z, z }, mm.eff === 126 && !z ? { bp: 1 } : null, fieldOpts(st, to.side),   // (v156) the AI works Magnitude out at power 1
         rec ? { defIn: rec.def, spdIn: rec.spd } : {}));
     }
     // pct: the top roll x pct% (a Pokemon on the bench), else the 93% roll
@@ -272,7 +277,8 @@
      *  the record alone: status moves, ones it can't use this turn, fixed-damage moves and ones the target is immune to.
      *  The strongest move does the most damage, capped at the target's HP; ties go to priority, then accuracy, then to a
      *  move that doesn't make contact when contact hurts (Rough Skin, Static, Rocky Helmet...), one without recoil, one
-     *  without a stat drop, then to the move a player would pick (the player's side) or a coin flip (kept as is here).
+     *  without a stat drop, then to the move a player would pick (the player's side) or a coin flip (the expected dice keep
+     *  the first; the sampled odds flip it).
      *  The engine keeps each number for the rest of the turn, except for a move whose tie is settled by contact, recoil or
      *  a stat drop: it skips keeping that one, so it's worked out afresh when the AI asks for it later. Checked in the
      *  game's AI (tools/game_ai.py). */
@@ -321,6 +327,7 @@
                 const r = settleTie(from, best, id, badTouch, recoilHurts);
                 if (r) { keep = false; if (r === 'new') best = id; }
                 else if (human) best = humanPick(st, from, to, id, best);
+                else if (coin(rng, 0.5)) best = id;   // (v156) AIRandom() & 1: either of two equal attacks
               } else if (mm.power > meta(best).power) best = id;
             }
           }
@@ -938,7 +945,7 @@
       if (e === 148 && futurePending(st, foe)) return -10;   // a future attack is already coming there
       if (e === 168 && !bench(st, me.side).length) return -10;   // Final Gambit, the Memento effect: no one to come in after
       if (!mold && ABSORBS[foe.ability] === mm.type && !(foe.ability === 'Levitate')) return -20;
-      if (c.dmg(me, foe, id) === 0 && !(mm.power <= 1)) return -15;   // no effect (type immunity, Levitate, Wonder Guard): AI_STANDARD_DAMAGE
+      if (c.dmg(me, foe, id) === 0 && !(mm.power <= 1) && e !== 7) return -15;   // no effect (type immunity, Levitate, Wonder Guard): AI_STANDARD_DAMAGE
       if (mm.power <= 1 && E.typeEff(mm.type, foe.types) === 0 && me.ability !== 'Scrappy') return -10;   // fixed damage into an immunity
       if (e === 8 && foe.status !== 'slp' && foe.ability !== 'Comatose') return -10;
       // moves that would fail (the engine's own checks: EFFECT_POLTERGEIST, EFFECT_LAST_RESORT, EFFECT_RECYCLE for Belch,
@@ -955,7 +962,8 @@
         if ((n === 'Metal Burst' || n === 'Comeuppance') && c.hitsFirst(id)) return -10;   // no negative priority: it goes first and fails
       }
       if (e === 189 && me.hp > (me.hp + foe.hp) / 2) return -10;   // Endeavor
-      if (e === 237 && (!c.predicted || meta(c.predicted).cat === 'X')) return -10;
+      if (n === 'Fling' && !me.item) return -10;
+      if (e === 237 && (!c.predicted || meta(c.predicted).cat === 'X')) return -9;
       if (e === 170 && c.foeStrongest && !c.hitsFirst(id)) return -10;
       if (e === 7) {
         // (v96) Radical Red's trainers use Explosion and Self-Destruct like any other attack: in the logs they did it 6 of
@@ -964,10 +972,13 @@
         if (c.predicted && meta(c.predicted).eff === 111) return -10;
         if (foe.ability === 'Damp' && !mold) return -10;
         if (!bench(st, me.side).length && bench(st, foe.side).length) return -10;
+        // (v156) 4 off unless it's the only knockout; explosionWorth (below) gives them back. Every score checked in the game
+        const last = alive(st, foe.side).length === 1;
+        if (c.kos(me, foe, id, 1) ? !last && c.attacks(me).some(x => x !== id && c.kos(me, foe, x, 1)) : true) return -4;
       }
       return 0;
     }
-    const foeTargeted = (!(BOOST_EFFECTS.has(e) || H.SETUP[n] || HEAL_EFFECTS.has(e) || [37, 111, 112, 35, 65, 136, 137, 115, 164, 228, 239, 98, 153, 124, 79, 142, 160, 127, 179, 114].includes(e))
+    const foeTargeted = (!(BOOST_EFFECTS.has(e) || H.SETUP[n] || HEAL_EFFECTS.has(e) || [37, 111, 112, 35, 65, 136, 137, 115, 164, 228, 239, 98, 153, 124, 47, 79, 142, 160, 127, 179, 114].includes(e))
       && n !== 'Healing Wish' && n !== 'Lunar Dance') || n === 'Parting Shot';
     if (foeTargeted && foe.ability === 'Magic Bounce' && !mold) return -10;
     if (foeTargeted && foe.sub && !mm.sound && me.ability !== 'Infiltrator' && e !== 28) return -10;
@@ -1028,7 +1039,7 @@
     if (HEAL_EFFECTS.has(e)) {
       // the very smart AI heals at full HP to stall out a foe that takes damage every turn or is confused (singles)
       const pct = Math.floor(me.hp * 100 / me.maxHp);
-      if (!c.doubles && (residual(st, foe, true) > 0 || foe.confused)) return pct >= 100 ? -1 : 0;
+      if (!c.doubles && (foeResidual(st, foe, true) > 0 || foe.confused)) return pct >= 100 ? -1 : 0;
       return pct >= 100 ? -10 : pct >= 90 ? -9 : 0;
     }
     if (e === 37) return me.hp >= me.maxHp || me.status === 'slp' || ['Insomnia', 'Vital Spirit', 'Comatose', 'Purifying Salt'].includes(me.ability) || (st.terrain === 'Electric' && grounded(me)) ? -10 : 0;
@@ -1047,9 +1058,14 @@
     if (e === 79) return me.sub || me.hp <= me.maxHp / 4 ? -10 : 0;
     if (n === 'Shed Tail') return me.hp <= me.maxHp / 2 || !bench(st, me.side).length ? -10 : 0;   // (v84) it fails at half HP or less
     if (e === 28) return !bench(st, foe.side).length || foe.ability === 'Suction Cups' ? -10 : 0;
-    if (e === 25) return !Object.values(foe.boosts).some(v => v > 0) ? -10 : 0;
     if (e === 175) return foe.taunt ? -10 : 0;
-    if (e === 90) return foe.encore || !foe.lastMove ? -10 : 0;
+    if (e === 176 && !c.doubles) return -10;   // (v156) Helping Hand with no partner
+    if (e === 47 && me.focus) return -10;
+    // (v156) the game's own slip: Parting Shot loses 10 while it can lower both Attack and Sp. Atk, that is nearly always
+    if (n === 'Parting Shot' && foe.ability !== 'Contrary' && !dropBlocked(foe, 'atk') && !dropBlocked(foe, 'spa') && foe.boosts.atk > -6 && foe.boosts.spa > -6) return -10;
+    if (e === 124) return st[me.side].safeguard ? -10 : 0;
+    if (n === 'Guard Split') { const a = E.rawStats(me.spec), b = E.rawStats(foe.spec); return (a.def & 255) + (a.spd & 255) >= (b.def & 255) + (b.spd & 255) ? -10 : 0; }
+    if (e === 90) return foe.encore || (!c.hitsFirst(id) && !c.predicted) ? -10 : 0;
     if (e === 49 || e === 118 || e === 166) return foe.confused || foe.ability === 'Own Tempo' ? -10 : 0;
     if (e === 136) return /Rain/.test(st.weather || '') ? -10 : 0;
     if (e === 137) return /Sun/.test(st.weather || '') ? -10 : 0;
@@ -1177,9 +1193,14 @@
       else if (cls === 'phaze') add(statusBonus(c, alive(st, foe.side).length === 2 ? 2 : 3), 'hazards');
       else if (cls === 'baton' && c.hitsFirst(id) && !c.foeCanKOMe) add(4, 'hazards');
     } else if (e === 35 || e === 65) {
-      const wantPhys = e === 65 && n !== 'Aurora Veil';
-      const useful = n === 'Aurora Veil' || c.foe.moves.some(x => meta(x).cat === (wantPhys ? 'P' : 'S'));
-      if (useful) add(isScreener(cls) ? (n === 'Aurora Veil' ? 8 : 7) : statusBonus(c, 2), 'screen');
+      // ShouldSetUpScreens (v156): anyone on the foe's team with an attack of that kind will do; the other screen comes
+      // first when only it helps against the foe that's out, or when the attack it expects is of the other kind
+      const kind = e === 65 ? 'P' : 'S', hits = (m, k) => m.moves.some(x => meta(x).cat === k);
+      const mine = hits(foe, kind), alt = hits(foe, kind === 'P' ? 'S' : 'P');
+      const otherScreen = !st[me.side].screens[kind === 'P' ? 'light' : 'reflect'] && usable(me, st).some(x => x !== id && meta(x).eff === (kind === 'P' ? 35 : 65) && meta(x).name !== 'Aurora Veil');
+      const useful = n === 'Aurora Veil' || (alive(st, foe.side).some(m => hits(m, kind))
+        && ((!mine && !alt) || (!(mine && alt && otherScreen && c.predicted && meta(c.predicted).cat !== kind) && (mine || !otherScreen || !alt))));
+      if (useful) add(isScreener(cls) ? (n === 'Aurora Veil' ? 8 : 15) : statusBonus(c, 2), 'screen');
     } else if ((e === 127 && ['U-turn', 'Volt Switch', 'Flip Turn', 'Parting Shot'].includes(n)) || e === 153) {   // EFFECT_TELEPORT goes to the same PIVOT_CHECK in trainer battles
       const p = shouldPivot(c, id);
       if (p === 'now') add(9, 'pivot out (wants to switch)');
@@ -1189,7 +1210,7 @@
         add(-9, 'bad time to pivot');
       } else if (wishPending(st, me) && wishWorthIt(c, WISH_ID)) add(7, 'pass on the wish');
     } else if (e === 111) {
-      const useful = (takingResidual(st, foe) && !takingResidual(st, me)) || (me.ability === 'Speed Boost' && me.boosts.spe < 6 && c.meSpe <= c.foeSpe)
+      const useful = (foeResidual(st, foe) > 0 && !takingResidual(st, me) && (c.foeCanKOMe || c.foeCan2HKOMe || trapped(st, foe) || foeFaintsResidual(st, foe))) || (me.ability === 'Speed Boost' && me.boosts.spe < 6 && c.meSpe <= c.foeSpe)
         || (me.firstTurn && ['Toxic Orb', 'Flame Orb'].includes(itemName(me)) && ['Poison Heal', 'Guts', 'Toxic Boost', 'Flare Boost', 'Magic Guard'].includes(me.ability));
       if (useful) add(statusBonus(c, 3), 'Protect');
     } else if (e === 158 && n === 'Fake Out') {
@@ -1202,10 +1223,15 @@
       if (!hasType(foe, 'Grass') && !foe.seeded) add(statusBonus(c, 3), 'Leech Seed');
     } else if (e === 98) {
       if (c.hitsFirst(id) && c.foeKOsMe) add(statusBonus(c, 3), 'Destiny Bond');   // (v83) it must go first to take the foe down with it
+    } else if (e === 47) {
+      if (!me.focus) add(statusBonus(c, me.ability === 'Super Luck' || me.ability === 'Sniper' || itemName(me) === 'Scope Lens' ? 2 : 1), 'Focus Energy');   // (v156)
+    } else if (e === 124) {
+      if (!c.doubles && (cls === 'cleric' || isScreener(cls))) add(statusBonus(c, 1), 'Safeguard');   // (v156)
     } else if (e === 175) {
       if (c.predicted && meta(c.predicted).cat === 'X') add(statusBonus(c, 2), 'Taunt');
     } else if (e === 90) {
-      if (foe.lastMove && meta(foe.lastMove).cat === 'X') add(statusBonus(c, 3), 'Encore a status move');
+      const lock = c.hitsFirst(id) ? foe.lastMove : c.predicted;
+      if (lock && meta(lock).cat === 'X') add(statusBonus(c, 3), 'Encore a status move');
     } else if (e === 49 || e === 118 || e === 166) {
       if (!foe.confused && foe.ability !== 'Own Tempo') add(statusBonus(c, e === 49 ? 1 : 1), 'confusion');
     } else if (e === 228 && n === 'Trick Room') {
@@ -1230,13 +1256,15 @@
     } else if (e === 42 && mm.cat !== 'X' && n !== 'Salt Cure') {
       // (v117) Fire Spin, Whirlpool, Wrap and the like: +7 while it keeps a foe in that could switch (a Ghost, a foe with
       // Rapid Spin or one already bound gets out; the last one has nowhere to go). Found by running the game's AI
-      if (!foe.bound && !hasType(foe, 'Ghost') && !foe.moves.some(x => meta(x).name === 'Rapid Spin') && bench(st, foe.side).length) add(7, 'trap it');
+      if (!foe.bound && !hasType(foe, 'Ghost') && !foe.moves.some(x => meta(x).name === 'Rapid Spin') && bench(st, foe.side).length
+        && !willFaintResidual(st, me) && !c.foeCanKOMe && (c.hitsFirst(id) || !c.foeCan2HKOMe)) add(7, 'trap it');   // (v156) ShouldTrap: only while it can stay in itself
     } else if (e === 7 && mm.cat !== 'X') {
-      // EFFECT_EXPLOSION: worth it only when it's the only knockout left, or the AI goes down anyway
-      if (c.predicted && meta(c.predicted).eff !== 111) {
-        const otherKO = c.attacks(me).some(x => x !== id && c.kos(me, foe, x, 1));
-        if (!otherKO && (c.foeCanKOMe || (me.hp <= me.maxHp / 4 && itemName(me) === 'Custap Berry'))) add(4, 'explode (would faint anyway)');
-      }
+      // EFFECT_EXPLOSION (v156): +4 when nothing else knocks out, but not when it can wait: faster and not knocked out
+      // this turn, or slower and not in two, with a two-hit knockout of its own
+      const otherKO = c.attacks(me).some(x => x !== id && meta(x).eff !== 148 && c.kos(me, foe, x, 1));
+      const best = c.myStrongest, two = best && (c.kos(me, foe, best, 1) || c.kos(me, foe, best, 2));
+      const canWait = two && (c.meSpe >= c.foeSpe ? !c.foeCanKOMe : !c.foeCanKOMe && !c.foeCan2HKOMe);
+      if (c.predicted && meta(c.predicted).eff !== 111 && !otherKO && !canWait) add(4, 'nothing else knocks out');
     } else if (e === 31 && mm.cat !== 'X') {
       // EFFECT_FLINCH_HIT (Radical Red): only if it can flinch (no Inner Focus, Shield Dust or Covert Cloak, it moves
       // first, no Substitute) and it's worth flinching (not asleep without Sleep Talk or Snore). With Serene Grace, or
@@ -1300,6 +1328,7 @@
   function damageBonus(c, id, v0, add) {
     const { st, me, foe, cls, predicted } = c;
     const mm = meta(id);
+    if (!c.doubles && mm.eff === 237 && c.meSpe > c.foeSpe) return;   // (v156) Sucker Punch earns nothing while it's faster anyway
     const pri = priorityOf(st, me, id);
     const predSucker = predicted && meta(predicted).eff === 237;
     const okVsSucker = !predSucker || isDamager(cls) || (pri > 0 && c.meSpe > c.foeSpe);
@@ -1313,7 +1342,7 @@
       if (okVsSucker && (!foe.destinyBond || c.foeCanKOMe)) { add(9, 'knocks out first'); if (RAISE_HIT.has(mm.name)) add(1, 'raises its Speed as it knocks out'); }
       return;
     }
-    const foeSelfFaint = willFaintResidual(st, foe);
+    const foeSelfFaint = foeFaintsResidual(st, foe);
     const predHeal = predicted && (HEAL_EFFECTS.has(meta(predicted).eff) || meta(predicted).eff === 37);
     if (!c.predSwitch && !hasProtect && !c.hitsFirst(id) && koBestAccuracy(c, id, false) && (!foeSelfFaint || predHeal || MOXIE.has(me.ability))) {
       const last = alive(st, foe.side).length === 1;
@@ -1337,7 +1366,7 @@
     } else if (id !== c.myStrongest) return;
     // IsStrongestMove
     const first = c.hitsFirst(id);
-    if (first || !willFaintResidual(st, foe) || predHeal || MOXIE.has(me.ability)) {
+    if (first || !foeFaintsResidual(st, foe) || predHeal || MOXIE.has(me.ability)) {
       if (!foe.destinyBond || c.foeCanKOMe || !first) {
         const untouched = v0 === 100;
         if (untouched && c.kos(me, foe, id, 1) && !predHeal && !(predicted && meta(predicted).drain)) {
@@ -1867,7 +1896,7 @@
     if (c.iCanKO && !fakeOutHurts) return null;
     if (me.sub && !foe.moves.some(id => meta(id).cat !== 'X' && (meta(id).sound || foe.ability === 'Infiltrator'))) return null;
     if (bigEntryDamage(st, me, 4)) return null;
-    const foeStuck = trapped(st, foe) && takingResidual(st, foe);
+    const foeStuck = trapped(st, foe) && foeResidual(st, foe) > 0;
     if (foeStuck) return null;
     let go = false;
     if (c.foeCanKOMe && !canHealFirst(c)) go = true;

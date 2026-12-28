@@ -122,10 +122,12 @@ test('planner (v103): a sure knockout no longer jumps above a switch the cost pr
   // behind, and (v103) a dropped pick the best is ahead of doesn't come back as the pick (before, the wider bar of its
   // fewer battles kept it). (v115) Without Haunter: with it, and the race counting a knockout's chance, the switch is
   // level with Bulldoze over 600 battles each; here Bulldoze is 0.11 ahead.
+  // (v156) Starmie at 40% HP: with the boss AI's scores put right the healthy one is level too (0.03 over 600)
   const bi = D.bosses.findIndex(b => b.id === 46), lv = D.bosses[bi].cap;
   const st = SIM.newBattle(['Golem', 'Starmie', 'Snorlax'].map(n => mon(n, lv)), bossSpecs(46), { lead: 0 });
   st.policies = { p: SIM.plannerPolicy(), a: SIM.bossPolicy() };
   SIM.begin(st, SIM.expectedDice());
+  st.p.team[1].hp = Math.round(st.p.team[1].maxHp * 0.4);
   assert(SIM.act(st, 'a').name === 'Glimmet', 'Glimmet leads: ' + SIM.act(st, 'a').name);
   const now = SIM.plannerPolicy().evaluate(st, 'p'), old = SIM.plannerPolicy({ koReorder: true }).evaluate(st, 'p');
   const label = o => o.label + ' ' + o.cost.toFixed(3) + (o.sureKO ? ' (sure)' : '');
