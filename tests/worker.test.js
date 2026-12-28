@@ -156,6 +156,9 @@ function catchToPC(w, d) {
   let throws = 0;
   while (rd32(ADDR.CTRL) === ACT_MENU) {
     if (++throws > 25) throw new Error('could not catch it');
+    // the starter at full HP before each throw: a wild Pokémon that broke out of ball after ball could knock it out, and the
+    // catch then ended in running away with nothing in the box
+    { const e = core.ewram(), at = 0x02023BE4 - 0x02000000; e[at + 0x28] = e[at + 0x2C]; e[at + 0x29] = e[at + 0x2D]; }
     hold(KEY.L, 6); frames(30);
     const end = core.frameCount() + 2400;
     while (rd32(ADDR.CTRL) !== ACT_MENU && rd32(ADDR.CB2) === CB2.BATTLE && core.frameCount() < end) { if (core.frameCount() % 60 < 3 && inBox() > had) break; refresh(); }
