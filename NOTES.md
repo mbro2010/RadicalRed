@@ -30,7 +30,7 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
   - *Healing first* (`ShouldSwitchToAvoidDeath`): it doesn't switch out of a knockout when it is faster and can heal and live through the hit (Roost: 18% switches, any other move
     in its place 76%; the public source doesn't have the check). Speed decides, not the priority of a move it expects. Whether Parting Shot counts as a way out ignores the 10 above.
   - First pick right: Coach plays' runs 264 of 326 to 273 (the game's own AI on the same rebuilt turns: 279), and closer to the game on saved fights too; no fight read worse.
-    On 240 turns played after, not used for any of this: 179 to 194, Brock 57 to 70 of 87. On 1,000 random positions the same top move in 961 (953), every score in 772 (734).
+    On 283 turns played after, not used for any of this: 206 to 227, Brock 64 to 82 of 105. On 1,000 random positions the same top move in 961 (953), every score in 772 (734).
   - What's left at Brock is dice: +3 at random on Bulldoze and Rock Tomb, and true ties.
   - Tests: `v156.test.js` (made-up positions, every score checked in the game). Two older tests stood on lucky dice and have sturdier set-ups (`sim.test.js`, `check.test.js`).
   - Release: v153 (62f831f) with the v155 and v156 changes, without v154.
@@ -45,7 +45,9 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
     again; refused twice in a turn, it hands over as before.
   - `CP.setups` (two set-ups a fight) was kept from run to run, so from the third run on one page there were no set-ups: no items, and nobody out of the box for the fallen.
     Every loss to Brock in the test runs was one of those. `cpFresh` clears it. Comparisons made before this fix, v154's with and without lessons included, don't count.
-**v154 (built, not published; to be tested again after v155's fix): lessons from finished runs.** `coach/learn.js`: one small record per finished run, the Coach's own (localStorage
+**v154 (built, not published): lessons from finished runs.** Tested again with v155's fix, 14 runs up to Brock with lessons and 14 without: all 28 beat Brock, 4 faints each way, the
+  same share of moves read (78%), and the runs with lessons took about 2 minutes longer. No gain shown; that stretch is too easy to show one. Longer stretches are the next place to look.
+  `coach/learn.js`: one small record per finished run, the Coach's own (localStorage
   `rrcoach:learned:coach`) and the player's (`rrcoach:learned:you`, and `logs/learned` in the account); lessons are worked out from the records each time, two runs for the Coach's own play and three
   before the player's coach. They lean what a trainer's Pokémon is expected to use, start the longer plan search from a six that won, and skip an optional pick-up that failed twice. Drop is on the
   "From the Coach's own runs" card in Past runs. Not learned: runs finished before this version, and hard places on the map. Not shown to help yet: replayed on old fights the first
