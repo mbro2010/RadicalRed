@@ -22,6 +22,14 @@ test('v160 bot: the way to someone is a goal to them, wherever they are, and a f
   for (let i = 0; i < 30; i++) { run(`next(here(3, 28, ${flags()})); CP.busy = 5; cpHands({ id: 5, ok: false, why: "script" })`); assert(run('CP.on') === true, i + ': ' + run('CP.why')); }
   for (let i = 0; i < 7; i++) run(`next(here(3, 28, ${flags()}))`); assert(run('CP.on') === false, 'but talking to them again and again with no battle stops it');
 });
+test('v160 bot: no way through right now is waited out before it gives up', () => {
+  const run = bot(); run(MON + upTo(35)); let waits = 0, n = 0;
+  while (run('CP.on') === true && n++ < 30) {
+    run(`next(here(1, 81, ${flags()})); CP.busy = 5; PLAY.last = null; const h0 = PLAY.hands; PLAY.hands = g => { PLAY.last = g; return 6; }; cpHands({ id: 5, ok: false, why: "noway" }); PLAY.hands = h0`.replace('const h0', 'var h0'));
+    if (run('PLAY.last && PLAY.last.kind') === 'wait') waits++;
+  }
+  assert(waits >= 8 && n < 30 && run('CP.on') === false, J([waits, n]));   // half a minute, then it says so
+});
 test('v160 bot: no hunting in the Pokémon Tower before the Silph Scope', () => {
   const run = bot(); run(MON + upTo(44) + 'delete S.run.enc["Pokémon Tower"]');
   let g = run(`next(here(3, 4, ${flags()}))`); assert(!(g.g === 1 && g.n === 90), J(g));

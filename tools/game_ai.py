@@ -30,6 +30,7 @@ CLEAR_CACHED_AI_DATA, CLEAR_MON_CACHED_DAMAGE = 0x090C8BA4, 0x090C8ED0   # what 
 GET_MON_ABILITY = 0x08040D38
 G_BATTLE_RESOURCES, G_ACTIVE_BATTLER, G_BATTLE_BUFFER_B = 0x02023FF4, 0x02023BC4, 0x020233C4
 G_ABSENT, G_RANDOM_TURN = 0x02023D70, 0x02023E80
+G_BANK_TARGET, G_CHOSEN_ACTION, G_CHOSEN_MOVES, OPPONENT_B = 0x02023D6C, 0x02023D7C, 0x02023DC4, 0x02038838   # (doubles)
 MOVES_TABLE = 0x091521D0                        # gBattleMoves, 12 bytes each: PP at +4
 BS_MON_TO_SWITCH, BS_SWITCHOUT_INDEX = 0x5C, 0x92
 NEW_BS, BATTLE_STRUCT, RESOURCES, SCRATCH = 0x02008000, 0x02014000, 0x02018000, 0x0201F000   # the (unused) heap
@@ -147,6 +148,69 @@ class AIOracle(GBA):
         self.call(CLEAR_CACHED_AI_DATA); self.call(CLEAR_MON_CACHED_DAMAGE)
         return warn
 
+    def setup2(self, case, seed):
+        """A double: pActive and aActive are two party slots (or one, the other spot empty); battlers 0 and 2 are yours,
+        1 and 3 theirs. tid2: a second trainer (each trainer's Pokemon are then party slots 0-2 and 3-5)."""
+        self.reset()
+        self.w32(G_NEW_BS_PTR, NEW_BS); self.w32(G_BATTLE_STRUCT_PTR, BATTLE_STRUCT)
+        for i in range(8): self.w32(RESOURCES + 4 * i, RESOURCES + 0x100 + 0x200 * i)
+        self.w32(G_BATTLE_RESOURCES, RESOURCES)
+        self.w32(BATTLE_TYPE, 0x9 | (0x8000 if case.get('tid2') else 0))
+        self.w16(OPPONENT_A, case['tid'])
+        if case.get('tid2'): self.w16(OPPONENT_B, case['tid2'])
+        self.w8(G_BATTLERS_COUNT, 4)
+        warn, absent = [], 0
+        for party, count, team, active, side in ((G_PLAYER_PARTY, G_PLAYER_COUNT, case['p'], case['pActive'], 0),
+                                                 (G_ENEMY_PARTY, G_ENEMY_COUNT, case['a'], case['aActive'], 1)):
+            self.mu.mem_write(party, bytes(600))
+            for k, b in enumerate(team):
+                if b is None: continue
+                ok, tried = self.party_mon(party + 100 * k, b)
+                if not ok and k not in active: warn.append(f"{'pa'[side]}{k} ability {b['ability']} not in {tried}")
+            self.w8(count, len(team))
+            for n in range(2):
+                bank, k = side + 2 * n, active[n] if n < len(active) else None
+                self.w8(G_BATTLER_POSITIONS + bank, bank)
+                if k is None or not team[k]['hp']:
+                    absent |= 1 << bank; self.w16(G_BATTLER_PARTY_INDEXES + 2 * bank, 6 if k is None else k)
+                    self.mu.mem_write(G_BATTLE_MONS + 0x58 * bank, bytes(0x58)); continue
+                self.w16(G_BATTLER_PARTY_INDEXES + 2 * bank, k); self.battler(bank, team[k])
+        self.w8(G_ABSENT, absent)
+        for bank in range(4): self.w8(BATTLE_STRUCT + BS_MON_TO_SWITCH + bank, 6)
+        for side in range(2): self.w8(BATTLE_STRUCT + BS_SWITCHOUT_INDEX + side, 6)
+        first = 2 if case.get('turn', 1) == 1 else 0
+        for bank in range(4): self.w8(G_DISABLE_STRUCTS + 0x1C * bank + 0x16, first)
+        temp, perm = WEATHER[case.get('weather') or '']
+        self.w16(G_BATTLE_WEATHER, perm if case.get('weatherPerm') else temp)
+        self.w8(G_TERRAIN, TERRAIN[case.get('terrain') or ''])
+        self.w32(BATTLE_RANDOM_STATE, seed); self.w32(RNG, seed ^ 0x5A5A5A5A)
+        self.w16(G_RANDOM_TURN, seed & 0xFFFF)
+        self.w8(G_ACTIVE_BATTLER, 1)
+        self.call(AI_SETUP, 0xF)
+        self.call(CLEAR_CACHED_AI_DATA); self.call(CLEAR_MON_CACHED_DAMAGE)
+        return warn
+
+    def decide2(self, case, seed):
+        """Both of theirs, in the game's order: [{ action, to, pick, target, scores }], None for an empty spot."""
+        warn, out = self.setup2(case, seed), []
+        for bank in (1, 3):
+            if self.r8(G_ABSENT) & (1 << bank): out.append(None); continue
+            self.w8(G_ACTIVE_BATTLER, bank)
+            self.call(AI_TRY_SWITCH_OR_USE_ITEM)
+            action, to = self.r8(G_BATTLE_BUFFER_B + 0x200 * bank + 1), self.r8(BATTLE_STRUCT + BS_MON_TO_SWITCH + bank)
+            self.w8(G_ACTIVE_BATTLER, bank)
+            self.call(AI_SETUP, 0xF)
+            pick = self.call(AI_CHOOSE) & 0xFF
+            target = self.r8(G_BANK_TARGET)
+            ai = self.r32(self.r32(G_BATTLE_RESOURCES) + 0x14)
+            out.append({'action': action, 'to': to, 'pick': pick, 'target': target, 'scores': [self.r8(ai + 4 + i) for i in range(4)]})
+            # what the second one can see of the first one's choice
+            self.w8(G_CHOSEN_ACTION + bank, 2 if action == 2 else 0)
+            if action != 2 and pick < 4:
+                mv = self.r16(G_BATTLE_MONS + 0x58 * bank + 0x0C + 2 * pick)
+                self.w8(BATTLE_STRUCT + 0x80 + bank, pick); self.w16(G_CHOSEN_MOVES + 2 * bank, mv); self.w8(BATTLE_STRUCT + 0x0C + bank, target)
+        return {'seed': seed, 'both': out, 'warn': warn}
+
     def internals(self):
         """What the switch check worked out (gNewBS->ai, CFRU's struct AIScript): the predicted moves (0xFFFF = a
         switch), the strongest moves, the knockout checks, the fighting style and the switch-in scores and flags."""
@@ -187,7 +251,7 @@ if __name__ == '__main__':
     t0 = time.time()
     for i, c in enumerate(cases):
         try:
-            c['game'] = [g.decide(c, s) for s in SEEDS[:c.get('seeds', len(SEEDS))]]
+            c['game'] = [(g.decide2 if c.get('double') else g.decide)(c, s) for s in SEEDS[:c.get('seeds', len(SEEDS))]]
         except Exception as e:                                   # keep going; the comparison reports these
             c['game'], c['error'] = None, str(e)
         if i % 50 == 49: print(i + 1, 'cases', round(time.time() - t0, 1), 's', flush=True)

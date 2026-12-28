@@ -254,7 +254,13 @@
     if (m.why === 'script' && CP.talk && (CP.waylaid = (CP.waylaid || 0) + 1) < 200) CP.tries.set(CP.talk, Math.max(0, (CP.tries.get(CP.talk) || 0) - 1));
     if (m.why === 'lift') { CP.floor = m.row; if (!cpTried('lift:' + m.row, 12, 'The lift didn’t go there.')) cpDo(CP.say, { kind: 'look', x: m.panel[0], y: m.panel[1] }); return; }   // (v160) its panel: the menu that opens gets that line (cpAnswers)
     if (m.why === 'ask' || m.why === 'menu' || m.why === 'typing') { cpStop('The Coach is stuck: the game asked something it has no answer for.', m.q || m.why); return; }
-    if (!m.ok && !['script', 'stopped', 'replaced'].includes(m.why)) cpTried('hands:' + m.why + ':' + CP.last, m.why === 'nobody' ? 20 : m.why === 'slow' ? 12 : 4, `It couldn’t get there (${m.why}).`);
+    if (!m.ok && !['script', 'stopped', 'replaced'].includes(m.why)) {
+      const key = 'hands:' + m.why + ':' + CP.last;
+      if (cpTried(key, m.why === 'nobody' ? 20 : m.why === 'slow' ? 12 : m.why === 'noway' ? 10 : 4, `It couldn’t get there (${m.why}).`)) return;
+      // no way through: it can be only someone standing in the way (four tries in a second ended a test run inside the
+      // Route 4 Pokémon Center), so from the second time it stands a few seconds first
+      if (m.why === 'noway' && CP.tries.get(key) > 1) cpDo(CP.say, { kind: 'wait', n: 180 });
+    }
   }
   /** The same thing again and again without getting anywhere: stop and say where. */
   function cpTried(key, max, why) {
