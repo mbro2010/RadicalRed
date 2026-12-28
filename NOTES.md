@@ -35,7 +35,7 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
   - Tests: `v156.test.js` (made-up positions, every score checked in the game). Two older tests stood on lucky dice and have sturdier set-ups (`sim.test.js`, `check.test.js`).
   - Release: v153 (62f831f) with the v155 and v156 changes, without v154.
 
-**v155 (built, not published: waits for the player's yes): a Pokémon that's held in, and Coach plays' set-ups.** Built to go out without v154: the release is
+**v155 (live, version `1798418935-9b1d`; rollback v153 `1798404684-0214`): a Pokémon that's held in, and Coach plays' set-ups.** Built to go out without v154: the release is
   v153 (62f831f) with the two v155 commits on top (only the version lines clash).
   - The Coach advised a switch the game refuses: `volatileOf` (live.js) didn't read a binding move's turns (status2 0xE000, 0x8000 = 4 left), Mean Look and the like
     (0x04000000), Ingrain (status3 0x400) or Leech Seed (status3 0x4). Now `SIM.holdFromGame` puts them on the simulator's battle. Checked in the real game: Fire Spin's count
@@ -52,7 +52,7 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
   before the player's coach. They lean what a trainer's Pokémon is expected to use, start the longer plan search from a six that won, and skip an optional pick-up that failed twice. Drop is on the
   "From the Coach's own runs" card in Past runs. Not learned: runs finished before this version, and hard places on the map. Not shown to help yet: replayed on old fights the first
   read is better at Brock, but the live comparison was spoiled by the set-up fault above.
-**v153 (live, version `1798404684-0214`; rollback v152 `1798392822-46ac`): the recorder.** Quick gate against v152 before publishing: nothing got worse, and both choose with the same files. The player's ask: all their movements tracked from now on, so finished runs can teach
+**v153 (was live, version `1798404684-0214`; rollback v152 `1798392822-46ac`): the recorder.** Quick gate against v152 before publishing: nothing got worse, and both choose with the same files. The player's ask: all their movements tracked from now on, so finished runs can teach
 the Coach. (The old run and battle logs hold no positions, only area names.) `coach/track.js` keeps it; the game thread only reads (`trackWalk`, `trackBag`).
 - Kept: the walk (a start tile and packed steps per map), heals (nurse, PokéVial or item), every change of the five bag pockets and the money with where, and a line where a loaded
   save jumps. Catches, team changes, faints and battles were in the run and battle logs already. The formats are at the top of `track.js`.
