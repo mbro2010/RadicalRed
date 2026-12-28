@@ -27,6 +27,8 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
 - **Levels in the boxes** (save.js `expFor`): the game's own table is a point under the plain formula at some levels, so a boxed Pokémon could read one level low, and the levelling ran again after
   every win. Checked against all six tables in the ROM. This one is in the live version too.
 - **The Pokémon Tower without the Silph Scope**: throwing a Ball at a "Ghost" and playing on restarted the game in the test. Cause not found (the game or the emulator). It hunts there only with the Scope.
+- **Oran Berry before Shell Bell early on** (advice.js `ORAN_HP`, asked for by the player): up to 65 maximum HP the berry is handed out first, the Bell once the berries are out; above that as before.
+  Simulated on logged single fights with either in the filler slots: fewer faints with the berry up to there (most of it at Brock), even past it.
 - **The order, checked** (`WL_NEEDS=1 WL_NEEDS_MS=1`, world_logic.py: each milestone left out in turn, into a file of its own): every milestone needs the ones before it, but Lt. Surge isn't needed for
   Erika to Sabrina (only for the second Surge, and so for Koga), and Brendan at cap 82 needs only up to Koga. The walk says Koga needs Kayden; in the game Koga was beaten without that fight.
   Not proven: whether the two Grunts beside the first Giovanni can be left out, and Blaine's quiz doors (the walk needs only Zac; in the game some opened only by beating the trainer).

@@ -1,5 +1,5 @@
 // v160: Coach plays goes on from Misty to the Champion.
-const { test, assert, D, SR } = require('./lib');
+const { test, assert, D, SR, ADV, mon } = require('./lib');
 const { bot } = require('./v149.test.js');
 const { ROM, world } = require('./romworld.js');
 const J = JSON.stringify, MON = 'PLAY.setSpeed = () => 0; lvlStart = () => 0; GL.party = [mon(1, { lv: 99 })]; S.roster = [{ pid: 1, s: 158, lv: 99, box: "party", key: "a", nat: 0 }]; S.run.enc = Object.fromEntries(CP_CATCH.map(c => [c[0], { r: "caught" }])); cpReady = () => false; ';
@@ -53,6 +53,14 @@ test('v160 bot: in the League it goes for the team that\'s there this time, and 
   run('GL.party[0].hp = 1; CP.w = here(1, 76, {}, {}, { 0x5129: 0 })'); assert(run('cpHeal([1, 76])') === false);
 });
 
+test('v160 items: early on an Oran Berry before a Shell Bell, later the other way round, and the Bell once the berries are out', () => {
+  const id = n => +Object.keys(D.items).find(k => D.items[k].n === n), O = id('Oran Berry'), B = id('Shell Bell'), S = id('Sitrus Berry'), all = new Map([[B, 10], [O, 10]]);
+  const low = mon('Mankey', 15), high = mon('Snorlax', 60);
+  assert(ADV.bestHeal(all, low) === O && ADV.bestHeal(all, high) === B, 'by its HP');
+  assert(ADV.bestHeal(new Map([[B, 10], [O, 0]]), low) === B, 'no berries left');
+  assert(ADV.bestHeal(new Map([[B, 1], [O, 1], [S, 1]]), low) === S, 'a Sitrus Berry still first');
+  assert(ADV.healRank(B, low) >= 0 && ADV.bestHeal(all, low.s) === B, 'asked for a species alone: as before');
+});
 test('v160 levels: the experience each level takes is Radical Red\'s own', () => {
   // read from the game's table: a point under the plain formula here and there, so a boxed Pokémon right at 85 read as 84
   assert(SR.expFor(3, 85) === 636934 && SR.expFor(3, 84) === 613664 && SR.expFor(0, 85) === 614125 && SR.expFor(2, 45) === 98414, J([SR.expFor(3, 85), SR.expFor(2, 45)]));

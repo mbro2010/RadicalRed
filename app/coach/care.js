@@ -357,7 +357,7 @@
               <span class="small muted">+${x.g.toFixed(1)} matchup points against their ${team.length}${m.it ? ` (instead of ${esc(E.itemName(m.it))})` : ''} · ${esc(itemFrom(x.id))}</span></div>`).join('')}</div>`
           : m.it ? `<p class="small" style="margin:0">${esc(E.itemName(m.it))} is as good as anything you have.</p>`
           : (() => {   // (v69) still: never into a fight with nothing; the best healing item you have
-            const h = ADV.bestHeal(itemPool(), m.s);
+            const h = ADV.bestHeal(itemPool(), m);
             return h != null ? `<div class="answers"><div class="answer"><div class="top"><b>${esc(E.itemName(h))}</b><span class="tag">Coach pick</span><span class="grow"></span><button class="btn small primary" data-giveit="${h}">Give it</button></div>
               <span class="small muted">No item of yours changes these matchups, so it holds a healing one: it shouldn't go in with nothing · ${esc(itemFrom(h))}</span></div></div>`
               : liveBag() ? `<p class="small" style="margin:0">None of your items changes these matchups, and you have no healing item in your bag.${(() => { const n = nextHeal(m.s); return n ? ` The next one is ${esc(n[0])}, at ${esc(n[1])}.` : ''; })()}</p>`

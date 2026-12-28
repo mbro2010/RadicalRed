@@ -860,13 +860,13 @@
     // those keeps it (no needless swaps); the rest go out best first, the lead first.
     const sludge = [...left.keys()].find(id => E.itemName(id) === 'Black Sludge');
     const poison = sid => ((E.sp(sid) || {}).t || []).includes('Poison');
-    const pick = (pool, sid) => {
-      const h = ADV.bestHeal(pool, sid);
+    const pick = (pool, m) => {
+      const sid = m.s, h = ADV.bestHeal(pool, m);
       // a Poison type takes the Black Sludge (it heals the same) and leaves the Leftovers for someone else
       return h != null && poison(sid) && E.itemName(h) === 'Leftovers' && sludge != null && (pool.get(sludge) || 0) > 0 ? sludge : h;
     };
     const chosen = new Map();
-    for (const k of slots) { const h = pick(left, live.get(k).s); if (h != null && take(h)) chosen.set(h, (chosen.get(h) || 0) + 1); }
+    for (const k of slots) { const h = pick(left, live.get(k)); if (h != null && take(h)) chosen.set(h, (chosen.get(h) || 0) + 1); }
     const giveOut = new Map();
     for (const k of slots) {
       const x = set[k], it = x ? x.it : holds(k);
@@ -874,15 +874,15 @@
     }
     for (const k of slots) {
       if (giveOut.has(k)) continue;
-      const sid = live.get(k).s;
-      let h = pick(chosen, sid);
+      const m = live.get(k);
+      let h = pick(chosen, m);
       if (h != null) chosen.set(h, chosen.get(h) - 1);
-      else if ((h = pick(left, sid)) != null) take(h);
+      else if ((h = pick(left, m)) != null) take(h);
       giveOut.set(k, h);
     }
     for (const k of slots) {
       const m = live.get(k), x0 = set[k], was = x0 ? x0.it : holds(k), h = giveOut.get(k);
-      const rk = h != null ? ADV.healRank(h, m.s) : -1, nb = h != null && rk > 0 ? nextHeal(m.s, rk) : null;
+      const rk = h != null ? ADV.healRank(h, m) : -1, nb = h != null && rk > 0 ? nextHeal(m, rk) : null;
       if (h != null && h === was) { if (x0 && x0.heal && nb) x0.better = nb; continue; }   // it keeps what it has
       const x = x0 || (set[k] = { key: k, made: true, nat: m.nat, natFrom: m.nat, it: null, itFrom: m.it || null, mv: (m.mv || []).slice(), mvFrom: (m.mv || []).slice(), teach: [], gIt: 0, gNat: 0, gMv: 0 });
       if (h != null) { x.it = h; x.heal = true; if (nb) x.better = nb; }
@@ -901,9 +901,9 @@
   }
   /** The next healing item still to come (the care package; with the game running, also one you haven't walked over
    *  yet), for a Pokemon left with none, or one better than rank `than`: [name, where] or null. */
-  function nextHeal(sid, than) {
+  function nextHeal(who, than) {
     let best = null, rk = than == null ? 1e9 : than;
-    for (const [id, w] of laterPool()) { const r = ADV.healRank(id, sid); if (r >= 0 && r < rk) { rk = r; best = [E.itemName(id), /^in /.test(w) ? `the care package spot ${w}` : w]; } }
+    for (const [id, w] of laterPool()) { const r = ADV.healRank(id, who); if (r >= 0 && r < rk) { rk = r; best = [E.itemName(id), /^in /.test(w) ? `the care package spot ${w}` : w]; } }
     return best;
   }
   /** The plan for the fight you're on, if it still fits your team. */

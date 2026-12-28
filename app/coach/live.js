@@ -478,7 +478,7 @@
     // it now (gone), and not as planned either, so nothing that counts these lines says "all set up"
     for (const m of six) {
       const x = set[m.key], want = x && x.itPlan; if (want == null || x.it === want) continue;
-      const r = ADV.healRank(want, m.s), now = x.it == null ? -1 : ADV.healRank(x.it, m.s);
+      const r = ADV.healRank(want, m), now = x.it == null ? -1 : ADV.healRank(x.it, m);
       if (r >= 0 && now >= 0 && now <= r) continue;
       const it = esc(E.itemName(want) || '?'), sw = x.it != null ? `, so it gets ${esc(E.itemName(x.it) || '?')}` : '';
       items.push({ k: m.key, ok: false, gone: want, who: nm(m), lack: `no ${it} left`, sub: x.it != null ? esc(E.itemName(x.it) || '?') : '', txt: `${nm(m)}: no <b>${it}</b> left${sw}. The odds counted on it`, short: `no ${it} left for ${nm(m)}${sw}` });

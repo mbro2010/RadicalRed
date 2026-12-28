@@ -1078,16 +1078,21 @@
   /** (v69) Healing items, best first: every Pokemon that goes into a fight holds at least one of these when the
    *  run has one to spare. Black Sludge only on a Poison type (it hurts anything else). */
   const HEAL_ITEMS = ['Leftovers', 'Black Sludge', 'Sitrus Berry', 'Berry Juice', 'Shell Bell', 'Oran Berry', 'Lum Berry'];
-  function healRank(id, sid) {
-    const n = E.itemName(id) || '', k = HEAL_ITEMS.indexOf(n);
+  /** (v160) Up to this much maximum HP an Oran Berry (10 HP) does more than a Shell Bell (an eighth of the damage dealt):
+   *  logged fights played with either keep more Pokémon with the berry up to about here, and are even past it. */
+  const ORAN_HP = 65;
+  /** who: the Pokémon (its level counts), or only its species. */
+  function healRank(id, who) {
+    const m = who && typeof who === 'object' ? who : null, sid = m ? m.s : who, n = E.itemName(id) || '', k = HEAL_ITEMS.indexOf(n);
     if (k < 0) return -1;
     if (n === 'Black Sludge' && !((E.sp(sid) || {}).t || []).includes('Poison')) return -1;
+    if (m && m.lv && (n === 'Oran Berry' || n === 'Shell Bell') && E.maxHP({ s: m.s, lv: m.lv, nat: m.nat, iv: m.iv, ev: m.ev, ab: m.ab, mv: [] }) <= ORAN_HP) return HEAL_ITEMS.indexOf(n === 'Oran Berry' ? 'Shell Bell' : 'Oran Berry');
     return k;
   }
-  /** The best healing item left in `left` (a Map id -> count) for this species, or null. */
-  function bestHeal(left, sid) {
+  /** The best healing item left in `left` (a Map id -> count) for this Pokémon (or species), or null. */
+  function bestHeal(left, who) {
     let best = null, rk = 1e9;
-    for (const [id, c] of left) { if (!(c > 0)) continue; const r = healRank(id, sid); if (r >= 0 && r < rk) { rk = r; best = id; } }
+    for (const [id, c] of left) { if (!(c > 0)) continue; const r = healRank(id, who); if (r >= 0 && r < rk) { rk = r; best = id; } }
     return best;
   }
   function planSetup(specs, team, pool, opts) {
@@ -1295,13 +1300,13 @@
     // back to the pool: a healing item does more, and the best healing item goes to the first of the six
     work.forEach((sp, k) => {
       if (!info[k].kept) return;
-      if (healRank(info[k].it, sp.s) < 0 && bestHeal(left, sp.s) == null) { delete info[k].kept; return; }   // no healing item to swap in
+      if (healRank(info[k].it, sp.s) < 0 && bestHeal(left, sp) == null) { delete info[k].kept; return; }   // no healing item to swap in
       left.set(info[k].it, (left.get(info[k].it) || 0) + 1); info[k].it = null; delete info[k].kept;
     });
     // (v69) nobody goes in empty-handed: an empty slot gets the best healing item left (Sitrus, Oran, Leftovers...)
     work.forEach((sp, k) => {
       if (sp.keepItem || info[k].it) return;
-      const h = bestHeal(left, sp.s);
+      const h = bestHeal(left, sp);
       if (h != null) { info[k].it = h; info[k].heal = true; left.set(h, left.get(h) - 1); }
     });
     // (v72) one whose own item went back but found no healing item left keeps its own after all
