@@ -1121,6 +1121,7 @@ def solve(order):
 # So for every fight before the Champion that is no milestone, the walk is done again from just before it won that
 # fight, with that fight never fought, up to the Champion: whatever is then never reached needs it. Milestones come in
 # story order, so they need no such check. WL_JOBS processes share the work (default 3).
+# WL_NEEDS_MS=1 checks the milestones the same way instead (into a file of its own): which of them the story really needs.
 SNAPS = {}
 
 
@@ -1171,7 +1172,7 @@ def needs(steps, seen_full, first_full, methods_full):
     early = lambda when: when == 'start' or pos.get(when, 10 ** 9) < upto
     _FULL.update(champ=champ, bosses={b for b in seen_full if early(SEEN_AT.get(b))},
                  maps={mk for mk, w in first_full.items() if early(w)}, methods={k for k, w in methods_full.items() if early(w)})
-    jobs = [(n, t) for n, t in enumerate(taken[:upto]) if n in SNAPS and t != 'start' and not BOSSES.get(t, {}).get('ms')]
+    jobs = [(n, t) for n, t in enumerate(taken[:upto]) if n in SNAPS and t != 'start' and bool(BOSSES.get(t, {}).get('ms')) == bool(os.environ.get('WL_NEEDS_MS'))]
     only = os.environ.get('WL_NEEDS_ONLY')     # a few fights only, to look at them (comma-separated trainer ids)
     if only:
         jobs = [j for j in jobs if str(j[1]) in only.split(',')]
