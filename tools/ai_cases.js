@@ -1,5 +1,6 @@
 // Battle positions for checking the Coach's boss AI (app/ai.js) against the game's own AI (tools/game_ai.py).
-//   NODE_PATH=... node tools/ai_cases.js data app/rrdata.json cases.json [hardcore|normal] [count] [seed] [max level cap]
+//   NODE_PATH=... node tools/ai_cases.js data app/rrdata.json cases.json [hardcore|normal] [count] [seed] [max level cap] [--doubles]
+// --doubles: the double battles instead, two of theirs against two of yours (one side sometimes down to one).
 // A position: a singles boss fight, one of the boss's Pokemon out (the rest on the bench) against one to three
 // Pokemon of yours at the level cap with the moves they learn by then; turn 1 at full HP, or a later turn with HP
 // lost and sometimes a status. Each case has the Coach's choice (the expected dice and six random seeds) and the
@@ -8,7 +9,8 @@
 const fs = require('fs');
 const path = require('path');
 const C = require('@smogon/calc');
-const [dataDir, appData, outFile, modeArg, countArg, seedArg, maxCapArg] = process.argv.slice(2);
+const DOUBLES = process.argv.includes('--doubles');
+const [dataDir, appData, outFile, modeArg, countArg, seedArg, maxCapArg] = process.argv.slice(2).filter(a => a !== '--doubles');
 const D = require(path.resolve(appData));
 const E = require(path.resolve(__dirname, '../app/engine.js'))(C, D);
 const SIM = require(path.resolve(__dirname, '../app/sim.js'))(E);
@@ -59,7 +61,7 @@ function levelMoves(s, lv) {
 const attacks = mv => mv.some(id => { const m = E.mv(id); return m && m.k !== 'X' && m.p > 1; });
 const POOL = D.species.filter(s => s && s.s && s.t && s.t.every(t => TYPE_ID[t] != null) && s.a && s.a[0] && D.learn[s.i] && !/Mega|Primal|Gmax|Eternamax|Ultra/.test(s.n));
 const MAX_CAP = +(maxCapArg || 100);   // only fights up to this level cap
-const fights = D.bosses.map((b, i) => i).filter(i => { const b = D.bosses[i]; return !b.route && !b.dbl && b.party && b.party.length && b.cap && b.cap <= MAX_CAP; });
+const fights = D.bosses.map((b, i) => i).filter(i => { const b = D.bosses[i]; return !b.route && !!b.dbl === DOUBLES && !/ & /.test(b.n) && b.party && b.party.length && b.cap && b.cap <= MAX_CAP; });
 
 function playerSpec(lv, k) {
   for (let tries = 0; tries < 50; tries++) {
@@ -81,9 +83,40 @@ function gameSide(m) {
   };
 }
 
+/** A double battle's position: the Coach's choice for both of theirs, and its scores against each of yours. */
+function doublesCase(i) {
+  const bi = pick(fights), b = D.bosses[bi];
+  const team = E.bossTeam(bi, b.cap).map((t, k) => Object.assign({ key: 'b' + k, label: E.sp(t.s).n }, t));
+  const mine = Array.from({ length: 2 + Math.floor(rnd() * 3) }, (_, j) => playerSpec(b.cap, j));
+  const st = SIM.newBattle(mine, team, { doubles: true });
+  st.policies = { p: SIM.doublesPlanner(), a: SIM.bossPolicy() };
+  const first = Math.floor(rnd() * team.length);
+  st.a.slots = team.length > 1 ? [first, (first + 1 + Math.floor(rnd() * (team.length - 1))) % team.length] : [0];
+  const later = chance(0.6);
+  st.turn = later ? 3 : 1;
+  const out = SIM.actives(st, 'a').concat(SIM.actives(st, 'p'));
+  for (const m of out) {
+    m.firstTurn = !later;
+    if (!later) continue;
+    m.hp = Math.max(1, Math.round(m.maxHp * (0.15 + 0.85 * rnd())));
+    if (chance(0.12)) { m.status = pick(['par', 'brn', 'psn', 'slp']); if (m.status === 'slp') m.sleep = 2; }
+  }
+  if (later && chance(0.1)) { const m = pick(out); m.hp = 0; m.fainted = true; }
+  const act = sd => [0, 1].map(k => { const t = st[sd].slots[k], m = t != null && st[sd].team[t]; return m && !m.fainted ? t : null; });
+  let coach, seeded = [];
+  try {
+    const key = r => (r.type === 'switch' ? 'sw' + r.to : r.id + '>' + (r.target ? r.target.slot : 0));
+    coach = st.policies.a.chooseAll(st, 'a', SIM.expectedDice(), true, true).map(r => ({ key: key(r), style: r.style, targets: (r.byTarget || []).map(x => ({ slot: x.slot, scores: x.scores, facts: x.facts })) }));
+    for (let s = 1; s <= 24; s++) seeded.push(st.policies.a.chooseAll(st, 'a', SIM.mulberry32(1000 * i + s), true).map(key));
+  } catch (e) { coach = { error: String(e && e.stack || e) }; }
+  return { id: i, double: true, mode: MODE, boss: bi, tid: b.id, name: b.n, turn: st.turn, weather: WX[st.weather] || '', weatherPerm: !!st.weather,
+    p: st.p.team.map(gameSide), pActive: act('p'), a: st.a.team.map(gameSide), aActive: act('a'), coach, seeded };
+}
+
 const N = +(countArg || 300);
 const cases = [];
-for (let i = 0; i < N; i++) {
+if (DOUBLES) for (let i = 0; i < N; i++) cases.push(doublesCase(i));
+else for (let i = 0; i < N; i++) {
   const bi = pick(fights), b = D.bosses[bi];
   const team = E.bossTeam(bi, b.cap).map((t, k) => Object.assign({ key: 'b' + k, label: E.sp(t.s).n }, t));
   const k = Math.floor(rnd() * team.length);

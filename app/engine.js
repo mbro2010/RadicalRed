@@ -272,7 +272,7 @@
     const ds = o.defSide || null;
     // (v134) glued together, not joined: this is asked for some 16,000 times a battle
     const key = 'R|' + specKey(attSpec, hpRel) + '|' + specKey(defSpec, hpRel) + '|' + moveId + '|' + (o.weather || '') + '|' + (o.terrain || '') + '|'
-      + (ds ? (ds.isReflect ? '1' : '0') + (ds.isLightScreen ? '1' : '0') + (ds.isAuroraVeil ? '1' : '0') : '') + '|' + (o.crit ? 1 : 0) + '|' + (o.hits || 0) + '|' + (o.z ? 'Z' : '') + '|' + (o.bp || '') + '|' + (o.multi ? 'M' : '') + '|' + (o.defIn != null || o.spdIn != null ? o.defIn + '/' + o.spdIn : '');
+      + (ds ? (ds.isReflect ? '1' : '0') + (ds.isLightScreen ? '1' : '0') + (ds.isAuroraVeil ? '1' : '0') : '') + '|' + (o.crit ? 1 : 0) + '|' + (o.hits || 0) + '|' + (o.z ? 'Z' : '') + '|' + (o.bp || '') + '|' + (o.multi ? 'M' : '') + (o.spread ? 'S' : '') + (o.dbl ? o.dbl.k : '') + '|' + (o.defIn != null || o.spdIn != null ? o.defIn + '/' + o.spdIn : '');
     return memo(key, () => {
       const fixed = fixedRolls(attSpec, defSpec, m);
       if (fixed) return fixed;
@@ -288,6 +288,7 @@
       const eff = typeEff(move.type, sp(defSpec.s).t);
       const notes = [];
       const scale = f => { rolls = rolls.map(x => Math.floor(x * f)); };
+      if (o.spread) scale(0.75);
       if (attSpec.ab === 'Striker' && KICK.test(m.f)) { scale(1.3); notes.push('Striker: kicking move ×1.3'); }
       if (attSpec.ab === 'Fatal Precision' && eff > 1) { scale(1.2); notes.push('Fatal Precision: super-effective ×1.2, never misses'); }
       if (attSpec.ab === 'ORAORAORAORA!' && move.flags && move.flags.punch) { scale(1.5); notes.push('ORAORAORAORA!: punches hit again for 50%'); }
@@ -485,6 +486,7 @@
     const fo = { weather: o.weather || null, terrain: o.terrain || null, crit: !!o.crit, bp: o.bp || 0, priority: priorityOfMove(attSpec, m, o.terrain),
       reflect: !!(ds && ds.isReflect), lightScreen: !!(ds && ds.isLightScreen), auroraVeil: !!(ds && ds.isAuroraVeil),
       defIn: o.defIn, spdIn: o.spdIn };
+    if (o.dbl) Object.assign(fo, o.dbl, { spread: !!o.spread });   // (v161) doubles: see damage.js
     const first = rrd.rolls(att, def, m, fo);
     if (!first) return null;
     let hits = 1;

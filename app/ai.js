@@ -17,7 +17,7 @@
   else root.createAI = factory;
 })(typeof self !== 'undefined' ? self : this, function createAI(H) {
   'use strict';
-  const { E, meta, usable, act, other, bench, alive, speed, priorityOf, canStatus, hitChance, specNow, fieldOpts, itemName, hasType, grounded, hazardDamage, actives } = H;
+  const { E, meta, usable, act, other, bench, alive, speed, priorityOf, canStatus, hitChance, specNow, fieldOpts, pairOpts, itemName, hasType, grounded, hazardDamage, actives } = H;
   const canSwitch = H.canSwitch || (() => true);
   const NO_TRACE = H.NO_TRACE || new Set();   // locked in, bound, trapped or kept in by an ability: no switching
   /** The abilities the Pokemon had before the AI's temporary Mega Evolution (tempMega), while it's in place. */
@@ -28,13 +28,15 @@
     dTRattack: [0, 3, 3, 3, 3, 9, 10, 10, 11, 14, 15, 16, 18], dTRsetup: [0, 1, 1, 1, 1, 1, 2, 2, 3, 4, 5, 6, 18],
     dUtility: [0, 1, 1, 1, 1, 1, 1, 1, 2, 3, 8, 9, 18], dPhaze: [0, 4, 4, 4, 4, 4, 4, 4, 5, 6, 7, 8, 18],
     dSupport: [0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 7, 9, 16], dTotalSupport: [0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 7, 9, 16] };
-  /** The engine's fighting style in doubles (PredictFightingStyle, doubles branch). */
+  /** The engine's fighting style in doubles (PredictFightingStyle, doubles branch). (v161) As in Radical Red's own code
+   *  (0x090C4398): attacks and set-up moves must make exactly three (or two with Protect), so three attacks and Swords
+   *  Dance count as utility. */
   function fightingStyleDoubles(st, m) {
     let tr = false, phaze = false, redirect = false, support = false, pivot = false, protect = false, fakeOut = false, boosts = 0, attacks = 0;
     for (const id of m.moves) {
       const mm = meta(id), e = mm.eff, n = mm.name;
       if (n === 'Trick Room') tr = true;
-      else if ([10, 12, 13, 15, 50, 52, 53, 55, 212, 211, 208, 199, 198].includes(e)) boosts++;
+      else if ([10, 12, 13, 15, 50, 52, 53, 55, 212, 211, 208].includes(e)) boosts++;
       else if (e === 28 || e === 25 || e === 222) phaze = true;
       else if (e === 172) redirect = true;
       else if ([65, 35, 102, 124, 46].includes(e) || (e === 239 && n !== 'Magnet Rise')) support = true;
@@ -48,7 +50,7 @@
     if (redirect || (m.ability === 'Intimidate' && fakeOut) || (fakeOut && pivot)) return 'dUtility';
     if (phaze) return attacks === 3 || (attacks === 2 && protect) ? 'dSetup' : 'dPhaze';
     if (attacks >= 4 || (attacks === 3 && protect)) return slowItem ? 'dTRattack' : 'dAllOut';
-    if (attacks + boosts >= 3 || (attacks + boosts === 2 && protect)) return slowItem ? 'dTRattack' : 'dSetup';
+    if (attacks + boosts === 3 || (attacks + boosts === 2 && protect)) return slowItem ? 'dTRattack' : 'dSetup';
     if (support) return attacks <= 1 ? 'dTotalSupport' : 'dSupport';
     return 'dUtility';
   }
@@ -235,7 +237,7 @@
     const specs = (opt && opt.specs) || new Map();
     const specOf = m => {
       let sp = specs.get(m);
-      if (!sp) { sp = Object.freeze(m === act(st, m.side) ? specNow(m) : Object.assign(specNow(m), { boosts: zero })); specs.set(m, sp); }
+      if (!sp) { sp = Object.freeze(field.has(m) || m === act(st, m.side) ? specNow(m) : Object.assign(specNow(m), { boosts: zero })); specs.set(m, sp); }
       return sp;
     };
     let zSet = null;   // moves the AI would turn into Z-Moves this turn
@@ -246,10 +248,13 @@
     // Link (Loaded Dice doesn't count); rec: the target's defences as the shared damage record holds them (see pass)
     function rollsOf(from, to, id, z, rec) {
       const mm = meta(id);
-      const hits = z ? 0 : mm.multihit ? (from.ability === 'Skill Link' ? mm.multihit[1] : 2) : 0;
-      return E.rawRolls(specOf(from), specOf(to), id, Object.assign({ hits, crit: mm.alwaysCrit && !z, z }, mm.eff === 126 && !z ? { bp: 1 } : null, fieldOpts(st, to.side),   // (v156) the AI works Magnitude out at power 1
+      const hits = z ? 0 : mm.multihit ? (from.ability === 'Skill Link' ? mm.multihit[1] : 2) : st.size > 1 && mm.eff === 29 ? 2 : 0;   // (v161) Surging Strikes too
+      return E.rawRolls(specOf(from), specOf(to), id, Object.assign({ hits, crit: mm.alwaysCrit && !z, z }, mm.eff === 126 && !z ? { bp: 1 } : null, fieldOpts(st, to.side), st.size > 1 && !z ? pairOpts(st, from, to, id) : null,   // (v156) the AI works Magnitude out at power 1
         rec ? { defIn: rec.def, spdIn: rec.spd } : {}));
     }
+    // (v161) worked out in a double before anyone's move is predicted, so Sucker Punch counts for nothing; nor do Fake Out and
+    // First Impression after the first turn out
+    const noDamage = (from, id) => st.size > 1 && (meta(id).eff === 237 || (meta(id).eff === 158 && !from.firstTurn));
     // pct: the top roll x pct% (a Pokemon on the bench), else the 93% roll
     const valueOf = (rr, pct) => !rr || !rr.rolls || !rr.rolls.length || rr.eff === 0 ? 0
       : pct ? Math.floor(rr.rolls[rr.rolls.length - 1] * pct / 100) : rr.rolls[Math.min(8, rr.rolls.length - 1)];
@@ -265,7 +270,7 @@
       const k = from.key + '>' + to.key + ':' + id + (z ? 'Z' : '') + (pct ? '@' + pct : '');
       let v = cache.get(k);
       if (v != null) return v;
-      v = meta(id).cat !== 'X' && to && !to.fainted ? valueOf(rollsOf(from, to, id, z), pct) : 0;
+      v = meta(id).cat !== 'X' && !noDamage(from, id) && to && !to.fainted ? valueOf(rollsOf(from, to, id, z), pct) : 0;
       cache.set(k, v);
       return v;
     }
@@ -298,7 +303,7 @@
       for (const id of from.moves || []) {
         if (!id || id === ignore || !can.includes(id)) continue;
         const mm = meta(id);
-        if (mm.cat === 'X' || !(mm.power > 0)) continue;
+        if (mm.cat === 'X' || !(mm.power > 0) || noDamage(from, id)) continue;
         const z = !!(zSet && from === me && zSet.has(id));
         if (mm.eff === 38) {
           // a one-hit KO move goes through the damage step all the same (Radical Red's AI counts 1 HP for it)
@@ -519,6 +524,22 @@
       default: return 0;
     }
   }
+  /** (v161) What Protect is worth in doubles (ShouldProtect 0x090C4CC8, the points 0x090C6ABC and 0x090C6B2E): most when its
+   *  partner's Earthquake would hit it, then to gain something from the turn or let its partner knock both foes out; past
+   *  the first turn it's otherwise used one time in two. */
+  function protectBonus(c) {
+    const { st, me, foe } = c, mate = actives(st, me.side).find(m => m !== me), p = c.partner;
+    if (!mate || isIncapacitated(foe) || foeFaintsResidual(st, me) || (me.status === 'tox' && !['Poison Heal', 'Magic Guard', 'Toxic Boost'].includes(me.ability))) return 0;
+    const gains = (['Toxic Orb', 'Flame Orb'].includes(itemName(me)) && !me.status && ['Poison Heal', 'Guts', 'Toxic Boost', 'Flare Boost', 'Magic Guard'].includes(me.ability))
+      || (me.ability === 'Speed Boost' && me.boosts.spe < 6 && c.meSpe <= c.foeSpe) || (c.predicted && meta(c.predicted).eff === 7);
+    if (!gains && p && p.id && (E.mv(p.id) || {}).tg === 32 && me.ability !== 'Telepathy' && c.dmg(p.m, me, p.id) > 0) return c.cls === 'dAllOut' ? 15 : c.cls === 'dTRattack' ? 12 : 14;
+    const both = p && p.id && [8, 32].includes((E.mv(p.id) || {}).tg) && actives(st, foe.side).length > 1 && actives(st, foe.side).every(f => c.kos(p.m, f, p.id, 1));
+    if (!gains && !both && (me.protectStreak > 0 || !(st.turn > 1) || !coin(c.rng, 0.5))) return 0;
+    return { dAllOut: 12, dSetup: 10, dTRattack: 4, dTRsetup: 7, dUtility: 10, dPhaze: 13, dSupport: 1, dTotalSupport: 1 }[c.cls] || 0;
+  }
+  /** (v161) IncreaseDoublesDamageViability (0x090C6EA4): an attack that does something more than damage counts as so many
+   *  knockout points in doubles, or as one when its partner's move already knocks this foe out. */
+  const teamBonus = (c, points) => (DMAP[c.cls] || DMAP.dAllOut)[c.partner && c.partner.foe === c.foe.key && c.partner.id && c.kos(c.partner.m, c.foe, c.partner.id, 1) ? 1 : points];
   // ---------------- setting up: Radical Red's own rules for single battles (decoded from the game's AI code) ----------------
   /** HasUsedMoveWithEffect (HigherThanChance): a move this Pokemon has used since it came in. */
   const usedEffect = (m, effs, minChance) => (m.usedMoves || []).some(id => { const x = meta(id); return effs.includes(x.eff) && (!minChance || (x.ec || 0) >= minChance); });
@@ -595,7 +616,6 @@
   // will hide (Fly, Dig...), Speed when it makes the AI faster and the foe's move won't knock it out, never when the foe
   // can 2HKO it, else up to +4. The stage limit the move cases pass doesn't count here.
   function shouldSetUp(c, id, stat, limit) {
-    if (c.doubles) return shouldSetUpDoubles(c, id, stat, limit);
     const { st, me, foe } = c;
     if (foe.ability === 'Unaware' && !me.moves.some(x => ['Stored Power', 'Power Trip'].includes(meta(x).name)) && !(stat === 'def' && me.moves.some(x => meta(x).name === 'Body Press'))) return false;
     if (willFaintSecondary(st, me)) return false;
@@ -609,6 +629,10 @@
         && alive(st, me.side).length > 1 && tails()) return false;
     if (hasPriority(st, foe) && c.foeCan2HKOMe && tails()) return false;
     const stage = me.boosts[stat] || 0;
+    if (c.doubles) {   // (v161) safe from both foes: no knockout from one it moves before, no two-hit knockout from one it doesn't
+      const all = c.mates ? [...c.mates.values()] : [c];
+      return stage <= 2 && all.every(x => (x.hitsFirst(id) ? !x.foeCanKOMe : !x.foeCan2HKOMe));
+    }
     if (c.hitsFirst(id)) {
       if (c.foeCanKOMe || (c.foeStrongest && c.dmg(foe, me, c.foeStrongest) + residual(st, me) >= me.hp)) return false;
       if (foe.invuln) return true;
@@ -705,40 +729,12 @@
       default: return null;
     }
   }
-  // ShouldTryToSetUpStat as the public engine has it, kept for double battles
-  function shouldSetUpDoubles(c, id, stat, limit) {
-    const { st, me, foe } = c;
-    if (foe.ability === 'Unaware' && !me.moves.some(x => ['Stored Power', 'Power Trip'].includes(meta(x).name)) && !(stat === 'def' && me.moves.some(x => meta(x).name === 'Body Press'))) return false;
-    if (willFaintResidual(st, me)) return false;
-    if (stat === 'all') return true;
-    if (c.hitsFirst(id)) {
-      if (c.foeCanKOMe || (c.foeStrongest && c.dmg(foe, me, c.foeStrongest) + residual(st, me) >= me.hp)) return false;
-      if (foe.invuln) return true;
-    } else {
-      if (foe.charging && meta(foe.charging).eff === 155) return true;
-      if (stat === 'spe' && me.boosts.spe < limit && !c.foeKOsMe && speed(st, Object.assign({}, me, { boosts: Object.assign({}, me.boosts, { spe: me.boosts.spe + 1 }) })) > c.foeSpe) return true;
-      if (c.foeCan2HKOMe) {
-        if (!c.foeCanKOMe && c.foeStrongest) {
-          const k = meta(c.foeStrongest).cat;
-          if ((stat === 'def' && k === 'P') || (stat === 'spd' && k === 'S')) return true;
-        }
-        return false;
-      }
-    }
-    if ((me.boosts[stat] || 0) >= limit) return false;
-    if ((stat === 'atk' || stat === 'spa') && foe.hp === foe.maxHp && (foe.ability === 'Sturdy' || itemName(foe) === 'Focus Sash')
-        && !me.moves.some(x => meta(x).multihit && meta(x).cat === (stat === 'atk' ? 'P' : 'S')) && !foe.status) return false;
-    return true;
-  }
-  // IncreaseStatViability for double battles
-  function statBonusDoubles(c, id, stat, limit, boost) {
-    const ok = () => shouldSetUpDoubles(c, id, stat, limit);
-    switch (c.cls) {
-      case 'kill': return ok() ? 3 + boost : (meta(id).cat !== 'X' && (stat === 'atk' || stat === 'spa') ? 1 : 0);
-      case 'setup': return ok() ? 3 + boost : 0;
-      case 'baton': return shouldSetUpDoubles(c, id, stat, 4) ? (['atk', 'spa', 'spe'].includes(stat) ? 5 : 4) : 0;
-      default: return ok() ? statusBonus(c, 1) : 0;
-    }
+  // IncreaseStatViability in double battles (0x090C5D0C): a set-up attacker always takes it while that stat isn't raised
+  // yet (+17; the defences never), an all-out attacker never; the others score it as a minor status move when it's safe
+  function statBonusDoubles(c, id, stat) {
+    if (c.cls === 'dAllOut') return 0;
+    if (c.cls === 'dSetup') return stat === 'def' || stat === 'spd' || (c.me.boosts[stat] || 0) > 0 ? 0 : 17;
+    return shouldSetUp(c, id, stat) ? statusBonus(c, 1) : 0;
   }
   /** GoodIdeaToRaiseAttackAgainst: the foe doesn't ignore boosts (Unaware), it isn't maxed out, and it has a real attack of that kind. */
   function goodToRaise(c, cat) {
@@ -932,6 +928,37 @@
   // IncreasePivotViability by fighting style
   const PIVOT_BONUS = { kill: 3, setup: 9, status: 9, stall: 9, baton: 9, cleric: 7, screens: 7, setupScreens: 7, phaze: 4, hazards: 3 };
 
+  /** (v161) What only happens with four Pokemon out, in place of the cuts below (0 when none of it does): a partner that draws the move in or stops it, on either side, and status
+   *  moves into an ability that absorbs them. Every one checked in the game's AI. */
+  const DRAWS = { Electric: 'Lightning Rod', Water: 'Storm Drain' }, STOPS_PRIORITY = new Set(['Dazzling', 'Queenly Majesty', 'Armor Tail']);
+  function pairNegatives(c, id) {
+    const { st, me, foe } = c, mm = meta(id), status = mm.cat === 'X', mold = MOLD.has(me.ability);
+    const tg = (E.mv(id) || {}).tg || 0, at = tg === 0 || tg === 8 || tg === 32;
+    const mate = actives(st, me.side).find(m => m !== me), foe2 = actives(st, foe.side).find(f => f !== foe);
+    if (mm.eff === 176) return mate ? 0 : -10;   // Helping Hand with no one to help
+    if (!at) return 0;
+    if (tg === 0 && DRAWS[mm.type] && !mold) {
+      if (foe2 && foe2.ability === DRAWS[mm.type]) return -20;
+      if (mate && mate.ability === DRAWS[mm.type]) return -10;
+    }
+    if (mm.eff === 151 && !(/Sun/.test(st.weather || '') && !actives(st, me.side).concat(actives(st, foe.side)).some(m => ['Cloud Nine', 'Air Lock'].includes(m.ability))) && itemName(me) !== 'Power Herb') {
+      // a turn to charge (0x090CD2A6): worse if the foe can block it with Protect, or is slower and would knock it out meanwhile
+      let v = -4;
+      if (!isIncapacitated(foe)) {
+        if (usable(foe, st).some(x => ['Protect', "King's Shield", 'Spiky Shield'].includes(meta(x).name))) v -= 8;
+        else if (c.predicted) v -= c.meSpe > c.foeSpe ? (c.foeCanKOMe ? 4 : 0) : c.foeCan2HKOMe ? 8 : 0;
+      }
+      return v;
+    }
+    if (!mold && [foe, foe2].some(f => f && STOPS_PRIORITY.has(f.ability)) && priorityOf(st, me, id) > 0) return -10;
+    if (status) {
+      if (!mold && ABSORBS[foe.ability] === mm.type) return -20;
+      if (/Powder|Spore/.test(mm.name) && hasType(foe, 'Grass')) return -20;
+      if (foe.ability === 'Good as Gold') return -20;
+      if (me.ability === 'Prankster' && hasType(foe, 'Dark')) return -10;
+    }
+    return 0;
+  }
   /** AIScript_Negatives: moves that would fail, be absorbed or backfire. */
   function negatives(c, id) {
     const { st, me, foe } = c, mm = meta(id), n = mm.name, e = mm.eff;
@@ -940,13 +967,16 @@
     // Levitate it's the usual no-effect cut below. Found by running the game's AI in an emulator (tools/game_ai.py).
     // (v116) Not a bone move with Bone Zone, which hits a Flying type (the game scores the tower Marowak's Bonemerang
     // against Skarmory as any other attack)
+    if (c.doubles && mold && mm.type === 'Ground' && hasType(foe, 'Flying') && n !== 'Thousand Arrows' && !foe.roosted) return -15;   // (v161) the ordinary no-effect cut with Mold Breaker
+    if (c.doubles && mm.type === 'Ground' && mm.cat !== 'X' && itemName(foe) === 'Air Balloon' && n !== 'Thousand Arrows') return -100;   // (v161)
     if (mm.type === 'Ground' && hasType(foe, 'Flying') && n !== 'Thousand Arrows' && !(me.ability === 'Bone Zone' && BONE_MOVES.has(n)) && !st.gravity && itemName(foe) !== 'Iron Ball' && !foe.smackedDown && !foe.roosted) return -100;
     if (mm.cat !== 'X') {
       if (e === 148 && futurePending(st, foe)) return -10;   // a future attack is already coming there
       if (e === 168 && !bench(st, me.side).length) return -10;   // Final Gambit, the Memento effect: no one to come in after
       if (!mold && ABSORBS[foe.ability] === mm.type && !(foe.ability === 'Levitate')) return -20;
-      if (c.dmg(me, foe, id) === 0 && !(mm.power <= 1) && e !== 7) return -15;   // no effect (type immunity, Levitate, Wonder Guard): AI_STANDARD_DAMAGE
+      if (c.dmg(me, foe, id) === 0 && !(mm.power <= 1) && e !== 7 && !(c.doubles && (e === 237 || (e === 158 && E.typeEff(mm.type, foe.types) !== 0)))) return -15;   // no effect (type immunity, Levitate, Wonder Guard): AI_STANDARD_DAMAGE
       if (mm.power <= 1 && E.typeEff(mm.type, foe.types) === 0 && me.ability !== 'Scrappy') return -10;   // fixed damage into an immunity
+      if (c.doubles && e === 3 && foe.ability === 'Liquid Ooze' && !c.kos(me, foe, id, 1)) return -6;   // (v161)
       if (e === 8 && foe.status !== 'slp' && foe.ability !== 'Comatose') return -10;
       // moves that would fail (the engine's own checks: EFFECT_POLTERGEIST, EFFECT_LAST_RESORT, EFFECT_RECYCLE for Belch,
       // EFFECT_DAMAGE_SET_TERRAIN for Steel Roller, EFFECT_BURN_UP, EFFECT_SNORE, EFFECT_SPIT_UP, EFFECT_COUNTER, EFFECT_ENDEAVOR)
@@ -991,7 +1021,10 @@
       if (!canStatus(st, foe, STATUS_EFFECT[e], n, me)) return -10;
       // Radical Red: a status move that paralyses a foe that's slower already loses 2 (Thunder Wave, Glare; Nuzzle and the
       // other attacks don't). Found by running the game's AI (tools/game_ai.py)
-      return e === 67 && c.foeSpe < c.meSpe ? -2 : 0;
+      // (v161) in doubles it's the average Speed of the two sides that counts
+      if (e !== 67) return 0;
+      const pace = sd => { const l = actives(st, sd); return Math.floor(l.reduce((t, m) => t + (m === me ? c.meSpe : m === foe ? c.foeSpe : speed(st, m)), 0) / (l.length || 1)); };
+      return (st.size > 1 ? pace(foe.side) < pace(me.side) : c.foeSpe < c.meSpe) ? -2 : 0;
     }
     if (e === 187) return !foe.status && !foe.yawn && canStatus(st, foe, 'slp', n, me) ? 0 : -10;
     if (BOOST_EFFECTS.has(e) || H.SETUP[n]) {
@@ -1035,7 +1068,7 @@
       if (foe.sub && me.ability !== 'Infiltrator') return -10;
       return foe.boosts.atk <= -6 && foe.boosts.spa <= -6 ? -10 : 0;
     }
-    if (n === 'Strength Sap') return me.hp >= me.maxHp ? -10 : 0;
+    if (n === 'Strength Sap') return (c.doubles ? (foe.boosts.atk || 0) <= -6 : me.hp >= me.maxHp) ? -10 : 0;   // (v161) the game only looks at the foe's Attack
     if (HEAL_EFFECTS.has(e)) {
       // the very smart AI heals at full HP to stall out a foe that takes damage every turn or is confused (singles)
       const pct = Math.floor(me.hp * 100 / me.maxHp);
@@ -1046,7 +1079,7 @@
     if (e === 112) {
       const hz = st[foe.side].hazards;
       const done = (n === 'Stealth Rock' && hz.sr) || (n === 'Spikes' && hz.spikes >= 3) || (n === 'Toxic Spikes' && hz.tspikes >= 2) || (n === 'Sticky Web' && hz.web);
-      return done || alive(st, foe.side).length <= 1 ? -10 : 0;
+      return done || alive(st, foe.side).length <= (c.doubles ? actives(st, foe.side).length : 1) ? -10 : 0;   // (v161) no one left to come in
     }
     if (e === 35) return st[me.side].screens.light ? -10 : 0;
     if (e === 65) return (n === 'Aurora Veil' ? (st[me.side].screens.veil || !/Snow|Hail/.test(st.weather || '')) : st[me.side].screens.reflect) ? -10 : 0;
@@ -1107,6 +1140,7 @@
   }
 
   /** AIScript_Positives for one move, given the score so far. Returns the new score and why. */
+  const PLEDGE = /^(Fire|Water|Grass) Pledge$/;
   function positives(c, id, v, out) {
     const { st, me, foe, cls } = c, mm = meta(id), n = mm.name, e = mm.eff;
     const add = (x, why) => { v += x; if (out && x) out.push(`${x > 0 ? '+' : ''}${x} ${why}`); };
@@ -1117,7 +1151,19 @@
     if (!st0 && ec >= 75 && !blockedBySub) st0 = { 6: 'par', 4: 'brn', 2: 'psn', 209: 'tox', 5: 'frz' }[e];
     // (v96) asleep, a trainer's Pokemon with Sleep Talk or Snore uses it (Clamperl in a run, picked over Rest twice)
     if ((n === 'Sleep Talk' || n === 'Snore') && me.status === 'slp') add(10, 'acts while asleep');
-    if (e === 1 || e === 187) {
+    // (v161) double battles, as in Radical Red's own code (checked with tools/game_ai.py): what each style thinks of helping
+    const helper = cls === 'dUtility' || cls === 'dSupport' || cls === 'dTotalSupport';
+    const mate = c.doubles ? actives(st, me.side).find(m => m !== me) : null;
+    const slowsHim = () => c.meSpe <= c.foeSpe || (mate && speed(st, mate) <= c.foeSpe);
+    if (mate && PLEDGE.test(n)) {   // a second, different Pledge from its partner makes the combined move
+      const other = x => PLEDGE.test(meta(x).name) && x !== id;
+      if (c.partner && c.partner.m === mate && c.partner.id ? other(c.partner.id) : mate.moves.some(other)) add(20, 'its partner has another Pledge');
+    }
+    if (c.doubles && e === 1) {
+      const f2 = actives(st, foe.side).find(m => m !== foe);
+      const both = f2 && [8, 32].includes((E.mv(id) || {}).tg) && !badIdeaToStatus({ st, me, foe: f2 }, 'slp');
+      if (!badIdeaToStatus(c, 'slp')) add(cls === 'dUtility' ? 17 : both && cls !== 'dAllOut' ? { dSetup: 18, dTRattack: 16, dTRsetup: 16, dPhaze: 17 }[cls] || 19 : statusBonus(c, 3), both ? 'puts both to sleep' : 'sleep');
+    } else if (e === 1 || e === 187) {
       // IncreaseSleepViability
       let skip = badIdeaToStatus(c, 'slp');
       if (!skip && e === 187) {
@@ -1133,13 +1179,15 @@
         else if (table[cls]) add(a80 ? table[cls] : statusBonus(c, 3), 'sleep');
       }
     } else if (st0 === 'par') {
-      if (!badIdeaToStatus(c, 'par')) {
+      if (!badIdeaToStatus(c, 'par') && helper && !st.trickRoom && slowsHim()) add(11, 'paralysis (it or its partner is slower)');
+      else if (!badIdeaToStatus(c, 'par')) {
         const goFirstAfter = c.foeSpe >= c.meSpe && c.foeSpe / 2 < c.meSpe;
         const flinch = me.moves.some(x => meta(x).eff === 31);
         add(statusBonus(c, goFirstAfter || flinch || foe.confused ? 2 : 1), 'paralysis');
       }
     } else if (st0 === 'brn') {
-      if (!badIdeaToStatus(c, 'brn')) {
+      if (!badIdeaToStatus(c, 'brn') && helper && realPhysical(st, foe)) add(11, 'burn (a physical attacker)');
+      else if (!badIdeaToStatus(c, 'brn')) {
         const predPhysKO = c.predicted && meta(c.predicted).cat === 'P' && c.foeKOsMe;
         add(statusBonus(c, predPhysKO ? 3 : foe.moves.some(x => meta(x).cat === 'P') ? 2 : 1), 'burn');
       }
@@ -1155,7 +1203,7 @@
         if (foePhys) add(statBonus(c, id, 'atk', 4, 2), 'Stockpile');
         else if (foe.moves.some(x => meta(x).cat === 'S')) add(statBonus(c, id, 'spd', 4, 1), 'Stockpile');
       }
-    } else if (!c.doubles && (sb = setupBonus(c, id)) !== null) {
+    } else if ((sb = setupBonus(c, id)) !== null) {
       if (sb) add(sb, mm.cat === 'X' ? 'set up' : e === 139 ? 'attack that raises Attack' : e === 96 ? 'attack that raises Speed' : 'attack that raises a stat');
     } else if (mm.cat !== 'X' && (e === 139 || e === 110 || e === 96) && (mm.ec || 100) >= 75) {
       // Attacks that raise the user's stats on hit (Power-Up Punch, Torch Song, Flame Charge): with a 75%+ chance they score
@@ -1181,14 +1229,14 @@
     } else if (e === 168 && n === 'Memento') {
       add(-5, 'Memento');
     } else if (HEAL_EFFECTS.has(e) || n === 'Strength Sap' || e === 37) {
-      if (shouldRecover(c, id, healAmount(c, id))) add(cls === 'stall' || cls === 'phaze' ? 8 : statusBonus(c, 3), 'heal');
+      if (shouldRecover(c, id, healAmount(c, id))) add(c.doubles && n === 'Strength Sap' ? teamBonus(c, 5) : cls === 'stall' || cls === 'phaze' ? 8 : statusBonus(c, 3), 'heal');
     } else if (e === 3 && mm.cat !== 'X') {
-      if (shouldRecover(c, id, Math.floor(c.dmg(me, foe, id) / 2))) add(cls === 'stall' ? statusBonus(c, 2) : 3, 'draining heal');
+      if (shouldRecover(c, id, Math.floor(c.dmg(me, foe, id) / 2))) add(c.doubles ? teamBonus(c, 5) : cls === 'stall' ? statusBonus(c, 2) : 3, 'draining heal');
     } else if (e === 112) {
       const worth = alive(st, foe.side).length !== 2;
       const hz = { 'Sticky Web': 7, 'Stealth Rock': 6, 'Toxic Spikes': 5 };
       if (cls === 'hazards') add(hz[n] || 4, 'hazards');
-      else if (cls === 'setup' || cls === 'status') { if (worth) add(statusBonus(c, 2), 'hazards'); }
+      else if (cls === 'setup' || cls === 'status' || (c.doubles && cls[0] === 'd')) { if (worth) add(statusBonus(c, 2), 'hazards'); }
       else if (cls === 'stall' || cls === 'cleric' || isScreener(cls)) add(statusBonus(c, worth ? 2 : 1), 'hazards');
       else if (cls === 'phaze') add(statusBonus(c, alive(st, foe.side).length === 2 ? 2 : 3), 'hazards');
       else if (cls === 'baton' && c.hitsFirst(id) && !c.foeCanKOMe) add(4, 'hazards');
@@ -1196,11 +1244,17 @@
       // ShouldSetUpScreens (v156): anyone on the foe's team with an attack of that kind will do; the other screen comes
       // first when only it helps against the foe that's out, or when the attack it expects is of the other kind
       const kind = e === 65 ? 'P' : 'S', hits = (m, k) => m.moves.some(x => meta(x).cat === k);
-      const mine = hits(foe, kind), alt = hits(foe, kind === 'P' ? 'S' : 'P');
+      const out2 = c.doubles ? actives(st, foe.side) : [foe], hitsNow = k => out2.some(m => hits(m, k));   // (v161) either of the two in doubles
+      const mine = hitsNow(kind), alt = hitsNow(kind === 'P' ? 'S' : 'P');
       const otherScreen = !st[me.side].screens[kind === 'P' ? 'light' : 'reflect'] && usable(me, st).some(x => x !== id && meta(x).eff === (kind === 'P' ? 35 : 65) && meta(x).name !== 'Aurora Veil');
       const useful = n === 'Aurora Veil' || (alive(st, foe.side).some(m => hits(m, kind))
-        && ((!mine && !alt) || (!(mine && alt && otherScreen && c.predicted && meta(c.predicted).cat !== kind) && (mine || !otherScreen || !alt))));
-      if (useful) add(isScreener(cls) ? (n === 'Aurora Veil' ? 8 : 15) : statusBonus(c, 2), 'screen');
+        && ((c.doubles && kind === 'S' && itemName(me) === 'Light Clay') || (!mine && !alt) || (!(mine && alt && otherScreen && (c.doubles ? (kind === 'P' ? c.predicted && meta(c.predicted).cat === 'S' : !c.predicted || meta(c.predicted).cat === 'P') : c.predicted && meta(c.predicted).cat !== kind)) && (mine || !otherScreen || !alt))));
+      if (useful) add(cls === 'dSupport' || cls === 'dTotalSupport' ? 15 : isScreener(cls) ? (n === 'Aurora Veil' ? 8 : 15) : statusBonus(c, 2), 'screen');
+    } else if (c.doubles && e === 127 && mm.cat !== 'X') {
+      // (v161) with four Pokemon out, U-turn and the like are attacks like any other, but for bringing Intimidate back later
+      // against a team with physical attacks (0x090D4132)
+      const x = { dUtility: 16, dAllOut: 18 }[cls];
+      if (x && me.ability === 'Intimidate' && bench(st, me.side).length && alive(st, foe.side).some(m => m.moves.some(y => meta(y).cat === 'P'))) add(x, 'bring Intimidate back later');
     } else if ((e === 127 && ['U-turn', 'Volt Switch', 'Flip Turn', 'Parting Shot'].includes(n)) || e === 153) {   // EFFECT_TELEPORT goes to the same PIVOT_CHECK in trainer battles
       const p = shouldPivot(c, id);
       if (p === 'now') add(9, 'pivot out (wants to switch)');
@@ -1209,12 +1263,15 @@
         if (c.myStrongest === id) c.myStrongest = c.strongest(me, foe, id);   // RecalcStrongestMoveIgnoringMove
         add(-9, 'bad time to pivot');
       } else if (wishPending(st, me) && wishWorthIt(c, WISH_ID)) add(7, 'pass on the wish');
+    } else if (e === 111 && c.doubles) {
+      const v = protectBonus(c);
+      if (v && !['Quick Guard', 'Wide Guard', 'Crafty Shield', 'Mat Block', 'Endure'].includes(n)) add(v, 'Protect');
     } else if (e === 111) {
       const useful = (foeResidual(st, foe) > 0 && !takingResidual(st, me) && (c.foeCanKOMe || c.foeCan2HKOMe || trapped(st, foe) || foeFaintsResidual(st, foe))) || (me.ability === 'Speed Boost' && me.boosts.spe < 6 && c.meSpe <= c.foeSpe)
         || (me.firstTurn && ['Toxic Orb', 'Flame Orb'].includes(itemName(me)) && ['Poison Heal', 'Guts', 'Toxic Boost', 'Flare Boost', 'Magic Guard'].includes(me.ability));
       if (useful) add(statusBonus(c, 3), 'Protect');
     } else if (e === 158 && n === 'Fake Out') {
-      if (me.firstTurn && !(foe.ability === 'Inner Focus' || foe.ability === 'Shield Dust') && !blockedBySub) add(cls === 'kill' ? 4 : statusBonus(c, 3) || 4, 'Fake Out');
+      if (!c.doubles && me.firstTurn && !(foe.ability === 'Inner Focus' || foe.ability === 'Shield Dust') && !blockedBySub) add(cls === 'kill' ? 4 : statusBonus(c, 3) || 4, 'Fake Out');
     } else if (e === 28) {
       if ((Object.values(foe.boosts).some(x => x >= 2)) && bench(st, foe.side).length) add(cls === 'phaze' ? 8 : statusBonus(c, 2), 'phaze');
     } else if (e === 25) {
@@ -1241,13 +1298,9 @@
     } else if (n === 'Charge' && usable(me, st).some(x => meta(x).cat !== 'X' && meta(x).type === 'Electric' && c.dmg(me, foe, x) > 0)) {
       add(statusBonus(c, 2), 'Charge (powers up its Electric attack)');   // EFFECT_CHARGE
     } else if (e === 239 && n === 'Tailwind') {
-      if (c.doubles && !st[me.side].tailwind && !(st.trickRoom > 1)) {
-        // (v84) doubles, from a run (Talonflame with Shiftry: Tailwind on turn 1): set it up first when its partner has
-        // Wind Rider (the wind raises its Attack) or when either of them is slower than one of yours
-        const ally = actives(st, me.side).find(m => m !== me);
-        const slow = [me, ally].filter(Boolean).some(m => actives(st, foe.side).some(f => speed(st, m) <= speed(st, f)));
-        if (ally && ally.ability === 'Wind Rider' && me.firstTurn) add(12, 'Tailwind (its partner has Wind Rider)');
-        else if (me.firstTurn || slow) add(slow ? 10 : 6, 'Tailwind');
+      if (c.doubles) {
+        // (v161) 0x090C6BB2: supports always, a set-up attacker when the foe is faster than it, anyone else as a status move
+        if (!st[me.side].tailwind) add(cls === 'dSupport' || cls === 'dTotalSupport' ? 18 : cls === 'dUtility' ? 11 : cls === 'dSetup' ? (c.meSpe < c.foeSpe ? 18 : 0) : statusBonus(c, 3), 'Tailwind');
       } else if (!st[me.side].tailwind && c.meSpe <= c.foeSpe && c.meSpe * 2 > c.foeSpe) add(statusBonus(c, 3), 'Tailwind');
     } else if ([136, 137, 115, 164].includes(e)) {
       add(statusBonus(c, 1), 'weather');
@@ -1317,9 +1370,13 @@
     if (c.doubles) {
       const ally = actives(st, me.side).find(m => m !== me);
       if (e === 172 && ally) add(cls === 'dUtility' ? 16 : statusBonus(c, 3), 'draw attacks away from its partner');
-      else if (e === 176 && ally && ally.moves.some(x => meta(x).cat !== 'X')) add(statusBonus(c, 2), 'Helping Hand');
       else if (n === 'Wide Guard' && actives(st, foe.side).some(f => f.moves.some(x => [8, 32].includes((E.mv(x) || {}).tg) && meta(x).cat !== 'X'))) add(statusBonus(c, 3), 'Wide Guard');
-      else if (e === 158 && n === 'Fake Out' && me.firstTurn && foe.ability !== 'Inner Focus') add(cls === 'dUtility' ? 17 : statusBonus(c, 3), 'Fake Out');
+      else if (e === 158 && n === 'Fake Out' && me.firstTurn && foe.ability !== 'Inner Focus') {
+        // (v161) 0x090C67A4: one less when its other foe is the one that can knock out more of theirs
+        const threat = f => actives(st, me.side).filter(m => c.canKO(f, m)).length, f2 = actives(st, foe.side).find(f => f !== foe);
+        const other = ally && f2 && E.typeEff(mm.type, f2.types) !== 0 && threat(foe) < threat(f2);
+        add(({ dUtility: 19, dSupport: 17, dTotalSupport: 17, dPhaze: 17, dTRsetup: 17, dTRattack: 17 }[cls] || 15) - (other ? 1 : 0), 'Fake Out');
+      }
     }
     return v;
   }
@@ -1377,33 +1434,74 @@
     }
     void mm;
   }
-  /** Doubles: the attack with the most knockout points against this target and whoever else it hits. */
+  /** Doubles: does this attack bring something a weak hit is still worth using for? A side effect with at least a 50%
+   *  chance that this target would mind, or a flinch from a move that goes first. */
+  function worthItsEffect(c, me, f, id) {
+    const m = meta(id), e = m.eff;
+    const first = () => c.firstVs(me, f, id, c.mates && c.mates.has(f.key) ? c.mates.get(f.key).predicted : f === c.foe ? c.predicted : null);
+    if (e === 31) return first();
+    if ((m.ec || 0) * (me.ability === 'Serene Grace' ? 2 : 1) < 50) return false;
+    const minds = s => !badIdeaToStatus({ st: c.st, me, foe: f }, s);
+    const guarded = ['Clear Body', 'White Smoke', 'Full Metal Body', 'Contrary', 'Defiant', 'Competitive', 'Mirror Armor'];
+    // lowering a stat: not once it's at -2, nor on a target it knocks out anyway before the drop could matter
+    const lowers = (stat, only, useful) => (first() || !c.canKO(me, f)) && ((f.boosts || {})[stat] || 0) > -2 && !guarded.includes(f.ability) && f.ability !== only && useful;
+    switch (e) {
+      case 2: case 209: return minds('psn');
+      case 4: return minds('brn');
+      case 5: return canStatus(c.st, f, 'frz', '', me);
+      case 6: return minds('par');
+      case 68: return lowers('atk', 'Hyper Cutter', physical(c.st, f));
+      case 69: return lowers('def', 'Big Pecks', physical(c.st, me));
+      case 70: return (first() || !c.canKO(me, f)) && speed(c.st, me) <= speed(c.st, f) && speed(c.st, Object.assign({}, f, { boosts: Object.assign({}, f.boosts, { spe: Math.max(-6, ((f.boosts || {}).spe || 0) - 1) }) })) >= speed(c.st, me) && !guarded.includes(f.ability) && ((f.boosts || {}).spe || 0) > -6;
+      case 71: return lowers('spa', null, special(c.st, f));
+      case 72: return lowers('spd', null, special(c.st, me));
+      case 76: return !(f.confused > 0) && f.ability !== 'Own Tempo';
+      case 96: case 110: case 139: return true;
+      default: return false;
+    }
+  }
+  /** Doubles: the attack with the most knockout points against this target and whoever else it hits. Per foe hit: 4, and 2
+   *  more for a knockout or 1 more for its strongest move there; any other hit loses 3 when it takes less than a quarter
+   *  of that foe's HP, or 2 when less than a third, unless its side effect is worth it. Hitting its own partner costs 3.
+   *  (Decoded from the game's code, 0x090E03C4, and checked with tools/game_ai.py.) */
   function doublesKilling(c) {
     if (c.dk) return c.dk;
     const { st, me, foe } = c;
     const foes = [foe].concat(actives(st, other(me.side)).filter(f => f !== foe));
     const ally = actives(st, me.side).find(m => m !== me);
+    // the points are worked out before anyone has chosen; only when its partner chose first, isn't slower than it and knocks
+    // out a foe are they worked out again without the foes the partner takes care of (0x090E0D08)
+    const gone = new Set(), p = c.partner;
+    if (p && foes.length > 1 && meta(p.id).cat !== 'X' && speed(st, p.m) >= speed(st, me)) {
+      const ptg = (E.mv(p.id) || {}).tg || 0;
+      for (const f of foes) if ((ptg === 8 || ptg === 32 || f.key === p.foe) && c.kos(p.m, f, p.id, 1)) gone.add(f.key);
+      if (gone.size > 1 && priorityOf(st, p.m, p.id) <= 0 && foes.some(f => speed(st, f) > speed(st, p.m))) gone.delete(foe.key);
+    }
     const wideGuard = foes.some(f => f.moves.some(x => meta(x).name === 'Wide Guard') && f.status !== 'slp') && coin(c.rng, 0.75);
-    let best = null, bestScore = -99, bestTg = -1;
+    let best = null, bestScore = 0, bestTg = -1; const table = [];
     for (const id of c.attacks(me)) {
       const tg = (E.mv(id) || {}).tg || 0;
       const spread = tg === 8 || tg === 32;
       if (wideGuard && spread) continue;
-      let score = 0;
+      let score = 0; const each = [];
       foes.forEach((f, j) => {
         if (j > 0 && !spread) return;
-        if (c.handled && c.handled.has(f.key)) return;
-        const d = c.dmg(me, f, id) * (spread && foes.length > 1 ? 0.75 : 1);
+        if (gone.has(f.key)) return;
+        const d = c.dmg(me, f, id) ;
         if (d <= 0) return;
-        score += 4;
+        const was = score; score += 4;
         const ko = d >= f.hp && !(f.hp === f.maxHp && ((f.ability === 'Sturdy' && !E.breaksMold(me.ability, id)) || itemName(f) === 'Focus Sash') && !meta(id).multihit);
         if (ko) score += f.destinyBond ? 0 : 2;
         else if (c.strongest(me, f) === id) score += 1;
+        else if (foes.length > 1 && !worthItsEffect(c, me, f, id)) score -= d < Math.floor(f.maxHp / 4) ? 3 : d < Math.floor(f.maxHp / 3) ? 2 : 0;
+        each[j] = score - was;
       });
-      if (tg === 32 && ally) { const d = c.dmg(me, ally, id) * 0.75; if (d > 0) { score -= 3; if (d >= ally.hp) score -= 2; } }
+      const hurts = tg === 32 && ally && c.dmg(me, ally, id) > 0;
+      if (hurts) score -= 3;
+      table.push([id, ...each]);
       if (score > bestScore || (score === bestScore && tg === 8 && bestTg === 32)) { best = id; bestScore = score; bestTg = tg; }
     }
-    c.dk = { id: best, score: Math.max(0, Math.min(12, bestScore)) };
+    c.dk = { id: best, score: Math.min(12, bestScore), table };
     return c.dk;
   }
   // MoveKnocksOutPossiblyGoesFirstWithBestAccuracy
@@ -1477,7 +1575,8 @@
     const basic = basicAI(me);
     return list.map(id => {
       const why = explain ? [] : null;
-      let v = 100 + negatives(c, id);
+      // (v161) in doubles the game takes every one of these cuts off twice, down to nothing (checked in the game's AI)
+      let v = 100 + Math.max(-100, (st.size > 1 ? 2 * (pairNegatives(c, id) || negatives(c, id)) : negatives(c, id)));
       if (why && v !== 100) why.push(`${v - 100} ${v <= 80 ? 'absorbed or immune' : 'would fail or backfire'}`);
       v = basic ? tryToKill(c, id, v, why) : positives(c, id, v, why);
       // (v86) Salt Cure on a foe that isn't salt cured yet: Radical Red's AI goes for it over a stronger hit (Giovanni's
@@ -1962,18 +2061,55 @@
   /** IsStrongestMoveHPDrainingMove */
   const strongestDrains = c => { const s = c.myStrongest; return !!s && (meta(s).eff === 3 || meta(s).eff === 8); };
 
+  /** (v161) Which of two foes with the same best score to go for (ChooseTarget_Doubles, 0x090C82C0; checked in the game). The
+   *  attacking styles look at two attacks more closely: more knockouts (its partner's attack counted in), then the foe that
+   *  could knock it out, then, one time in four, more damage. Anything else is a coin flip. 1: the first, -1: the second. */
+  function betterTarget(x, y, rng) {
+    const { st, me } = x.c;
+    if (!['dAllOut', 'dSetup', 'dTRattack'].includes(x.c.cls) || meta(x.pick.id).cat === 'X' || meta(y.pick.id).cat === 'X') return 0;
+    const p = x.c.partner, spreads = id => [8, 32].includes((E.mv(id) || {}).tg), foes = [x.foe, y.foe];
+    const downs = z => foes.filter(f => {
+      const id = z.pick.id;
+      if (f !== z.foe && !spreads(id)) return false;
+      if (z.c.kos(me, f, id, 1)) return true;
+      if (meta(id).eff === 40 || !partnerFirst(st, x.c, foes, f)) return false;
+      const theirs = z.c.dmg(p.m, f, p.id), mine = z.c.dmg(me, f, id);
+      return theirs < f.hp && mine < f.hp && theirs + mine >= f.hp;
+    }).length;
+    const share = z => foes.reduce((t, f) => t + (f === z.foe || spreads(z.pick.id) ? Math.floor(z.c.dmg(me, f, z.pick.id) * 100 / z.foe.maxHp) : 0), 0);
+    const a = downs(x), b = downs(y), da = share(x), db = share(y);
+    if (a !== b) return a > b ? 1 : -1;
+    if (a || (da >= 50 && db >= 50)) {
+      const tx = !!x.c.foeCanKOMe, ty = !!y.c.foeCanKOMe;
+      if (tx !== ty) return tx ? 1 : -1;
+      if (tx) {
+        const mx = /-Mega/.test(x.foe.name || ''), my = /-Mega/.test(y.foe.name || '');
+        return mx === my ? 0 : mx ? 1 : -1;
+      }
+    }
+    return da !== db && rng() < 0.25 ? (da > db ? 1 : -1) : 0;
+  }
+  /** (v161) 0x090C71E0: its partner has chosen to attack this foe, moves before it, and neither foe knocks it out first. */
+  function partnerFirst(st, c, foes, f) {
+    const p = c.partner;
+    if (!p || !p.id || p.m.fainted || isIncapacitated(p.m) || !(p.foe === f.key || [8, 32].includes((E.mv(p.id) || {}).tg))) return false;
+    const pri = priorityOf(st, p.m, p.id), before = g => pri > 0 || (pri === 0 && speed(st, p.m) >= speed(st, g));
+    return before(f) && foes.every(g => before(g) || !c.canKO(g, p.m));
+  }
   /** One battler's action in doubles: the best move against each target (ChooseMoveOrAction_Doubles), then the best target
-   *  (ChooseTarget_Doubles: highest score, then more knockouts, then more damage). Partners never target each other here. */
-  function chooseDoubles(st, side, rng, slot, handled, explain, peek) {
+   *  (ChooseTarget_Doubles): the highest score, except that a status move isn't wasted on a foe its partner is about to hit;
+   *  equal ones by betterTarget. Partners never target each other here. */
+  function chooseDoubles(st, side, rng, slot, partner, explain, peek) {
     const me = act(st, side, slot);
     const forced = usable(me, st);
     const ct = me.chargeTarget && !me.chargeTarget.fainted ? { side: me.chargeTarget.side, slot: me.chargeTarget.slot } : undefined;
     if (me.charging || (me.rampage && me.lock) || me.recharge) return { type: 'move', id: forced[0], target: ct };
     const foes = actives(st, other(side));
     if (!foes.length) return { type: 'move', id: forced[0] };
+    const mates = new Map(foes.map(f => [f.key, context(st, side, rng, me, f)]));
     const options = foes.map(foe => {
-      const c = context(st, side, rng, me, foe);
-      c.handled = handled;
+      const c = mates.get(foe.key);
+      c.partner = partner; c.mates = mates;
       const scores = scoreMoves(c, explain);
       const top = Math.max(...scores.map(x => x.score));
       const ties = scores.filter(x => x.score === top);
@@ -1981,11 +2117,17 @@
       const mm = meta(pick.id);
       const tg = (E.mv(pick.id) || {}).tg || 0;
       const hit = mm.cat === 'X' ? [] : (tg === 8 || tg === 32 ? foes : [foe]);
-      const kos = hit.filter(f => c.dmg(me, f, pick.id) * (hit.length > 1 ? 0.75 : 1) >= f.hp).length;
+      const kos = hit.filter(f => c.dmg(me, f, pick.id) >= f.hp).length;
       const dmg = hit.reduce((sum, f) => sum + Math.min(f.hp, c.dmg(me, f, pick.id)), 0);
       return { foe, c, top, pick, scores, kos, dmg, tg };
     });
-    options.sort((x, y) => (y.top - x.top) || (y.kos - x.kos) || (y.dmg - x.dmg));
+    if (options.length > 1) {
+      const [x, y] = options, wasted = z => meta(z.pick.id).cat === 'X' && (E.mv(z.pick.id) || {}).tg !== 16 && partnerFirst(st, z.c, foes, z.foe);
+      let better = Math.sign(x.top - y.top);
+      if (better <= 0 && wasted(y) && !(wasted(x) && ((E.mv(x.pick.id) || {}).tg || 0) === 0)) better = 1;
+      if (!better) better = betterTarget(x, y, rng) || (rng.expected ? Math.sign(x.kos - y.kos) || Math.sign(x.dmg - y.dmg) || 1 : rng() < 0.5 ? 1 : -1);
+      if (better < 0) options.reverse();
+    }
     const best = options[0];
     // with nothing useful against anyone, switch out like the singles check does
     if (best.top < 95 && bench(st, side).length && !((me.swCooldown || 0) > 0) && canSwitch(st, me)) {
@@ -1997,10 +2139,10 @@
       if (ranked.length && ranked[0][1] > 0) return { type: 'switch', to: ranked[0][0], why: 'only bad moves left' };
     }
     if (!peek) me.absorbCooldown = false;
-    const single = best.pick && meta(best.pick.id).cat !== 'X' && !(best.tg === 8 || best.tg === 32);
     const res = { type: 'move', id: best.pick.id, target: { side: best.foe.side, slot: best.foe.slot }, z: !!(best.c.zSet && best.c.zSet.has(best.pick.id)),
-      knocksOut: single && best.kos ? best.foe.key : null };
-    if (explain) { res.scores = best.scores; res.style = best.c.cls; res.targetName = best.foe.name; res.byTarget = options.map(x => ({ target: x.foe.name, score: x.top, move: x.pick.id })); }
+      targetKey: best.foe.key };
+    if (explain) { res.scores = best.scores; res.style = best.c.cls; res.targetName = best.foe.name; res.byTarget = options.map(x => ({ target: x.foe.name, slot: x.foe.slot, score: x.top, move: x.pick.id, scores: x.scores,
+      facts: { predicted: x.c.predicted, predSwitch: x.c.predSwitch, mine: x.c.myStrongest, theirs: x.c.foeStrongest, kos: [x.c.iCanKO, x.c.foeCanKOMe, x.c.iCan2HKO, x.c.foeCan2HKOMe], dk: x.c.dk || null, dmg: me.moves.map(id => x.c.dmg(me, x.foe, id)) } })); }
     return res;
   }
 
@@ -2026,7 +2168,7 @@
         const two = t => [t[0], t[1] || t[0]].join('/');
         if (ultra || !m.firstTurn || two(s.t) !== two(m.types || [])) continue;
       }
-      let ab = (s.a || []).find(Boolean) || m.ability;
+      let ab = H.formAbility(m, to);
       if (sd === 'p' && E.hardcoreAbility) ab = E.hardcoreAbility(ab, to);
       if (ab === 'Trace') {
         const f = act(st, other(sd));
@@ -2062,7 +2204,7 @@
       /** Returns { type: 'move', id } or { type: 'switch', to }, plus the scores when explain is set. */
       choose(st, side, rng, explain, peek, slot) { return asMega(st, side, () => pol.chooseNow(st, side, rng, explain, peek, slot)); },
       chooseNow(st, side, rng, explain, peek, slot) {
-        if (st.size > 1) return chooseDoubles(st, side, rng, slot || 0, new Set(), explain || o.explain, peek);
+        if (st.size > 1) return chooseDoubles(st, side, rng, slot || 0, null, explain || o.explain, peek);
         const me = act(st, side);
         const forced = usable(me, st);
         if (me.charging || (me.rampage && me.lock) || me.recharge) return { type: 'move', id: forced[0] };
@@ -2109,13 +2251,13 @@
       chooseAll(st, side, rng, peek, explain) { return asMega(st, side, () => pol.chooseAllNow(st, side, rng, peek, explain)); },
       chooseAllNow(st, side, rng, peek, explain) {
         const out = [];
-        const handled = new Set();
+        let first = null;
         st[side].slots.forEach((idx, slot) => {
           const m = st[side].team[idx];
           if (!m || m.fainted) return;
-          const a = chooseDoubles(st, side, rng, slot, handled, explain || o.explain, peek);
+          const a = chooseDoubles(st, side, rng, slot, first, explain || o.explain, peek);
           out.push(a);
-          if (a.type === 'move' && a.knocksOut) handled.add(a.knocksOut);
+          if (!first && a.type === 'move') first = { m, id: a.id, foe: a.targetKey };
         });
         return out;
       },

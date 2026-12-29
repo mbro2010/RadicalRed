@@ -12,7 +12,8 @@
  * isn't one this handles (the engine then falls back to the calculator).
  *   att / def: { sp (species), lv, st {hp,atk,def,spa,spd,spe} (raw stats), b (stages), ab (ability), it (item: {c,he,hq}),
  *                status ('brn','psn','tox','par','slp','frz' or ''), hp, maxHP, types, firstTurn, charged, ... }
- *   o: { weather, terrain, reflect, lightScreen, auroraVeil, crit, bp (this use's power), spread (doubles, 2 targets) }
+ *   o: { weather, terrain, reflect, lightScreen, auroraVeil, crit, bp (this use's power), and in doubles spread (it has 2 targets or more),
+   *        pair (the target's side has both out), attMate and defMate (the abilities next to the attacker and the target) }
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory;
@@ -288,6 +289,9 @@
     let power = basePower(att, def, move, o, moveType);
     power = adjustBasePower(att, def, move, o, power, ctx);
 
+    if (o.attMate === 'Steely Spirit' && moveType === 'Steel') power = mul(power, 15, 10);   // (v161) what its partner adds in doubles
+    else if (o.attMate === 'Power Spot' || (o.attMate === 'Battery' && !physical)) power = mul(power, 13, 10);
+
     // attacker abilities on stats
     const pinch = att.hp <= Math.floor(att.maxHP / 3);
     switch (att.ab) {
@@ -306,6 +310,7 @@
       case 'Sage Power': spAttack = mul(spAttack, 15, 10); break;
       case 'Orichalcum Pulse': if (isSun(o.weather) && !(att.it && att.it.c === 'Utility Umbrella')) attack = mul(attack, 4, 3); break;
       case 'Hadron Engine': if (o.terrain === 'Electric') spAttack = mul(spAttack, 4, 3); break;
+      case 'Plus': case 'Minus': if (o.attMate === 'Plus' || o.attMate === 'Minus') spAttack = mul(spAttack, 15, 10); break;   // (v161) doubles
     }
     // Protosynthesis and Quark Drive, switched on: x1.3 to the highest stat (worked out when they switch on)
     if (att.qp === 'atk') attack = mul(attack, 13, 10); else if (att.qp === 'spa') spAttack = mul(spAttack, 13, 10);
@@ -366,13 +371,14 @@
       case 'Ice Scales': if (!physical) damage = Math.floor(damage / 2); break;
       case 'Purifying Salt': if (moveType === 'Ghost') damage = Math.floor(damage / 2); break;
     }
+    if (o.defMate === 'Friend Guard') damage = mul(damage, 75, 100);   // (v161)
     if (dhe === HE.RESIST_BERRY && att.ab !== 'Unnerve' && ((se && hqOf(def.it) === TYPE_NO[moveType]) || (hqOf(def.it) === 0 && moveType === 'Normal'))) {
       damage = def.ab === 'Ripen' ? Math.floor(damage / 3) : Math.floor(damage / 2);
       notes.push('Resist Berry: halves this hit, then it is used up');
     }
     const screen = physical ? o.reflect : o.lightScreen;
     if ((screen || o.auroraVeil) && !crit && att.ab !== 'Infiltrator' && !['Brick Break', 'Psychic Fangs', 'Raging Bull'].includes(move.f)) {
-      damage = o.spread ? mul(damage, 2, 3) : Math.floor(damage / 2);
+      damage = o.pair ? mul(damage, 2, 3) : Math.floor(damage / 2);
     }
     if (physical && att.status === 'brn' && att.ab !== 'Guts' && move.f !== 'Facade') damage = Math.floor(damage / 2);
     else if (!physical && att.status === 'frz') damage = Math.floor(damage / 2);          // frostbite (Radical Red's freeze) halves special moves
@@ -427,6 +433,7 @@
         if (dt === 'Ghost' && (moveType === 'Normal' || moveType === 'Fighting') && (att.ab === 'Scrappy' || def.foresight)) e = 1;
         else if (heOf(def.it) === HE.RING_TARGET) e = 1;
         else if (ground && move.f === 'Thousand Arrows') e = 1;
+        else if (move.f === 'DracoBarrage') e = 1;   // Radical Red (v161): it hits a Fairy type like any other
         else if (ground && heOf(def.it) === HE.IRON_BALL) e = 1;
         else if (ground && def.grounded && dt === 'Flying') e = 1;
       }

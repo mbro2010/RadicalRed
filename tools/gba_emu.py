@@ -3,7 +3,7 @@ party builder and read what it made. ROM path: RR_ROM (or the first argument).""
 import sys, struct
 import os
 if os.environ.get('RR_PYLIB'): sys.path.insert(0, os.environ['RR_PYLIB'])   # where unicorn is installed, if not on the path
-from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_INTR, UC_HOOK_MEM_UNMAPPED, UcError
+from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_INTR, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_WRITE, UcError
 from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC
 ROMP = os.environ.get("RR_ROM") or (sys.argv[1] if len(sys.argv) > 1 else "")
 ROM = open(ROMP, "rb").read() if ROMP else b""

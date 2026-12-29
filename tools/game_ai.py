@@ -19,12 +19,15 @@ every case runs once per seed.
 """
 import json, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gba_emu import (GBA, CREATE_MON, SET_MON_DATA, G_PLAYER_PARTY, G_PLAYER_COUNT, G_ENEMY_PARTY, G_ENEMY_COUNT,
+from gba_emu import (UC_HOOK_MEM_WRITE, UC_ARM_REG_PC, GBA, CREATE_MON, SET_MON_DATA, G_PLAYER_PARTY, G_PLAYER_COUNT, G_ENEMY_PARTY, G_ENEMY_COUNT,
                      OPPONENT_A, BATTLE_TYPE, RNG)
 from game_damage import (G_BATTLE_MONS, G_BATTLERS_COUNT, G_BATTLER_PARTY_INDEXES, G_BATTLER_POSITIONS, G_SIDE_STATUSES,
                          G_DISABLE_STRUCTS, G_BATTLE_WEATHER, G_BATTLE_STRUCT_PTR, G_NEW_BS_PTR, G_TERRAIN, G_STATUSES3,
                          BATTLE_RANDOM_STATE, TERRAIN, TYPE_BLANK)
 
+G_BY_TURN_ORDER = 0x02023BDE
+BATTLE_TURN_COUNTER = 0x03004F90 + 0x13
+SCORE_RESET = (0x090C788E, 0x090C78AE)            # BattleAI_SetupAIData clearing the scores for the next target
 AI_TRY_SWITCH_OR_USE_ITEM, AI_SETUP, AI_CHOOSE = 0x090C802C, 0x090C7880, 0x090C82C0
 CLEAR_CACHED_AI_DATA, CLEAR_MON_CACHED_DAMAGE = 0x090C8BA4, 0x090C8ED0   # what the game runs at the start of every turn
 GET_MON_ABILITY = 0x08040D38
@@ -32,6 +35,7 @@ G_BATTLE_RESOURCES, G_ACTIVE_BATTLER, G_BATTLE_BUFFER_B = 0x02023FF4, 0x02023BC4
 G_ABSENT, G_RANDOM_TURN = 0x02023D70, 0x02023E80
 G_BANK_TARGET, G_CHOSEN_ACTION, G_CHOSEN_MOVES, OPPONENT_B = 0x02023D6C, 0x02023D7C, 0x02023DC4, 0x02038838   # (doubles)
 MOVES_TABLE = 0x091521D0                        # gBattleMoves, 12 bytes each: PP at +4
+PARTNER_KO_POINTS, MOVE_TARGET_FLAGS = 0x090E0DF4, 0x0907645C   # (doubles)
 BS_MON_TO_SWITCH, BS_SWITCHOUT_INDEX = 0x5C, 0x92
 NEW_BS, BATTLE_STRUCT, RESOURCES, SCRATCH = 0x02008000, 0x02014000, 0x02018000, 0x0201F000   # the (unused) heap
 # gBattleWeather: temporary and permanent bits (CFRU)
@@ -176,10 +180,12 @@ class AIOracle(GBA):
                     self.mu.mem_write(G_BATTLE_MONS + 0x58 * bank, bytes(0x58)); continue
                 self.w16(G_BATTLER_PARTY_INDEXES + 2 * bank, k); self.battler(bank, team[k])
         self.w8(G_ABSENT, absent)
+        for i in range(4): self.w8(G_BY_TURN_ORDER + i, i)    # the doubles knockout points are worked out in this order
         for bank in range(4): self.w8(BATTLE_STRUCT + BS_MON_TO_SWITCH + bank, 6)
         for side in range(2): self.w8(BATTLE_STRUCT + BS_SWITCHOUT_INDEX + side, 6)
         first = 2 if case.get('turn', 1) == 1 else 0
         for bank in range(4): self.w8(G_DISABLE_STRUCTS + 0x1C * bank + 0x16, first)
+        self.w8(BATTLE_TURN_COUNTER, case.get('turn', 1) - 1)   # Protect is only used to stall past the first turn
         temp, perm = WEATHER[case.get('weather') or '']
         self.w16(G_BATTLE_WEATHER, perm if case.get('weatherPerm') else temp)
         self.w8(G_TERRAIN, TERRAIN[case.get('terrain') or ''])
@@ -200,15 +206,25 @@ class AIOracle(GBA):
             action, to = self.r8(G_BATTLE_BUFFER_B + 0x200 * bank + 1), self.r8(BATTLE_STRUCT + BS_MON_TO_SWITCH + bank)
             self.w8(G_ACTIVE_BATTLER, bank)
             self.call(AI_SETUP, 0xF)
+            # it scores its moves against one target after another in the same four bytes: kept per target as they're written
+            ai, by = self.r32(self.r32(G_BATTLE_RESOURCES) + 0x14), {}
+            def seen(mu, access, addr, size, value, user):
+                if size == 1 and mu.reg_read(UC_ARM_REG_PC) not in SCORE_RESET: by.setdefault(self.r8(G_BANK_TARGET), [None] * 4)[addr - ai - 4] = value & 0xFF
+            hook = self.mu.hook_add(UC_HOOK_MEM_WRITE, seen, begin=ai + 4, end=ai + 7)
             pick = self.call(AI_CHOOSE) & 0xFF
+            self.mu.hook_del(hook)
             target = self.r8(G_BANK_TARGET)
-            ai = self.r32(self.r32(G_BATTLE_RESOURCES) + 0x14)
-            out.append({'action': action, 'to': to, 'pick': pick, 'target': target, 'scores': [self.r8(ai + 4 + i) for i in range(4)]})
+            out.append({'action': action, 'to': to, 'pick': pick, 'target': target, 'scores': by, 'style': self.r8(NEW_BS + 0x888 + bank),
+                # by the other side's bank: the move it's expected to use, the strongest move either way, and the knockouts either way
+                'vs': {f: {'predicted': self.r16(NEW_BS + 0x1EE + 2 * (4 * f + bank)), 'mine': self.r16(NEW_BS + 0x22E + 2 * (4 * bank + f)), 'theirs': self.r16(NEW_BS + 0x22E + 2 * (4 * f + bank)),
+                           'kos': [self.r8(NEW_BS + a + x) for a in (0x820, 0x830) for x in (4 * bank + f, 4 * f + bank)]} for f in (0, 2)}})
             # what the second one can see of the first one's choice
             self.w8(G_CHOSEN_ACTION + bank, 2 if action == 2 else 0)
             if action != 2 and pick < 4:
                 mv = self.r16(G_BATTLE_MONS + 0x58 * bank + 0x0C + 2 * pick)
                 self.w8(BATTLE_STRUCT + 0x80 + bank, pick); self.w16(G_CHOSEN_MOVES + 2 * bank, mv); self.w8(BATTLE_STRUCT + 0x0C + bank, target)
+                # when this one's move knocks its target out, the game works out its partner's knockout points again
+                self.call(PARTNER_KO_POINTS, mv, bank, target, self.call(MOVE_TARGET_FLAGS, mv, bank) & 0xFF, stack=(1,))
         return {'seed': seed, 'both': out, 'warn': warn}
 
     def internals(self):

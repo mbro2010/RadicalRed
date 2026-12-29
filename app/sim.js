@@ -401,6 +401,18 @@
     const sc = st[defSide].screens;
     return { weather: wx(st), terrain: st.terrain, defSide: (sc.reflect || sc.light || sc.veil) ? { isReflect: !!sc.reflect, isLightScreen: !!sc.light, isAuroraVeil: !!sc.veil } : null };
   }
+  /** (v161) What a double battle adds to a hit's damage: a move that lands on two or more does 75%, screens stop a third
+   *  while both are out, and the abilities next to each (Plus and Minus, Battery, Power Spot, Steely Spirit, Friend Guard).
+   *  Nothing in a single battle. spread: as the move was aimed, else by the move and who's out. */
+  function pairOpts(st, from, to, id, spread) {
+    if (!(st.size > 1) || !from || !to) return null;
+    const mate = m => actives(st, m.side).find(x => x !== m && x.side === m.side);
+    const am = mate(from), dm = to.side === from.side ? from : mate(to), tg = (E.mv(id) || {}).tg || 0;
+    if (spread == null) spread = tg === 8 ? !!(dm && to.side !== from.side) : tg === 32 ? actives(st, 'p').length + actives(st, 'a').length > 2 : false;
+    const a = am ? am.ability : '', d = dm ? dm.ability : '';
+    return { spread, dbl: { k: (dm ? '2' : '1') + (MATE_AB.has(a) ? a : '') + '/' + (d === 'Friend Guard' ? d : ''), pair: !!dm, attMate: a, defMate: d } };
+  }
+  const MATE_AB = new Set(['Plus', 'Minus', 'Battery', 'Power Spot', 'Steely Spirit']);
   function speed(st, m) {
     let s = m.speRaw || E.rawStats(m.spec).spe;   // speRaw: what a live battle showed (who moved first)
     s = Math.floor(s * STAGE(m.boosts.spe));
@@ -561,6 +573,13 @@
     const hit = list.find(([stone, to, need]) => !stone && need && need === m.item && !/ium Z$/.test(E.itemName(need) || ''));
     return hit ? hit[1] : null;
   }
+  /** (v161) The ability of a new form: the one in the same slot as the Pokemon's own (a Super Luck Absol's Mega has
+   *  Sharpness, not Magic Bounce; a Flash Fire Houndoom's has Solar Power), else the form's first. Checked in the game. */
+  function formAbility(m, to) {
+    const s = E.sp(to), was = E.sp(m.spec.s), list = (s && s.a) || [], own = m.spec.ab || m.ability;
+    const k = was && was.a ? was.a.indexOf(own) : -1;
+    return (k >= 0 && list[k]) || list.find(Boolean) || m.ability;
+  }
   /** The form a Pokemon battles in because of what it holds or knows: Mega, Primal, Origin, Eternamax, Ultra Burst. */
   function heldForm(m) { return entryFormTarget(m) || megaTarget(m); }
   function entryForm(st, m) {
@@ -569,7 +588,7 @@
     const hit = [0, to];
     const s2 = E.sp(hit[1]);
     if (!s2) return;
-    let ab = (s2.a || []).find(Boolean) || m.ability;
+    let ab = formAbility(m, hit[1]);
     if (m.side === 'p') ab = E.hardcoreAbility(ab, hit[1]);
     m.spec = Object.assign({}, m.spec, { s: hit[1], ab }); m.types = s2.t.slice(); m.ability = ab;
     log(st, `${m.name} changes form: ${s2.n}`, 'mega', m);
@@ -1253,10 +1272,9 @@
     if ((mm.name === 'Meteor Beam' || mm.name === 'Electro Shot') && !zk) atkSpec.boosts = Object.assign({}, atkSpec.boosts, { spa: Math.max(-6, (atkSpec.boosts.spa || 0) - 1) });
     // who moved first this turn: Bolt Beak and Fishious Rend double before the target moves, Analytic boosts after
     if (target.movedThisTurn) atkSpec.movesLast = true; else atkSpec.movesFirst = true;
-    const rr = E.rawRolls(atkSpec, specNow(target), moveId, Object.assign({ crit, hits, z: !!zk, bp: ctx.bp || 0, multi: spread < 1 }, fo));
+    const rr = E.rawRolls(atkSpec, specNow(target), moveId, Object.assign({ crit, hits, z: !!zk, bp: ctx.bp || 0, multi: spread < 1 }, fo, pairOpts(st, user, target, moveId, spread < 1)));
     const rolls = rr.rolls;
     let dmg = rolls[rollIndex(rng, user.side, rolls.length)] || 0;
-    if (spread < 1) dmg = Math.floor(dmg * spread);
     if (invulnMul > 1) dmg *= invulnMul;
     if (target.minimized && ROM_MINIMIZE.has(moveId)) dmg *= 2;
     if (target.glaiveRush) dmg *= 2;                     // Glaive Rush: hits on its user do double until it moves again
@@ -1763,7 +1781,7 @@
     const s = E.sp(to);
     if (!s) return;
     if (ultra) m.ultra = true; else st[side].megaUsed = true;
-    let ab = (s.a || []).find(Boolean) || m.ability;
+    let ab = formAbility(m, to);
     if (m.side === 'p') ab = E.hardcoreAbility(ab, to);   // Hardcore changes some of your abilities, Mega forms included
     m.spec = Object.assign({}, m.spec, { s: to, ab });
     m.types = s.t.slice(); m.ability = ab;
@@ -2228,14 +2246,15 @@
       const mm = meta(id);
       if (mm.cat === 'X' && !E.isMetronome(id)) continue;   // (Metronome: the average of every move it can call)
       const hits = mm.multihit ? (from.ability === 'Skill Link' ? mm.multihit[1] : 3) : 0;
-      const rr = E.rawRolls(sf, stg, id, Object.assign({ hits }, fo));
+      const two = pairOpts(st, from, to, id);   // (v161)
+      const rr = E.rawRolls(sf, stg, id, Object.assign({ hits }, fo, two));
       const acc = hitChance(st, from, to, mm);
       const mean = rr.rolls.reduce((a, b) => a + b, 0) / rr.rolls.length;
       let ko = rr.rolls.filter(x => x >= to.hp).length / rr.rolls.length;
       // (Dec 14) a critical hit counts too: one at 9% HP or 35% dies to it more often than to the plain rolls
       const pc = E.isMetronome(id) ? 0 : E.critChanceOf(sf, stg, E.mv(id));
       if (pc > 0 && ko < 1) {
-        const rc = E.rawRolls(sf, stg, id, Object.assign({ hits, crit: true }, fo));
+        const rc = E.rawRolls(sf, stg, id, Object.assign({ hits, crit: true }, fo, two));
         if (rc && rc.rolls.length) ko = (1 - pc) * ko + pc * rc.rolls.filter(x => x >= to.hp).length / rc.rolls.length;
       }
       // (v116) a two-hit move (Bonemerang, Double Kick: effect 44) gets through too, as a two-to-five-hit one does
@@ -3439,17 +3458,16 @@
           continue;
         }
         const hits = tg === 8 || tg === 32 ? foes : foes.filter(f => x.target && f.slot === x.target.slot);
-        const mul = hits.length > 1 ? 0.75 : 1;
         let q = 0;
         for (const f of hits) {
-          const rr = E.rawRolls(specNow(me), specNow(f), x.id, Object.assign({ z: x.z, hits: mm.multihit ? 3 : 0 }, fieldOpts(st, f.side)));
+          const rr = E.rawRolls(specNow(me), specNow(f), x.id, Object.assign({ z: x.z, hits: mm.multihit ? 3 : 0 }, fieldOpts(st, f.side), pairOpts(st, me, f, x.id)));
           if (!rr || !rr.rolls.length) continue;
-          const mean = mul * rr.rolls.reduce((a, b) => a + b, 0) / rr.rolls.length;
-          q += Math.min(1, mean / f.hp) + (mul * rr.rolls[0] >= f.hp ? 0.6 : 0);
+          const mean = rr.rolls.reduce((a, b) => a + b, 0) / rr.rolls.length;
+          q += Math.min(1, mean / f.hp) + (rr.rolls[0] >= f.hp ? 0.6 : 0);
         }
         if (tg === 32) for (const ally of actives(st, side).filter(m => m !== me)) {
-          const rr = E.rawRolls(specNow(me), specNow(ally), x.id, fieldOpts(st, side));
-          if (rr && rr.rolls.length) q -= 1.5 * Math.min(1, 0.75 * rr.rolls[15] / ally.hp);
+          const rr = E.rawRolls(specNow(me), specNow(ally), x.id, Object.assign(fieldOpts(st, side), pairOpts(st, me, ally, x.id)));
+          if (rr && rr.rolls.length) q -= 1.5 * Math.min(1, rr.rolls[15] / ally.hp);
         }
         x.q = q * (mm.acc ? Math.min(100, mm.acc) / 100 : 1) - (x.z ? 0.15 : 0);
       }
@@ -3491,9 +3509,7 @@
     const PROT_NAMES = new Set(['Protect', 'Detect', 'Spiky Shield', "King's Shield", 'Baneful Bunker', 'Obstruct', 'Silk Trap', 'Burning Bulwark']);
     function medHit(st, att, def, id) {
       const mm = meta(id); if (!mm || mm.cat === 'X') return 0;
-      const tg = (E.mv(id) || {}).tg || 0;
-      const spread = (tg === 8 || tg === 32) && actives(st, def.side).length + (tg === 32 ? actives(st, att.side).length - 1 : 0) > 1 ? 0.75 : 1;
-      try { const rr = E.rawRolls(specNow(att), specNow(def), id, fieldOpts(st, def.side)); return rr && rr.rolls && rr.rolls.length ? Math.floor(spread * rr.rolls[7]) : 0; } catch (e) { return 0; }
+      try { const rr = E.rawRolls(specNow(att), specNow(def), id, Object.assign(fieldOpts(st, def.side), pairOpts(st, att, def, id))); return rr && rr.rolls && rr.rolls.length ? rr.rolls[7] : 0; } catch (e) { return 0; }
     }
     function bestFirst(st, foe, me, myId) {
       let best = 0, by = null;
@@ -3613,7 +3629,7 @@
 
   // ---------------- the boss AI, ported from the engine (ai.js) ----------------
   const AI = (typeof createAI === 'function' ? createAI : require('./ai.js'))({
-    E, meta, usable, act, other, bench, alive, speed, priorityOf, canStatus, hitChance, specNow, fieldOpts, itemName, hasType, grounded,
+    E, meta, usable, act, other, bench, alive, speed, priorityOf, canStatus, hitChance, specNow, fieldOpts, pairOpts, formAbility, itemName, hasType, grounded,
     hazardDamage, expectedDice, SETUP, EFFECT_BOOST, EFFECT_DROP, zKind, SELF_DROP, actives, canSwitch, NO_TRACE, megaTarget, canLoseItem });
   function bossPolicy(opts) { return AI.policy(opts); }
 
@@ -4960,5 +4976,5 @@
     return { winner: st.winner, turns, faints, totalTurns: st.turn, order, faces };
   }
 
-  return { meta, abilityStops, dropBlocked, mayCause, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, planFightTwice, planDeep, deepEntries, playoff, routeOdds, catchOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, fieldOpts, muField, act, canSwitch, lockInfo, cancelLock, fromGame, holdFromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers, learnedFirst, optionFeatures };
+  return { pairOpts, formAbility, meta, abilityStops, dropBlocked, mayCause, snapshot, sampleBattle, makeMon, newBattle, runBattle, simulate, simulateAsync, planFight, planFightTwice, planDeep, deepEntries, playoff, routeOdds, catchOdds, quickPick, candidateActions, checkActions, checkActionsSync, checkedPolicy, setRunner, runJob, doublesCands, checkedDoublesPolicy, actionKey, seedAt, paired, utilityOf, scriptOf, plannerPolicy, doublesPlanner, aiPolicy, bossPolicy, AI, megaTarget, heldForm, zKind, usable, actives, cloneState, playTurn, begin, switchIn, speed, priorityOf, mayCause, statusEffect, statusRisk, canStatus, hitChance, mulberry32, expectedDice, specNow, fieldOpts, muField, act, canSwitch, lockInfo, cancelLock, fromGame, holdFromGame, LOCK_WORDS, hazardDamage, fieldFromText, habitFrom, priorHabit, mergeHabits, fieldTimers, learnedFirst, optionFeatures };
 });
