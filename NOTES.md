@@ -29,6 +29,8 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
 - **Still not on its list**: everything from Celadon's water on except Route 7, Route 16 and the Pokémon Tower (Routes 12 to 15, 17, 18, Fuchsia, the Safari Zone and later).
 - **Checked**: release copy 608 tests, branch 615, 0 failed. Gate against v161.1: 118 turns, none worse; twelve fights played on the same dice are the same battle for battle; the only flag is the known Falkner turn 1 case. An ordinary run
   on the release copy picked up from past Misty, went back for what it had missed and beat Lt. Surge.
+- **One plan check done by hand, after publishing**: the gate takes over an hour, without an end seen, when the two versions pick different sixes for a big box, so that one was planned with two seeds on each version and played 1,500 times on both
+  simulators. Level on v161.1's, level or slightly ahead on v162's, and no slower. Run plans like that with `tools/plan_bench.js`, whose `--only` wants the fight's whole name.
 - Tests: `v162.test.js`; two older ones (v149, v157) say the new order.
 
 **v161.1 (version `1798544581-eb2c`, 2026-12-29; rollback v161 `1798523917-65bf`): a label.** v161 plus one line in bot.js: after a run that ended at an earlier badge the button said `On to ${CP_LAST.name}` (single quotes); now "On to the Champion". Tests: `v161b.test.js`.
