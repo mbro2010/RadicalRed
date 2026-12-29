@@ -76,3 +76,13 @@ test('v161: Draco Barrage hits a Fairy type, and a Mega takes the ability in the
   const list = E.sp(mega.i).a, own = E.sp(D.species.find(s => s.n === 'Absol').i).a;
   own.forEach((a, k) => { if (a && list[k]) assert(ab(a) === list[k], `${a}: ${ab(a)}, not ${list[k]}`); });
 });
+test('v161 page: in a double battle the chance nobody faints is shown as an estimate, under the simulated one', () => {
+  const { nextPage } = require('./page'), { run } = nextPage();
+  const card = dbl => JSON.parse(run(`(() => { const keep = [S.roster, planNowFor], b = bossesHere('Route 22')[0];
+    S.roster = [{ key: 'a', s: 25, lv: 6, pid: 1, box: 'party' }]; planNowFor = () => ({ doubles: ${dbl}, odds: { pWin: 1, pNoLoss: .9, causes: {} }, lineup: [0], lead: 0, roster: [{ key: 'a' }], grid: [[]], setupBy: {}, sources: {}, before: {} });
+    try { GL.battle = null; GL.area = 'Route 22'; GL.inArea = true; const v = nxBossView({ fight: b }); return JSON.stringify({ big: v.big, sub: v.sub }); } finally { S.roster = keep[0]; planNowFor = keep[1]; } })()`));
+  const one = card(false), two = card(true);
+  assert(/^Nobody faints: 90%/.test(one.big) && !/stimate/.test(one.sub), J(one));
+  assert(/^Nobody faints: about 81%/.test(two.big) && /^An estimate/.test(two.sub), J(two));
+  assert(run('nxClean({ doubles: true }, .9)') === 'about 81% (estimate)' && run('nxClean({}, .9)') === '90%');
+});

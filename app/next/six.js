@@ -93,7 +93,7 @@
     const res = P.res, list = nxSixList(res), st = nxSixState(res, list), stand = planStanding(res), o = oddsNow(res), hold = holdOff(o.pWin), stop = st.busy || st.ready ? null : setupStopped(b.i);
     const todo = !st.can && st.seen && !st.ready && !GL.battle, at = st.busy ? `Setting up${st.seen ? `, ${st.match} of ${st.of}` : ''}` : st.ready ? (st.of === 6 ? 'All six are ready' : `All ${st.of} are ready`) : todo ? `${st.match} of ${st.of} ready, ${st.left.length} to do` : title;
     // (nobody faints is a win too, so over 99% of that needs no second number)
-    const odds = stand.cant ? 'The odds don’t hold now' : o.pNoLoss == null ? `You win ${nxOdds(o.pWin)}` : `Nobody faints ${nxOdds(o.pNoLoss)}${o.pNoLoss >= 0.995 ? '' : `, <i>you</i> win ${nxOdds(o.pWin)}`}`;
+    const odds = stand.cant ? 'The odds don’t hold now' : o.pNoLoss == null ? `You win ${nxOdds(o.pWin)}` : `Nobody faints ${nxClean(res, o.pNoLoss)}${o.pNoLoss >= 0.995 ? '' : `, <i>you</i> win ${nxOdds(o.pWin)}`}`;
     // (v148) how sure the pick is (coach/deeper.js): two words in the title where there's room, the sentence under the cards
     const sure = stand.redo ? '' : sureText(res, b.i), tag = stand.redo || o !== res.odds ? '' : sureShort(res, b.i);
     const rule = bossRule(b.i), bad = rule ? alive().filter(m => breaksRule(rule, m)) : [];

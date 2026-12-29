@@ -396,6 +396,11 @@
     return c;
   }
   /** (v128) The fight a plan was made for (its inputs name it), or null. */
+  /** (v161) A double battle costs more in the real game than in the simulated battles, even with the boss's moves and the
+   *  damage as the game has them: over logged ones, losing nobody came out near the simulated chance squared. The page
+   *  shows that for a double, called an estimate; plans are still compared on the simulated battles alone. */
+  const isEstimate = res => !!(res && res.doubles);
+  const cleanSeen = (res, p) => (p != null && isEstimate(res) ? p * p : p);
   function planBossOf(res) { const m = /^\["[^"]*",(\d+),/.exec((res && res.inputs) || ''); return m ? +m[1] : null; }
   /** (v128) A partner trainer's team on your side in this fight (Brendan's at Silph Co.), as the battles take it, or null. */
   function allyTeam(bi) {
@@ -587,10 +592,10 @@
     const rl = realNow(res);
     // (v144) while the set-up can still finish the team, that comes first: a party half set up plays worse than the plan
     const half = rl && rl.low && setupInGame() && GL.setupTried !== planBossOf(res) && setupLeft(res) && setupCan(res);
-    if (rl && rl.low && !half) return { warn: `Your six as you’ve set them up: you win ${pc(rl.odds.pWin)} and lose nobody ${pc(rl.odds.pNoLoss)} of the time, under the plan’s ${pc(res.odds.pWin)} and ${pc(res.odds.pNoLoss)}. Plan again.`, note: '', redo: true, real: rl };
+    if (rl && rl.low && !half) return { warn: `Your six as you’ve set them up: you win ${pc(rl.odds.pWin)} and lose nobody ${pc(cleanSeen(res, rl.odds.pNoLoss))} of the time, under the plan’s ${pc(res.odds.pWin)} and ${pc(cleanSeen(res, res.odds.pNoLoss))}. Plan again.`, note: '', redo: true, real: rl };
     if (c && c.drop) return { warn: `Your odds dropped to ${pc(c.odds.pWin)} (the plan had ${pc(res.odds.pWin)})${c.why ? ` after: ${c.why}` : ''}. Plan again.`, note: '', redo: true };
     if (diffs.length) return { warn: `Not in the plan: ${diffs.join('; ')}.${c && c.sig ? ` The odds still hold at ${pc(c.odds.pWin)}.` : ' Checking the odds again…'}`, note: '', redo: false };
-    if (rl && !half) return { warn: '', note: `Your six as set up, played again: you win ${pc(rl.odds.pWin)} and lose nobody ${pc(rl.odds.pNoLoss)} of the time.`, redo: false, real: rl };
+    if (rl && !half) return { warn: '', note: `Your six as set up, played again: you win ${pc(rl.odds.pWin)} and lose nobody ${pc(cleanSeen(res, rl.odds.pNoLoss))} of the time.`, redo: false, real: rl };
     if (c) return { warn: '', note: `Your team changed since this plan${c.why ? ` (${c.why})` : ''}; checked again, you win ${pc(c.odds.pWin)}.`, redo: false };
     return { warn: '', note: '', redo: false };
   }
@@ -1068,15 +1073,17 @@
       return h;
     }
     const o = res.odds, b0 = res.baseOdds;
-    const verdict = o.pNoLoss >= 0.9 ? 'Solid plan: you win without losing anyone in almost every simulated battle.'
-      : o.pNoLoss >= 0.6 ? 'Workable, but things go wrong often enough to matter. Look at the dangers below.'
+    const seen = cleanSeen(res, o.pNoLoss), est = isEstimate(res);
+    const verdict = seen >= 0.9 ? 'Solid plan: you win without losing anyone in almost every simulated battle.'
+      : seen >= 0.6 ? 'Workable, but things go wrong often enough to matter. Look at the dangers below.'
       : o.pWin >= 0.5 ? 'You usually win, but you usually lose a Pokémon doing it.'
       : 'Your team isn’t ready for this fight yet. Train, catch an answer to the dangers below, or rework movesets.';
     h += `<div class="card rec"><div class="odds">
-        <div><span class="big">${Math.round(100 * o.pNoLoss)}%</span><span class="lbl">win, no losses</span></div>
+        <div><span class="big">${Math.round(100 * seen)}%</span><span class="lbl">win, no losses${est ? ' (estimate)' : ''}</span></div>
         <div><span class="big">${Math.round(100 * o.pWin)}%</span><span class="lbl">win</span></div>
         <div><span class="big">${o.expLosses.toFixed(1)}</span><span class="lbl">Pokémon lost on average</span></div></div>
       <p class="small" style="margin:0">${esc(verdict)}</p>
+      ${est ? `<p class="small muted" style="margin:0">Losing nobody is an estimate here: the simulated battles say ${Math.round(100 * o.pNoLoss)}%, and real double battles come out worse than simulated ones. The comparisons below use the simulated numbers.</p>` : ''}
       ${(st => st.warn ? `<div class="banner">${esc(st.warn)}</div>` : st.note ? `<p class="small muted" style="margin:0">${esc(st.note)}</p>` : '')(planStanding(res))}
       ${planCompareHTML(res)}
       <p class="note" style="margin:0">From ${o.runs} simulated battles against the boss AI ported from Radical Red's engine: the same move scores, fighting styles, targeting and switching rules.${res.battles ? ` ${res.battles.toLocaleString()} battles in all went into choosing, every option on the same dice, so the differences come from the options and not luck.` : ''}</p>

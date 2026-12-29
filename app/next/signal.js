@@ -90,6 +90,7 @@
   const nxName = b => `${b.route ? esc(b.cls) + ' ' : ''}${esc(b.n)}`;
   const nxPct = p => `${Math.round(100 * p)}%`;
   /** (v141) A chance worked out from a few hundred battles: never written as sure either way. */
+  const nxClean = (res, p) => (isEstimate(res) ? `about ${nxOdds(cleanSeen(res, p))} (estimate)` : nxOdds(p));   // (v161) a double battle's
   const nxOdds = p => (p >= 0.995 ? 'over 99%' : p < 0.005 ? 'under 1%' : nxPct(p));
   /** The panel's small picture: the Pokémon it is about, or a drawn Poké Ball when there is none (no emoji: the game
    *  has none either). */
@@ -169,7 +170,7 @@
       if (holdOff(w)) return Object.assign(v, { big: `Don’t fight ${esc(fight.n)} yet`, sub: `You win ${nxPct(w)}. ${esc(fixFirst(P.res, fight.i))}`, tone: 'warn' });
       if (O.next) return Object.assign(v, { big: `Next: ${O.next.txt.replace(/ ?<small>.*?<\/small>/g, '')}`, sub: `${items.length - todo.length} of ${items.length} done for ${fname}` });
       const lead = S.roster.find(r => r.key === planOrder(P.res)[0]);
-      return Object.assign(v, { big: `Go fight ${fname}`, sub: `${at ? esc(at) + ' · ' : ''}${oddsNow(P.res).pNoLoss != null ? `nobody faints ${nxOdds(oddsNow(P.res).pNoLoss)}, you win ${nxOdds(w)}` : `you win ${nxPct(w)}`}${lead ? ` · lead ${esc(monShort(lead))}` : ''}${O.short ? ` · ${O.short}` : ''}`, tone: 'go' });
+      return Object.assign(v, { big: `Go fight ${fname}`, sub: `${at ? esc(at) + ' · ' : ''}${oddsNow(P.res).pNoLoss != null ? `nobody faints ${nxClean(P.res, oddsNow(P.res).pNoLoss)}, you win ${nxOdds(w)}` : `you win ${nxPct(w)}`}${lead ? ` · lead ${esc(monShort(lead))}` : ''}${O.short ? ` · ${O.short}` : ''}`, tone: 'go' });
     }
     // (v66) the plan waits for your yes
     v.act = `<button class="btn primary nx-act" data-pc="plan" data-bi="${fight.i}"${S.planning ? ' disabled' : ''}>Plan it</button><button class="btn nx-act" data-pc="fullplan" data-bi="${fight.i}">Full plan</button>` + swap;
@@ -237,10 +238,10 @@
     // (v132) what to fix first always shows: in the warning, or on its own line when something else has that place
     const fix = hold ? esc(fixFirst(res, b.i)) : '', other = heal || stopLine || (st.warn ? esc(st.warn) : '');
     // (v141) the chance nobody faints leads: "You win 100%" hid a 28% chance to lose one (Falkner), and a faint is for good
-    const clean = oddsNow(res).pNoLoss, top = !hold && clean != null;
+    const clean = cleanSeen(res, oddsNow(res).pNoLoss), top = !hold && clean != null;
     return { ico, head, tone: st.redo ? 'warn' : top && clean < 0.8 ? '' : nxTone(w),
       warn: other || fix,
-      big: st.cant ? `Plan ${esc(b.n)} again: a TM is missing` : hold ? `Don’t fight yet: you win ${nxPct(w)}` : top ? `Nobody faints: ${nxOdds(clean)}` : `You win ${nxPct(w)}`, sub: st.cant ? 'Its odds counted on a TM you don’t have' : `${top ? `You win ${nxOdds(w)} · ` : ''}${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${nIt - todo.length} of ${nIt} done, ${O.next ? `next: ${O.next.short || O.next.txt.replace(/ ?<small>.*?<\/small>/g, '')}` : O.short}` : `${lead ? ' · ' : ''}all set up`}`,
+      big: st.cant ? `Plan ${esc(b.n)} again: a TM is missing` : hold ? `Don’t fight yet: you win ${nxPct(w)}` : top ? `Nobody faints: ${isEstimate(res) ? 'about ' : ''}${nxOdds(clean)}` : `You win ${nxPct(w)}`, sub: st.cant ? 'Its odds counted on a TM you don’t have' : `${top ? `${isEstimate(res) ? 'An estimate · ' : ''}You win ${nxOdds(w)} · ` : ''}${lead ? `Lead with ${esc(monShort(lead))}` : ''}${todo.length ? `${lead ? ' · ' : ''}${nIt - todo.length} of ${nIt} done, ${O.next ? `next: ${O.next.short || O.next.txt.replace(/ ?<small>.*?<\/small>/g, '')}` : O.short}` : `${lead ? ' · ' : ''}all set up`}`,
       body: (fix && other ? `<p class="nx-line"><b>${fix}</b></p>` : '') + foes + (st.note ? `<p class="nx-line small">${esc(st.note)}</p>` : '') + [sureText(res, b.i), planWhyText(res), planEvenText(res), tmTipText(res)].filter(Boolean).map((x, i) => `<p class="nx-line small${offer && !i ? ' nx-must' : ''}">${esc(x)}</p>`).join('') + list,
       act: (offer ? deep : '') + (stop ? setup + redo.replace(' primary', '') : redo + (st.redo ? '' : offer ? setup.replace(' primary', '') : setup)) + (offer ? '' : deep) + full };   // (v144) a stopped set-up's Carry on always shows
   }

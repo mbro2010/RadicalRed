@@ -208,7 +208,7 @@
       const order = planOrder(res).map(k => S.roster.find(r => r.key === k)).filter(Boolean);
       const items = prepItems(res), todo = items.filter(x => !x.ok && !x.info).length;
       const st = planStanding(res);
-      plan = `${st.warn ? `<p class="small lc-warn">⚠️ ${esc(st.warn)}</p>` : st.note ? `<p class="small muted">${esc(st.note)}</p>` : ''}<p class="small"><b>The plan:</b> ${st.cant ? '' : `you win ${Math.round(100 * res.odds.pWin)}% (${Math.round(100 * res.odds.pNoLoss)}% with nobody fainting). `}Lead with <b>${esc(order[0] ? monShort(order[0]) : '?')}</b>${order.length > 1 ? `, then ${esc(order.slice(1).map(monShort).join(', '))}` : ''}.</p>
+      plan = `${st.warn ? `<p class="small lc-warn">⚠️ ${esc(st.warn)}</p>` : st.note ? `<p class="small muted">${esc(st.note)}</p>` : ''}<p class="small"><b>The plan:</b> ${st.cant ? '' : `you win ${Math.round(100 * res.odds.pWin)}% (${isEstimate(res) ? 'about ' : ''}${Math.round(100 * cleanSeen(res, res.odds.pNoLoss))}% with nobody fainting${isEstimate(res) ? ', an estimate' : ''}). `}Lead with <b>${esc(order[0] ? monShort(order[0]) : '?')}</b>${order.length > 1 ? `, then ${esc(order.slice(1).map(monShort).join(', '))}` : ''}.</p>
 ${lowOdds(res)}
 ${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planWhyText(res))}${(t => t ? `<p class="small"><b>${esc(t)}</b></p>` : '')(sureText(res, b.i))}${(t => t ? `<p class="small muted">${esc(t)}</p>` : '')(planEvenText(res))}
         <div class="lbl">${todo ? `Get ready: ${items.filter(x => !x.info).length - todo} of ${items.filter(x => !x.info).length} done (each one ticks itself off when your game shows it done)` : 'You’re set up for this plan'}</div>
