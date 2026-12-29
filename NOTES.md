@@ -15,11 +15,11 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
-**After v160, on this branch, not live: the barrier before Giovanni in the Rocket Hideout.** An ordinary run healed between the last Grunt and Giovanni and then found no way in: the barrier's
+**v160.1 (live, version `1798502792-a24b`; rollback v160 `1798501564-f95c`): the barrier before Giovanni in the Rocket Hideout.** v160 plus hands.js alone; 592 tests on the release build, 0 failed, and the trip made in the game with a strengthened team. An ordinary run healed between the last Grunt and Giovanni and then found no way in: the barrier's
 script asks whether two trainers are beaten (`checktrainerflag`, 0x60) and adds up (`addvar`, 0x17), and `entered()` in hands.js knew neither, so seen from outside it stayed shut. It reads both now.
-Every fight from Misty to the end of Victory Road then has a way from a Pokémon Center (asked offline with a kept save's flags). Live v160 stops there if it heals in between; the run can go on once this is out.
+Every fight from Misty to the end of Victory Road then has a way from a Pokémon Center (asked offline with a kept save's flags). A run that stopped there on v160 can go on.
 
-**v160 (live, version `1798501564-f95c`; rollback v159.1 `1798482856-280d`): Coach plays goes on from Misty to the Champion.** Built from the v159.1 release with v160's commits, without v154 (learning). New saves only.
+**v160 (was live, version `1798501564-f95c`; rollback v159.1 `1798482856-280d`): Coach plays goes on from Misty to the Champion.** Built from the v159.1 release with v160's commits, without v154 (learning). New saves only.
 - **Before it went out**: 591 tests on the release build, 0 failed; the gate against v159.1: no pick changed on 118 turns, the 12 plans the same. Ordinary runs reach and lose at Lt. Surge, one got to
   the first Giovanni and stuck (above).
 - **The fossils**: back from a Pokémon Center between Miguel and Archer there was no way to Archer until one is taken; it goes to them first now, from wherever it is.
