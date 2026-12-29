@@ -15,7 +15,7 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
-**v162 (built and tested, NOT published; it waits for the player's word): Coach plays' missed catches, its order, and a second Future Sight.** Release copy: v161.1 plus v162, without v154.
+**v162 (live, version `1798566855-4d23`, 2026-12-29; rollback v161.1 `1798544581-eb2c`): Coach plays' missed catches, its order, and a second Future Sight.** Release copy: v161.1 plus v162, without v154.
 - **Future Sight picked again while one was coming** (your own coach and Coach plays, two causes). The live battle never knew: `fieldTimers` now reads "foresaw an attack" / "took the ... attack" (and Doom Desire) as `future`,
   `futureFor` (coach/live.js) puts it on the simulator's battle; in a double the spot comes from the game's own count (`soon`, 0x02023F20, four bytes, 3 when set; checked in the game). And the planner's
   estimate takes the move for a hit every turn, so it came first even when it knew: `failsNow` leaves it out while it would fail. On the nine logged turns with one coming: 14 of 27 picks before, 0 now.
@@ -31,7 +31,7 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
   on the release copy picked up from past Misty, went back for what it had missed and beat Lt. Surge.
 - Tests: `v162.test.js`; two older ones (v149, v157) say the new order.
 
-**v161.1 (live, version `1798544581-eb2c`, 2026-12-29; rollback v161 `1798523917-65bf`): a label.** v161 plus one line in bot.js: after a run that ended at an earlier badge the button said `On to ${CP_LAST.name}` (single quotes); now "On to the Champion". Tests: `v161b.test.js`.
+**v161.1 (version `1798544581-eb2c`, 2026-12-29; rollback v161 `1798523917-65bf`): a label.** v161 plus one line in bot.js: after a run that ended at an earlier badge the button said `On to ${CP_LAST.name}` (single quotes); now "On to the Champion". Tests: `v161b.test.js`.
 
 **v161 (version `1798523917-65bf`, 2026-12-29, without v154's learning; rollback v160.1 `1798502792-a24b`): double battles as the game plays them.** The simulator was kinder than the real game, doubles most of all. Cause: the boss's pick in a double (scores,
 targets) and the damage there weren't the game's.
