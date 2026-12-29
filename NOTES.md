@@ -25,6 +25,8 @@ targets) and the damage there weren't the game's.
 - **Two things that reach single battles**: Draco Barrage hits a Fairy type, and a Mega takes the ability in the same slot as before (`formAbility`). On 2,500 made-up singles 2% changed; the game agrees with the new pick more often there.
 - **The plan's chance to lose nobody in a double** is shown squared and called an estimate (`cleanSeen`, `isEstimate` in plan.js): real ones still come out worse. Turn by turn the damage taken now matches the real game's;
   what's left builds up over a whole fight, part of it from picks made by older versions. Look again once there are logged doubles on v161. Plans are still compared on the simulated numbers.
+- **Speed**: the first build made doubles plans about 40% slower. `pairOpts` now makes each answer once, `bestDamage` keeps each roll's average, and copying a battle is cheaper; same results battle for battle, and plans take as long as v160.1's.
+- **Comparing doubles plans**: `tools/gate.js` plays them on the live version's simulator, which can't be trusted for doubles before v161. Judge them on the new one.
 - **Not done**: the live doubles check inside the plan's final odds. One checked battle takes about 10 s of computing, a plan needs hundreds.
 - **Known differences left**: ties between equally good attacks, spread moves' points in close cases, Will-O-Wisp and Thunder Wave now and then, Greninja-Ash's Water Shuriken, Palkia-Origin's Lustrous Orb, Beat Up, Tablets of Ruin.
   Seen in singles and left alone: Mold Breaker's Ground moves into a Flying type score 70 in the game, Surging Strikes counts as two hits, screens with no move expected.
