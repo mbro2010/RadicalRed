@@ -15,6 +15,20 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
+**v162 (built and tested, NOT published; it waits for the player's word): Coach plays' missed catches, its order, and a second Future Sight.** Release copy: v161.1 plus v162, without v154.
+- **Future Sight picked again while one was coming** (your own coach and Coach plays, two causes). The live battle never knew: `fieldTimers` now reads "foresaw an attack" / "took the ... attack" (and Doom Desire) as `future`,
+  `futureFor` (coach/live.js) puts it on the simulator's battle; in a double the spot comes from the game's own count (`soon`, 0x02023F20, four bytes, 3 when set; checked in the game). And the planner's
+  estimate takes the move for a hit every turn, so it came first even when it knew: `failsNow` leaves it out while it would fail. On the nine logged turns with one coming: 14 of 27 picks before, 0 now.
+- **Order**: the rival, the Nugget Bridge and Bill, then every catch that opens, then Misty; after Cut, Route 9's two and the catches behind them, then Lt. Surge. The game allows it: nothing south asks for Misty's badge, only
+  the S.S. Ticket. A small tree needs Misty's badge as well as Cut. The cap stays 28 until Misty. Route 24's grass is past the bridge's trainers, Vermilion past Jeff, Route 9's grass past Alicia, Route 10 past Caitlin.
+- **New catches**: Diglett's Cave by its Route 2 end, open right after Viridian Forest; Cerulean City by fishing from (10, 5) (the old note that its water can't be reached was wrong); the S.S. Anne's dock (1.4) by fishing;
+  fishing works from any side of the water.
+- **Vermilion City's encounter is the fossil trade** (`cpTrade`): the man in the Fan Club (9.3, id 8, script 0x905729D), nine at Lv 25 for one or two shards. The code SO2Toxic (flag 0x103F) has people hand over ten each: red, blue
+  and green on Route 2, yellow on Route 6. It takes the best ranked that isn't a dupe, once (it watches the shards go, `S.run.cpTrade`); if he won't trade it fishes there as before.
+- **Proven in the game**: a strengthened copy from Mt. Moon past Lt. Surge, every new catch made and logged under its own area; two ordinary runs from the same place both beat Misty. More catches make the Rare Candy rounds longer.
+- **Still not on its list**: everything from Celadon's water on except Route 7, Route 16 and the Pokémon Tower (Routes 12 to 15, 17, 18, Fuchsia, the Safari Zone and later).
+- Tests: `v162.test.js`; two older ones (v149, v157) say the new order.
+
 **v161.1 (live, version `1798544581-eb2c`, 2026-12-29; rollback v161 `1798523917-65bf`): a label.** v161 plus one line in bot.js: after a run that ended at an earlier badge the button said `On to ${CP_LAST.name}` (single quotes); now "On to the Champion". Tests: `v161b.test.js`.
 
 **v161 (version `1798523917-65bf`, 2026-12-29, without v154's learning; rollback v160.1 `1798502792-a24b`): double battles as the game plays them.** The simulator was kinder than the real game, doubles most of all. Cause: the boss's pick in a double (scores,
