@@ -164,7 +164,7 @@
     // with the game up the line is the first thing in the Coach's panel (the page's top is out of the way then)
     if (game && panel && el.parentNode !== panel) panel.prepend(el); else if (!game && home && el.parentNode !== home) home.insertBefore(el, document.getElementById('play'));
     const btn = CP.on ? '<button class="btn small" data-cp="stop">Stop</button>'
-      : (CP.over || S.run.cpOver) && cpFurther() ? '<button class="btn small primary" data-cp="go">On to ${CP_LAST.name}</button><button class="btn small" data-cp="new">New run</button>'
+      : (CP.over || S.run.cpOver) && cpFurther() ? `<button class="btn small primary" data-cp="go">On to ${CP_LAST.name}</button><button class="btn small" data-cp="new">New run</button>`
       : CP.over || S.run.cpOver ? '<button class="btn small primary" data-cp="again">New run</button>'
       : game || S.roster.length ? '<button class="btn small primary" data-cp="go">Carry on</button><button class="btn small" data-cp="new">New run</button>'
       : '<button class="btn small primary" data-cp="go">Coach plays</button>';
