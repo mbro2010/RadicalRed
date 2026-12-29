@@ -3464,7 +3464,7 @@
         const single = !(tg === 8 || tg === 32 || tg === 16 || tg === 64);
         const zOk = mm.cat !== 'X' && zKind(st, me, id) === 'type';
         for (const z of zOk ? [false, true] : [false]) {
-          if (single && foes.length) for (const f of foes) if (!failsNow(st, f, id) || usable(me, st).length < 2) raw.push({ type: 'move', id, z, target: { side: f.side, slot: f.slot } });
+          if (single && foes.length) { for (const f of foes) if (!failsNow(st, f, id) || usable(me, st).length < 2) raw.push({ type: 'move', id, z, target: { side: f.side, slot: f.slot } }); }
           else raw.push({ type: 'move', id, z });
         }
       }

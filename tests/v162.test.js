@@ -24,6 +24,11 @@ test('v162 planner: in a double the one it isn\'t coming down on can still be pi
   const st = pending(SIM.newBattle(four, foes, { doubles: true, lead: [0, 1] })); st.policies = { p: SIM.doublesPlanner(), a: SIM.bossPolicy() };
   for (let i = 0; i < 3; i++) { const a = st.policies.p.chooseAll(st, 'p', () => 0.5)[0]; assert(!(a.type === 'move' && a.id === FS && a.target && a.target.slot === 0), J(a)); }
 });
+test('v162 planner: in a double, moves that hit everyone are still weighed', () => {
+  const four = [mon('Charizard', 40, { moves: ['Scratch', 'Heat Wave'] }), mon('Snorlax', 40, { moves: ['Tackle'] })], foes = [mon('Tangela', 30, { moves: ['Growth'], key: 'b0' }), mon('Parasect', 30, { moves: ['Growth'], key: 'b1' })];
+  const st = SIM.newBattle(four, foes, { doubles: true, lead: [0, 1] }); st.policies = { p: SIM.doublesPlanner(), a: SIM.bossPolicy() };
+  const a = st.policies.p.chooseAll(st, 'p', () => 0.5)[0]; assert(a.type === 'move' && a.id === mid('Heat Wave'), J(a));
+});
 test('v162 live: the battle read from the game has it, on the spot it hits (a double: the game\'s own count for each)', () => {
   const run = bot(); run(`T = { name: 'Slowbro', key: 'p0', moves: [${FS}] }; sim2 = d => ({ doubles: d, p: { team: [T, { name: 'Onix', key: 'p1', moves: [33] }] }, a: { team: [] } })`);
   const f = (d, soon, left) => JSON.parse(run(`JSON.stringify(futureFor(sim2(${d}), 'a', [{ name: 'Slowbro', move: ${FS}, left: ${left} }], ${J(soon)}))`));
