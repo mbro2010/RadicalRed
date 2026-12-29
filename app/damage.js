@@ -13,7 +13,7 @@
  *   att / def: { sp (species), lv, st {hp,atk,def,spa,spd,spe} (raw stats), b (stages), ab (ability), it (item: {c,he,hq}),
  *                status ('brn','psn','tox','par','slp','frz' or ''), hp, maxHP, types, firstTurn, charged, ... }
  *   o: { weather, terrain, reflect, lightScreen, auroraVeil, crit, bp (this use's power), and in doubles spread (it has 2 targets or more),
-   *        pair (the target's side has both out), attMate and defMate (the abilities next to the attacker and the target) }
+   *        pair (the target's side has both out), attMate and defMate (the abilities next to the attacker and the target), own (its partner's move at it) }
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory;
@@ -450,6 +450,7 @@
     // bone move with Bone Zone hits it too: the tower Marowak's Bonemerang popped an Air Balloon and knocked its holder
     // out, and the game's own damage code (tools/game_damage.py) gives the same rolls as on the ground, Levitate too
     const bone = att.ab === 'Bone Zone' && has('bone', move.i);
+    if (o.own && def.ab === 'Telepathy') total = 0;   // (v161) doubles: its own partner's move
     if (ground && !bone && move.f !== 'Thousand Arrows' && heOf(def.it) !== HE.IRON_BALL && !def.grounded && (def.ab === 'Levitate' || heOf(def.it) === HE.AIR_BALLOON || def.floating)) total = 0;
     return { total, steps };
   }

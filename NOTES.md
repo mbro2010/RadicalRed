@@ -15,6 +15,21 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
+**v161 (built and tested, NOT published; waits for the player's word): double battles as the game plays them.** The simulator was kinder than the real game, doubles most of all. Cause: the boss's pick in a double (scores,
+targets) and the damage there weren't the game's.
+- **How it was checked**: `tools/ai_cases.js --doubles` makes up positions, `tools/game_ai.py` (`setup2`, `decide2`) runs the game's own choice for both of theirs in the emulator, the second one seeing the first one's pick.
+  On 1,200 positions the scores that match went from 76% to 94%, move and target in common from 56% to 76%, the move alone to 88%.
+- **ai.js, doubles only**: knockout points per foe and pair (DMAP, `doublesKilling`), the target (`betterTarget`: more knockouts, then a foe that can knock it out, a Mega, 25% more damage, else a coin), its own partner in the way
+  (Lightning Rod, Storm Drain, Telepathy, spread moves), `pairNegatives`, screens, `protectBonus`, Pledges (+20 with a different one beside it), Air Balloon, Mold Breaker's Ground moves, Strength Sap and draining moves, hazards, pivots.
+- **Damage** (`pairOpts` in sim.js, damage.js): 75% on two targets and screens at two thirds with both out, as before; now inside the game's order of rounding, with Friend Guard, Battery, Power Spot, Steely Spirit, Plus and Minus.
+- **Two things that reach single battles**: Draco Barrage hits a Fairy type, and a Mega takes the ability in the same slot as before (`formAbility`). On 2,500 made-up singles 2% changed; the game agrees with the new pick more often there.
+- **The plan's chance to lose nobody in a double** is shown squared and called an estimate (`cleanSeen`, `isEstimate` in plan.js): real ones still come out worse. Turn by turn the damage taken now matches the real game's;
+  what's left builds up over a whole fight, part of it from picks made by older versions. Look again once there are logged doubles on v161. Plans are still compared on the simulated numbers.
+- **Not done**: the live doubles check inside the plan's final odds. One checked battle takes about 10 s of computing, a plan needs hundreds.
+- **Known differences left**: ties between equally good attacks, spread moves' points in close cases, Will-O-Wisp and Thunder Wave now and then, Greninja-Ash's Water Shuriken, Palkia-Origin's Lustrous Orb, Beat Up, Tablets of Ruin.
+  Seen in singles and left alone: Mold Breaker's Ground moves into a Flying type score 70 in the game, Surging Strikes counts as two hits, screens with no move expected.
+- Tests: `v161.test.js`, with the game's own answers in `doubles_ai.json` (make it again with the two tools when the game data changes).
+
 **v160.1 (live, version `1798502792-a24b`; rollback v160 `1798501564-f95c`): the barrier before Giovanni in the Rocket Hideout.** v160 plus hands.js alone; 592 tests on the release build, 0 failed, and the trip made in the game with a strengthened team. An ordinary run healed between the last Grunt and Giovanni and then found no way in: the barrier's
 script asks whether two trainers are beaten (`checktrainerflag`, 0x60) and adds up (`addvar`, 0x17), and `entered()` in hands.js knew neither, so seen from outside it stayed shut. It reads both now.
 Every fight from Misty to the end of Victory Road then has a way from a Pokémon Center (asked offline with a kept save's flags). A run that stopped there on v160 can go on.

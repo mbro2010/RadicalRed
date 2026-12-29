@@ -53,6 +53,8 @@ test('v161 doubles: a hit on two does 75%, a screen stops a third with both out,
   assert(near(roll(0, 0, 'Body Slam', { screen: true, alone: true }), slam / 2), 'Reflect, one left');
   assert(near(roll(0, 0, 'Body Slam', { foeMate: 'Friend Guard' }), slam * 0.75), 'Friend Guard');
   assert(near(roll(0, 0, 'Body Slam', { mate: 'Power Spot' }), slam * 1.3), 'Power Spot');
+  const quake = ability => { const st = lead([m('Snorlax', ['Earthquake'], { key: 'q' }), m('Mew', ['Splash'], { key: 'mate', ability })], [m('Snorlax', ['Splash'], { key: 'f0' }), m('Mew', ['Splash'], { key: 'f1' })]), a = st.p.team[0], d = st.p.team[1], id = mid('Earthquake'); return E.rawRolls(SIM.specNow(a), SIM.specNow(d), id, SIM.pairOpts(st, a, d, id)).rolls[7]; };
+  assert(quake('Telepathy') === 0 && quake('Synchronize') > 0, 'Telepathy');
   const one = SIM.newBattle([m('Snorlax', ['Body Slam'])], [m('Mew', ['Splash'], { key: 'f0' })], {});
   assert(SIM.pairOpts(one, one.p.team[0], one.a.team[0], mid('Body Slam')) === null, 'nothing in a single battle');
 });

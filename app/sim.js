@@ -409,8 +409,8 @@
     const mate = m => actives(st, m.side).find(x => x !== m && x.side === m.side);
     const am = mate(from), dm = to.side === from.side ? from : mate(to), tg = (E.mv(id) || {}).tg || 0;
     if (spread == null) spread = tg === 8 ? !!(dm && to.side !== from.side) : tg === 32 ? actives(st, 'p').length + actives(st, 'a').length > 2 : false;
-    const a = am ? am.ability : '', d = dm ? dm.ability : '';
-    return { spread, dbl: { k: (dm ? '2' : '1') + (MATE_AB.has(a) ? a : '') + '/' + (d === 'Friend Guard' ? d : ''), pair: !!dm, attMate: a, defMate: d } };
+    const a = am ? am.ability : '', d = dm ? dm.ability : '', own = to.side === from.side && to.ability === 'Telepathy';
+    return { spread, dbl: { k: (dm ? '2' : '1') + (MATE_AB.has(a) ? a : '') + '/' + (d === 'Friend Guard' ? d : '') + (own ? '=' : ''), pair: !!dm, attMate: a, defMate: d, own } };
   }
   const MATE_AB = new Set(['Plus', 'Minus', 'Battery', 'Power Spot', 'Steely Spirit']);
   function speed(st, m) {
