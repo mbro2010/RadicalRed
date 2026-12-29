@@ -309,8 +309,8 @@
   }
   function cloneState(st) {
     const copySide = sd => {
-      const team = sd.team.map(m => Object.assign({}, m, { boosts: Object.assign({}, m.boosts), spec: m.spec, moves: m.moves,
-        bound: m.bound ? Object.assign({}, m.bound) : null, trappedBy: m.trappedBy ? Object.assign({}, m.trappedBy) : null, bide: m.bide ? Object.assign({}, m.bide) : null }));
+      const team = sd.team.map(m => { const c = { ...m }; c.boosts = { ...m.boosts };
+        c.bound = m.bound ? { ...m.bound } : null; c.trappedBy = m.trappedBy ? { ...m.trappedBy } : null; c.bide = m.bide ? { ...m.bide } : null; return c; });
       const extra = {};
       for (const k of Object.keys(sd)) if (!['team', 'slots', 'hazards', 'screens', 'active'].includes(k)) extra[k] = sd[k];
       const side = makeSide(team, sd.slots.length, null, extra);
@@ -406,13 +406,17 @@
    *  Nothing in a single battle. spread: as the move was aimed, else by the move and who's out. */
   function pairOpts(st, from, to, id, spread) {
     if (!(st.size > 1) || !from || !to) return null;
-    const mate = m => actives(st, m.side).find(x => x !== m && x.side === m.side);
-    const am = mate(from), dm = to.side === from.side ? from : mate(to), tg = (E.mv(id) || {}).tg || 0;
-    if (spread == null) spread = tg === 8 ? !!(dm && to.side !== from.side) : tg === 32 ? actives(st, 'p').length + actives(st, 'a').length > 2 : false;
-    const a = am ? am.ability : '', d = dm ? dm.ability : '', own = to.side === from.side && to.ability === 'Telepathy';
-    return { spread, dbl: { k: (dm ? '2' : '1') + (MATE_AB.has(a) ? a : '') + '/' + (d === 'Friend Guard' ? d : '') + (own ? '=' : ''), pair: !!dm, attMate: a, defMate: d, own } };
+    const am = mateOf(st, from), same = to.side === from.side, dm = same ? from : mateOf(st, to);
+    if (spread == null) { const tg = (E.mv(id) || {}).tg || 0; spread = tg === 8 ? !!dm && !same : tg === 32 ? outNow(st, 'p') + outNow(st, 'a') > 2 : false; }
+    const k = (dm ? '2' : '1') + (am && MATE_AB.has(am.ability) ? am.ability : '') + '/' + (dm && dm.ability === 'Friend Guard' ? 'Friend Guard' : '') + (same && to.ability === 'Telepathy' ? '=' : '') + (spread ? 'S' : '');
+    let r = PAIRS.get(k);   // there are only a few of these, so each is made once
+    if (!r) PAIRS.set(k, r = { spread, dbl: { k: '#' + PAIRS.size, pair: !!dm, attMate: am && MATE_AB.has(am.ability) ? am.ability : '', defMate: dm && dm.ability === 'Friend Guard' ? 'Friend Guard' : '', own: same && to.ability === 'Telepathy' } });
+    return r;
   }
-  const MATE_AB = new Set(['Plus', 'Minus', 'Battery', 'Power Spot', 'Steely Spirit']);
+  const PAIRS = new Map(), MATE_AB = new Set(['Plus', 'Minus', 'Battery', 'Power Spot', 'Steely Spirit']);
+  /** The other one out on its side, if any; how many a side has out. */
+  function mateOf(st, m) { const sd = st[m.side]; for (const i of sd.slots) { const x = sd.team[i]; if (x && x !== m && !x.fainted) return x; } return null; }
+  function outNow(st, side) { const sd = st[side]; let n = 0; for (const i of sd.slots) if (sd.team[i] && !sd.team[i].fainted) n++; return n; }
   function speed(st, m) {
     let s = m.speRaw || E.rawStats(m.spec).spe;   // speRaw: what a live battle showed (who moved first)
     s = Math.floor(s * STAGE(m.boosts.spe));
@@ -2237,6 +2241,10 @@
   }
 
   // ---------------- quick evaluation helpers ----------------
+  // the rolls come from the engine's memory, so their average is worked out once
+  const MEANS = new WeakMap();
+  function rollMean(rolls) { let v = MEANS.get(rolls); if (v === undefined) { v = rolls.reduce((a, b) => a + b, 0) / rolls.length; MEANS.set(rolls, v); } return v; }
+  function shareAt(rolls, hp) { let n = 0; for (let i = 0; i < rolls.length; i++) if (rolls[i] >= hp) n++; return n / rolls.length; }
   function bestDamage(st, from, to) {
     // expected and KO odds of each usable damaging move of `from` against `to`, right now
     const out = [];
@@ -2249,13 +2257,13 @@
       const two = pairOpts(st, from, to, id);   // (v161)
       const rr = E.rawRolls(sf, stg, id, Object.assign({ hits }, fo, two));
       const acc = hitChance(st, from, to, mm);
-      const mean = rr.rolls.reduce((a, b) => a + b, 0) / rr.rolls.length;
-      let ko = rr.rolls.filter(x => x >= to.hp).length / rr.rolls.length;
+      const mean = rollMean(rr.rolls);
+      let ko = shareAt(rr.rolls, to.hp);
       // (Dec 14) a critical hit counts too: one at 9% HP or 35% dies to it more often than to the plain rolls
       const pc = E.isMetronome(id) ? 0 : E.critChanceOf(sf, stg, E.mv(id));
       if (pc > 0 && ko < 1) {
         const rc = E.rawRolls(sf, stg, id, Object.assign({ hits, crit: true }, fo, two));
-        if (rc && rc.rolls.length) ko = (1 - pc) * ko + pc * rc.rolls.filter(x => x >= to.hp).length / rc.rolls.length;
+        if (rc && rc.rolls.length) ko = (1 - pc) * ko + pc * shareAt(rc.rolls, to.hp);
       }
       // (v116) a two-hit move (Bonemerang, Double Kick: effect 44) gets through too, as a two-to-five-hit one does
       if (to.hp === to.maxHp && (sturdyHolds(from, to, id) || itemName(to) === 'Focus Sash') && !mm.multihit && mm.eff !== 44) ko = 0;

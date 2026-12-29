@@ -52,6 +52,7 @@
   // ---- memoization: damage rolls don't depend on current HP except for a few abilities and moves ----
   const HP_SENSITIVE_AB = new Set(['Blaze', 'Torrent', 'Overgrow', 'Swarm', 'Defeatist', 'Multiscale', 'Shadow Shield', 'Tera Shell', 'Berserk', 'Anger Shell']);
   const HP_SENSITIVE_MV = /^(Eruption|Water Spout|Dragon Energy|Flail|Reversal|Brine|Wring Out|Crush Grip|Hard Press|Final Gambit|Endeavor|Super Fang|Ruination|Nature's Madness)$/;
+  const HP_MOVES = new WeakMap();   // move -> does its damage hang on HP
   const cache = new Map();
   function memo(key, fn) { let v = cache.get(key); if (v === undefined) { v = fn(); if (cache.size > 200000) cache.clear(); cache.set(key, v); } return v; }
   // frozen specs (the AI builds one per battler per decision) keep their key, so it's built once
@@ -268,7 +269,9 @@
     if (isMetronome(moveId)) return metronomeRolls(attSpec, defSpec, o);
     const m = mv(moveId);
     if (!m || m.k === 'X') return null;
-    const hpRel = HP_SENSITIVE_MV.test(m.f) ? true : (HP_SENSITIVE_AB.has(attSpec.ab) || HP_SENSITIVE_AB.has(defSpec.ab)) ? 'roll' : false;
+    let hpMove = HP_MOVES.get(m);
+    if (hpMove === undefined) HP_MOVES.set(m, hpMove = HP_SENSITIVE_MV.test(m.f));
+    const hpRel = hpMove ? true : (HP_SENSITIVE_AB.has(attSpec.ab) || HP_SENSITIVE_AB.has(defSpec.ab)) ? 'roll' : false;
     const ds = o.defSide || null;
     // (v134) glued together, not joined: this is asked for some 16,000 times a battle
     const key = 'R|' + specKey(attSpec, hpRel) + '|' + specKey(defSpec, hpRel) + '|' + moveId + '|' + (o.weather || '') + '|' + (o.terrain || '') + '|'
