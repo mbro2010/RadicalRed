@@ -65,7 +65,7 @@ test('v149 bot: one catch an area, everyone to the cap first, and no more huntin
   g = run('next(here(3, 1))'); assert(g.kind === 'go' && g.n === 20, 'a failed catch counts too, so Route 2: ' + JSON.stringify(g));
   run('S.run.enc["Route 2"] = S.run.enc["Viridian Forest"] = { r: "caught" }; cpReady = () => false');
   g = run('next(here(1, 0))'); assert(g.kind === 'go' && g.g === 3 && g.n === 2, 'on through the forest: ' + JSON.stringify(g));
-  run('S.run.beaten = [3, 4, 5]; S.run.enc["Pewter City"] = { r: "caught" }'); g = run('next(here(6, 2))'); assert(g.kind === 'talk' && g.id === 1, 'Brock: ' + JSON.stringify(g));
+  run('S.run.beaten = [3, 4, 5]; S.run.enc["Pewter City"] = S.run.enc["Diglett\'s Cave"] = { r: "caught" }'); g = run('next(here(6, 2))'); assert(g.kind === 'talk' && g.id === 1, 'Brock: ' + JSON.stringify(g));
 });
 test('v149 bot: any button is yours at once, and the same step failing over and over stops it with where', () => {
   const run = bot(); run('cpKeys()'); assert(run('CP.on') === false && /controls/.test(run('CP.say')));

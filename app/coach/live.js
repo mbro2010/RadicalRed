@@ -538,6 +538,19 @@
   const BINDS = new Set(['Bind', 'Wrap', 'Fire Spin', 'Clamp', 'Whirlpool', 'Sand Tomb', 'Magma Storm', 'Infestation', 'Snap Trap', 'Thunder Cage']);
   /** (v155) The game refused a switch this turn (the autopilot's: onPilot). */
   const refusedNow = B => !!(B && B.refused === B.turn && !(B.turnLines || []).length);
+  /** (v162) What the text says is coming down on that side (fieldTimers), as the simulator keeps it: by the spot it hits.
+   *  In a double the text doesn't name the spot, but the game counts the turns for each (soon). null: nothing coming. */
+  function futureFor(sim, side, coming, soon) {
+    if (!coming || !coming.length) return null;
+    const from = side === 'p' ? 'a' : 'p', out = {}, k0 = side === 'p' ? 0 : 1, at = s => (soon || [])[k0 + 2 * s] || 0;
+    for (const f of coming) {
+      const free = [0, 1].slice(0, sim.doubles ? 2 : 1).filter(s => !out[s]); if (!free.length) break;
+      const slot = free.find(s => at(s) === f.left), k = slot != null ? slot : free[0], key = E.plainName(f.name).slice(0, 10);   // the text cuts a name to 10 letters
+      const by = sim[from].team.find(m => E.plainName(m.name).slice(0, 10) === key && m.moves.includes(f.move)) || sim[from].team.find(m => m.moves.includes(f.move));
+      if (by) out[k] = { left: f.left, side: from, key: by.key, move: f.move, name: by.name };
+    }
+    return Object.keys(out).length ? out : null;
+  }
   function gameBattle() {
     const st = GL.st, B = GL.battle;
     if (!st || !B) return null;
@@ -640,6 +653,8 @@
         if (tm.veil[side]) sim[side].screens.veil = tm.veil[side];
         for (const k of ['sea', 'swamp', 'rainbow']) if (tm[k][side]) sim[side][k] = tm[k][side];   // (v133) joined Pledge moves
         for (const k of ['reflect', 'light']) if (sim[side].screens[k] && tm[k][side]) sim[side].screens[k] = tm[k][side];
+        const fut = futureFor(sim, side, tm.future[side], st.soon);
+        if (fut) sim[side].future = fut;
         // (v117) a Wish not yet come true: it heals whoever is in the wisher's spot, half the wisher's HP
         const w = tm.wish[side];
         if (w) {

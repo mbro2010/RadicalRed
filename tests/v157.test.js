@@ -5,11 +5,11 @@ const { bot } = require('./v149.test.js');
 const J = JSON.stringify, read = f => fs.readFileSync(path.join(__dirname, '../app', f), 'utf8'), MON = 'PLAY.setSpeed = () => 0; lvlStart = () => 0; GL.party = [mon(1, { lv: 99 })]; S.roster = [{ pid: 1, s: 158, lv: 99, box: "party", key: "a", nat: 0 }]; ';
 const DONE = 'S.run.enc = Object.fromEntries(CP_CATCH.map(c => [c[0], { r: "caught" }])); ';
 
-test('v157 bot: every fight up to Misty has its place in the list, in order, and the optional ones are left out', () => {
+test('v157 bot: the fights up to Archer in order, then (v162) the rival before Misty; the optional ones are left out', () => {
   const run = bot(), f = JSON.parse(run('JSON.stringify(CP_FIGHTS.map(f => f.bi))')).slice(0, 8);
-  assert(J(f) === J([3, 4, 5, 6, 7, 8, 9, 21]), J(f));
+  assert(J(f) === J([3, 4, 5, 6, 7, 8, 9, 10]), J(f));
   const n = JSON.parse(run('JSON.stringify(CP_FIGHTS.slice(0, 8).map(f => D.bosses[f.bi].n))'));
-  assert(/Sally/.test(n[4]) && /Miguel/.test(n[5]) && /Archer/.test(n[6]) && /Misty/.test(n[7]), J(n));
+  assert(/Sally/.test(n[4]) && /Miguel/.test(n[5]) && /Archer/.test(n[6]) && /Terry/.test(n[7]), J(n));
 });
 test('v157 bot: a badge is not the end any more', () => {
   const s = read('coach/bot.js');

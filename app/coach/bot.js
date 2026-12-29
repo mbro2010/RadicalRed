@@ -9,8 +9,8 @@
  * catch, no fight that can be walked around, and a lost battle ends the run. */
 'use strict';
   const CP = { on: false, busy: 0, say: '', why: null, over: false, timer: 0, thinking: false, tries: new Map(), last: '', wild: null, hunts: {}, answer: null, healed: 0, log: [], w: null, soft: null, skip: new Set() };
-  const CPF = { GRIND: 0x1032, DEX: 0x829, RUN: 0x914, REPEL: 0x1057, REPEL_ON: 0x1045, VIAL: 0x1047, CLOCK: 0x1058, ROD: 0x240, GLASSES: 0x996, BALL: 0x1CD, FOSSIL: [0x2F, 0x30], TICKET: 0x234, CELLS: 0x233, BILL: 2, CUT: 0x237, SWITCH: [0x10BD, 0x264], GOOD_ROD: 0x244, POSTER: 0x26D, LIFT: 0x2A5, KEYMAN: 0x500 + 368, FUJI: 0x23C, FLUTE: 0x23D, TEA: 0x2A6, CARD: 0x192, SNORLAX: 0x54, SURF: 0x239, TEETH: 0x189, STRENGTH: 0x23A, PUSH: 0x805, MANSION: 0x26C, SECRET: 0x1A8, CAVE: 0x979, HOLE: 0x58, QUIZ: [0x265, 0x267, 0x268], CODES: [['Woyaopp', 0x1040], ['SO2Toxic', 0x103F], ['EZCatch', 0x109D]] };
-  const CPI = { CANDY: 0x44, PARCEL: 349, REPEL: 0x56, ROD: 0x106, SCOPE: 0x167 };
+  const CPF = { GRIND: 0x1032, DEX: 0x829, RUN: 0x914, REPEL: 0x1057, REPEL_ON: 0x1045, VIAL: 0x1047, CLOCK: 0x1058, ROD: 0x240, GLASSES: 0x996, BALL: 0x1CD, FOSSIL: [0x2F, 0x30], TICKET: 0x234, CELLS: 0x233, BILL: 2, CUT: 0x237, SWITCH: [0x10BD, 0x264], GOOD_ROD: 0x244, POSTER: 0x26D, LIFT: 0x2A5, KEYMAN: 0x500 + 368, FUJI: 0x23C, FLUTE: 0x23D, TEA: 0x2A6, CARD: 0x192, SNORLAX: 0x54, HELIX: 0x272, SURF: 0x239, TEETH: 0x189, STRENGTH: 0x23A, PUSH: 0x805, MANSION: 0x26C, SECRET: 0x1A8, CAVE: 0x979, HOLE: 0x58, QUIZ: [0x265, 0x267, 0x268], CODES: [['Woyaopp', 0x1040], ['SO2Toxic', 0x103F], ['EZCatch', 0x109D]] };
+  const CPI = { CANDY: 0x44, PARCEL: 349, REPEL: 0x56, ROD: 0x106, SCOPE: 0x167, RED: 48, BLUE: 49, YELLOW: 50, GREEN: 51 };
   /** Radical Red's variables: the time of day you set (1 day, 2 night, 0 the clock's), the PokéVial's uses left and how
    *  many a nurse fills it to, and whether you've been in Viridian's Pokémon Center. */
   const CPV = { CLOCK: 0x5132, VIAL: 0x5129, FULL: 0x512A, CENTER: 0x513B, RIVAL: 0x4031, LEAGUE: 0x513E, ROCK1: 0x4064, ROCK2: 0x4065, ROCK3: 0x4067, ROCK4: 0x4066 };
@@ -20,7 +20,7 @@
   /** The maps it goes to: [group, number]. */
   const CPM = { ROOM: [4, 1], PALLET: [3, 0], LAB: [4, 3], ROUTE1: [3, 19], VIRIDIAN: [3, 1], MART: [5, 3], CENTER1: [5, 4], TEACHER: [5, 2], ROUTE22: [3, 41], ROUTE2: [3, 20], FOREST: [1, 0], PEWTER: [3, 2], CENTER2: [6, 5], MUSEUM: [6, 1], GYM: [6, 2], ROUTE21: [3, 39],
     ROUTE3: [3, 21], ROUTE4: [3, 22], CENTER4: [16, 0], MOON1: [1, 1], MOONB1: [1, 2], MOONB2: [1, 3], CERULEAN: [3, 3], CENTER5: [7, 3], GYM2: [7, 5],
-    ROUTE24: [3, 43], ROUTE25: [3, 44], COTTAGE: [30, 0], ROUTE5: [3, 23], ROUTE6: [3, 24], VERMILION: [3, 5], CENTER6: [9, 1], GURU2: [9, 0], ROUTE11: [3, 29], ANNE1: [1, 5], ANNE2: [1, 6], CAPTAIN: [1, 11], GYM3: [9, 6],
+    ROUTE24: [3, 43], ROUTE25: [3, 44], COTTAGE: [30, 0], ROUTE5: [3, 23], ROUTE6: [3, 24], VERMILION: [3, 5], CENTER6: [9, 1], GURU2: [9, 0], ROUTE11: [3, 29], FANCLUB: [9, 3], DOCK: [1, 4], DIGLETT: [1, 36], ANNE1: [1, 5], ANNE2: [1, 6], CAPTAIN: [1, 11], GYM3: [9, 6],
     ROUTE9: [3, 27], ROUTE10: [3, 28], CENTER7: [21, 0], TUNNEL: [1, 81], LAVENDER: [3, 4], CENTER8: [8, 0], ROUTE8: [3, 26], ROUTE7: [3, 25], CELADON: [3, 6], CENTER9: [10, 12], GYM4: [10, 16], ROUTE16: [3, 34], TOWER3: [1, 90],
     CORNER: [10, 14], HIDEB4: [1, 45], TOWER5: [1, 92], TOWER7: [1, 94], FUJI: [8, 2], MANSION9: [10, 7], SAFFRON: [3, 10], CENTER10: [14, 6], SILPH5: [1, 51], SILPH7: [1, 53], SILPH11: [1, 57], GYM6: [14, 3],
     ROUTE12: [3, 30], FUCHSIA: [3, 7], CENTER11: [11, 5], GYM5: [11, 3], WARDEN: [11, 7], SAFARI3: [1, 66], SECRET: [1, 71], CINNABAR: [3, 8], CENTER12: [12, 5], GYM7: [12, 0], MANSION2: [1, 60], MANSION3: [1, 61], MANSIONB: [1, 62],
@@ -31,12 +31,42 @@
     { map: CPM.CENTER7, town: CPM.ROUTE10, nurse: 1, man: 6 }, { map: CPM.CENTER8, town: CPM.LAVENDER, nurse: 1, man: 6 }, { map: CPM.CENTER9, town: CPM.CELADON, nurse: 1, man: 5 },
     { map: CPM.CENTER10, town: CPM.SAFFRON, nurse: 1, man: 7 },
     { map: CPM.CENTER11, town: CPM.FUCHSIA, nurse: 1, man: 5 }, { map: CPM.CENTER12, town: CPM.CINNABAR, nurse: 1, man: 8 }, { map: CPM.CENTER13, town: [3, 9], nurse: 2, man: 9 }];
-  /** The areas to catch in on the way, in that order: in the grass, or by fishing (where to stand by the water, and the
-   *  water it faces). (v152) Pallet Town has only its water, and Route 21's grass is just south of it, no Surf needed. */
+  const DXY = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] };
+  /** The areas to catch in on the way, in that order: in the grass, or by fishing (the water it faces, from beside it). (v152) Pallet Town has only its water, and Route 21's grass is just south of it, no Surf needed. */
   const CP_CATCH = [['Route 1', CPM.ROUTE1], ['Pallet Town', CPM.PALLET, 0, [9, 17]], ['Route 21', CPM.ROUTE21], ['Viridian City', CPM.VIRIDIAN], ['Route 22', CPM.ROUTE22], ['Route 2', CPM.ROUTE2], ['Viridian Forest', CPM.FOREST], ['Pewter City', CPM.PEWTER, 4],   // a third entry: only after that fight
-    ['Route 3', CPM.ROUTE3, 7], ['Route 4', CPM.ROUTE4, 7], ['Mt. Moon', CPM.MOON1, 7],
-    ['Route 24', CPM.ROUTE24, 18], ['Route 25', CPM.ROUTE25, 18], ['Route 5', CPM.ROUTE5, 22], ['Route 6', CPM.ROUTE6, 23], ['Vermilion City', CPM.VERMILION, 23, [24, 26]], ['Route 11', CPM.ROUTE11, 23],
-    ['Route 9', CPM.ROUTE9, 32], ['Route 10', CPM.ROUTE10, 33], ['Rock Tunnel', CPM.TUNNEL, 33], ['Route 8', CPM.ROUTE8, 35], ['Pokémon Tower', CPM.TOWER3, 43], ['Route 7', CPM.ROUTE7, 36], ['Route 16', CPM.ROUTE16, 36]];   // (Cerulean City's water can't be reached from the road)
+    // (v162) Diglett's Cave by its Route 2 end, open as soon as the forest is behind it. Every catch that opens before the next Gym
+    // comes before it: Bill's ticket opens the way south, Cut (with Misty's badge) Route 9. Cerulean City's water is reached from (10, 5)
+    ["Diglett's Cave", CPM.DIGLETT, 4], ['Route 3', CPM.ROUTE3, 7], ['Route 4', CPM.ROUTE4, 7], ['Mt. Moon', CPM.MOON1, 7], ['Cerulean City', CPM.CERULEAN, 9, [10, 4]],
+    ['Route 24', CPM.ROUTE24, 18], ['Route 25', CPM.ROUTE25, 18], ['Route 5', CPM.ROUTE5, 22], ['Route 6', CPM.ROUTE6, 22], ['Vermilion City', CPM.VERMILION, 23, [24, 26], cpTrade], ['S.S. Anne', CPM.DOCK, 23, [30, 7]], ['Route 11', CPM.ROUTE11, 23],
+    ['Route 9', CPM.ROUTE9, 32], ['Route 10', CPM.ROUTE10, 33], ['Rock Tunnel', CPM.TUNNEL, 33], ['Route 8', CPM.ROUTE8, 35], ['Pokémon Tower', CPM.TOWER3, 43], ['Route 7', CPM.ROUTE7, 36], ['Route 16', CPM.ROUTE16, 36]];
+  /** (v162) The fossil Pokémon the man in Vermilion's Fan Club gives for shards (Lv 25), in the order of his list: the Pokémon,
+   *  the shard and how many. The first is Omanyte or Kabuto, by the fossil taken in Mt. Moon. 'SO2Toxic' has two people hand
+   *  over ten of each shard on the way (Route 2, Route 6). One of these is Vermilion City's encounter. */
+  const CP_FOSSILS = [[[140, 138], CPI.BLUE, 2], [388, CPI.GREEN, 1], [390, CPI.YELLOW, 2], [461, CPI.RED, 2], [463, CPI.YELLOW, 1], [619, CPI.GREEN, 2], [617, CPI.BLUE, 1], [804, CPI.RED, 2], [806, CPI.YELLOW, 2]];
+  const cpShards = w => [CPI.RED, CPI.BLUE, CPI.YELLOW, CPI.GREEN].reduce((n, i) => n + (w.items[i] || 0), 0);
+  /** The one the Coach ranks best of those there are shards for: { row, s } (row: its line in his list), or null. */
+  function cpFossil(w) {
+    const area = D.areas.find(a => a.n === 'Vermilion City'), can = CP_FOSSILS.map(([s, shard, n], row) => ({ s: Array.isArray(s) ? s[w.flags[CPF.HELIX] ? 1 : 0] : s, row, ok: (w.items[shard] || 0) >= n })).filter(x => x.ok);
+    let ranked = []; try { ranked = (catchFor(area) || {}).pick.ranked || []; } catch (e) { ranked = []; }
+    for (const r of ranked) { const x = !r.dupe && can.find(y => y.s === r.sid); if (x) return x; }
+    return null;
+  }
+  /** Vermilion City's encounter: the fossil trade. true while that's what it does; false: fish there instead. */
+  function cpTrade(w) {
+    const T = S.run.cpTrade || null, left = cpShards(w);
+    if (T && left < T.shards) {   // he has his shards: once only, whatever the page has noticed of it so far
+      if (!T.at) { T.at = Date.now(); store.saveRun(); }
+      if (Date.now() - T.at < 15000) { cpSay('A fossil Pokémon: Vermilion City’s encounter…'); return true; }
+      S.run.enc = Object.assign({}, S.run.enc, { 'Vermilion City': { r: 'caught', s: T.s, at: Date.now() } }); store.saveRun(); return true;
+    }
+    if (CP.skip.has('fossil') || CP.skip.has('tofossil')) return false;
+    const f = cpFossil(w); if (!f) return false;
+    const there = w.me.g === CPM.FANCLUB[0] && w.me.n === CPM.FANCLUB[1];
+    if (!cpExtra(there ? 'fossil' : 'tofossil', there ? 4 : 12)) return false;
+    CP.fossil = f.row; S.run.cpTrade = { s: f.s, shards: left }; store.saveRun();
+    cpDo(there ? `Trading shards for ${spName(f.s)}…` : 'To Vermilion’s Fan Club: a fossil Pokémon for shards…', there ? { kind: 'talk', id: 8 } : cpGo(CPM.FANCLUB)); CP.soft = there ? 'fossil' : 'tofossil';
+    return true;
+  }
   /** What it picks up on the way, each once: how it knows it has it, where, and who to talk to (none: being there is
    *  enough). One that won't work is left out after a few tries; the run goes on without it. */
   const CP_EXTRAS = [
@@ -53,16 +83,17 @@
   const CP_PUZZLE = { pick: [1, 2, 5], SPIKES: { s: 227, id: 191 }, BARBS: { s: 496, id: 317 }, LAST: { s: 769, id: 361 } };
   /** The fights on the way (bosses by their place in the list): where each is, and who to talk to, or where to step (at)
    *  to start it (neither: they stop you). refill: a Pokémon Center is next door, so it goes in with the PokéVial full.
-   *  (v160) Past Misty: the rival and the Nugget Bridge stand before Bill, whose ticket opens the way south and the S.S.
-   *  Anne. `set`: the rival's three teams, by the starter he took. `with`: who fights beside them. `two`: one of two teams (the League). `do`: something to get done rather than a fight, by
+   *  (v160) The rival and the Nugget Bridge stand before Bill, whose ticket opens the way south and the S.S. Anne. (v162) Misty
+   *  after the catches down there (only Cut needs her badge), and Lt. Surge after Route 9's two, who stand in the way to the
+   *  grass there, Route 10 and Rock Tunnel. `set`: the rival's three teams, by the starter he took. `with`: who fights beside them. `two`: one of two teams (the League). `do`: something to get done rather than a fight, by
    *  the flags it sets (all of `done`); do(w) gives the next thing to do in it. Bugsy and Whitney can be walked around. */
   const CP_FIGHTS = [{ bi: 3, to: CPM.PEWTER, from: CPM.FOREST }, { bi: 4, to: CPM.PEWTER, from: CPM.FOREST }, { bi: 5, to: CPM.MUSEUM, id: 6, refill: true }, { bi: 6, to: CPM.GYM, id: 1, refill: true },
-    { bi: 7, to: CPM.ROUTE3, id: 4, refill: true }, { bi: 8, to: CPM.MOONB2, at: [14, 11], refill: true }, { bi: 9, to: CPM.MOONB2, at: [5, 7] }, { bi: 21, to: CPM.GYM2, id: 3, refill: true },
+    { bi: 7, to: CPM.ROUTE3, id: 4, refill: true }, { bi: 8, to: CPM.MOONB2, at: [14, 11], refill: true }, { bi: 9, to: CPM.MOONB2, at: [5, 7] },
     { bi: 10, set: true, to: CPM.CERULEAN, at: [23, 6], refill: true }, { bi: 13, to: CPM.ROUTE24, id: 6, refill: true }, { bi: 14, to: CPM.ROUTE24, id: 5 }, { bi: 15, to: CPM.ROUTE24, id: 4 }, { bi: 16, to: CPM.ROUTE24, id: 3 }, { bi: 17, to: CPM.ROUTE24, id: 2 }, { bi: 18, to: CPM.ROUTE24, at: [11, 15] },
-    { do: cpBill, done: [CPF.TICKET] }, { bi: 22, to: CPM.CERULEAN, at: [33, 7], refill: true }, { bi: 23, to: CPM.ROUTE6, id: 6 },
+    { do: cpBill, done: [CPF.TICKET] }, { bi: 22, to: CPM.CERULEAN, at: [33, 7], refill: true }, { bi: 23, to: CPM.ROUTE6, id: 6 }, { bi: 21, to: CPM.GYM2, id: 3, refill: true },
     { bi: 24, with: 25, to: CPM.ANNE1, id: 3, refill: true }, { bi: 27, with: 26, to: CPM.ANNE2, id: 3 }, { bi: 28, to: CPM.ANNE2, at: [31, 7], refill: true }, { do: cpCaptain, done: [CPF.CUT] },
-    { bi: 30, to: CPM.GYM3, id: 5, refill: true }, { do: cpSwitches, done: CPF.SWITCH }, { bi: 31, to: CPM.GYM3, id: 1, refill: true },
-    { bi: 32, to: CPM.ROUTE9, id: 1, refill: true }, { bi: 33, to: CPM.ROUTE9, id: 8 }, { bi: 34, to: CPM.TUNNEL, id: 1, refill: true }, { bi: 35, to: CPM.ROUTE10, id: 3 }, { bi: 36, to: CPM.ROUTE8, id: 9, refill: true },
+    { bi: 32, to: CPM.ROUTE9, id: 1, refill: true }, { bi: 33, to: CPM.ROUTE9, id: 8 },
+    { bi: 30, to: CPM.GYM3, id: 5, refill: true }, { do: cpSwitches, done: CPF.SWITCH }, { bi: 31, to: CPM.GYM3, id: 1, refill: true }, { bi: 34, to: CPM.TUNNEL, id: 1, refill: true }, { bi: 35, to: CPM.ROUTE10, id: 3 }, { bi: 36, to: CPM.ROUTE8, id: 9, refill: true },
     { bi: 37, to: CPM.GYM4, id: 8, refill: true }, { bi: 38, to: CPM.GYM4, id: 7, refill: true },
     // Team Rocket's Hideout under the Game Corner (the poster, the Lift Key from a Grunt on B4F, the Silph Scope), then the
     // Pokémon Tower: Ruth on 5F, Marowak's ghost on the stairs of 6F (cpBattle plays it out), the three Grunts and Mr. Fuji
@@ -291,7 +322,7 @@
     if (CP.busy || cpBusy()) return;
     S.run.lvlAsked = capNow();   // it levels by itself (cpDecide): no need to ask
     if (GL.ask && GL.ask.kind !== 'lost') GL.ask = null;
-    const w = await PLAY.look({ flags: [CPF.GRIND, CPF.DEX, CPF.RUN, CPF.REPEL, CPF.REPEL_ON, CPF.VIAL, CPF.CLOCK, CPF.ROD, CPF.GLASSES, CPF.BALL, CPF.TICKET, CPF.CELLS, CPF.BILL, CPF.CUT, CPF.POSTER, CPF.LIFT, CPF.KEYMAN, CPF.FUJI, CPF.FLUTE, CPF.TEA, CPF.CARD, CPF.SNORLAX, CPF.SURF, CPF.TEETH, CPF.STRENGTH, CPF.PUSH, CPF.MANSION, CPF.SECRET, CPF.CAVE, CPF.HOLE, ...CPF.QUIZ, ...CPF.SWITCH, ...CPF.FOSSIL, ...CPF.CODES.map(c => c[1]), ...cpFoes().map(x => x[1])], vars: Object.values(CPV), items: [[0, CPI.CANDY], [1, CPI.PARCEL], [0, CPI.REPEL], [1, CPI.SCOPE]] });
+    const w = await PLAY.look({ flags: [CPF.GRIND, CPF.DEX, CPF.RUN, CPF.REPEL, CPF.REPEL_ON, CPF.VIAL, CPF.CLOCK, CPF.ROD, CPF.GLASSES, CPF.BALL, CPF.TICKET, CPF.CELLS, CPF.BILL, CPF.CUT, CPF.POSTER, CPF.LIFT, CPF.KEYMAN, CPF.FUJI, CPF.FLUTE, CPF.TEA, CPF.CARD, CPF.SNORLAX, CPF.HELIX, CPF.SURF, CPF.TEETH, CPF.STRENGTH, CPF.PUSH, CPF.MANSION, CPF.SECRET, CPF.CAVE, CPF.HOLE, ...CPF.QUIZ, ...CPF.SWITCH, ...CPF.FOSSIL, ...CPF.CODES.map(c => c[1]), ...cpFoes().map(x => x[1])], vars: Object.values(CPV), items: [[0, CPI.CANDY], [1, CPI.PARCEL], [0, CPI.REPEL], [1, CPI.SCOPE], [0, CPI.RED], [0, CPI.BLUE], [0, CPI.YELLOW], [0, CPI.GREEN]] });
     if (!CP.on || !w || GL.battle || CP.busy || cpBusy()) return;
     const title = !GL.st || GL.st.phase === 'title' || !w.me;
     if (title || !w.me.free) { cpTalk(title); return; }
@@ -307,6 +338,8 @@
     return [['without any custom options', 1], ['option would you like to customize', [1, 3]], ['cheat code', 0],
       ['preference on which region', gen > 1 ? 0 : 1], ['instead of Kanto', Math.max(0, gen - 2)], ['nickname', 1],
       ['skill would you like', CP.skill == null ? 0 : CP.skill], ['time of day would you like', CP.clock || 0], ['floor do you want', CP.floor || 0],
+      // the fossil trader's list (v162)
+      ['Which fossil', CP.fossil || 0],
       // Cinnabar Gym's quiz; Bill's boat trip can wait
       ['Caterpie evolves', 0], ['nine certified', 1], ['Poliwag evolves three', 1], ['One Island|Sevii Islands', 1],
       // the Nature Change man: his first service, yes, then the nature on his list
@@ -383,12 +416,13 @@
     CP.tries.delete('lvl');
     if (cpBury()) return;
     // a catch in each area with grass
-    for (const [area, map, after, water] of CP_CATCH) {
+    for (const [area, map, after, water, first] of CP_CATCH) {
       if (after && !S.run.beaten.includes(after)) continue;
       if (map === CPM.TOWER3 && !w.items[CPI.SCOPE]) continue;   // a ghost dodges every ball until the Silph Scope shows what it is
       if ((S.run.enc || {})[area] || (CP.hunts[area] || 0) >= 30 || (water && !w.flags[CPF.ROD])) continue;
       if (!(GL.st.balls > 0)) break;
       if (cpWorn(0.35) && cpHeal(here)) return;
+      if (first && first(w)) return;
       // Infinite Repel stays on for the walk there and goes off on the map it hunts on. (v152) With one working it never
       // looks for a Pokémon: the walk there is a goal of its own, and an ordinary Repel is walked off first
       if (!at(map)) {
@@ -398,7 +432,7 @@
       if (w.flags[CPF.REPEL_ON]) { if (!cpRepel(w, false)) CP.hunts[area] = 99; return; }   // it won't go off: on without this catch
       if (w.me.repel) { if (cpTried('pace:' + area, 6, 'The Repel didn’t wear off.')) return; cpDo(`Walking off the Repel (${w.me.repel} steps left)…`, { kind: 'pace', g: map[0], n: map[1] }); return; }
       if (!water && cpClock(area, w)) return;
-      if (water && !(w.me.x === water[0] && w.me.y === water[1] - 1 && w.me.face === 'S')) { cpDo(`To the water in ${area}…`, cpGo(map, { near: water })); return; }
+      if (water && !(DXY[w.me.face] && w.me.x + DXY[w.me.face][0] === water[0] && w.me.y + DXY[w.me.face][1] === water[1])) { cpDo(`To the water in ${area}…`, cpGo(map, { near: water })); return; }
       CP.hunts[area] = (CP.hunts[area] || 0) + 1;
       if (water) { cpSay(`Fishing for the first encounter in ${area}…`); cpUse({ kind: 'use', id: CPI.ROD, pocket: 1 }); return; }
       cpDo(`Looking for the first encounter on ${area}…`, { kind: 'hunt', g: map[0], n: map[1] }); return;
@@ -462,8 +496,8 @@
   /** The nearest Pokémon Center from here: Pewter City's once it's through the forest (v157: Route 4's past Sally,
    *  Cerulean City's past Archer), else Viridian City's. */
   const cpCenter = here => cpCenterAt(here) || (S.run.beaten.includes(9) ? CP_CENTERS[3] : S.run.beaten.includes(7) && !(here[0] === 3 && here[1] === 2) && here[0] !== 6 ? CP_CENTERS[2] : null) || CP_CENTERS[S.run.beaten.includes(6) || (S.run.beaten.includes(4) && (S.run.enc || {})['Viridian Forest']) || here[0] === 6 || (here[0] === 3 && here[1] === 2) ? 1 : 0];
-  /** The walk to a Pokémon Center: past Misty (v160) the nearest there is a way to, staying out of trainers' sight. */
-  const cpToCenter = here => (S.run.beaten.includes(21) ? { kind: 'go', maps: CP_CENTERS.map(x => x.map), opts: { sight: 400 } } : cpGo(cpCenter(here).map));
+  /** The walk to a Pokémon Center: past the Nugget Bridge (v160, v162) the nearest there is a way to, staying out of trainers' sight. */
+  const cpToCenter = here => (S.run.beaten.includes(18) ? { kind: 'go', maps: CP_CENTERS.map(x => x.map), opts: { sight: 400 } } : cpGo(cpCenter(here).map));
   /** (v152) The plan's natures, changed by the man right of the nurse, one Pokémon of the party at a time. The run's
    *  record follows the new personality he gives it by itself (follow.js relinkRerolled). true while that's what it does. */
   function cpNatures(res, b, here) {

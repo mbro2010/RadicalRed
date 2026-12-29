@@ -249,9 +249,11 @@
    *  the turn being played last. A move counts from "X used Trick Room!" unless the next line says it failed.
    *  Returns { trickRoom, tailwind: {p, a}, reflect: {p, a}, light: {p, a}, veil: {p, a} }: turns left at the next turn.
    *  (v117) And wish: {p, a}, a Wish not yet come true ({name, left}; left 1 = it comes true at the end of the next turn),
-   *  or null. The game's read doesn't have it, and without it the boss AI's "one Wish at a time" never applied live. */
+   *  or null. The game's read doesn't have it, and without it the boss AI's "one Wish at a time" never applied live.
+   *  (v162) And future: {p, a}, the Future Sights and Doom Desires on their way to that side ({name, move, left}; left 1 =
+   *  it hits at the end of the next turn). Without them the Coach picked the move again while one was coming, which fails. */
   function fieldTimers(turns) {
-    const out = { trickRoom: 0, tailwind: { p: 0, a: 0 }, reflect: { p: 0, a: 0 }, light: { p: 0, a: 0 }, veil: { p: 0, a: 0 }, wish: { p: null, a: null }, sea: { p: 0, a: 0 }, swamp: { p: 0, a: 0 }, rainbow: { p: 0, a: 0 } };
+    const out = { trickRoom: 0, tailwind: { p: 0, a: 0 }, reflect: { p: 0, a: 0 }, light: { p: 0, a: 0 }, veil: { p: 0, a: 0 }, wish: { p: null, a: null }, sea: { p: 0, a: 0 }, swamp: { p: 0, a: 0 }, rainbow: { p: 0, a: 0 }, future: { p: [], a: [] } };
     const LEN = { 'Trick Room': 5, 'Tailwind': 4, 'Reflect': 5, 'Light Screen': 5, 'Aurora Veil': 5 };
     const KEY = { 'Tailwind': 'tailwind', 'Reflect': 'reflect', 'Light Screen': 'light', 'Aurora Veil': 'veil' };
     for (const lines of turns || []) {
@@ -271,6 +273,12 @@
         const k = { s: /fire/i.test(f[1]) ? 'sea' : 'swamp', r: 'rainbow' }[f[1][0].toLowerCase()];
         out[k][/your/i.test(f[2]) ? 'p' : 'a'] = /disappear|vanish|gone|subsid/i.test(l) ? 0 : 4;
       }
+      for (const l of L) {
+        const f = /^(The (?:opposing|wild) )?(.+?) (foresaw an attack|chose Doom Desire as its destiny)!?$/.exec(l), at = f && (f[1] ? 'p' : 'a');   // it comes down on the other side
+        if (f) out.future[at].push({ name: f[2], move: /^f/.test(f[3]) ? 248 : 353, left: 3 });
+        const h = /^(The (?:opposing|wild) )?.+? took the (Future Sight|Doom Desire) attack!?$/.exec(l), sd = h && (h[1] ? 'a' : 'p');
+        if (h) { const i = out.future[sd].findIndex(x => x.left === 1); if (i >= 0) out.future[sd].splice(i, 1); }
+      }
       // the turn ends: every timer runs down by one
       if (/wore off|returned to normal|petered out|twisted dimensions returned/i.test(L.join('\n'))) {
         for (const l of L) {
@@ -284,6 +292,7 @@
       if (out.trickRoom) out.trickRoom--;
       for (const k of ['tailwind', 'reflect', 'light', 'veil', 'sea', 'swamp', 'rainbow']) for (const sd of ['p', 'a']) if (out[k][sd]) out[k][sd]--;
       for (const sd of ['p', 'a']) { const w = out.wish[sd]; if (w) out.wish[sd] = w.left > 1 ? { name: w.name, left: w.left - 1 } : null; }
+      for (const sd of ['p', 'a']) out.future[sd] = out.future[sd].filter(x => x.left > 1).map(x => Object.assign({}, x, { left: x.left - 1 }));
     }
     return out;
   }
@@ -2032,6 +2041,8 @@
     if (m.ppLeft) { const left = mv.filter(id => m.ppLeft[id] !== 0); if (left.length) mv = left; }
     return mv.length ? mv : m.moves.slice(0, 1);
   }
+  /** (v162) Future Sight or Doom Desire at someone it is already coming down on: it fails for certain. */
+  const failsNow = (st, foe, id) => meta(id).eff === FUTURE && !!(foe && st[foe.side].future && st[foe.side].future[foe.slot]);
   /** (Dec 14) Assist calls a random move from the rest of its team. The moves it can call, and the stand-in a plan uses:
    *  the one that hits `target` hardest (the worst case), or the first if none of them hurts. */
   function assistPool(st, user) {
@@ -2808,7 +2819,8 @@
       const me = act(st, side), foe = act(st, other(side));
       const options = [];
       // stay and attack
-      const moves = usable(me, st);
+      // (v162) the estimate takes Future Sight for a hit every turn, so it came first again while one was on its way
+      const can = usable(me, st), good = can.filter(id => !failsNow(st, foe, id)), moves = good.length ? good : can;
       const myDmg = bestDamage(st, me, foe);
       // what the boss AI does this turn (it chose without knowing mine): conditional moves and switch-ins depend on it
       const aiMove = st.policies[other(side)].choose(aiSt, other(side), expectedDice(), false, true);
@@ -3452,7 +3464,7 @@
         const single = !(tg === 8 || tg === 32 || tg === 16 || tg === 64);
         const zOk = mm.cat !== 'X' && zKind(st, me, id) === 'type';
         for (const z of zOk ? [false, true] : [false]) {
-          if (single && foes.length) for (const f of foes) raw.push({ type: 'move', id, z, target: { side: f.side, slot: f.slot } });
+          if (single && foes.length) for (const f of foes) if (!failsNow(st, f, id) || usable(me, st).length < 2) raw.push({ type: 'move', id, z, target: { side: f.side, slot: f.slot } });
           else raw.push({ type: 'move', id, z });
         }
       }

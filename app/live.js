@@ -541,6 +541,7 @@
     out.screens = sides.map(v => ({ reflect: !!(v & 0x1), light: !!(v & 0x2) }));
     // each battler's Yawn countdown (0: not drowsy)
     out.yawn = (st.st3 || [0, 0, 0, 0]).map(v => (v >>> 11) & 3);
+    out.soon = st.soon || [0, 0, 0, 0];   // (v162) turns until a Future Sight comes down on each spot
     // the Poke Balls you carry (the ball pocket's item IDs; null: the bag couldn't be read yet)
     out.balls = Array.isArray(st.balls) ? st.balls.filter(id => D.items[id] && / Ball$/.test(D.items[id].n)).length : null;
     // (v70) the bag's Items and Berries pockets: a Map of item ID -> count (null: the bag couldn't be read yet)
