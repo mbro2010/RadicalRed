@@ -69,7 +69,7 @@
     [256 + 46]: { panel: [0, 2], need: 0x2A5, floors: [[1, 42, 24, 25], [1, 43, 28, 16], [1, 45, 20, 23]] },   // Rocket Hideout (the Lift Key)
     [256 + 58]: { panel: [0, 2], floors: [47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57].map((n, i) => [1, n, [22, 22, 22, 22, 22, 20, 23, 22, 24, 13, 13][i], 3]) },   // Silph Co.
   };
-  // (v163) the Poké Rider (from Pewter City, past Brock) flies you to a town you've been to, from anywhere outdoors in Kanto:
+  // (v163) the Poké Rider (from Terry, once beaten by the Nugget Bridge in Cerulean City) flies you to a town you've been to, from anywhere outdoors in Kanto:
   // the town's flag, where you come down (all read in the game), and its place on the fly map (`at`: the page passes it on)
   const RIDER = 363, FLY_COST = 120;   // menu, map and flight take about as long as running this many tiles
   const FLY = [[0x890, 0, 6, 8, [4, 11], 'Pallet Town'], [0x891, 1, 26, 27, [4, 8], 'Viridian City'], [0x892, 2, 17, 26, [4, 4], 'Pewter City'], [0x893, 3, 22, 20, [14, 3], 'Cerulean City'], [0x894, 4, 6, 5, [18, 6], 'Lavender Town'],
