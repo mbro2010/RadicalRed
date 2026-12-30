@@ -997,7 +997,7 @@
       // menus and screens move into the Play section when it goes full screen (env.fullOnTap: the Coach's layout); on the
       // old layout its header, ☰ and tabs would be hidden behind the game (it keeps the Full screen button)
       if (env.fullOnTap && document.fullscreenEnabled && host.requestFullscreen && window.matchMedia && matchMedia('(pointer: coarse)').matches) {
-        const OWN_TAP = '[data-p="rom"], [data-p="save"], [data-p="full"], input[type="file"], label, .dropzone';
+        const OWN_TAP = '[data-p="rom"], [data-p="save"], [data-p="full"], [data-nx="full"], input[type="file"], label, .dropzone';
         const first = e => {
           if (e.target && e.target.closest && e.target.closest(OWN_TAP)) return;
           // (v151) Coach plays has nothing but its bar until its game is up, and the bar isn't in the Play section then: black

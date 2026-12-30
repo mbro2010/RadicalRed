@@ -121,13 +121,14 @@
     if (nt) { const lh = plan.querySelector('.nx-lh'); lh.dataset.s = scr; lh.innerHTML = nxLookHead(nxQ()); }   // (v143) its name and Keep open, over it
     if (scr === 'end') main.innerHTML = nxEndHTML(); else if (scr === 'index') main.innerHTML = NXQ.idx = nxIndexHTML(); else if (scr === 'set') main.innerHTML = nxSetHTML(); else if (nxSixScreen(scr)) nxSixDraw(scr); else renderScreen(scr);
     if (scr === 'team' && typeof nxRunLine === 'function') main.insertAdjacentHTML('afterbegin', nxRunLine());   // the cap, the next boss
-    NXP.box.hidden = true; plan.hidden = false; nxSixFit();
+    NXP.box.hidden = true; plan.hidden = false; nxSixFit(); nxLookFit();
     plan.scrollTop = keep;
     // opened anew: straight to the step to do now, or the route you're on
     const to = was === scr ? null : scr === 'run' ? main.querySelector('#now') : scr === 'areas' && S.openArea ? main.querySelector(`details.area[data-area="${CSS.escape(S.openArea)}"]`) : null;
     if (to) plan.scrollTop = to.getBoundingClientRect().top - plan.getBoundingClientRect().top - 8;
   }
   const NX_FF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l8 6-8 6zM12 6l8 6-8 6z" fill="currentColor"/></svg>';
+  const NX_FULL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="3"/></svg>';
   /** The panel, made once, in play.js's place for the Coach (.play-coach): the box, then the bar. */
   function nxDock() {
     if (NXP.el) return NXP;
@@ -152,6 +153,7 @@
       <div class="nx-note" hidden></div>
       <div class="nx-bar">
         <div class="nx-acts"></div>
+        ${document.fullscreenEnabled ? `<button class="nx-key nx-full-key" data-nx="full" aria-label="Full screen" title="Full screen">${NX_FULL}</button>` : ''}
         <button class="nx-key nx-menu-key" data-nx="menu" aria-haspopup="dialog" aria-controls="nx-menu" title="Menu: your run, team, plans, saves"><span class="bars" aria-hidden="true"></span><span class="nx-vh">Menu</span></button>
       </div>
     </div>`;
@@ -173,7 +175,8 @@
     el.addEventListener('click', nxPanelClick);
     el.addEventListener('change', onCoachChange);
     nxBindSwipe(NXP.box);
-    if (typeof ResizeObserver === 'function') new ResizeObserver(() => nxSixFit()).observe(NXP.plan);   // (v145)
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => { nxSixFit(); nxLookFit(); }).observe(NXP.plan);   // (v145), Look up's (v164)
+    NXP.plan.addEventListener('scroll', nxPlanMore, { passive: true });
     try { document.fonts.load('400 13px "Sofia Sans"').then(nxSixFit, () => {}); } catch (e) { /* sized with what's there */ }
     nxFightDock(NXP.box);   // (v141) the fight screen's part (fight.js)
     nxBindGrip(el.querySelector('.nx-grip'));
@@ -333,7 +336,7 @@
     // closed (then fades 12 seconds later); the coach box keeps its room, so the plan is never covered
     const note = nxNoteNow();
     nxSet('note', note ? nxNoteHTML(note) : '');
-    { const h = document.getElementById('play'); if (h) h.classList.toggle('nx-noted', !!note); }   // (v143) Look up's six make room for it
+    { const h = document.getElementById('play'); if (h) h.classList.toggle('nx-noted', !!note); if (NXP.tab !== 'coach') nxLookFit(); }   // (v143) Look up's six make room for it
     if (NXP.parts.note) NXP.parts.note.classList.toggle('nx-open', !!(note && note.open));
     if (note && !note.open && !NXP.noteT) NXP.noteT = setTimeout(() => { NXP.noteT = 0; paintSoon(true); }, 12100 - (Date.now() - note.at));
     const kind = wait ? '' : nxPopKind(NXP.key ? { key: NXP.key, danger: NXP.danger } : null, sig, bigChanged);

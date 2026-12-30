@@ -66,3 +66,21 @@ test('v164 bot: out of the Mansion basement from the rooms where its TMs are, to
   for (const [x, y] of [[5, 21], [5, 8], [33, 18]]) assert(at(x, y).x === 27 && at(x, y).y === 5, x + ',' + y + ': ' + J(at(x, y)));
   assert(at(14, 28).kind === 'go' && at(33, 23).kind === 'go', 'on the way out');
 });
+test('v164 Look up: the first step at which all six end inside the panel, and a fade where there is more', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm'), read = f => fs.readFileSync(path.join(__dirname, '../app', f), 'utf8');
+  const src = read('next/moment.js'), i = src.indexOf('const NX_LOOK_STEPS'), j = src.indexOf("/** What the ☰ menu held", i), cut = src.slice(i, src.lastIndexOf('\n', j));
+  const at = (room, tiles = true) => {
+    const cls = new Set(), tall = [200, 140, 110, 100, 94, 94], el = { dataset: {}, hidden: false, scrollTop: 0, scrollHeight: 0, get clientHeight() { return room + (this.dataset.look === 5 ? 40 : 0); }, getBoundingClientRect: () => ({ top: 10 }),
+      querySelector: () => (tiles ? { getBoundingClientRect: () => ({ bottom: 10 + tall[el.dataset.look] }) } : null), classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)) } };
+    const box = { NXP: { plan: el } }; vm.createContext(box); vm.runInContext(cut + '\nnxLookFit();', box); el.scrollHeight = 500; vm.runInContext('nxPlanMore()', box); return [el.dataset.look, cls.has('nx-more')];
+  };
+  for (const [room, k] of [[300, 0], [150, 1], [120, 2], [105, 3], [98, 4], [70, 5], [20, 5]]) assert(at(room)[0] === k, room + ' px: ' + J(at(room)));
+  assert(at(300)[1], 'more below: a fade'); assert(at(300, false)[0] === undefined, 'only Look up is stepped');
+  const css = read('next/next.css'); for (let k = 2; k < 6; k++) assert(css.includes(`data-look="${k}"`), 'a look for step ' + k);
+});
+test('v164 full screen: a key in the bar, left alone by the first tap, first in Settings', () => {
+  const fs = require('fs'), path = require('path'), read = f => fs.readFileSync(path.join(__dirname, '../app', f), 'utf8');
+  assert(/nx-full-key" data-nx="full" aria-label="Full screen"/.test(read('next/panel.js')));
+  assert(/OWN_TAP = '[^;]*\[data-nx="full"\]/.test(read('play.js')), 'a first tap on it would go in and straight out again');
+  const m = read('next/moment.js'), set = m.slice(m.indexOf('function nxSetHTML')); assert(set.indexOf('data-nx="full"') < set.indexOf('data-nx="saves"'));
+});

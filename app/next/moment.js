@@ -144,13 +144,26 @@
     return `<div class="nx-tiles">${tile('fight', six)}${tile('areas', nxEncounterOpen(a) ? `${esc(a.n)} is still open` : `${r.caught} caught so far`)}${tile('team', hurt ? `${hurt} need${hurt === 1 ? 's' : ''} healing` : `${nxParty().length} with you, ${r.fainted} lost`)}
       ${tile('run', nextBoss() != null && D.bosses[nextBoss()] ? `Next: ${esc(D.bosses[nextBoss()].n)}` : 'Every step, in order')}${tile('end', `Run ${S.run.no || 1}, ${badgesGot().size} badge${badgesGot().size === 1 ? '' : 's'}, cap ${r.cap}`)}${tile('set', 'Saves, sound, side quests')}</div>`;
   }
+  // (v164) all six of Look up in view without scrolling, however short the panel is (a phone with the browser's bars showing): the
+  // first step (next.css, data-look) at which they end inside it. Three across, then without its title, then shorter tiles,
+  // then without the note under them (the bar over them says the same and has its Stop)
+  const NX_LOOK_STEPS = 6;
+  function nxLookFit() {
+    const el = NXP.plan, t = el && !el.hidden && el.querySelector('.nx-tiles');
+    if (el && !t) delete el.dataset.look;
+    if (t && el.clientHeight) for (let k = 0; k < NX_LOOK_STEPS; k++) { el.dataset.look = k; if (t.getBoundingClientRect().bottom - el.getBoundingClientRect().top + el.scrollTop + 4 <= el.clientHeight) break; }
+    nxPlanMore();
+  }
+  /** More below, in whatever is open: its last lines fade out, so it doesn't look like the end. */
+  function nxPlanMore() { const el = NXP.plan; if (el) el.classList.toggle('nx-more', !el.hidden && el.scrollHeight - el.clientHeight - el.scrollTop > 6); }
   /** What the ☰ menu held that the six don't: nothing in it is lost. */
   function nxSetHTML() {
     const game = !!(PLAY && PLAY.inGame), row = (attr, t, sub) => `<button class="nx-row" ${attr}><b>${t}</b><span>${sub}</span></button>`;
     const saved = S.example ? 'Example team, not saved' : store.mode === 'db' ? 'Your run is saved to your account' : store.mode === 'local' ? 'Your run is saved on this device only' : 'Loading your run…';
     return `<div class="nx-rows">
+      ${game && document.fullscreenEnabled ? row('data-nx="full"', 'Full screen', document.fullscreenElement ? 'On' : 'Off') : ''}
       ${row('data-nx="saves"', 'Saves and game settings', 'Pauses the game')}
-      ${game ? row(`data-nx="sound" aria-pressed="${!!PLAY.soundOn}"`, 'Sound', PLAY.soundOn ? 'On' : 'Off') + (document.fullscreenEnabled ? row('data-nx="full"', 'Full screen', document.fullscreenElement ? 'On' : 'Off') : '') : ''}
+      ${game ? row(`data-nx="sound" aria-pressed="${!!PLAY.soundOn}"`, 'Sound', PLAY.soundOn ? 'On' : 'Off') : ''}
       ${row('data-go="side"', 'Side quests and services', 'Trials, gifts, tutors')}
       ${row('data-go="check"', 'Quick check', 'Any matchup')}
       ${row('data-go="runs"', 'Past runs and starters', `${S.history.length} past run${S.history.length === 1 ? '' : 's'}`)}
@@ -211,7 +224,7 @@
     const was = nxQ(), q = NXQ.q = nxQStep(was, nxMomentKey(sig), nxMomentUrgent(sig), now);
     if (was.open && !q.open) { S.screen = 'coach'; nxTab('coach'); }
     clearTimeout(NXQ.timer);
-    if (q.open === 'index') { const h = nxIndexHTML(); if (h !== NXQ.idx) { NXQ.idx = h; main.innerHTML = h; } }   // the six lines keep up
+    if (q.open === 'index') { const h = nxIndexHTML(); if (h !== NXQ.idx) { NXQ.idx = h; main.innerHTML = h; nxLookFit(); } }   // the six lines keep up
     nxSixKeep(q);   // (v145) and your six cards
     const w = nxQWait(q, now); if (w != null) NXQ.timer = setTimeout(() => paintSoon(true), w + 30);
     return q;
@@ -222,7 +235,7 @@
     for (const k of ['pointerdown', 'wheel', 'keydown', 'input']) el.addEventListener(k, touch, { passive: true, capture: true });
     el.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || e.buttons) touch(); }, { passive: true, capture: true });
     el.addEventListener('scroll', () => { if (Date.now() - NXQ.moved < 1500) touch(); }, { passive: true, capture: true });   // a flick still rolling, not the panel's own scroll
-    el.addEventListener('click', e => { if (nxNoTabs() && nxQDead(nxQ(), Date.now()) && e.target.closest('button,a')) { e.stopPropagation(); e.preventDefault(); } }, true);
+    el.addEventListener('click', e => { if (nxNoTabs() && nxQDead(nxQ(), Date.now()) && e.target.closest('button,a') && !e.target.closest('[data-nx="full"]')) { e.stopPropagation(); e.preventDefault(); } }, true);
   }
   /** The panel's own buttons for this. */
   function nxMomentClick(what, b) {

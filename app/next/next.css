@@ -228,7 +228,7 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
 .nx-note-list li { margin: 2px 0; }
 .nx-note.nx-open .nx-note-t { display: block; max-height: min(9em, 26vh); overflow-y: auto; }
 @media (orientation: landscape) { .nx-note-list { max-height: min(6.5em, 22vh); } .nx-note { font-size: 12px; } }
-.nx-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.nx-bar { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-columns: auto; grid-auto-flow: column; gap: 6px; align-items: center; }
 .nx-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .nx-acts:empty { visibility: hidden; }
 .nx-acts .nx-acts:not(.nx-auto-on) { display: contents; }   /* the pilot's own wrapper; its status pill keeps its box */
@@ -596,3 +596,27 @@ body.ingame .toast.on { transform: translate(-50%, 0); }
   .nx-six-od { font-size: 14px; line-height: 1.2; }
 }
 .nx-nt .nx-menu-key { min-width: 76px; font: 700 15px/1 "Sofia Sans", var(--font-body); }
+
+/* ---------------- (v164) Look up without full screen: all six in view (moment.js nxLookFit, data-look), and full screen one tap away ---------------- */
+.nx-full-key { min-width: 44px; padding: 0 8px; }
+.nx-full-key svg { width: 20px; height: 20px; }
+.play.fs .nx-full-key { display: none; }   /* in full screen its room goes to the buttons; Settings has the way out, and the phone's Back */
+.nx-nt .nx-tile { border: 2px solid #6f8fd0; }   /* an edge you can see on the dark blue */
+.nx-plan[data-look]:not([data-look="0"]) .nx-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.nx-plan[data-look]:not([data-look="0"]) .nx-tile { padding: 5px 8px; font-size: 13px; line-height: 1.15; }
+.nx-plan[data-look]:not([data-look="0"]) .nx-tile b { font-size: 17px; }
+.nx-nt .nx-plan:is([data-look="2"], [data-look="3"], [data-look="4"], [data-look="5"]) .nx-lh { display: none; }
+.nx-plan:is([data-look="2"], [data-look="3"], [data-look="4"], [data-look="5"]) { padding-block: 6px 4px; }
+.nx-plan:is([data-look="3"], [data-look="4"], [data-look="5"]) .nx-tile { min-height: 46px; padding-block: 2px; }
+.nx-plan[data-look="3"] .nx-tile span { -webkit-line-clamp: 1; line-clamp: 1; }
+.nx-plan:is([data-look="4"], [data-look="5"]) .nx-tile { min-height: 44px; }
+.nx-plan:is([data-look="4"], [data-look="5"]) .nx-tile span { display: none; }
+.nx-plan:is([data-look="3"], [data-look="4"], [data-look="5"]) .nx-tile b { font-size: 15.5px; white-space: nowrap; }
+.nx-nt .nx-panel:has(> .nx-plan[data-look="5"]:not([hidden])) > .nx-note { display: none; }
+/* Coach plays: its line, with Stop, beside the keys, where Look up leaves the row empty; stopped, its buttons are behind Back */
+.nx-nt .nx-panel:has(> .nx-plan[data-look="5"]:not([hidden])) > .nx-bar { grid-row: 4; justify-self: end; }
+.nx-nt .nx-panel:has(> .nx-plan[data-look="5"]:not([hidden])) > .cp-bar { grid-row: 4; min-width: 0; margin-right: 134px; padding: 0 0 0 8px; font-size: 12.5px; line-height: 1.15; }
+.nx-nt.fs .nx-panel:has(> .nx-plan[data-look="5"]:not([hidden])) > .cp-bar { margin-right: 84px; }
+.nx-nt .nx-panel:has(> .nx-plan[data-look="5"]:not([hidden])) > .cp-bar:not(:has([data-cp="stop"])) { display: none; }
+.nx-nt .nx-panel:has(> .nx-plan[data-look="5"]:not([hidden])) .cp-say { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.nx-nt .nx-plan.nx-more::after { content: ""; display: block; position: sticky; bottom: -12px; height: 30px; margin: -30px -10px -12px; background: linear-gradient(transparent, #0b1733); pointer-events: none; }
