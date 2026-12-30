@@ -358,6 +358,7 @@
         const water = SURFABLE.has(nt.beh) || nt.beh === WATERFALL;
         if (water) {
           if (!ctx.canSurf || nt.beh === WATERFALL || nt.col) continue;   // (a rock in the water)
+          if (!surf && z !== 3) continue;   // (v163) the game lets you surf from the ground (height 3) only, not off a cliff
           out.push([d, nk, nx, ny, 1, kind, true]);
           continue;
         }

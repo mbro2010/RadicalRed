@@ -78,3 +78,9 @@ test('v163 ways (needs RR_ROM): the ship is the only catch that closes: the rest
     }
   }
 });
+test('v163 ways (needs RR_ROM): surfing starts from the ground, never off a cliff (Cerulean Cave)', () => {
+  if (!ROM) { console.log('     (skipped: set RR_ROM to a Radical Red 4.1 ROM)'); return; }
+  const W = world(); W.set({ flags: [0x820, 0x821, 0x822, 0x823, 0x824, 0x825], items: [0x155] }); W.place(1, 72, 34, 8);
+  const w = W.H.findWay(k => k === 3 * 256 + 3); assert(w, 'a way out');
+  const on = w.steps.filter((s, i) => !s.from[4] && (w.steps[i + 1] ? w.steps[i + 1].from : w.end)[4]); assert(on.length && on.every(s => s.from[3] === 3), J(on));
+});
