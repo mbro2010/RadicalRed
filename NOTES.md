@@ -15,6 +15,17 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
+**v163 (built, NOT published; it waits for the player's word): Coach plays and the ship that has sailed, and flying.** Release copy: v162 plus v163, without v154.
+- **The loop at the S.S. Anne**: once variable 0x407E is 3 the ship is gone, and the trigger in front of the dock (22 to 23, 33 of Vermilion) turns everyone back. The hands only knew it for those without the ticket (`STOPS`), and being turned back
+  (`script`) never counted as a failure, so it went there for ever. `CP_GONE` leaves the catch out once the ship has sailed, the hands see no way through (`SAILED`), and `cpSentBack` notices the general case: three times in a row to the same spot,
+  or no way, and a catch is left out; twelve and anything else stops with a line that says so. A run in that loop carries on from there. No other catch on the list closes (checked by route after the ship has left, from three towns).
+- **The Poké Rider** (key item 363, handed over in Pewter City past Brock) opens the usual fly map from anywhere outdoors; indoors "You can't use the PokéRide here". Thirteen places, each with its own flag set by having been there (0x890 on; Route 4's and
+  Route 10's Centers 0x8A2 and 0x8A3): `FLY` in hands.js has the flag, the tile you land on and the place on the fly map, all read in the game.
+- **How it chooses**: flying is one more kind of step in `findWay` (`opts.fly`), from the first place outdoors, at the cost of running 120 tiles (what the menus and the flight take). So it walks out of a building to fly, walks when that's quicker, and
+  flying past trainers saves their 40 each. The hands end with why `fly` and the town; `cpFly` has the game thread do it (goal `use` with `fly`: `flyKeys`, cursor pointer 0x020399E4), then the same goal goes on from there. A flight takes no try away; three
+  failures in a row and it walks for the rest of the session.
+- Tests: `v163.test.js`. `v125.test.js` lends its made-up game thread.
+
 **v162 (live, version `1798566855-4d23`, 2026-12-29; rollback v161.1 `1798544581-eb2c`): Coach plays' missed catches, its order, and a second Future Sight.** Release copy: v161.1 plus v162, without v154.
 - **Future Sight picked again while one was coming** (your own coach and Coach plays, two causes). The live battle never knew: `fieldTimers` now reads "foresaw an attack" / "took the ... attack" (and Doom Desire) as `future`,
   `futureFor` (coach/live.js) puts it on the simulator's battle; in a double the spot comes from the game's own count (`soon`, 0x02023F20, four bytes, 3 when set; checked in the game). And the planner's

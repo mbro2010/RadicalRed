@@ -304,7 +304,7 @@
    *  no way to a catch: a catch is left out, anything else stops the run and says so. true when it did either. */
   function cpSentBack(m) {
     const area = CP.catching, at = m.at ? [m.at.g, m.at.n, m.at.x, m.at.y].join() : '';
-    if (m.ok || !['script', 'noway', 'blocked'].includes(m.why)) { if (m.ok) CP.back = null; return false; }
+    if (m.ok || !['script', 'noway', 'blocked'].includes(m.why) || (m.why === 'script' && !at)) { if (m.ok) CP.back = null; return false; }
     const key = CP.last + '|' + m.why + '|' + at; CP.back = CP.back && CP.back.key === key ? { key, n: CP.back.n + 1 } : { key, n: 1 };
     if (area && CP.back.n >= 3) { CP.hunts[area] = 99; CP.back = null; cpSay(`No way to a catch in ${area} any more: on without it…`); return true; }
     if (CP.soft && m.why === 'script' && CP.back.n >= 6) { CP.skip.add(CP.soft); CP.soft = null; CP.back = null; return true; }
