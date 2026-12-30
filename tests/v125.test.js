@@ -58,3 +58,4 @@ test('v125 set-up: the time limit counts from the last step done, not the whole 
   G.get('pilotKeys()');
   assert(G.posts.some(m => m.why === 'slow'), 'four minutes on one step: slow');
 });
+module.exports = { game };   // v163.test.js

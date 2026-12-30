@@ -61,12 +61,21 @@
   // (v160) triggers that send you back: while the variable is at the first number, unless you have all of the flags: the
   // gym town's gate (its own badge), the S.S. Anne's sailor, Saffron's four thirsty guards (the Tea), Routes 12 and 16
   // (Erika's and Sabrina's badges)
+  // (v163) the sailor also turns everyone back once the ship has sailed (SAILED: that variable at that number), ticket or not
+  const SAILED = [0x4053, 0x407E, 3];
   const STOPS = { 0x4053: [0, [0x234]], 0x4062: [0, [0x2A6]], 0x5055: [0, [0x823, 0x825], [3 * 256 + 30, 25 * 256 + 1]] };   // (the last: only on these maps)
   // (v160) lifts: the cab, its panel, what it needs, and where each line of its menu lets you out (their scripts' setdynamicwarp)
   const LIFTS = {
     [256 + 46]: { panel: [0, 2], need: 0x2A5, floors: [[1, 42, 24, 25], [1, 43, 28, 16], [1, 45, 20, 23]] },   // Rocket Hideout (the Lift Key)
     [256 + 58]: { panel: [0, 2], floors: [47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57].map((n, i) => [1, n, [22, 22, 22, 22, 22, 20, 23, 22, 24, 13, 13][i], 3]) },   // Silph Co.
   };
+  // (v163) the Poké Rider (from Pewter City, past Brock) flies you to a town you've been to, from anywhere outdoors in Kanto:
+  // the town's flag, where you come down (all read in the game), and its place on the fly map (`at`: the page passes it on)
+  const RIDER = 363, FLY_COST = 120;   // menu, map and flight take about as long as running this many tiles
+  const FLY = [[0x890, 0, 6, 8, [4, 11], 'Pallet Town'], [0x891, 1, 26, 27, [4, 8], 'Viridian City'], [0x892, 2, 17, 26, [4, 4], 'Pewter City'], [0x893, 3, 22, 20, [14, 3], 'Cerulean City'], [0x894, 4, 6, 5, [18, 6], 'Lavender Town'],
+    [0x895, 5, 15, 7, [14, 9], 'Vermilion City'], [0x896, 6, 48, 12, [11, 6], 'Celadon City'], [0x897, 7, 25, 32, [12, 12], 'Fuchsia City'], [0x898, 8, 14, 12, [4, 14], 'Cinnabar Island'], [0x899, 9, 11, 7, [2, 3], 'Indigo Plateau'],
+    [0x89A, 10, 24, 39, [14, 6], 'Saffron City'], [0x8A2, 22, 12, 6, [8, 3], 'Route 4'], [0x8A3, 28, 13, 21, [18, 3], 'Route 10']];
+  const outdoors = k => k >> 8 === 3 && ((k & 255) <= 10 || (k & 255) >= 19 && (k & 255) <= 44);
   // floor tiles that slide you: on until one turns you, one stops you, or something is in the way
   const SPIN = { 0x54: 'E', 0x55: 'W', 0x56: 'N', 0x57: 'S' }, SPIN_STOP = 0x58;
   const SHUN = new Set([83, 84, 85, 86, 87].map(n => 256 + n));   // the Seafoam Islands: currents and holes carry you off the way (Cinnabar Island is also reached from Pallet Town)
@@ -395,7 +404,7 @@
           return { mt: t & 0x3FF, col: t >> 10 & 3, elev: t >> 12, beh: mm.beh[i] };
         },
         blocked(k, x, y) {
-          for (const c of mapOf(k >> 8, k & 255).coords) if (c.x === x && c.y === y && STOPS[c.v] && c.value === STOPS[c.v][0] && (!STOPS[c.v][2] || STOPS[c.v][2].includes(k)) && rrVar(c.v) === c.value && !STOPS[c.v][1].every(flag)) return true;
+          for (const c of mapOf(k >> 8, k & 255).coords) if (c.x === x && c.y === y && STOPS[c.v] && c.value === STOPS[c.v][0] && (!STOPS[c.v][2] || STOPS[c.v][2].includes(k)) && rrVar(c.v) === c.value && (!STOPS[c.v][1].every(flag) || c.v === SAILED[0] && rrVar(SAILED[1]) === SAILED[2])) return true;
           if (k === mk) return occupied.has(x + ',' + y);
           const mm = mapOf(k >> 8, k & 255);
           const at = into(k).at;
@@ -408,6 +417,7 @@
       return { ctx, p, mk };
     }
     /** The cheapest way from where the player is to any place `done` accepts (A*-less Dijkstra: maps are small).
+     *  (v163) With opts.fly and the Poké Rider, flying is a step of its own from the first place outdoors (kind 'fly').
      *  Steps cost 1; a trainer's sight costs 40 (avoid unneeded fights), grass 2 (wild Pokémon; at 8 it went round a few tiles of the forest into a trainer's sight), a trigger tile 8. */
     function findWay(done, opts = {}) {
       const { ctx, p, mk } = searchContext(opts);
@@ -418,13 +428,21 @@
       const heap = [[0, start]];
       const push = it => { heap.push(it); let i = heap.length - 1; while (i) { const j = (i - 1) >> 1; if (heap[j][0] <= heap[i][0]) break; [heap[i], heap[j]] = [heap[j], heap[i]]; i = j; } };
       const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let s = i; if (l < heap.length && heap[l][0] < heap[s][0]) s = l; if (r < heap.length && heap[r][0] < heap[s][0]) s = r; if (s === i) break; [heap[i], heap[s]] = [heap[s], heap[i]]; i = s; } } return top; };
-      let found = null, expanded = 0;
+      let found = null, expanded = 0, sky = !!opts.fly && !!mem.has && mem.has(RIDER);
       while (heap.length && expanded < (opts.budget || 250000)) {
         const [c, s] = pop();
         const k = key(s);
         if (c > dist.get(k)) continue;
         expanded++;
         if (done(s[0], s[1], s[2], s)) { found = s; break; }
+        if (sky && outdoors(s[0]) && !s[4]) {   // the nearest place outdoors: from any other it costs the same, plus the walk
+          sky = false;
+          for (const f of FLY) {
+            if (!flag(f[0])) continue;
+            const dk = 3 * 256 + f[1], t = ctx.tile(dk, f[2], f[3]), ns = [dk, f[2], f[3], t && t.elev !== 0 && t.elev !== 15 ? t.elev : 3, false], nkey = key(ns), nc = c + FLY_COST;
+            if (!dist.has(nkey) || nc < dist.get(nkey)) { dist.set(nkey, nc); prev.set(nkey, [k, s, null, 'fly', f]); push([nc, ns]); }
+          }
+        }
         for (const e of exits(ctx, s[0], s[1], s[2], s[3], s[4])) {
           const [d, nk, nx, ny, nz, kind, surf, via] = e;
           if (SHUN.has(nk) && !SHUN.has(mk)) continue;
@@ -625,6 +643,10 @@
         if (p.moving) return held;
         else { gl.plan = null; held = 0; return 0; }
       }
+      if (step.kind === 'fly') {   // (v163) the bag is the page's to open
+        if (p.moving) { held = 0; return 0; }
+        end(false, 'fly', { to: { g: 3, n: step.via[1], at: step.via[4], name: step.via[5] } }); return 0;
+      }
       if (step.kind === 'slide' && p.moving && gl.last !== mk + ':' + p.x + ',' + p.y) { held = 0; return 0; }   // stand still first
       if (step.kind === 'door') gl.doorAt = gl.frames;
       if (step.kind === 'door' && LIFTS[mk]) {   // out of a lift: only to the floor it was sent to last
@@ -778,7 +800,7 @@
         if (!gl.sub || gl.sub.tx !== tx || gl.sub.ty !== ty) gl.sub = { tx, ty, kind: 'go', g: gl.g, n: gl.n, near: spot ? null : [tx, ty], x: spot && spot[0], y: spot && spot[1], plan: null, idx: 0, tries: 0, still: 0, opts: gl.opts };
         if (gl.sub.tries > 40) { end(false, 'blocked'); return 0; }
         const k = walking(gl.sub, p);
-        if (!goal) { goal = gl; if (report && !report.ok) { const r = report; report = null; end(false, r.why, r.panel ? { row: r.row, panel: r.panel } : null); } else report = null; }
+        if (!goal) { goal = gl; if (report && !report.ok) { const r = report; report = null; end(false, r.why, r.panel ? { row: r.row, panel: r.panel } : r.to ? { to: r.to } : null); } else report = null; }
         return k;
       }
       const d = dirTo(p, tx, ty);

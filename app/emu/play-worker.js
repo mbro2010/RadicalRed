@@ -10,7 +10,7 @@ try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game r
 try { self.importScripts('hands.js'); } catch (e) { /* no Coach plays then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v162';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v163';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -579,7 +579,7 @@ function pilotKeys() {
   // (25 steps for Terry, Dec 20) ran past four minutes of game time in all and stopped 'slow' with its TMs not taught
   const prog = `${p.si || 0}|${p.stepsDone || 0}|${p.lvSeen == null ? '' : p.lvSeen}`;
   if (prog !== p.progAt) { p.progAt = prog; p.frames = 0; }
-  if (p.frames > 60 * (g.kind === 'candy' || g.kind === 'forget' ? 240 : g.kind === 'party' ? 120 : 30)) { pilotEnd(false, 'slow', { done: p.stepsDone }); return 0; }
+  if (p.frames > 60 * (g.kind === 'candy' || g.kind === 'forget' ? 240 : g.kind === 'party' ? 120 : g.fly ? 60 : 30)) { pilotEnd(false, 'slow', { done: p.stepsDone }); return 0; }
   const press = (k, gap) => { p.key = k; p.hold = 2; p.gap = gap || 8; p.presses++; return k; };
   if (g.kind === 'candy') return candyKeys(p, g, press);
   if (g.kind === 'use') return useKeys(p, g, press);
@@ -793,13 +793,36 @@ function candyKeys(p, g, press) {
   if (cb2 === CA.CB2_FIELD) return fieldKeys(p, 2, has, press, move, (ok, why) => pilotEnd(ok, why));
   return 0;   // a screen fading in or out: wait
 }
+/** (v163) The Poké Rider used: to the place on the fly map (its cursor: a pointer to x and y), A, and down there. */
+const FM = { CB2: 0x080C08B5, TASK: 0x080C4F09, CURSOR: 0x020399E4 };
+function flyKeys(p, to, press, cb2, t) {
+  const K = PA.K, sb = rd32(0x03005008);
+  p.sky = (p.sky || 0) + 1;
+  if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
+  if (cb2 === FM.CB2) {
+    p.map = true; p.sky = 0;
+    if (!t.includes(FM.TASK)) return 0;   // fading in or out
+    if (p.flew) { if (++p.flew > 120) { p.flew = 0; p.back = true; return press(K.B, 60); } return 0; }   // it won't take that place: out again
+    if (p.back) return press(K.B, 60);
+    const c = rd32(FM.CURSOR), x = rd16(c), y = rd16(c + 2), dx = to.at[0] - x, dy = to.at[1] - y;
+    if (c < 0x02000000 || c > 0x0203FFFC || x > 40 || y > 40) return 0;
+    if (dx || dy) { if (++p.moves > 90) { p.moves = 0; p.back = true; } return press(dx ? (dx > 0 ? K.RIGHT : K.LEFT) : dy > 0 ? K.DOWN : K.UP, 10); }
+    p.flew = 1; return press(K.A, 20);
+  }
+  if (cb2 !== CA.CB2_FIELD) return 0;
+  if (p.flew && rd(sb + 4, 1)[0] === to.g && rd(sb + 5, 1)[0] === to.n && !rd(0x03000F9C, 1)[0] && p.sky > 60) { pilotEnd(true, 'done'); return 0; }
+  if (p.sky > (p.flew ? 900 : 180)) pilotEnd(false, p.back ? 'nospot' : 'nofly');   // "You can't use the PokéRide here.", or it backed out
+  return 0;
+}
 /** (v151) The goal { kind: 'use', id }: from the map, Start -> Bag -> the Items pocket -> that item -> Use, for one that
  *  works on the spot (a Repel). Done once there's one fewer; then it backs out as the candies do. (v152) `pocket` 1: a Key
- *  Item used on the map (the Old Rod): it isn't used up, so it's done once the map is back after Use. */
+ *  Item used on the map (the Old Rod): it isn't used up, so it's done once the map is back after Use.
+ *  (v163) `fly`: the Poké Rider, to { g, n, at: [x, y] } (hands.js FLY): then the cursor of the fly map to that place and A. */
 function useKeys(p, g, press) {
   const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f), key = g.pocket === 1, c = bagFind(key ? 1 : 0, g.id);
   if (p.n0 == null) p.n0 = c.n;
   if (key && c.at < 0) { pilotEnd(false, 'none'); return 0; }
+  if (g.fly && p.used && cb2 !== CA.CB2_BAG) return flyKeys(p, g.fly, press, cb2, t);
   if (key && p.used && cb2 !== CA.CB2_BAG) { if (cb2 === CA.CB2_FIELD || cb2 === PA.CB2_BATTLE) pilotEnd(true, 'done'); return 0; }
   if (!key && !p.done && c.n < p.n0) { p.done = true; p.why = 'done'; }
   if (!key && !p.done && c.n <= 0) { p.done = true; p.why = 'none'; }

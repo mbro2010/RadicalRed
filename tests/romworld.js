@@ -35,6 +35,6 @@ function world() {
     const w = H.findWay((k, a, b) => k === g * 256 + n && (x == null || (near ? Math.abs(a - x) + Math.abs(b - y) === 1 : a === x && b === y))); if (!w) return null;
     return [...new Set(w.steps.map(s => s.from[0]).concat(w.end[0]))].map(k => (k >> 8) + '.' + (k & 255));
   }
-  return { H, set, place, way };
+  return { H, set, place, way, w8, w32 };
 }
 module.exports = { ROM, world };

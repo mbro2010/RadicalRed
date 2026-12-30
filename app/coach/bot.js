@@ -10,10 +10,10 @@
 'use strict';
   const CP = { on: false, busy: 0, say: '', why: null, over: false, timer: 0, thinking: false, tries: new Map(), last: '', wild: null, hunts: {}, answer: null, healed: 0, log: [], w: null, soft: null, skip: new Set() };
   const CPF = { GRIND: 0x1032, DEX: 0x829, RUN: 0x914, REPEL: 0x1057, REPEL_ON: 0x1045, VIAL: 0x1047, CLOCK: 0x1058, ROD: 0x240, GLASSES: 0x996, BALL: 0x1CD, FOSSIL: [0x2F, 0x30], TICKET: 0x234, CELLS: 0x233, BILL: 2, CUT: 0x237, SWITCH: [0x10BD, 0x264], GOOD_ROD: 0x244, POSTER: 0x26D, LIFT: 0x2A5, KEYMAN: 0x500 + 368, FUJI: 0x23C, FLUTE: 0x23D, TEA: 0x2A6, CARD: 0x192, SNORLAX: 0x54, HELIX: 0x272, SURF: 0x239, TEETH: 0x189, STRENGTH: 0x23A, PUSH: 0x805, MANSION: 0x26C, SECRET: 0x1A8, CAVE: 0x979, HOLE: 0x58, QUIZ: [0x265, 0x267, 0x268], CODES: [['Woyaopp', 0x1040], ['SO2Toxic', 0x103F], ['EZCatch', 0x109D]] };
-  const CPI = { CANDY: 0x44, PARCEL: 349, REPEL: 0x56, ROD: 0x106, SCOPE: 0x167, RED: 48, BLUE: 49, YELLOW: 50, GREEN: 51 };
+  const CPI = { CANDY: 0x44, PARCEL: 349, REPEL: 0x56, ROD: 0x106, SCOPE: 0x167, RED: 48, BLUE: 49, YELLOW: 50, GREEN: 51, RIDER: 363 };
   /** Radical Red's variables: the time of day you set (1 day, 2 night, 0 the clock's), the PokéVial's uses left and how
    *  many a nurse fills it to, and whether you've been in Viridian's Pokémon Center. */
-  const CPV = { CLOCK: 0x5132, VIAL: 0x5129, FULL: 0x512A, CENTER: 0x513B, RIVAL: 0x4031, LEAGUE: 0x513E, ROCK1: 0x4064, ROCK2: 0x4065, ROCK3: 0x4067, ROCK4: 0x4066 };
+  const CPV = { CLOCK: 0x5132, VIAL: 0x5129, FULL: 0x512A, CENTER: 0x513B, RIVAL: 0x4031, LEAGUE: 0x513E, SHIP: 0x407E, ROCK1: 0x4064, ROCK2: 0x4065, ROCK3: 0x4067, ROCK4: 0x4066 };
   /** The skills menu's lines (L on the map). */
   const CPS = { RUN: 0, REPEL: 1, VIAL: 2, CLOCK: 3 };
   const CANDY_MAX = 900;   // what the youngster gives before the bag is full (400 a talk, by the hundred)
@@ -39,6 +39,9 @@
     ["Diglett's Cave", CPM.DIGLETT, 4], ['Route 3', CPM.ROUTE3, 7], ['Route 4', CPM.ROUTE4, 7], ['Mt. Moon', CPM.MOON1, 7], ['Cerulean City', CPM.CERULEAN, 9, [10, 4]],
     ['Route 24', CPM.ROUTE24, 18], ['Route 25', CPM.ROUTE25, 18], ['Route 5', CPM.ROUTE5, 22], ['Route 6', CPM.ROUTE6, 22], ['Vermilion City', CPM.VERMILION, 23, [24, 26], cpTrade], ['S.S. Anne', CPM.DOCK, 23, [30, 7]], ['Route 11', CPM.ROUTE11, 23],
     ['Route 9', CPM.ROUTE9, 32], ['Route 10', CPM.ROUTE10, 33], ['Rock Tunnel', CPM.TUNNEL, 33], ['Route 8', CPM.ROUTE8, 35], ['Pokémon Tower', CPM.TOWER3, 43], ['Route 7', CPM.ROUTE7, 36], ['Route 16', CPM.ROUTE16, 36]];
+  /** (v163) A catch that has closed for good: the S.S. Anne sails once you leave it with Cut (the only one on the list that
+   *  does), and the sailor turns you back at the dock from then on. */
+  const CP_GONE = { 'S.S. Anne': w => w.vars[CPV.SHIP] === 3 };
   /** (v162) The fossil Pokémon the man in Vermilion's Fan Club gives for shards (Lv 25), in the order of his list: the Pokémon,
    *  the shard and how many. The first is Omanyte or Kabuto, by the fossil taken in Mt. Moon. 'SO2Toxic' has two people hand
    *  over ten of each shard on the way (Route 2, Route 6). One of these is Vermilion City's encounter. */
@@ -256,7 +259,7 @@
     S.run.started = Date.now();
     S.run.skipped = [0];   // the rival's early battle on Route 22 can be walked around
     syncMode();   // Normal's teams and level caps (the page may have opened on the other difficulty)
-    CP.hunts = {}; CP.healed = 0; CP.stocked = false;
+    CP.hunts = {}; CP.healed = 0; CP.stocked = false; CP.noFly = false; CP.flights = 0; CP.back = null;
     CP.setups = new Map(); CP.lvlSkip = null;   // (v155) kept from the runs before, the third run on had no set-ups: no items, and nobody out of the box for the fallen
     store.saveRun();
   }
@@ -275,6 +278,8 @@
     if (!CP.on || m.id !== CP.busy) return;
     CP.busy = 0; CP.did = m;
     if (m.why === 'you') { cpKeys(); return; }
+    if (m.why === 'fly') { cpFly(m.to); return; }
+    if (cpSentBack(m)) return;
     if (CP.soft) {   // something it can do without: left out after a few tries
       const k = CP.soft; CP.soft = null;
       if (m.why === 'script' && (CP.waylaid = (CP.waylaid || 0) + 1) < 60) CP.tries.set('x:' + k, (CP.tries.get('x:' + k) || 1) - 1);   // a wild Pokémon on the way: not its fault
@@ -287,6 +292,25 @@
     if (m.why === 'ask' || m.why === 'menu' || m.why === 'typing') { cpStop('The Coach is stuck: the game asked something it has no answer for.', m.q || m.why); return; }
     if (!m.ok && !['script', 'stopped', 'replaced'].includes(m.why)) cpTried('hands:' + m.why + ':' + CP.last, m.why === 'nobody' ? 20 : m.why === 'slow' ? 12 : 4, `It couldn’t get there (${m.why}).`);
   }
+  /** (v163) The way there is quicker by the Poké Rider: to that town, and the same goal again from there. It doesn't count
+   *  as a try. After three times that didn't fly, it walks for the rest of the session. */
+  function cpFly(to) {
+    if (CP.soft) { const k = 'x:' + CP.soft; CP.soft = null; CP.tries.set(k, Math.max(0, (CP.tries.get(k) || 0) - 1)); }
+    if (CP.talk) CP.tries.set(CP.talk, Math.max(0, (CP.tries.get(CP.talk) || 0) - 1));
+    CP.back = null; CP.flying = true;
+    cpSay(`Flying to ${to.name}…`); cpUse({ kind: 'use', id: CPI.RIDER, pocket: 1, fly: to });
+  }
+  /** (v163) Something on the way sends it back to the same spot every time (nothing the hands call a failure), or there is
+   *  no way to a catch: a catch is left out, anything else stops the run and says so. true when it did either. */
+  function cpSentBack(m) {
+    const area = CP.catching, at = m.at ? [m.at.g, m.at.n, m.at.x, m.at.y].join() : '';
+    if (m.ok || !['script', 'noway', 'blocked'].includes(m.why)) { if (m.ok) CP.back = null; return false; }
+    const key = CP.last + '|' + m.why + '|' + at; CP.back = CP.back && CP.back.key === key ? { key, n: CP.back.n + 1 } : { key, n: 1 };
+    if (area && CP.back.n >= 3) { CP.hunts[area] = 99; CP.back = null; cpSay(`No way to a catch in ${area} any more: on without it…`); return true; }
+    if (CP.soft && m.why === 'script' && CP.back.n >= 6) { CP.skip.add(CP.soft); CP.soft = null; CP.back = null; return true; }
+    if (!area && m.why === 'script' && CP.back.n >= 12 && !/"hunt"|"pace"/.test(CP.last)) { cpTried('back:' + key, 0, 'Something there sends it back every time.'); return true; }
+    return false;
+  }
   /** The same thing again and again without getting anywhere: stop and say where. */
   function cpTried(key, max, why) {
     const n = (CP.tries.get(key) || 0) + 1; CP.tries.set(key, n);
@@ -297,7 +321,8 @@
   }
   function cpDo(say, goal) {
     CP.last = JSON.stringify([goal.kind, goal.g, goal.n, goal.x, goal.y, goal.id]);
-    CP.soft = null; cpSay(say);
+    CP.soft = null; CP.catching = null; cpSay(say);
+    if (!CP.noFly && ['go', 'talk', 'look'].includes(goal.kind)) goal = Object.assign({}, goal, { opts: Object.assign({ fly: true }, goal.opts) });   // (v163)
     CP.busy = PLAY.hands(goal) || 0;
     CP.busyAt = Date.now();
   }
@@ -419,7 +444,7 @@
     for (const [area, map, after, water, first] of CP_CATCH) {
       if (after && !S.run.beaten.includes(after)) continue;
       if (map === CPM.TOWER3 && !w.items[CPI.SCOPE]) continue;   // a ghost dodges every ball until the Silph Scope shows what it is
-      if ((S.run.enc || {})[area] || (CP.hunts[area] || 0) >= 30 || (water && !w.flags[CPF.ROD])) continue;
+      if ((S.run.enc || {})[area] || (CP.hunts[area] || 0) >= 30 || (CP_GONE[area] && CP_GONE[area](w)) || (water && !w.flags[CPF.ROD])) continue;
       if (!(GL.st.balls > 0)) break;
       if (cpWorn(0.35) && cpHeal(here)) return;
       if (first && first(w)) return;
@@ -427,12 +452,12 @@
       // looks for a Pokémon: the walk there is a goal of its own, and an ordinary Repel is walked off first
       if (!at(map)) {
         if (cpRepel(w, true)) return;
-        cpDo(`To ${area} for its first encounter…`, cpGo(map)); return;
+        cpDo(`To ${area} for its first encounter…`, cpGo(map)); CP.catching = area; return;
       }
       if (w.flags[CPF.REPEL_ON]) { if (!cpRepel(w, false)) CP.hunts[area] = 99; return; }   // it won't go off: on without this catch
       if (w.me.repel) { if (cpTried('pace:' + area, 6, 'The Repel didn’t wear off.')) return; cpDo(`Walking off the Repel (${w.me.repel} steps left)…`, { kind: 'pace', g: map[0], n: map[1] }); return; }
       if (!water && cpClock(area, w)) return;
-      if (water && !(DXY[w.me.face] && w.me.x + DXY[w.me.face][0] === water[0] && w.me.y + DXY[w.me.face][1] === water[1])) { cpDo(`To the water in ${area}…`, cpGo(map, { near: water })); return; }
+      if (water && !(DXY[w.me.face] && w.me.x + DXY[w.me.face][0] === water[0] && w.me.y + DXY[w.me.face][1] === water[1])) { cpDo(`To the water in ${area}…`, cpGo(map, { near: water })); CP.catching = area; return; }
       CP.hunts[area] = (CP.hunts[area] || 0) + 1;
       if (water) { cpSay(`Fishing for the first encounter in ${area}…`); cpUse({ kind: 'use', id: CPI.ROD, pocket: 1 }); return; }
       cpDo(`Looking for the first encounter on ${area}…`, { kind: 'hunt', g: map[0], n: map[1] }); return;
@@ -546,6 +571,7 @@
   function cpPilot(m) {
     if (!CP.pilot || m.id !== CP.pilot) return false;
     CP.pilot = 0; if (CP.busy === -1) CP.busy = 0;
+    if (CP.flying) { CP.flying = false; CP.flights = m.ok ? 0 : (CP.flights || 0) + 1; if (CP.flights >= 3) CP.noFly = true; }   // (v163)
     if (CP.wild && CP.wild.id === m.id) CP.wild.id = 0;
     return true;
   }
