@@ -73,9 +73,9 @@
     GL.candyOffer = null;
     if (!g || !PLAY || !PLAY.inGame || GL.battle) return;
     const to = capNow();
-    if (g.lv >= to) { addNote(`${esc(gameName(g))} is already at the level cap (${to}).`, null); return; }
+    if (g.lv >= to && !opts.item) { addNote(`${esc(gameName(g))} is already at the level cap (${to}).`, null); return; }
     GL.candy = { pid, name: gameName(g), from: g.lv, s0: g.s, to, auto: !!auto, busy: null, paused: null, used: 0, speed: PLAY.speed, at: Date.now(),
-      moves: !!opts.moves, lvl: !!opts.lvl, setup: !!opts.setup, stay: !!opts.stay, manual: false, picked: 0 };
+      moves: !!opts.moves, lvl: !!opts.lvl, setup: !!opts.setup, stay: !!opts.stay, item: opts.item || 0, manual: false, picked: 0 };
     if (PLAY.speed < 3) PLAY.setSpeed(3);
     if (!GL.candyTimer) GL.candyTimer = setInterval(() => { if (GL.candy) candyStep(); else { clearInterval(GL.candyTimer); GL.candyTimer = 0; } }, 500);
     candyGo();
@@ -93,6 +93,9 @@
     // from it when the last one left it open
     if (C.stay) goal.stay = true;
     if (GL.candyOpen) { if (GL.candyOpen.cur0 != null) goal.cur0 = GL.candyOpen.cur0; GL.candyOpen = null; }
+    if (C.item) {   // (v164) an evolution item: once it's another species only the menus are left to close
+      if (g.s !== C.s0) { goal.close = true; } else goal.item = C.item;
+    }
     const id = PLAY && PLAY.pilot(goal);
     if (!id) { candyEnd('gone'); return; }
     C.busy = { id, at: Date.now() };
@@ -141,6 +144,7 @@
     if (C.setup) { setupLvlAfter(C, why); paintSoon(true); return; }   // (v119) the party set-up's: it says how it all went
     if (PLAY && PLAY.speed !== C.speed) PLAY.setSpeed(C.speed);
     const g = candyMon(C.pid), lv = g ? g.lv : C.from, nm = esc(C.name), n = C.used;
+    if (C.item) { addNote(g && g.s !== C.s0 ? `${nm} evolved into ${esc(spName(g.s))} (${esc(E.itemName(C.item))}).` : `The ${esc(E.itemName(C.item))} didn’t evolve ${nm}.`, null); paintSoon(true); return; }
     const used = n ? ` (${n} Rare Cand${n === 1 ? 'y' : 'ies'})` : '';
     const say = {
       done: `${nm} is Lv ${lv} now${used}.`,
@@ -314,12 +318,12 @@
   function lvlTop() { const cap = capNow(), R = GL.lvlRefused; return R && R.key === lvlRefKey() ? Math.min(cap, R.lv) : cap; }
   /** Who is under the cap: { party, pc, unknown } (unknown: PC Pokémon your run has no record of, left alone). */
   function lvlWho(cap) {
-    const rec = pid => S.roster.find(x => x.pid === pid) || null;
+    const rec = pid => S.roster.find(x => x.pid === pid) || null, wait = pid => !!(GL.lvl && GL.lvlHold && GL.lvlHold.has(pid));   // (v164) Coach plays: whoever evolves at another time of day
     const inParty = new Set(GL.party.filter(Boolean).map(g => g.pid));
-    const party = GL.party.filter(g => g && !(g.hp === 0) && !(typeof isLoaner === 'function' && isLoaner(g)) && g.lv < cap && !((rec(g.pid) || {}).box === 'dead'));
+    const party = GL.party.filter(g => g && !(g.hp === 0) && !(typeof isLoaner === 'function' && isLoaner(g)) && g.lv < cap && !wait(g.pid) && !((rec(g.pid) || {}).box === 'dead'));
     let unknown = 0;
     const pc = (GL.pc || []).filter(g => {
-      if (!g.full || !(g.lv < cap) || inParty.has(g.pid)) return false;
+      if (!g.full || !(g.lv < cap) || inParty.has(g.pid) || wait(g.pid)) return false;
       const r = rec(g.pid);
       if (!r) { unknown++; return false; }
       return r.box !== 'dead';

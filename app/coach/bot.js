@@ -9,7 +9,7 @@
  * catch, no fight that can be walked around, and a lost battle ends the run. */
 'use strict';
   const CP = { on: false, busy: 0, say: '', why: null, over: false, timer: 0, thinking: false, tries: new Map(), last: '', wild: null, hunts: {}, answer: null, healed: 0, log: [], w: null, soft: null, skip: new Set() };
-  const CPF = { GRIND: 0x1032, DEX: 0x829, RUN: 0x914, REPEL: 0x1057, REPEL_ON: 0x1045, VIAL: 0x1047, CLOCK: 0x1058, ROD: 0x240, GLASSES: 0x996, BALL: 0x1CD, FOSSIL: [0x2F, 0x30], TICKET: 0x234, CELLS: 0x233, BILL: 2, CUT: 0x237, SWITCH: [0x10BD, 0x264], GOOD_ROD: 0x244, POSTER: 0x26D, LIFT: 0x2A5, KEYMAN: 0x500 + 368, FUJI: 0x23C, FLUTE: 0x23D, TEA: 0x2A6, CARD: 0x192, SNORLAX: 0x54, HELIX: 0x272, SURF: 0x239, TEETH: 0x189, STRENGTH: 0x23A, PUSH: 0x805, MANSION: 0x26C, SECRET: 0x1A8, CAVE: 0x979, HOLE: 0x58, QUIZ: [0x265, 0x267, 0x268], CODES: [['Woyaopp', 0x1040], ['SO2Toxic', 0x103F], ['EZCatch', 0x109D]] };
+  const CPF = { GRIND: 0x1032, CELADON: 0x896, DEX: 0x829, RUN: 0x914, REPEL: 0x1057, REPEL_ON: 0x1045, VIAL: 0x1047, CLOCK: 0x1058, ROD: 0x240, GLASSES: 0x996, BALL: 0x1CD, FOSSIL: [0x2F, 0x30], TICKET: 0x234, CELLS: 0x233, BILL: 2, CUT: 0x237, SWITCH: [0x10BD, 0x264], GOOD_ROD: 0x244, POSTER: 0x26D, LIFT: 0x2A5, KEYMAN: 0x500 + 368, FUJI: 0x23C, FLUTE: 0x23D, TEA: 0x2A6, CARD: 0x192, SNORLAX: 0x54, HELIX: 0x272, SURF: 0x239, TEETH: 0x189, STRENGTH: 0x23A, PUSH: 0x805, MANSION: 0x26C, SECRET: 0x1A8, CAVE: 0x979, HOLE: 0x58, QUIZ: [0x265, 0x267, 0x268], CODES: [['Woyaopp', 0x1040], ['SO2Toxic', 0x103F], ['EZCatch', 0x109D]] };
   const CPI = { CANDY: 0x44, PARCEL: 349, REPEL: 0x56, ROD: 0x106, SCOPE: 0x167, RED: 48, BLUE: 49, YELLOW: 50, GREEN: 51, RIDER: 363 };
   /** Radical Red's variables: the time of day you set (1 day, 2 night, 0 the clock's), the PokéVial's uses left and how
    *  many a nurse fills it to, and whether you've been in Viridian's Pokémon Center. */
@@ -24,7 +24,7 @@
     ROUTE9: [3, 27], ROUTE10: [3, 28], CENTER7: [21, 0], TUNNEL: [1, 81], LAVENDER: [3, 4], CENTER8: [8, 0], ROUTE8: [3, 26], ROUTE7: [3, 25], CELADON: [3, 6], CENTER9: [10, 12], GYM4: [10, 16], ROUTE16: [3, 34], TOWER3: [1, 90],
     CORNER: [10, 14], HIDEB4: [1, 45], TOWER5: [1, 92], TOWER7: [1, 94], FUJI: [8, 2], MANSION9: [10, 7], SAFFRON: [3, 10], CENTER10: [14, 6], SILPH5: [1, 51], SILPH7: [1, 53], SILPH11: [1, 57], GYM6: [14, 3],
     ROUTE12: [3, 30], FUCHSIA: [3, 7], CENTER11: [11, 5], GYM5: [11, 3], WARDEN: [11, 7], SAFARI3: [1, 66], SECRET: [1, 71], CINNABAR: [3, 8], CENTER12: [12, 5], GYM7: [12, 0], MANSION2: [1, 60], MANSION3: [1, 61], MANSIONB: [1, 62],
-    CAVE1: [1, 72], CAVE2: [1, 73], CAVE3: [1, 74], GYM8: [5, 1], ROUTE23: [3, 42], VICTORY1: [1, 39], VICTORY2: [1, 40], VICTORY3: [1, 41], CENTER13: [13, 0], LORELEI: [1, 75], BRUNO: [1, 76], AGATHA: [1, 77], LANCE: [1, 78], CHAMPION: [1, 79] };
+    CAVE1: [1, 72], CAVE2: [1, 73], CAVE3: [1, 74], STORE4: [10, 3], GYM8: [5, 1], ROUTE23: [3, 42], VICTORY1: [1, 39], VICTORY2: [1, 40], VICTORY3: [1, 41], CENTER13: [13, 0], LORELEI: [1, 75], BRUNO: [1, 76], AGATHA: [1, 77], LANCE: [1, 78], CHAMPION: [1, 79] };
   /** The Pokémon Centers it uses: the nurse and, to her right, the man who changes natures (their numbers on those maps). */
   const CP_CENTERS = [{ map: CPM.CENTER1, town: CPM.VIRIDIAN, nurse: 1, man: 5 }, { map: CPM.CENTER2, town: CPM.PEWTER, nurse: 3, man: 8 },
     { map: CPM.CENTER4, town: CPM.ROUTE4, nurse: 1, man: 7 }, { map: CPM.CENTER5, town: CPM.CERULEAN, nurse: 1, man: 8 }, { map: CPM.CENTER6, town: CPM.VERMILION, nurse: 1, man: 8 },
@@ -69,6 +69,98 @@
     CP.fossil = f.row; S.run.cpTrade = { s: f.s, shards: left }; store.saveRun();
     cpDo(there ? `Trading shards for ${spName(f.s)}…` : 'To Vermilion’s Fan Club: a fossil Pokémon for shards…', there ? { kind: 'talk', id: 8 } : cpGo(CPM.FANCLUB)); CP.soft = there ? 'fossil' : 'tofossil';
     return true;
+  }
+  // (v164) shops: every town's (someone who buys and sells), and Celadon Dept. Store's 4th floor, which has every item anything
+  // evolves with, by its row in the list there [item, price]
+  const CP_SHOPS = [[5, 3, 1], [6, 3, 3], [7, 7, 1], [9, 5, 1], [8, 5, 1], [10, 3, 3], [14, 5, 1], [11, 1, 1], [12, 7, 1]];
+  const CP_STONES = [[95, 3000], [96, 3000], [98, 3000], [97, 3000], [93, 3000], [94, 3000], [176, 2000], [102, 3000], [87, 2100], [100, 3000], [101, 3000], [99, 3000], [187, 5000], [199, 3000]];
+  /** What it sells: things with no use but their price (Pearl, Big Pearl, Stardust, Star Piece, Nugget, Rare Bone, Pearl String,
+   *  Comet Shard, Big Nugget). Nothing in the game's scripts asks for one; mushrooms are kept (a move teacher's script does). */
+  const CP_SELL = [106, 107, 108, 109, 110, 112, 113, 114, 115];
+  /** Maps whose boulders, switches or doors go back when you leave: only what's on the same floor is picked up there. */
+  const CP_STAY = [CPM.VICTORY1, CPM.VICTORY2, CPM.VICTORY3, CPM.GYM3, CPM.MANSION2, CPM.MANSION3, CPM.MANSIONB, [1, 59]];
+  /** What there is near here for the game thread to look for (hands.js loot): what's been given up on, and the shops while it
+   *  has something to sell. Null: nothing now. */
+  function cpNear() {
+    const st = GL.st, w = CP.w; if (!st || !GL.party.some(Boolean) || !(w && w.flags[CPF.DEX])) return null;
+    const rep = w.flags[CPF.REPEL] || w.me && w.me.repel > 20;
+    return { skip: [...CP.skip].filter(k => k.startsWith('loot:')).map(k => k.slice(5)).concat(CP_KEEP), wild: rep ? 0 : 30, stay: CP_STAY.some(m => m[0] === st.g && m[1] === st.n), shops: CP_SELL.some(id => w.items[id] > 0) ? CP_SHOPS : [] };
+  }
+  const CP_KEEP = ['10.7.4'];   // the Tea: it opens Saffron, which has its own place on the way (cpTea)
+  /** Something close by to pick up, or someone with something for it: there, and a word or a press. (v164) */
+  function cpLoot(w) {
+    const L = w.loot; if (!L || cpWorn(0.35)) return false;
+    if (cpRepel(w, true)) return true;
+    if (L.shop) return cpShop([], 'loot:' + L.key, [L.g, L.n], L.id, L.from);
+    if (!cpExtra('loot:' + L.key, 3)) return false;
+    const opts = { calm: true, sight: 1000, max: 400, wild: w.flags[CPF.REPEL] ? 0 : 30 }, nm = E.itemName(L.item) || 'something';
+    cpDo(L.id != null ? `Getting ${nm}…` : `Picking up a hidden ${nm}…`, Object.assign({ kind: L.id != null ? 'talk' : 'look', g: L.g, n: L.n, from: L.from, limit: 60 * 60, opts }, L.id != null ? { id: L.id } : { x: L.x, y: L.y, hidden: true }));
+    CP.soft = 'loot:' + L.key; return true;
+  }
+  /** To someone who sells: what's only worth its price goes, and `buy` ([[row, item, how many]]) comes. */
+  function cpShop(buy, key, map, id, from) {
+    if (!cpExtra(key, 6)) return false;
+    const say = buy.length ? `Buying ${listAnd(buy.map(b => E.itemName(b[1])))} at Celadon’s Department Store…` : 'Selling what’s only worth its price…';
+    // only selling: the way the search found (no lifts: out of one, the shop is no longer near and it would turn round)
+    cpDo(say, Object.assign({ kind: 'talk', g: map[0], n: map[1], id, from: from || null }, buy.length ? {} : { opts: { calm: true, sight: 1000, max: 400 } }));
+    CP.soft = key; CP.shop = { kind: 'shop', sell: CP_SELL, buy }; return true;
+  }
+  /** (v164) What a Pokémon should evolve into with an item: the Coach's own ranking (evoChoices: against every big fight left,
+   *  next to the rest of the team), when an item is the way there. Worked out again when its species or what's ahead changes. */
+  function cpEvoWant(m) {
+    if (m.noEvo || !E.evoWays(m.s).some(x => x.item)) return null;
+    const C = CP.evo || (CP.evo = new Map()), key = [m.key, m.s, capNow()].join(); if (C.has(key)) return C.get(key);
+    let out = null;
+    try { const c = evoChoices(m), top = c && c.opts[0], way = top && !top.stay && top.ways.find(x => x.item); if (way) out = { item: way.item, to: top.to }; } catch (e) { out = null; }
+    C.set(key, out); CP.evoNew = true; return out;
+  }
+  /** Evolution items: used on whoever wants one it has; the rest are bought in Celadon once it's been there. true while it's at it. */
+  function cpEvolve(w) {
+    if (!GL.pc) return false;
+    const need = new Map(), left = Object.assign({}, w.items), inParty = m => GL.party.some(g => g && g.pid === m.pid);
+    CP.evoNew = false;
+    for (const m of alive().slice().sort((a, b) => inParty(b) - inParty(a))) {
+      const E1 = m.pid && cpEvoWant(m); if (CP.evoNew) { cpSay('Looking at who can evolve…'); return true; }   // one at a time: each takes a moment
+      if (!E1 || CP.skip.has('evo:' + m.pid)) continue;
+      if (!(left[E1.item] > 0)) { need.set(E1.item, (need.get(E1.item) || 0) + 1); continue; }
+      left[E1.item]--;
+      if (!inParty(m)) {   // out of the PC first (the next fight's set-up sorts the party again)
+        if (!cpExtra('out:' + m.pid, 3)) { CP.skip.add('evo:' + m.pid); continue; }
+        const p = GL.party.filter(Boolean), last = p[p.length - 1];
+        cpSay(`${monShort(m)} out of the PC, to evolve…`);
+        cpUse({ kind: 'party', steps: (p.length >= 6 ? [{ op: 'deposit', pid: last.pid }] : []).concat([{ op: 'withdraw', pid: m.pid }]) }); return true;
+      }
+      if (!cpExtra('evo:' + m.pid, 3)) continue;
+      cpSay(`${E.itemName(E1.item)}: ${monShort(m)} evolves into ${spName(E1.to)}…`);
+      candyStart(m.pid, true, { moves: true, item: E1.item }); return true;
+    }
+    if (!need.size || !w.flags[CPF.CELADON]) return false;
+    // as many as there's money for, what it would sell counted in
+    let money = (w.money || 0) + CP_SELL.reduce((n, id) => n + (w.items[id] || 0) * CP_WORTH[id], 0); const buy = [];
+    for (const [id, n] of need) { const row = CP_STONES.findIndex(x => x[0] === id); if (row < 0) continue; const k = Math.min(n, Math.floor(money / CP_STONES[row][1])); if (k > 0) { buy.push([row, id, k]); money -= k * CP_STONES[row][1]; } }
+    return buy.length ? cpShop(buy, 'stones:' + buy.map(b => b[1] + 'x' + b[2]).join(), CPM.STORE4, 3) : false;
+  }
+  const CP_WORTH = { 106: 1000, 107: 4000, 108: 1500, 109: 6000, 110: 5000, 112: 2500, 113: 10000, 114: 12500, 115: 20000 };   // half the listed price
+  /** (v164) The time of day an evolution by level wants (1 day, 2 night, 0 either): with a choice, the one the Coach ranks first. */
+  function cpEvoTime(m, top) {
+    const at = x => (/\bday\b/i.test(x.how) ? 1 : /night/i.test(x.how) ? 2 : 0), ways = E.evoWays(m.s).filter(x => !x.item && at(x) && (x.lv || 0) <= top);
+    if (!ways.length || m.noEvo) return 0;
+    if (new Set(ways.map(at)).size === 1) return at(ways[0]);
+    const C = CP.evoAt || (CP.evoAt = new Map()), key = [m.key, m.s, top].join(); if (C.has(key)) return C.get(key);
+    let out = at(ways[0]);
+    try { const c = evoChoices(m), l = c ? c.opts.filter(o => !o.stay).concat(c.branch ? c.branch.opts : []) : [], b = l.find(o => ways.some(x => x.to === o.to)); if (b) out = at(ways.find(x => x.to === b.to)); } catch (e) { /* the first */ }
+    C.set(key, out); return out;
+  }
+  /** Before Rare Candies: the Time Changer to what those under the cap want to evolve at; whoever wants the other time waits
+   *  for the next round. true while it sets it. */
+  function cpEvoClock(w, under) {
+    GL.lvlHold = null; if (!w.flags[CPF.CLOCK]) return false;
+    const top = lvlTop(), rec = g => S.roster.find(m => m.pid === g.pid), all = under.party.concat(under.pc).map(g => [g.pid, rec(g) ? cpEvoTime(rec(g), top) : 0]);
+    const now = w.vars[CPV.CLOCK], first = all.find(x => x[1] === now) || all.find(x => x[1]); if (!first) return false;
+    const want = first[1];
+    if (now !== want) { CP.clock = want - 1; if (cpSkill('clock:evo' + want + ':' + top, CPS.CLOCK, `Setting the time to ${want === 1 ? 'day' : 'night'}: someone evolves then…`)) return true; return false; }
+    const hold = all.filter(x => x[1] && x[1] !== want).map(x => x[0]); if (hold.length) GL.lvlHold = new Set(hold);
+    return false;
   }
   /** What it picks up on the way, each once: how it knows it has it, where, and who to talk to (none: being there is
    *  enough). One that won't work is left out after a few tries; the run goes on without it. */
@@ -260,6 +352,7 @@
     S.run.skipped = [0];   // the rival's early battle on Route 22 can be walked around
     syncMode();   // Normal's teams and level caps (the page may have opened on the other difficulty)
     CP.hunts = {}; CP.healed = 0; CP.stocked = false; CP.noFly = false; CP.flights = 0; CP.back = null;
+    CP.evo = null; CP.evoAt = null; GL.lvlHold = null;
     CP.setups = new Map(); CP.lvlSkip = null;   // (v155) kept from the runs before, the third run on had no set-ups: no items, and nobody out of the box for the fallen
     store.saveRun();
   }
@@ -278,7 +371,9 @@
     if (!CP.on || m.id !== CP.busy) return;
     CP.busy = 0; CP.did = m;
     if (m.why === 'you') { cpKeys(); return; }
+    if (m.ok) CP.waylaid = 0;
     if (m.why === 'fly') { cpFly(m.to); return; }
+    if (CP.shop && m.ok && m.why === 'talked') { CP.soft = null; cpUse(CP.shop); return; }   // (v164) at the counter: buy and sell
     if (cpSentBack(m)) return;
     if (CP.soft) {   // something it can do without: left out after a few tries
       const k = CP.soft; CP.soft = null;
@@ -321,7 +416,7 @@
   }
   function cpDo(say, goal) {
     CP.last = JSON.stringify([goal.kind, goal.g, goal.n, goal.x, goal.y, goal.id]);
-    CP.soft = null; CP.catching = null; cpSay(say);
+    CP.soft = null; CP.catching = null; CP.shop = null; cpSay(say);
     if (!CP.noFly && ['go', 'talk', 'look'].includes(goal.kind)) goal = Object.assign({}, goal, { opts: Object.assign({ fly: true }, goal.opts) });   // (v163)
     CP.busy = PLAY.hands(goal) || 0;
     CP.busyAt = Date.now();
@@ -347,7 +442,7 @@
     if (CP.busy || cpBusy()) return;
     S.run.lvlAsked = capNow();   // it levels by itself (cpDecide): no need to ask
     if (GL.ask && GL.ask.kind !== 'lost') GL.ask = null;
-    const w = await PLAY.look({ flags: [CPF.GRIND, CPF.DEX, CPF.RUN, CPF.REPEL, CPF.REPEL_ON, CPF.VIAL, CPF.CLOCK, CPF.ROD, CPF.GLASSES, CPF.BALL, CPF.TICKET, CPF.CELLS, CPF.BILL, CPF.CUT, CPF.POSTER, CPF.LIFT, CPF.KEYMAN, CPF.FUJI, CPF.FLUTE, CPF.TEA, CPF.CARD, CPF.SNORLAX, CPF.HELIX, CPF.SURF, CPF.TEETH, CPF.STRENGTH, CPF.PUSH, CPF.MANSION, CPF.SECRET, CPF.CAVE, CPF.HOLE, ...CPF.QUIZ, ...CPF.SWITCH, ...CPF.FOSSIL, ...CPF.CODES.map(c => c[1]), ...cpFoes().map(x => x[1])], vars: Object.values(CPV), items: [[0, CPI.CANDY], [1, CPI.PARCEL], [0, CPI.REPEL], [1, CPI.SCOPE], [0, CPI.RED], [0, CPI.BLUE], [0, CPI.YELLOW], [0, CPI.GREEN]] });
+    const w = await PLAY.look({ flags: [CPF.GRIND, CPF.DEX, CPF.RUN, CPF.REPEL, CPF.REPEL_ON, CPF.VIAL, CPF.CLOCK, CPF.ROD, CPF.GLASSES, CPF.BALL, CPF.TICKET, CPF.CELLS, CPF.BILL, CPF.CUT, CPF.POSTER, CPF.LIFT, CPF.KEYMAN, CPF.FUJI, CPF.FLUTE, CPF.TEA, CPF.CARD, CPF.SNORLAX, CPF.HELIX, CPF.SURF, CPF.TEETH, CPF.STRENGTH, CPF.PUSH, CPF.MANSION, CPF.SECRET, CPF.CAVE, CPF.HOLE, CPF.CELADON, ...CPF.QUIZ, ...CPF.SWITCH, ...CPF.FOSSIL, ...CPF.CODES.map(c => c[1]), ...cpFoes().map(x => x[1])], vars: Object.values(CPV), items: [[0, CPI.CANDY], [1, CPI.PARCEL], [0, CPI.REPEL], [1, CPI.SCOPE], [0, CPI.RED], [0, CPI.BLUE], [0, CPI.YELLOW], [0, CPI.GREEN], ...CP_SELL.concat(CP_STONES.map(x => x[0])).map(i => [0, i])], loot: cpNear() });
     if (!CP.on || !w || GL.battle || CP.busy || cpBusy()) return;
     const title = !GL.st || GL.st.phase === 'title' || !w.me;
     if (title || !w.me.free) { cpTalk(title); return; }
@@ -361,7 +456,7 @@
   function cpAnswers() {
     const best = cpStarter(), gen = best ? best.gen : 1;
     return [['without any custom options', 1], ['option would you like to customize', [1, 3]], ['cheat code', 0],
-      ['preference on which region', gen > 1 ? 0 : 1], ['instead of Kanto', Math.max(0, gen - 2)], ['nickname', 1],
+      ['preference on which region', gen > 1 ? 0 : 1], ['instead of Kanto', Math.max(0, gen - 2)], ['nickname', 1], ['May I help you|anything else I can', 2],
       ['skill would you like', CP.skill == null ? 0 : CP.skill], ['time of day would you like', CP.clock || 0], ['floor do you want', CP.floor || 0],
       // the fossil trader's list (v162)
       ['Which fossil', CP.fossil || 0],
@@ -436,10 +531,12 @@
       if (w.items[CPI.CANDY] < 60) { if (at(CPM.VIRIDIAN)) cpDo('Getting Rare Candies…', { kind: 'talk', id: 6 }); else cpDo('To Viridian City for Rare Candies…', cpGo(CPM.VIRIDIAN)); return; }
       if ((CP.tries.get('lvl') || 0) >= 4) { CP.lvlSkip = lvlRefKey(); CP.tries.delete('lvl'); return; }
       CP.tries.set('lvl', (CP.tries.get('lvl') || 0) + 1);
+      if (cpEvoClock(w, under)) return;
       cpSay(`Rare Candies: everyone to level ${lvlTop()}…`); lvlStart(); return;
     }
     CP.tries.delete('lvl');
     if (cpBury()) return;
+    if (cpEvolve(w) || cpLoot(w)) return;   // (v164)
     // a catch in each area with grass
     for (const [area, map, after, water, first] of CP_CATCH) {
       if (after && !S.run.beaten.includes(after)) continue;

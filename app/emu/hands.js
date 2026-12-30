@@ -83,6 +83,12 @@
   const CARD_KEY = 0x192, KEY_DOORS = [0x27A, 0x28D];   // Silph Co.'s doors: each a sign whose script looks at its own flag, then for the Card Key
   // the bytes after each script command a map's own script can hold on the way in (tools/script_walk.py)
   const SCRIPT_LEN = { 0x00: 0, 0x01: 0, 0x16: 4, 0x17: 4, 0x18: 4, 0x19: 4, 0x1A: 4, 0x21: 4, 0x22: 4, 0x23: 4, 0x25: 2, 0x26: 4, 0x28: 2, 0x29: 2, 0x2A: 2, 0x2B: 2, 0x3F: 7, 0x42: 4, 0x43: 0, 0x47: 4, 0x53: 2, 0x55: 2, 0x57: 6, 0x59: 4, 0x60: 2, 0x61: 2, 0x62: 2, 0x63: 6, 0x64: 2, 0x65: 3, 0xA2: 8, 0xA3: 0, 0xA4: 2, 0xA6: 1, 0xA7: 2, 0xAF: 4, 0xB0: 4, 0xD0: 2 };
+  // (v164) the bytes after each command a script that hands something over can hold (any other ends the look, gives())
+  const GIVE_LEN = Object.assign({}, SCRIPT_LEN, { 0x08: 1, 0x0F: 5, 0x15: 8, 0x1B: 2, 0x1C: 2, 0x27: 0, 0x2C: 4, 0x2D: 0, 0x2F: 2, 0x30: 0, 0x31: 2, 0x32: 0, 0x33: 3, 0x34: 2, 0x35: 0, 0x37: 1, 0x38: 1, 0x48: 2, 0x49: 4, 0x4F: 6, 0x50: 8, 0x51: 2, 0x52: 4, 0x54: 4, 0x56: 4, 0x58: 4, 0x5A: 0, 0x5B: 3, 0x66: 0, 0x67: 4, 0x68: 0, 0x69: 0, 0x6A: 0, 0x6B: 0, 0x6C: 0, 0x6D: 0, 0x7D: 3, 0x7F: 3, 0x80: 3, 0x81: 3, 0x82: 3, 0x83: 3, 0x84: 3, 0x85: 5, 0xA0: 0, 0xC5: 0, 0xC7: 1 });
+  const BATTLE_LEN = { 0: 12, 1: 16, 2: 16, 3: 8, 4: 16, 5: 12, 6: 20, 7: 16, 8: 20, 9: 12 };
+  // how far (in steps) it's worth going for something: a TM, HM or anything not named here 150 / 100; balls, medicine, berries and the
+  // like, which the Coach hardly uses, only next to its way
+  const REACH = id => (id >= 2 && id <= 86 && !(id >= 48 && id <= 51) && id !== 68 || id >= 133 && id <= 175 ? 40 : id >= 289 && id <= 346 || id >= 376 && id <= 445 ? 150 : 100);
   const UNDEF = 0x3FF, WILD = 0x8000;   // WILD (v157): wild Pokémon appear there on foot (the tile's encounter type is 1): grass, and a cave's floor
 
   function createHands(mem) {
@@ -435,7 +441,8 @@
         const k = key(s);
         if (c > dist.get(k)) continue;
         expanded++;
-        if (done(s[0], s[1], s[2], s)) { found = s; break; }
+        if (opts.max && c > opts.max) break;
+        if (done(s[0], s[1], s[2], s, c)) { found = s; break; }
         if (sky && outdoors(s[0]) && !s[4]) {   // the nearest place outdoors: from any other it costs the same, plus the walk
           sky = false;
           for (const f of FLY) {
@@ -447,7 +454,10 @@
         for (const e of exits(ctx, s[0], s[1], s[2], s[3], s[4])) {
           const [d, nk, nx, ny, nz, kind, surf, via] = e;
           if (SHUN.has(nk) && !SHUN.has(mk)) continue;
+          if (opts.not && nk === opts.not[0] && nx === opts.not[1] && ny === opts.not[2]) continue;
+          if (opts.calm && (kind === 'jump' || kind === 'slide' || (via && LIFTS[via.k]) || opts.stay && nk !== mk || fires(nk, nx, ny) || ctx.sees(nk, nx, ny))) continue;
           let cost = kind === 'jump' ? 2 : 1;
+          if (opts.calm && opts.wild && !surf) { const wm = mapOf(nk >> 8, nk & 255); if (wm && wm.wild[nx + ny * wm.w]) cost += opts.wild; }
           if (ctx.clear(nk, nx, ny) || ctx.opens(nk, nx, ny)) cost += 8;
           if (nk === mk) {
             if (ctx.sights.has(nx + ',' + ny)) cost += opts.sight || 40;
@@ -467,6 +477,82 @@
       let k = key(found);
       while (prev.has(k)) { const [pk, ps, d, kind, via] = prev.get(k); steps.unshift({ d, kind, via, from: ps }); k = pk; }
       return { steps, end: found, cost: dist.get(key(found)) };
+    }
+
+    /** (v164) Whether stepping there starts something: a trigger whose variable is at its number now. */
+    const fires = (k, x, y) => mapOf(k >> 8, k & 255).coords.some(c => c.x === x && c.y === y && c.v >= 0x4000 && c.script >= 0x08000000 && rrVar(c.v) === c.value);
+    /** (v164) The item someone (or an item ball) would hand over if you talked to them now, by their script and the flags
+     *  and variables as they are: null when it's nothing, already given, asks something first, costs something, or a
+     *  battle comes with it. It follows the script the way the game would and stops at whatever it can't know. */
+    function gives(p0) {
+      const vars = new Map(), back = [], rom = a => a >= 0x08000000 && a < 0x0A000000;
+      const val = v => (v < 0x4000 ? v : vars.has(v) ? vars.get(v) : v >= 0x8000 || v < 0x4010 ? null : v < 0x4100 || v >= 0x5000 && v < 0x5200 ? rrVar(v) : null);
+      let p = p0, cmp = null, got = null;
+      const test = c => (c === 0 ? cmp < 0 : c === 1 ? cmp === 0 : c === 2 ? cmp > 0 : c === 3 ? cmp <= 0 : c === 4 ? cmp >= 0 : cmp !== 0);
+      for (let n = 0; n < 500 && rom(p); n++) {
+        const op = rd8(p);
+        if (op === 2) return got;
+        if (op === 3) { if (!back.length) return got; p = back.pop(); continue; }
+        if (op === 4) { back.push(p + 5); p = word(p + 1); continue; }
+        if (op === 5) { p = word(p + 1); continue; }
+        if (op === 6 || op === 7) { if (cmp == null) return got; const yes = test(rd8(p + 1)); if (yes && op === 7) back.push(p + 6); p = yes ? word(p + 2) : p + 6; continue; }
+        if (op === 9) {
+          const c = rd8(p + 1);
+          if (c === 0 || c === 1) { got = got || vars.get(0x8000) || null; vars.set(0x800D, 1); } else if (c === 5) return got; else if (c > 6) return null;
+          p += 2; continue;
+        }
+        if (op === 0x5C) { const L = BATTLE_LEN[rd8(p + 1)]; if (L == null || !flag(0x500 + half(p + 2))) return null; p += 2 + L; continue; }
+        if (op === 0x44) { got = got || val(half(p + 1)); vars.set(0x800D, 1); p += 5; continue; }
+        if (op === 0x46 || op === 0x47) { const it = val(half(p + 1)); vars.set(0x800D, op === 0x46 ? 1 : it && mem.has && mem.has(it) ? 1 : 0); p += 5; continue; }
+        // a price, a trade, a Pokémon or an egg, a wild battle, somewhere else: not for this
+        if (op === 0x45 || op === 0x79 || op === 0x7A || op === 0x91 || op >= 0xB3 && op <= 0xB7 || op >= 0x39 && op <= 0x41) return null;
+        if (op === 0x23 || op === 0x25 || op === 0x24) vars.set(0x800D, null);
+        else if (op === 0x26) vars.set(half(p + 1), null);
+        else if (op === 0x16) vars.set(half(p + 1), half(p + 3));
+        else if (op === 0x19 || op === 0x1A) vars.set(half(p + 1), val(half(p + 3)));
+        else if (op === 0x17) { const v = val(half(p + 1)); vars.set(half(p + 1), v == null ? null : v + half(p + 3) & 0xFFFF); }
+        else if (op === 0x21 || op === 0x22) { const a = val(half(p + 1)), b = op === 0x21 ? half(p + 3) : val(half(p + 3)); cmp = a == null || b == null ? null : Math.sign(a - b); }
+        else if (op === 0x2B) cmp = flag(half(p + 1)) ? 0 : -1;
+        else if (op === 0x60) cmp = flag(0x500 + (val(half(p + 1)) || 0)) ? 0 : -1;
+        const len = op === 0x23 ? 4 : op === 0x24 ? 4 : GIVE_LEN[op];
+        if (len == null) return got;
+        p += 1 + len;
+      }
+      return got;
+    }
+    /** (v164) What there is to pick up on a map now: item balls and people with something for you, and hidden items; and the
+     *  shops asked for. [{ key, g, n, id | x, y, item, at: [x, y], z, still }] */
+    function lootOn(k, opts) {
+      const g = k >> 8, n = k & 255, m = mapOf(g, n), out = []; if (!m) return out;
+      const skip = opts.skip || [], at = entered(m).at;
+      for (const o of m.objects) {
+        const key = `${g}.${n}.${o.id}`; if (o.flag && flag(o.flag) || !(o.script >= 0x08000000) || skip.includes(key)) continue;
+        const shop = (opts.shops || []).some(x => x[0] === g && x[1] === n && x[2] === o.id), item = shop ? 0 : gives(o.script);
+        if (item || shop) out.push({ key, g, n, id: o.id, item, shop, at: at.get(o.id) || [o.x, o.y], z: o.elev, still: !WANDERS.has(o.move) });
+      }
+      for (const b of m.bgs) {   // hidden: the item, its flag (0x3E8 on) and how many are in the sign's data
+        const key = `${g}.${n}.${b.x},${b.y}`; if (b.kind !== 7 || skip.includes(key) || flag(0x3E8 + (b.data >>> 16 & 0xFF))) continue;
+        if (b.data & 0xFFFF && !(b.data >>> 31)) out.push({ key, g, n, x: b.x, y: b.y, item: b.data & 0xFFFF, at: [b.x, b.y], z: b.elev, still: true });
+      }
+      return out;
+    }
+    /** (v164) The nearest of those worth the way (REACH), by a calm way: out of trainers' sight, over no ledge, no trigger,
+     *  no lift, round the grass while no Repel works (wild). With where to stand (`from`) and the cost; null: nothing near. */
+    function loot(opts = {}) {
+      const seen = new Map(); let hit = null;
+      const o2 = Object.assign({ calm: true, sight: 1000, max: 150 }, opts);
+      const spots = k => {
+        let S = seen.get(k); if (S) return S;
+        S = new Map(); seen.set(k, S);
+        for (const t of lootOn(k, opts)) for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0], [0, 2], [0, -2], [2, 0], [-2, 0]]) {
+          const x = t.at[0] + dx, y = t.at[1] + dy; if (!beside(t.g, t.n, x, y, t.at[0], t.at[1])) continue;
+          const q = x + ',' + y; if (!S.has(q)) S.set(q, []); S.get(q).push(t);
+        }
+        return S;
+      };
+      const level = (a, b) => !a || !b || a === 15 || b === 15 || a === b;
+      const w = findWay((k, x, y, s, c) => { hit = (spots(k).get(x + ',' + y) || []).find(t => c <= (t.shop ? 100 : REACH(t.item)) && !s[4] && level(s[3], t.z)) || null; return !!hit; }, o2);
+      return w && hit ? { key: hit.key, g: hit.g, n: hit.n, id: hit.id, x: hit.x, y: hit.y, item: hit.item, shop: hit.shop || false, from: hit.still ? [w.end[1], w.end[2]] : null, cost: w.cost } : null;
     }
 
     /** (v160) How to push the boulder `id` of the map you're on to (tx, ty) (a floor switch, or a hole: Victory Road):
@@ -556,6 +642,7 @@
     }
     function targetOf(gl) {
       const mk = gl.g * 256 + gl.n;
+      if (gl.off3) return (k, x, y) => k === mk && Math.abs(x - gl.off3[0]) + Math.abs(y - gl.off3[1]) >= 3;
       if (gl.kind === 'hunt' || gl.kind === 'pace') return (k, x, y) => k === mk && grassWays(gl.g, gl.n, x, y, gl.kind === 'pace').length > 0;
       if (gl.near) {
         const [tx, ty] = gl.near;
@@ -795,24 +882,41 @@
         if (!them) { end(false, 'nobody'); return 0; }
         tx = them.x; ty = them.y;
       }
-      const spot = gl.south ? [tx, ty + 1] : null;   // a sign you read from below
+      // (v164) something hidden: your own Pokémon walks a step behind you, and standing on the spot it would be spoken to
+      // instead. So the way there never leads over the spot, and with either of you on it, first a few steps away
+      if (gl.hidden && !(gl.opts && gl.opts.not)) gl.opts = Object.assign({}, gl.opts, { not: [gl.g * 256 + gl.n, tx, ty] });
+      if (gl.hidden && here) {
+        const m = mapOf(p.g, p.n), d3 = Math.abs(p.x - tx) + Math.abs(p.y - ty);
+        if (d3 >= 3) gl.back = null;
+        else if (!d3 || people().some(q => q.x === tx && q.y === ty && !m.objects.some(o => o.id === q.id))) gl.back = gl.back || { kind: 'go', g: gl.g, n: gl.n, off3: [tx, ty], plan: null, tries: 0, still: 0, opts: Object.assign({}, gl.opts, { not: null }) };
+        if (gl.back) {
+          gl.back.frames = gl.frames; const k = walking(gl.back, p);
+          if (!goal) { goal = gl; if (report && !report.ok) { const r = report; report = null; end(false, r.why); } else report = null; }
+          return k;
+        }
+      }
+      const spot = gl.from || (gl.south ? [tx, ty + 1] : null);   // a sign you read from below; (v164) `from`: the tile to do it from
       if (!here || (spot ? p.x !== spot[0] || p.y !== spot[1] : !beside(p.g, p.n, p.x, p.y, tx, ty))) {
         // walk next to it first
         if (!gl.sub || gl.sub.tx !== tx || gl.sub.ty !== ty) gl.sub = { tx, ty, kind: 'go', g: gl.g, n: gl.n, near: spot ? null : [tx, ty], x: spot && spot[0], y: spot && spot[1], plan: null, idx: 0, tries: 0, still: 0, opts: gl.opts };
         if (gl.sub.tries > 40) { end(false, 'blocked'); return 0; }
-        const k = walking(gl.sub, p);
+        gl.sub.frames = gl.frames;
+        const k = walking(gl.sub, p); if (gl.sub.doorAt) gl.doorAt = gl.sub.doorAt;   // (v164) a door on the way is waited for, as on any walk
         if (!goal) { goal = gl; if (report && !report.ok) { const r = report; report = null; end(false, r.why, r.panel ? { row: r.row, panel: r.panel } : r.to ? { to: r.to } : null); } else report = null; }
         return k;
       }
       const d = dirTo(p, tx, ty);
       if (p.moving) return 0;
-      if (p.face !== d) { held = DKEY[d]; tap = 2; gap = 8; return held; }
+      if (p.face !== d) {
+        if (gl.hidden && (gl.stood = (gl.stood || 0) + 1) < 16) return 0;   // (v164) straight off a step a turn is another step, and here that's onto the spot: stand first
+        gl.stood = 0; held = DKEY[d]; tap = 2; gap = 8; return held;
+      }
       if (gl.pressedA) { end(true, 'talked'); return 0; }
       gl.pressedA = true; held = KEY.A; tap = 3; gap = 4;
       return held;
     }
 
-    return { start, keys, take, me, entered, pushWay, repelSteps, people, mapOf, findWay, liveGrid, flag, rrVar, busy: () => !!goal, stop: why => { if (goal) end(false, why || 'stopped'); } };
+    return { start, keys, take, me, entered, pushWay, repelSteps, people, mapOf, findWay, liveGrid, flag, rrVar, loot, lootOn, gives, busy: () => !!goal, stop: why => { if (goal) end(false, why || 'stopped'); } };
   }
 
   root.createHands = createHands;

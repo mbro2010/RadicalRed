@@ -10,7 +10,7 @@ try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game r
 try { self.importScripts('hands.js'); } catch (e) { /* no Coach plays then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v163';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v164';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -213,6 +213,8 @@ function look(m) {
     out.title = !(rd(LA.MAIN_STATE, 1)[0] >> 1 & 1) && out.cb2 !== CA.CB2_FIELD && rd32(LA.STORAGE_PTR) < 0x02000000;
     for (const f of m.flags || []) out.flags[f] = hands.flag(f);
     for (const v of m.vars || []) out.vars[v] = hands.rrVar(v);
+    if (m.loot && out.me.free) out.loot = hands.loot(m.loot);   // (v164) what's worth picking up near here
+    out.money = rd32(sb1 + 0x290);
     for (const [pocket, id] of m.items || []) out.items[id] = Math.max(0, bagFind(pocket, id).n || 0);
   } catch (e) { out.err = String(e && e.message || e); }
   return out;
@@ -579,10 +581,11 @@ function pilotKeys() {
   // (25 steps for Terry, Dec 20) ran past four minutes of game time in all and stopped 'slow' with its TMs not taught
   const prog = `${p.si || 0}|${p.stepsDone || 0}|${p.lvSeen == null ? '' : p.lvSeen}`;
   if (prog !== p.progAt) { p.progAt = prog; p.frames = 0; }
-  if (p.frames > 60 * (g.kind === 'candy' || g.kind === 'forget' ? 240 : g.kind === 'party' ? 120 : g.fly ? 60 : 30)) { pilotEnd(false, 'slow', { done: p.stepsDone }); return 0; }
+  if (p.frames > 60 * (g.kind === 'shop' ? 180 : g.kind === 'candy' || g.kind === 'forget' ? 240 : g.kind === 'party' ? 120 : g.fly ? 60 : 30)) { pilotEnd(false, 'slow', { done: p.stepsDone }); return 0; }
   const press = (k, gap) => { p.key = k; p.hold = 2; p.gap = gap || 8; p.presses++; return k; };
   if (g.kind === 'candy') return candyKeys(p, g, press);
   if (g.kind === 'use') return useKeys(p, g, press);
+  if (g.kind === 'shop') return shopKeys(p, g, press);
   if (g.kind === 'forget') return forgetKeys(p, g, press);
   if (g.kind === 'party') { keepBefore(p); return setupKeys(p, g, press); }
   if (g.kind === 'press') { if (p.presses) { pilotEnd(true); return 0; } return press(K[g.key] || K.B, 6); }
@@ -726,12 +729,17 @@ function candyKeys(p, g, press) {
   // the player had the Start menu's cursor when the first of those goals opened it
   if (p.cur0 == null && g.cur0 != null) p.cur0 = g.cur0;
   if (g.close && !p.done) { p.done = true; p.why = 'done'; }
-  const slot = g.close ? -1 : partySlotOf(g.pid);
+  const slot = g.close ? -1 : partySlotOf(g.pid), IT = g.item || CA.RARE_CANDY;
+  // (v164) g.item: something it evolves with (a stone, the Link Cable) instead of candies, used once: done when it's another species
+  if (g.item && slot >= 0) {
+    const sp = rd16(LA.PARTY + 100 * slot + 32); if (p.sp0 == null) p.sp0 = sp;
+    if (!p.done && sp !== p.sp0 && cb2 !== CA.CB2_EVO) { p.done = true; p.why = 'done'; }
+  }
   if (slot < 0 && !g.close && cb2 !== CA.CB2_EVO) { pilotEnd(false, 'nomon'); return 0; }
   const lv = slot < 0 ? p.lvSeen : rd(LA.PARTY + 100 * slot + 84, 1)[0];
   if (p.lvSeen == null) p.lv0 = lv;
   if (lv !== p.lvSeen) { if (p.lvSeen != null && lv > p.lvSeen) p.used = (p.used || 0) + (lv - p.lvSeen); p.lvSeen = lv; p.moves = 0; }
-  if (!p.done && lv >= g.to) { p.done = true; p.why = 'done'; }
+  if (!p.done && !g.item && lv >= g.to) { p.done = true; p.why = 'done'; }
   const finish = why => { if (!p.done) { p.done = true; p.why = why; } };
   const move = (k, left) => { if (cursorPress(p, left) > 80) { pilotEnd(false, 'stuck'); return 0; } return press(k, 10); };
   if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
@@ -756,14 +764,14 @@ function candyKeys(p, g, press) {
     return press(K.A, 24);
   }
   if (cb2 === PA.CB2_PARTY) {
-    if (rd(CA.PARTY_ACTION, 1)[0] !== 3 || rd16(CA.ITEM) !== CA.RARE_CANDY) { if (p.done) return press(K.B, 20); pilotEnd(false, 'party'); return 0; }
+    if (rd(CA.PARTY_ACTION, 1)[0] !== 3 || rd16(CA.ITEM) !== IT) { if (p.done) return press(K.B, 20); pilotEnd(false, 'party'); return 0; }
     if (has(CA.T_PICK)) {
       if (p.capped) finish('cap');
       // (v121) g.stay: the next Pokémon's Rare Candies come straight after, so the party menu stays up with the Rare
       // Candy in hand (the next goal starts from here; a 'close' goal backs out once there's no one left)
       if (p.done && g.stay && !g.close && (p.why === 'done' || p.why === 'cap')) { pilotEnd(true, p.why, { open: true, cur0: p.cur0 != null ? p.cur0 : null }); return 0; }
       if (p.done) return press(K.B, 20);
-      if (bagFind(0, CA.RARE_CANDY).n <= 0) { finish('nocandy'); return press(K.B, 20); }
+      if (bagFind(0, IT).n <= 0) { finish('nocandy'); return press(K.B, 20); }
       const at = rd(PA.PARTY_SLOT, 1)[0];
       if (at !== slot) return move(at > 5 ? K.UP : gridKey(at, slot));
       return press(K.A, 24);
@@ -784,7 +792,7 @@ function candyKeys(p, g, press) {
     if (p.done) return press(K.B, 40);
     const pocket = rd16(CA.BAG_POCKET);
     if (pocket !== 0) return move(K.LEFT);
-    const c = bagFind(0, CA.RARE_CANDY);
+    const c = bagFind(0, IT);
     if (c.at < 0 || c.n <= 0) { finish('nocandy'); return press(K.B, 40); }
     const at = rd16(CA.BAG_ROW) + rd16(CA.BAG_TOP);   // the Items pocket's
     if (at !== c.at) return move(at < c.at ? K.DOWN : K.UP, Math.abs(at - c.at));
@@ -818,6 +826,59 @@ function flyKeys(p, to, press, cb2, t) {
  *  works on the spot (a Repel). Done once there's one fewer; then it backs out as the candies do. (v152) `pocket` 1: a Key
  *  Item used on the map (the Old Rod): it isn't used up, so it's done once the map is back after Use.
  *  (v163) `fly`: the Poké Rider, to { g, n, at: [x, y] } (hands.js FLY): then the cursor of the fly map to that place and A. */
+/** (v164) { kind: 'shop', sell: [items], buy: [[row, item, how many]] }: someone in a shop has been spoken to ("May I help you?"
+ *  Buy, Sell, See Ya!). Sells all it has of each item named (Down at one goes round to all of them), buys one at a time by its
+ *  row in the shop's list, then See Ya!. An item the shop won't take or that costs too much is left after two tries. Every
+ *  screen is known by its callback and task; answers { sold, bought, money }. */
+const SH = { CB2_BUY: 0x0809ADE5, T_MENU: 0x0809AC11, T_LIST: 0x0809BBC1, T_BUY_N: 0x0809BD8D, T_SELL_N: 0x0810A85D, T_LISTMENU: 0x08106ECD };
+function shopKeys(p, g, press) {
+  const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f), money = () => rd32(rd32(LA.SB1_PTR) + 0x290);
+  if (!p.st) { p.st = { try: {}, sold: [], bought: [], seen: false, quiet: 0 }; p.st.m0 = money(); }
+  const q = p.st, count = id => bagFind(0, id).n;
+  if (q.want && q.want.n !== count(q.want.id)) { (q.want.n > count(q.want.id) ? q.sold : q.bought).push(q.want.id); q.want = null; }
+  const sell = (g.sell || []).filter(id => count(id) > 0 && (q.try[id] || 0) < 2), buy = (g.buy || []).filter(b => (q.try[b[1]] || 0) < b[2] + 1 && q.bought.filter(id => id === b[1]).length < b[2]);
+  const move = (k, left) => { if (cursorPress(p, left) > 80) { pilotEnd(false, 'stuck'); return 0; } return press(k, 10); };
+  if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
+  if (cb2 === CA.CB2_FIELD) {
+    if (has(SH.T_MENU)) {
+      q.seen = true; q.quiet = 0;
+      const want = sell.length ? 1 : buy.length ? 0 : 2, at = rd(CA.MENU_CUR, 1)[0];
+      if (at !== want) return move(at < want ? K.DOWN : K.UP);
+      return press(K.A, 40);
+    }
+    if (!rd(FL.LOCKED, 1)[0]) { if (++q.quiet > 40) pilotEnd(q.seen, q.seen ? 'done' : 'noshop', { sold: q.sold, bought: q.bought, money: money() }); return 0; }
+    q.quiet = 0;
+    return press(K.A, 24);   // "May I help you?", "Please come again!"
+  }
+  if (cb2 === SH.CB2_BUY) {
+    if (has(SH.T_LIST)) {
+      if (!buy.length) return press(K.B, 40);
+      let at = null;
+      for (let i = 0; i < 16 && at == null; i++) { const a = CA.TASKS + 40 * i; if (rd(a + 4, 1)[0] && rd32(a) === SH.T_LISTMENU) at = rd16(a + 8 + 24) + rd16(a + 8 + 26); }
+      if (at == null) return 0;
+      const [row, id] = buy[0];
+      if (at !== row) return move(at < row ? K.DOWN : K.UP, Math.abs(at - row));
+      q.try[id] = (q.try[id] || 0) + 1; q.want = { id, n: count(id) };
+      return press(K.A, 40);
+    }
+    return press(K.A, 30);   // how many (one), Yes, "Here you are!", "You don't have enough money."
+  }
+  if (cb2 === CA.CB2_BAG) {
+    if (has(CA.T_BAG_BUSY)) return 0;
+    if (has(CA.T_BAG)) {
+      q.n = false;
+      if (!sell.length) return press(K.B, 40);
+      const pk = rd16(CA.BAG_POCKET); if (pk !== 0) return move(K.LEFT);
+      const id = sell[0], c = bagFind(0, id), at = rd16(CA.BAG_ROW) + rd16(CA.BAG_TOP);
+      if (at !== c.at) return move(at < c.at ? K.DOWN : K.UP, Math.abs(at - c.at));
+      q.try[id] = (q.try[id] || 0) + 1; q.want = { id, n: c.n };
+      return press(K.A, 40);
+    }
+    if (has(SH.T_SELL_N) && !q.n) { q.n = true; return press(K.DOWN, 16); }   // from one round to all of them
+    return press(K.A, 30);
+  }
+  return 0;
+}
 function useKeys(p, g, press) {
   const K = PA.K, cb2 = rd32(LA.CB2), t = activeTasks(), has = f => t.includes(f), key = g.pocket === 1, c = bagFind(key ? 1 : 0, g.id);
   if (p.n0 == null) p.n0 = c.n;

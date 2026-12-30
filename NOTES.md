@@ -15,6 +15,20 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
+**v164 (built, NOT published; on top of v163): Coach plays picks things up, evolves with items and by the clock, and sells.** Release copy: v163 plus v164, without v154.
+- **Items and TMs** (`loot` in hands.js): the nearest item ball, giver or hidden item, each with the tile to do it from. Item balls and givers are read by running their script with the save's own flags (`gives`: something handed over at once, or nothing: questions,
+  prices, trades and fights are left). Hidden ones are bg events of kind 7 (item in bits 0 to 15, flag 0x3E8 plus bits 16 to 23). How far it goes (`REACH`, in steps): TMs and HMs (289 to 346, 376 to 445) 150, balls, medicine and berries 40, the rest 100. Never past a trainer who'd see it,
+  over a ledge or through someone's trigger (`calm`); on maps whose switches go back when you leave, only on the same floor (`CP_STAY`). Three failed tries and it's left. The Tea keeps its own place (`CP_KEEP`).
+- **Hidden items and the Pokémon behind you**: it stands where you stood, and on the spot it's spoken to instead. So the way never leads over the spot, with either of you on it it goes three tiles off first, and it stands still before turning (straight off a step, a turn is another step).
+- **Evolution items**: `evoChoices` says what each should become; when that's with an item, it's used at once, out of the PC if need be. Missing ones are bought on the 4th floor of the Celadon Dept. Store (10.3, clerk 3; `CP_STONES` has the rows and prices), which sells every item anything evolves with,
+  one trip for all, once Celadon (flag 0x896) has been visited and there's money. Not in Cerulean.
+- **Time of day**: before Rare Candies the Time Changer is set to what those under the cap want; whoever wants the other time waits for the next round (`GL.lvlHold`).
+- **Selling** (`CP_SELL`): pearls, Stardust, Star Piece, Nuggets, Rare Bone, Pearl String, Comet Shard, at half price. No script asks for one of these. Mushrooms stay (the old move teacher's script takes them), and Heart Scales are worth nothing.
+- `shopKeys` in play-worker.js is the counter: sells first, then buys by row, then leaves. `candyKeys` takes `item`: done when the species changes, at the level cap too.
+- **Left out**: evolving in rain or fog, with a move known, at dusk, or with a Remoraid along; TMs that shops sell.
+- **Checked**: SUITES
+- Tests: `v164.test.js`.
+
 **v163 (built, NOT published; it waits for the player's word): Coach plays and the ship that has sailed, and flying.** Release copy: v162 plus v163, without v154.
 - **The loop at the S.S. Anne**: once variable 0x407E is 3 the ship is gone, and the trigger in front of the dock (22 to 23, 33 of Vermilion) turns everyone back. The hands only knew it for those without the ticket (`STOPS`), and being turned back
   (`script`) never counted as a failure, so it went there for ever. `CP_GONE` leaves the catch out once the ship has sailed, the hands see no way through (`SAILED`), and `cpSentBack` notices the general case: three times in a row to the same spot,
