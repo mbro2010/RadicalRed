@@ -60,3 +60,9 @@ test('v164 game thread: the counter: sells, buys the row asked for, and leaves',
   for (const a of ['0x0809ADE5', '0x0809AC11', '0x0809BBC1', '0x0809BD8D', '0x0810A85D']) assert(new RegExp(a, 'i').test(src), a);
   assert(/!p\.done && !g\.item && lv >= g\.to/.test(src), 'an evolution item works at the level cap too');
 });
+test('v164 bot: out of the Mansion basement from the rooms where its TMs are, too', () => {
+  const run = bot(); run(MON);
+  const at = (x, y) => run(`w2 = ${W({})}; w2.me = { g: 1, n: 62, x: ${x}, y: ${y} }; cpMansion(w2, m => m === CPM.MANSIONB)[1]`);
+  for (const [x, y] of [[5, 21], [5, 8], [33, 18]]) assert(at(x, y).x === 27 && at(x, y).y === 5, x + ',' + y + ': ' + J(at(x, y)));
+  assert(at(14, 28).kind === 'go' && at(33, 23).kind === 'go', 'on the way out');
+});

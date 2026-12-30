@@ -226,7 +226,7 @@
   function cpMansion(w, at) {
     const say = w.flags[CPF.SECRET] ? 'Out of the Pokémon Mansion…' : 'Finding the Secret Key in the Pokémon Mansion…', on = w.flags[CPF.MANSION], press = (x, y, map) => [say, cpLookAt(map || CPM.MANSIONB, x, y, true)];
     if (at(CPM.MANSIONB)) {
-      const far = w.me.y < 14;   // past the first door
+      const far = w.me.y < 14 || w.me.x < 12 && w.me.y < 23 || w.me.x > 30 && w.me.y < 20;   // past the first door; (v164) with the rooms west and east of there, where it goes for a TM
       if (w.flags[CPF.SECRET]) return on ? (far ? press(27, 5) : [say, cpGo(CPM.CINNABAR)]) : press(24, 29);
       return on ? (far ? [say, { kind: 'talk', id: 6 }] : press(24, 29)) : press(27, 5);
     }
