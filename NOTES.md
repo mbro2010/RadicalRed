@@ -26,7 +26,10 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
 - **Selling** (`CP_SELL`): pearls, Stardust, Star Piece, Nuggets, Rare Bone, Pearl String, Comet Shard, at half price. No script asks for one of these. Mushrooms stay (the old move teacher's script takes them), and Heart Scales are worth nothing.
 - `shopKeys` in play-worker.js is the counter: sells first, then buys by row, then leaves. `candyKeys` takes `item`: done when the species changes, at the level cap too.
 - **Left out**: evolving in rain or fog, with a move known, at dusk, or with a Remoraid along; TMs that shops sell.
-- **Checked**: SUITES
+- **The Mansion basement**: with the key in hand, a TM in the west room put it below row 14, and "past the first door" was only the row, so it stopped there. It knows the rooms now.
+- **Checked**: release copy 624 tests, branch 631, 0 failed. The gate's cases come out as on the live version (the one that blocks, Falkner turn 1, blocks on live too); the files that pick and plan are v162's. In the game, on new saves: items used on, bought for and brought out of the PC for three
+  different ways; day and night evolutions with the clock set for each in turn; strengthened copies from the title screen to Misty's planning, and from Erika's badge to the Champion in two parts (the Mansion stop, fixed, then on from there).
+- **Known**: a trainer watching the only way to an item isn't seen from the next map, so it can walk there up to three times before leaving it.
 - Tests: `v164.test.js`.
 
 **v163 (built, NOT published; it waits for the player's word): Coach plays and the ship that has sailed, and flying.** Release copy: v162 plus v163, without v154.
