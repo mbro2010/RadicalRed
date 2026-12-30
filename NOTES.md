@@ -25,6 +25,8 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
   flying past trainers saves their 40 each. The hands end with why `fly` and the town; `cpFly` has the game thread do it (goal `use` with `fly`: `flyKeys`, cursor pointer 0x020399E4), then the same goal goes on from there. A flight takes no try away; three
   failures in a row and it walks for the rest of the session.
 - **Surfing off a cliff** (there since v160): `exits` let a way into the water start from any height; the game only takes height 3, so it stood at an edge in Cerulean Cave until it gave up. Now from the ground only.
+- **Checked**: release copy 615 tests, branch 622, 0 failed; the files that pick and plan are v162's. In the game: a save past the ship showed the loop on v162 and played on to Erika's badge on v163; strengthened copies went from the title screen past
+  Lt. Surge, and from Erika's badge to the Champion.
 - Tests: `v163.test.js`. `v125.test.js` lends its made-up game thread.
 
 **v162 (live, version `1798566855-4d23`, 2026-12-29; rollback v161.1 `1798544581-eb2c`): Coach plays' missed catches, its order, and a second Future Sight.** Release copy: v161.1 plus v162, without v154.
