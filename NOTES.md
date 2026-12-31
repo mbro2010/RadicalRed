@@ -15,7 +15,7 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
-**v167 (built on v166, not published): Coach plays leaves out the battles it can, and an area's encounter comes before its items.** The player's words: "make the coach skip skippable or avoidable battles. It priritizes getting items first then back tracking sometimes for encounters."
+**v167 (live, version `1798724264-7f53`, 2026-12-31; rollback v166 `1798695795-3645`): Coach plays leaves out the battles it can, and an area's encounter comes before its items.** The player's words: "make the coach skip skippable or avoidable battles. It priritizes getting items first then back tracking sometimes for encounters."
 - **Trainers out of view** (hands.js `sightTiles`): the way across the map you're on knew only the trainers in memory (those in view), and it is worked out once, on arrival. The others were walked straight into. It takes them from the map now, on every map, with the ways each can look (`LOOKS`).
 - **A trainer's sight costs 300 steps** (`SIGHT`, 40 before), so it goes round wherever there's a way round. Hunting for a wild Pokémon keeps to grass nobody watches too, unless there is none.
 - **Those who look about** (`slipping`): it stops outside their sight, waits until they've just turned away and *walks* past (B with Auto Run on). Running doesn't work: they turn to a runner who comes near at once. Up to 600 frames, then on it goes. They cost 60 steps (`SLIP`). Standing in line with them for several tiles can still start a battle.
@@ -25,7 +25,7 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
 - **Checked**: 656 tests, 0 failed; the gate against v165: no turn changed, only the known Falkner turn 1 case blocks. In the real game, not strengthened, the same kept saves on v166 and v167: clearly fewer battles off the list on both stretches, about 1 to 2% less money, as many encounters. Faints happened in planned fights on both; too few runs to say the runs go further. The item order showed no saving in distance.
 - Tests: `v167.test.js`.
 
-**v166 (live, version `1798695795-3645`, 2026-12-31; rollback v165 `1798685310-87f1`): Coach plays' runs are saved to the account and taught from.** The player's words: "Yes, save its runs" and "My goal is that it automatically learns
+**v166 (was live, version `1798695795-3645`, 2026-12-31; rollback v165 `1798685310-87f1`): Coach plays' runs are saved to the account and taught from.** The player's words: "Yes, save its runs" and "My goal is that it automatically learns
 from its runs and makes improvements automatically". This version includes v154's lessons (they were never live).
 - **Saved** (`coach/archive.js`): `data/users/<id>/logs/coachruns`, documents `c<started>` (kind `run`), `c<started>-f-<key>` (kind `fight`) and `c<started>-l-<page>` (kind `log`). To read a run: query `rid` = `c<started>`.
   Nothing of the player's own (`logs/fights`, `logs/runs`, the documents above) is read or written by it, and Coach plays still keeps its run in the browser. Each document waits in an outbox (IndexedDB
