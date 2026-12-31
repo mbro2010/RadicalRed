@@ -59,7 +59,7 @@
     const list = m.saves && m.saves.length ? `<h3>Backups (${m.saves.length})</h3>${m.savesList(m.saves)}` : '';
     return `<div class="nx-start">${top}
       ${m.preview || m.confirm ? '' : `<button class="linkbtn nx-others-btn" data-nx="others" aria-expanded="${NXS.others}" aria-controls="nx-others">Other saves</button>`}
-      ${m.preview || m.confirm || PLAYS ? '' : '<a class="btn big nx-plays" href="plays.html">Coach plays<small>Watch the Coach play a new game by itself, up to Misty. Your saves and your run stay as they are.</small></a>'}
+      ${m.preview || m.confirm || PLAYS ? '' : '<a class="btn big nx-plays" href="plays.html">Coach plays<small>Watch the Coach play a new game by itself, up to the Champion. Your saves and your run stay as they are.</small></a>'}
       <div class="card nx-others" id="nx-others"${NXS.others && !m.preview && !m.confirm ? '' : ' hidden'}>
         <div class="play-opts">${other.join('')}</div>${list}
         <p class="small muted">${m.romLine} <button class="linkbtn" data-p="rom">Change</button></p>
