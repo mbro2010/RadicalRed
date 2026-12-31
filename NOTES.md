@@ -26,6 +26,8 @@ from its runs and makes improvements automatically". This version includes v154'
 - **Can't learn:** a fight the game data doesn't have (Marowak's ghost needed v165), a new way across a map, a rule of the game. Those are changes here, found by reading the saved runs.
 - 649 tests pass; the gate against v164: no turn changed, and only the known Falkner turn 1 case blocks.
 - Checked in the real game from a kept save: a run lost on purpose to a trainer in the tower was saved and recorded; the same stretch with that record plans for that trainer, then for Marowak; without it, for Marowak only.
+  At Galaxy Tab sizes (Tab A9, S9 and Ultra, upright and sideways, touch, in Chromium; not on a real tablet) both pages fit, every button is in view and Look up and full screen
+  answer a tap. Sideways the see-through d-pad lies over the game's bottom left corner. Lessons reach another device through the account once the player's Coach page has been open a while on each (`lrnSync`); a Coach plays run in progress doesn't.
   Whether lessons make runs go further isn't shown: up to Brock they made no difference (v154), and longer stretches haven't been compared.
 
 **v165 (live, version `1798685310-87f1`, 2026-12-31; rollback v164 `1798667284-d5d7`; release copy, without v154 and v166): Coach plays plans for whoever stops it on the way.**
