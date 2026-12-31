@@ -25,7 +25,7 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
 - **Checked**: 656 tests, 0 failed; the gate against v165: no turn changed, only the known Falkner turn 1 case blocks. In the real game, not strengthened, the same kept saves on v166 and v167: clearly fewer battles off the list on both stretches, about 1 to 2% less money, as many encounters. Faints happened in planned fights on both; too few runs to say the runs go further. The item order showed no saving in distance.
 - Tests: `v167.test.js`.
 
-**v166 (built on v165, not published): Coach plays' runs are saved to the account and taught from.** The player's words: "Yes, save its runs" and "My goal is that it automatically learns
+**v166 (live, version `1798695795-3645`, 2026-12-31; rollback v165 `1798685310-87f1`): Coach plays' runs are saved to the account and taught from.** The player's words: "Yes, save its runs" and "My goal is that it automatically learns
 from its runs and makes improvements automatically". This version includes v154's lessons (they were never live).
 - **Saved** (`coach/archive.js`): `data/users/<id>/logs/coachruns`, documents `c<started>` (kind `run`), `c<started>-f-<key>` (kind `fight`) and `c<started>-l-<page>` (kind `log`). To read a run: query `rid` = `c<started>`.
   Nothing of the player's own (`logs/fights`, `logs/runs`, the documents above) is read or written by it, and Coach plays still keeps its run in the browser. Each document waits in an outbox (IndexedDB
@@ -42,7 +42,7 @@ from its runs and makes improvements automatically". This version includes v154'
   answer a tap. Sideways the see-through d-pad lies over the game's bottom left corner. A Coach plays run in progress stays on its device.
   Whether lessons make runs go further isn't shown: up to Brock they made no difference (v154), and longer stretches haven't been compared.
 
-**v165 (live, version `1798685310-87f1`, 2026-12-31; rollback v164 `1798667284-d5d7`; release copy, without v154 and v166): Coach plays plans for whoever stops it on the way.**
+**v165 (was live, version `1798685310-87f1`, 2026-12-31; rollback v164 `1798667284-d5d7`; release copy, without v154 and v166): Coach plays plans for whoever stops it on the way.**
 - **Marowak's ghost** (Pokémon Tower 6F) wasn't on `CP_FIGHTS`: after Ruth it set the party up for the Grunt on 7F and met Marowak on the stairs with that team. It is a step of its own now (`cpGhost`, done once var 0x4059 is set), with the fight in `meet`.
 - **`meet`** on a step or fight: who can't be walked around on the way to it, in order. `cpNextMeet` gives the next one still ahead and `cpReady` plans, sets up and heals for it; a plan that fails is left out (it doesn't stop the run), and natures aren't changed for them (no Center near). Routes 12 and 13 (ten), Lewis in the
   Mansion, four on Victory Road 3F; Kayden in Koga's Gym is a fight of its own. Found from the battle logs of kept saves: every battle without a plan. Ordinary route trainers still get none, and Snorlax is a wild battle.
