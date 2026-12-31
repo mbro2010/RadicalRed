@@ -21,7 +21,8 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
   Mansion, four on Victory Road 3F; Kayden in Koga's Gym is a fight of its own. Found from the battle logs of kept saves: every battle without a plan. Ordinary route trainers still get none, and Snorlax is a wild battle.
 - `CP_FIGHTS` is built before runs.js loads: no names from there in it (it stopped the whole page once; a test holds it).
 - **Giovanni in Cerulean Cave**: Lance (trainer 39) fights beside you, the only other partner battle in the scripts (var 0x5011 before a trainerbattle). The data had it as a single battle, so his three joined the run as gifts and were picked as switches, which the game refuses: stuck. `LANCE_CAVE` (runs.js) makes it what the Silph Co. battle is.
-- Checked: release copy 632 tests, branch 639, 0 failed.
+- **The PokéVial** was given up for the whole session after four heals at the same number of charges (`cpExtra` never forgot). On Victory Road 3F that meant walking out for a scratch, which puts the boulders back, round and round until it stopped. A spent charge clears the count now, and `cave` fights walk out only with a worn team. Out for natures (`CP.errand`), it has them changed before the boulders come first again.
+- Checked: release copy 634 tests, branch 641, 0 failed.
 
 **v164 (live, version `1798667284-d5d7`, 2026-12-30; rollback v162 `1798566855-4d23`; brought v163 with it): Coach plays picks things up, evolves with items and by the clock, and sells.** Release copy: v163 plus v164, without v154.
 - **Items and TMs** (`loot` in hands.js): the nearest item ball, giver or hidden item, each with the tile to do it from. Item balls and givers are read by running their script with the save's own flags (`gives`: something handed over at once, or nothing: questions,

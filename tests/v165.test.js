@@ -39,6 +39,20 @@ test('v165 coach: Lance fights beside you against Giovanni in Cerulean Cave, and
   const run = bot(), b = JSON.parse(run("(() => { const X = { bosses: JSON.parse(JSON.stringify(D.bosses)) }; pairDoubles(X); return JSON.stringify(X.bosses.find(b => b.id === 69 && !b.route)); })()")); assert(b.dbl && b.ndbl && b.bring === 3 && b.ally.n === 'Lance' && b.ally.party.length === 3 && !b.with, J(b).slice(0, 200));
   const src = fs.readFileSync(require('path').join(__dirname, '../app/coach/follow.js'), 'utf8'); assert(/D\.bosses\.filter\(b => b\.ally\)\.flatMap/.test(src), 'whoever is an ally there is told apart by his set');
 });
+test('v165 bot: the PokéVial is used again after a refill, however often; in Victory Road a scratch never means walking out', () => {
+  const run = bot(); run(MON); run('went = []; cpDo = say => went.push(say); CP.tries.clear(); CP.skip.clear()');
+  const W = n => `CP.w = here(3, 42, ${FL()}, {}, { 0x5129: ${n}, 0x512A: 6 })`;
+  for (let i = 0; i < 9; i++) { run(W(6)); run(`CP.tries.delete('heal'); cpHeal([3, 42])`); run(W(5)); run(`CP.tries.delete('heal'); cpHeal([3, 42])`); }
+  assert(run('went.length') === 18 && run('went.every(x => /PokéVial/.test(x))'), J(run('went.slice(-3)')));
+  run(W(6)); run(`went = []; for (let i = 0; i < 5; i++) { CP.tries.delete('heal'); cpHeal([3, 42]); }`); assert(/Pokémon Center/.test(run('went[4]')), 'one that doesn’t take is still given up');
+  assert(run('CP_FIGHTS.filter(f => [114, 115, 120].includes(f.bi)).every(f => f.cave)') && !run('cpVialGood()')); run(W(5)); assert(run('cpVialGood()'));
+});
+test('v165 bot: out for natures, it sees to them before going back in', () => {
+  const run = bot(); run(MON); const i = run('CP_FIGHTS.findIndex(f => f.do === cpHole)'); run(upTo(i)); run(`S.run.beaten.push(...CP_VICTORY.map(id => cpMeets(id).i)); did = []; cpDo = (say, g) => did.push(say); said = []; cpNatures = (res, b) => { said.push(b.n); return true; }; CP.errand = [{}, { n: 'X' }]`);
+  const w = `Object.assign(here(3, 1, ${FL()}, { 359: 1 }, { 0x4059: 1, 0x4064: 100, 0x4065: 100, 0x4067: 100, 0x4066: 100 }), {})`;
+  run(`cpDecide(${w})`); assert(J(run('said')) === '["X"]' && !run('did.length'), J(run('did')));
+  run(`CP.errand = null; cpDecide(${w})`); assert(run('said.length') === 1 && run('did.length') === 1, 'none left: on with the step');
+});
 test('v165 the game (needs RR_ROM): each of them stands where it says', () => {
   if (!ROM) return; const W = world(), run = bot(), R = fs.readFileSync(process.env.RR_ROM);
   const on = (g, n) => W.H.mapOf(g, n).objects.filter(o => o.script > 0x8000000 && R[o.script & 0x1ffffff] === 0x5C).map(o => R.readUInt16LE((o.script & 0x1ffffff) + 2));

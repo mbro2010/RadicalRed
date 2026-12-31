@@ -212,8 +212,8 @@
     // the way to the League: the rival on Route 22, Brendan before Victory Road, its boulders on their switches (the game puts
     // them back when you leave: `past` that fight they don't matter)
     { bi: 110, set: true, to: CPM.ROUTE22, at: [33, 5], refill: true }, { bi: 113, to: CPM.ROUTE23, at: [5, 29] },
-    { do: cpRock1, past: 120, done: w => w.vars[CPV.ROCK1] === 100 }, { bi: 114, to: CPM.VICTORY1, id: 2 }, { bi: 115, to: CPM.VICTORY1, id: 1 }, { do: cpRock2, past: 120, done: w => w.vars[CPV.ROCK2] === 100 }, { do: cpRock3, meet: CP_VICTORY, past: 120, done: w => w.vars[CPV.ROCK3] === 100 },
-    { do: cpHole, meet: CP_VICTORY, past: 120, done: w => !w.flags[CPF.HOLE] }, { do: cpRock4, meet: CP_VICTORY, past: 120, done: w => w.vars[CPV.ROCK4] === 100 }, { bi: 120, to: CPM.VICTORY3, id: 11 },
+    { do: cpRock1, past: 120, done: w => w.vars[CPV.ROCK1] === 100 }, { bi: 114, to: CPM.VICTORY1, id: 2, cave: true }, { bi: 115, to: CPM.VICTORY1, id: 1, cave: true }, { do: cpRock2, past: 120, done: w => w.vars[CPV.ROCK2] === 100 }, { do: cpRock3, meet: CP_VICTORY, past: 120, done: w => w.vars[CPV.ROCK3] === 100 },
+    { do: cpHole, meet: CP_VICTORY, past: 120, done: w => !w.flags[CPF.HOLE] }, { do: cpRock4, meet: CP_VICTORY, past: 120, done: w => w.vars[CPV.ROCK4] === 100 }, { bi: 120, to: CPM.VICTORY3, id: 11, cave: true },
     // the Elite Four, each with two teams (which one is settled as you come into the League), and the Champion
     { bi: 121, two: true, to: CPM.LORELEI, id: 1, refill: true }, { bi: 123, two: true, to: CPM.BRUNO, id: 1 }, { bi: 125, two: true, to: CPM.AGATHA, id: 1 }, { bi: 127, two: true, to: CPM.LANCE, id: 1 }, { bi: 129, set: true, to: CPM.CHAMPION }];
   // to someone, or to a tile with something on it, from any map (some maps are in two parts: "to the map" isn't enough)
@@ -573,6 +573,8 @@
     if (cpRepel(w, true)) return;
     let f = CP_FIGHTS.find(x => (x.item ? !w.items[x.item] : x.do ? !S.run.beaten.includes(x.past) && !(typeof x.done === 'function' ? x.done(w) : x.done.every(k => w.flags[k])) : !(x.set ? [0, 1, 2] : x.two ? [0, 1] : x.with ? [0, x.with - x.bi] : [0]).some(k => S.run.beaten.includes(x.bi + k))));
     if (!f) { if (!cpTried('nofight', 20)) return; return; }
+    // (v165) out for natures: they're seen to before anything the way out undid (Victory Road's boulders), or it goes in and out again
+    if (CP.errand && cpNatures(...CP.errand, here)) return;
     const met = cpNextMeet(f, at);
     if (met && cpReady({ bi: met.i, refill: f.do && f.refill, meet: true, cave: f.do && !f.refill, nat: f.refill && f.do }, met, here)) return;
     if (f.do) {
@@ -636,15 +638,15 @@
   /** (v152) The plan's natures, changed by the man right of the nurse, one Pokémon of the party at a time. The run's
    *  record follows the new personality he gives it by itself (follow.js relinkRerolled). true while that's what it does. */
   function cpNatures(res, b, here) {
-    CP.nat = null;
+    CP.nat = null; CP.errand = null;
     for (const [m, nat] of setupNats(res)) {
       const slot = GL.party.findIndex(g => g && g.pid === m.pid), row = ADV.NATURE_CHANGE.indexOf(ADV.natAsk(nat)), g = GL.party[slot];
       if (slot < 0 || row < 0 || ADV.natSame(g.nat, nat) || CP.skip.has(`nat:${b.i}:${m.key}`)) continue;
       const c = cpCenter(here);
-      if (!cpCenterAt(here)) { if (!cpExtra('tonat:' + b.i, 12)) return false; cpDo(`To the Pokémon Center: the plan for ${b.n} wants other natures…`, cpToCenter(here)); return true; }
+      if (!cpCenterAt(here)) { if (!cpExtra('tonat:' + b.i, 12)) return false; CP.errand = [res, b]; cpDo(`To the Pokémon Center: the plan for ${b.n} wants other natures…`, cpToCenter(here)); return true; }
       if (!cpExtra(`nat:${b.i}:${m.key}`, 3)) continue;
       cpDo(`Nature Change: ${monShort(m)} to ${D.natures[ADV.natAsk(nat)].n}…`, { kind: 'talk', id: c.man });
-      CP.nat = { slot, row, pid: m.pid }; return true;
+      CP.nat = { slot, row, pid: m.pid }; CP.errand = [res, b]; return true;
     }
     return false;
   }
@@ -695,6 +697,8 @@
   function cpHeal(here) {
     const in_ = !!cpCenterAt(here), c = CP_CENTERS.find(x => x.town[0] === here[0] && x.town[1] === here[1]) || cpCenter(here);
     if (cpTried('heal', 12, 'The Pokémon Center didn’t heal the team.')) return true;
+    const left = CP.w ? CP.w.vars[CPV.VIAL] : 0;   // (v165) a charge that went lets the others be tried anew: after four heals at the same count it was never used again
+    for (const k of [...CP.tries.keys(), ...CP.skip]) if (/^(x:)?skill:heal:/.test(k) && !k.endsWith(':' + left)) { CP.tries.delete(k); CP.skip.delete(k); }
     const town = here[0] === c.map[0] || (here[0] === c.town[0] && here[1] === c.town[1]);   // the Center is in this town: the nurse, not the PokéVial
     if (!town && CP.w && CP.w.flags[CPF.VIAL] && CP.w.vars[CPV.VIAL] > 0 && cpSkill('heal:' + CP.w.vars[CPV.VIAL], CPS.VIAL, `Healing with the PokéVial (${CP.w.vars[CPV.VIAL]} left)…`)) return true;
     if (here[0] === 1 && here[1] >= CPM.LORELEI[1] && here[1] <= CPM.CHAMPION[1]) return false;   // no way out of the League: on as they are
@@ -702,10 +706,13 @@
     else cpDo('To the Pokémon Center…', cpToCenter(here));
     return true;
   }
+  /** The PokéVial has a charge and works. Where the way out undoes what's been done (Victory Road's boulders go back), a
+   *  scratch isn't worth a Pokémon Center: `cave` fights heal with it, and only a worn team walks out. */
+  const cpVialGood = () => !!(CP.w && CP.w.flags[CPF.VIAL] && CP.w.vars[CPV.VIAL] > 0 && !CP.skip.has('skill:heal:' + CP.w.vars[CPV.VIAL]));
   /** Healed, planned and set up for the next fight. true while there's still something to do for that. */
   function cpReady(f, b, here) {
     const inForest = here[0] === 1 && here[1] === 0, second = f.bi === 4 && inForest;   // between the forest's two fights: only a worn team goes back
-    if (second ? cpWorn(0.6) : (f.cave ? cpWorn(0.5) : cpHurt()) && !(inForest && !cpWorn(0.6))) { if (cpHeal(here)) return true; }   // (nothing to heal with in the League: on to the plan)
+    if (second ? cpWorn(0.6) : (f.cave ? cpWorn(0.5) || cpHurt() && cpVialGood() : cpHurt()) && !(inForest && !cpWorn(0.6))) { if (cpHeal(here)) return true; }   // (nothing to heal with in the League: on to the plan)
     CP.tries.delete('heal');
     // a Center next door (or on the way): there with the PokéVial full
     if (f.refill && !cpCenterAt(here) && !(here[0] === 1 && here[1] > 0) && cpVialUsed(CP.w) && cpExtra('refill:' + f.bi, 4)) { cpDo('To the Pokémon Center, to fill up the PokéVial…', cpToCenter(here)); return true; }
