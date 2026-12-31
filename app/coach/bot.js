@@ -246,10 +246,16 @@
   /** (v165) The fight a `meet` names, by the game's number for the trainer; and the next one still ahead on the way to f
    *  (none once it's on the map f is on: whoever is left was walked past). */
   const cpMeets = id => D.bosses.find(b => b.id === id && (!b.route || b.scripted)) || null;
+  const cpBeat = b => (b.route || b.scripted ? (S.run.tr || {})[b.id] === 'won' : S.run.beaten.includes(b.i));
   function cpNextMeet(f, at) {
-    if (!f.meet || (f.to && at(f.to))) return null;
-    return f.meet.map(cpMeets).find(b => b && !(b.scripted ? (S.run.tr || {})[b.id] === 'won' : S.run.beaten.includes(b.i))) || null;
+    if (f.to && at(f.to)) return null;
+    const m = (f.meet || []).map(cpMeets).find(b => b && !cpBeat(b)), x = cpLearnt(cpLeg(f), f.to);
+    return x && !(m && x.past.includes(m.id)) ? x.b : m || null;   // (v166) whoever that run met first comes first
   }
+  /** (v166) What it's on its way to, as the lessons name it; and the next one there who cost an earlier run Pokémon without
+   *  a plan (learn.js lrnMeets). Not those on the map of the fight itself: there it's set up for that fight. */
+  const cpLeg = f => (f.area ? 'c:' + f.area : f.do ? 'd:' + f.do.name : 'b:' + f.bi);
+  const cpLearnt = (leg, to) => lrnMeets(leg).find(x => !cpBeat(x.b) && !(to && x.map === to[0] + '.' + to[1])) || null;
   /** Marowak's ghost stands on the stairs up to 7F: the way there starts it. */
   function cpGhost() { return ['Up the Pokémon Tower, to the ghost on the stairs…', cpGo(CPM.TOWER7)]; }
   function cpGymDoor() { return ['To Viridian City’s Gym…', cpGo(CPM.VIRIDIAN, { x: 39, y: 10 })]; }
@@ -327,7 +333,7 @@
       encList: Object.entries(S.run.enc || {}).filter(([, e]) => e).map(([area, e]) => ({ area, r: e.r || null, s: e.s != null ? e.s : null })),
       team: S.roster.map(m => ({ s: m.s, lv: m.lv, nick: m.nick || '', box: m.box, met: m.met || '', died: m.died || null })) };
     S.history = [h].concat(S.history.filter(x => x.id !== h.id)).slice(0, 60);
-    S.run.cpKept = h.id; S.run.cpMore = false; if (!was || more) lrnKeepOwn(h); store.saveLocal();
+    S.run.cpKept = h.id; S.run.cpMore = false; if (!was || more) lrnKeepOwn(h); arcRun(h); store.saveLocal();
     if (st) cpUsed([...new Set(cpUsed().concat(st))]);
   }
   /** (v157) A run that stopped because it had got as far as the Coach played then (Brock), with more to play now. */
@@ -343,6 +349,7 @@
     if (fresh || !PLAY.inGame) { if (!(await PLAY.playsStart(fresh))) { cpSay('Pick your game file first.'); return; } }
     Object.assign(CP, { on: true, over: false, busy: 0, thinking: false, last: '', why: null });
     CP.tries.clear(); CP.skip.clear(); CP.ask = false;
+    lrnCatchUp();   // (v166) runs from before it learned
     for (const k of lrnSnags()) CP.skip.add(k);   // (v154) what failed in its last two runs
     PLAY.hands({ kind: 'wait', n: 1 });   // the game thread knows the Coach has the controls (battle messages go by faster)
     cpSay('Starting…');
@@ -560,6 +567,7 @@
       // looks for a Pokémon: the walk there is a goal of its own, and an ordinary Repel is walked off first
       if (!at(map)) {
         if (cpRepel(w, true)) return;
+        CP.leg = cpLeg({ area }); const m = cpLearnt(CP.leg); if (m && cpReady({ bi: m.b.i, meet: true, cave: true }, m.b, here)) return;   // (v166)
         cpDo(`To ${area} for its first encounter…`, cpGo(map)); CP.catching = area; return;
       }
       if (w.flags[CPF.REPEL_ON]) { if (!cpRepel(w, false)) CP.hunts[area] = 99; return; }   // it won't go off: on without this catch
@@ -575,7 +583,7 @@
     if (!f) { if (!cpTried('nofight', 20)) return; return; }
     // (v165) out for natures: they're seen to before anything the way out undid (Victory Road's boulders), or it goes in and out again
     if (CP.errand && cpNatures(...CP.errand, here)) return;
-    const met = cpNextMeet(f, at);
+    CP.leg = cpLeg(f); const met = cpNextMeet(f, at);
     if (met && cpReady({ bi: met.i, refill: f.do && f.refill, meet: true, cave: f.do && !f.refill, nat: f.refill && f.do }, met, here)) return;
     if (f.do) {
       if (cpWorn(0.5) && cpHeal(here)) return;
@@ -811,7 +819,7 @@
     const H = S.history, n = s => esc((E.sp(s) || {}).n || '?'), won = H.filter(h => CP_WINS.some(x => x[1] === h.result) || (h.progress && h.progress.brock)).length;
     const live = S.roster.length && !S.run.cpKept ? `<div class="card"><div class="row"><b class="grow cp-run-t">Run ${S.run.no || 1}</b><span class="verdict v-ok">Going on</span></div>${teamIcons(S.roster)}</div>` : '';
     return `${lrnCardHTML()}<section class="section"><div class="head"><h2>The Coach’s runs</h2><span class="muted small">${H.length ? `${H.length} run${H.length > 1 ? 's' : ''} · ${won} through Brock` : ''}</span></div>
-      <p class="small muted" style="margin:0">The runs the Coach played by itself. They’re kept on this page only; your own runs are on your Coach page, untouched.</p>${live}
+      <p class="small muted" style="margin:0">The runs the Coach played by itself. They’re kept in this browser, and ${ARC.state === 'saved' ? 'a copy is in' : 'a copy goes to'} your account, apart from your own runs, which stay untouched.</p>${live}
       ${H.map(h => { const [label, cls] = CP_ENDS[h.result] || ['Ended', 'v-ok'], dead = (h.team || []).filter(m => m.box === 'dead');
     return `<div class="card" data-hist="${esc(h.id)}"><div class="row"><b class="grow cp-run-t">Run ${h.no || '?'}</b><span class="verdict ${cls}">${label}</span></div>
           <div class="small">${fmtDate(h.ended)}${h.starter ? ` · starter ${n(h.starter)}` : ''}${h.mins ? ` · ${h.mins} min` : ''}</div>

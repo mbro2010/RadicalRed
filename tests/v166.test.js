@@ -1,0 +1,67 @@
+// v166: Coach plays' runs copied to the account, apart from yours (coach/archive.js), and learning from one lost run (learn.js). Made-up runs only.
+const { test, assert } = require('./lib');
+const { bot } = require('./v149.test.js');
+const { nextPage } = require('./page');
+const J = JSON.stringify;
+/** An outbox and an account to write to, both in memory: every write to the account is noted. */
+const FAKE = `box1 = new Map(); wrote = []; acct = new Map([['run', { mine: 1 }], ['logs/fights/a', { mine: 1 }]]); refuse = null;
+  arcStep = async (how, act) => { const r = act({ put: d => { box1.set(d.id, d); }, getAll: () => ({ result: [...box1.values()] }), delete: id => box1.delete(id), get: id => { const g = { result: box1.get(id) }; Promise.resolve().then(() => g.onsuccess()); return g; } }); await null; await null; return r ? r.result : undefined; };
+  snapOf = l => ({ docs: l.map(([k, v]) => ({ id: k, data: () => v })) });
+  colOf = p => ({ doc: id => ({ set: async b => { if (refuse && refuse(id)) throw { code: 'invalid_argument' }; wrote.push(p + '/' + id); acct.set(p + '/' + id, b); }, delete: async () => { wrote.push('-' + p + '/' + id); acct.delete(p + '/' + id); } }),
+    where: (f, o, v) => ({ get: async () => snapOf([...acct].filter(([k, b]) => k.startsWith(p + '/') && b[f] === v).map(([k, b]) => [k.slice(p.length + 1), b])) }) });
+  accountReal = async () => ({ writable: true, id: 'me', db: { collection: colOf } });`;
+const AT = 'data/users/me/logs/coachruns/';
+const log = (tid, o) => Object.assign({ key: 'k' + tid + '-' + (o && o.started || 5), run: 1, tid, fight: 'X' + tid, mode: 'normal', result: 'won', started: 5, you: [{ sp: 'Pidgey' }], foe: [], turns: [], faints: [], checks: [] }, o);
+
+test('v166 account: a run, its battles and its log go to a collection of their own, and nothing else is written', async () => {
+  const run = bot(); run(FAKE); run(`S.run.started = 100; S.roster = [{ s: 158, lv: 5, box: 'party', key: 'a' }]; f1 = ${J(log(104))}`);
+  await run('arcFight(f1)'); await run('arcRun()'); run('arcLog(1, 0, { run: 1, page: 0, ev: [{ k: "x" }] })'); await run('Promise.resolve()'); await run('arcSend()');
+  const ids = run('wrote.slice().sort().join()'); assert(ids === [AT + 'c100', AT + 'c100-f-k104-5', AT + 'c100-l-0'].join(), ids);
+  assert(run('box1.size') === 0 && run('ARC.state') === 'saved');
+  assert(run('acct.get("run").mine === 1 && acct.get("logs/fights/a").mine === 1'));
+});
+test('v166 account: what couldn\'t be sent waits in this browser, and one it won\'t take doesn\'t hold up the rest', async () => {
+  const run = bot(); run(FAKE); run(`S.run.started = 100; f1 = ${J(log(104))}; f2 = ${J(log(105))}; ok = accountReal; accountReal = async () => ({ writable: false })`);
+  await run('arcFight(f1)'); await run('arcFight(f2)'); await run('arcSend()'); assert(run('box1.size') === 2 && run('wrote.length') === 0 && run('ARC.state') === 'waits');
+  run('accountReal = ok; refuse = id => /k104/.test(id)'); await run('arcSend()');
+  assert(run('wrote.join()') === AT + 'c100-f-k105-5' && run('box1.size') === 1, run('wrote.join()'));
+});
+test('v166 account: past the newest runs only the first document stays, and only this collection is touched', async () => {
+  const run = bot(); run(FAKE); run(`ARC.KEEP = 2; for (let i = 1; i <= 3; i++) { acct.set('${AT}c' + i, { kind: 'run', rid: 'c' + i, started: i }); acct.set('${AT}c' + i + '-f-1', { kind: 'fight', rid: 'c' + i }); }`);
+  await run(`arcTrim(colOf('${AT.slice(0, -1)}'))`);
+  assert(run('wrote.join()') === `-${AT}c1-f-1,${AT}c1`, run('wrote.join()')); assert(run(`acct.get('${AT}c1').trimmed`) === true);
+});
+test('v166 account: what this browser still has of an earlier run goes too, once, from either page', async () => {
+  for (const pg of [nextPage({ COACH_PLAYS: true }), nextPage()]) {
+    pg.run(FAKE); pg.box.V = J({ roster: [], run: { no: 2, started: 900, beaten: [3] }, history: [{ id: 'h', no: 1, started: 100, ended: 800, result: 'wipe', endedAt: 'X9' }] }); pg.box.F = J([log(9, { result: 'lost', started: 700 }), log(8, { run: 7, started: 700 })]);
+    pg.run(`localStorage.setItem('rrcoach:plays', V); localStorage.setItem('rrcoach:plays:fights', F); localStorage.setItem('rrcoach:plays:runlog:run-1-0', '{"run":1,"page":0,"ev":[]}')`);
+    const before = J(pg.kept); await pg.run('arcOld()');
+    assert(pg.run('[...box1.keys()].sort().join()') === 'c100,c100-f-k9-700,c100-l-0', pg.run('[...box1.keys()].join()'));
+    pg.run('box1.clear()'); await pg.run('arcOld()'); assert(pg.run('box1.size') === 0, 'once');
+    const k = Object.assign({}, pg.kept); delete k['rrcoach:plays:kept']; assert(J(k) === before, 'nothing of the run changed');
+  }
+});
+test('v166 lessons: one lost run is enough for the Coach\'s own next plan; yours still wait for three', () => {
+  const rec = J({ v: 1, runs: [{ id: 'coach-1-1', src: 'coach', no: 1, at: 1, fights: [{ tid: 104, n: 'S', md: 'normal', won: false, at: 1, six: [], fell: [['Pidgey', 'Tackle']], mv: {} }], snags: [], got: [] }] });
+  const go = pg => { pg.box.L1 = rec; pg.run('S.run.mode = "normal"; localStorage.setItem(LRN.KEY + "coach", L1); LRN.cache = null'); return pg.run('lrnHard("normal", 104)'); };
+  assert(go(nextPage({ COACH_PLAYS: true })).ended === 1); assert(go(nextPage()) === null);
+});
+test('v166 lessons: a run lost before the Coach learned gets a record from the battles still kept, once', () => {
+  const run = bot(); run(`F = ${J(J([log(104, { started: 200 }), log(105, { result: 'lost', started: 300, faints: [{ name: 'Pidgey', cause: 'Tackle' }] })]))}; localStorage.setItem(LS_KEY + ':fights', F);
+    S.history = [{ id: 'h', no: 1, started: 100, ended: 400, result: 'wipe' }]; LRN.cache = null; lrnCatchUp(); lrnCatchUp()`);
+  const r = run('lrnRead("coach")'); assert(r.length === 1 && r[0].fights.length === 2 && r[0].end.tid === 105 && r[0].at === 400, J(r));
+});
+test('v166 lessons: someone who cost a run Pokémon without a plan is planned for on that stretch the next time', () => {
+  const run = bot(); const tid = run('(b => { const known = new Set(cpFoes().map(x => x[0])); return D.bosses.find(b => !b.route && !known.has(b.i) && !lrnPlanned(b.id)).id; })()');
+  run(`f = CP_FIGHTS.find(x => x.bi === 21); CP.leg = cpLeg(f); GL.st = { g: 9, n: 9 }; S.run.lrn = null; S.run.started = 1; S.run.no = 1; lrnNote(${J(log(tid, { started: 3, faints: [{ name: 'Pidgey', cause: 'Tackle' }] }))})`);
+  assert(run('S.run.lrn[0].un === 1 && S.run.lrn[0].leg === "b:21" && S.run.lrn[0].map === "9.9"'), run('JSON.stringify(S.run.lrn)'));
+  run('lrnWrite([lrnRecord({ src: "coach", started: 1, no: 1, res: "wipe", fights: S.run.lrn })]); S.run = newRun(2); far = () => false; there = () => true');
+  assert(run('cpNextMeet(f, far).id') === tid && run('cpNextMeet(f, there)') === null, 'before it gets there');
+  assert(run('cpNextMeet(CP_FIGHTS.find(x => x.bi === 30), far)') === null, 'only on that stretch');
+  run(`b = cpNextMeet(f, far); b.route ? S.run.tr = { [b.id]: 'won' } : S.run.beaten.push(b.i)`); assert(run('cpNextMeet(f, far)') === null, 'once beaten, no more');
+  // on the way to the tower's ghost: whoever the lost run met first is planned for first
+  const order = first => { run(`S.run = newRun(3); localStorage.removeItem(LRN.KEY + 'coach'); LRN.cache = null; g = CP_FIGHTS.find(x => x.do === cpGhost); hit = (t, un) => ({ tid: t, n: 'x', md: 'normal', won: true, at: 1, leg: 'd:cpGhost', map: '1.92', un, six: [], fell: [['Pidgey', '']], mv: {} });
+    lrnWrite([lrnRecord({ src: 'coach', started: 1, no: 1, res: 'wipe', fights: ${first} ? [hit(${tid}, 1), hit('tower-marowak', 0)] : [hit('tower-marowak', 0), hit(${tid}, 1)] })])`); return run('cpNextMeet(g, far).id'); };
+  run(`if (!D.bosses.some(b => b.id === TOWER_MAROWAK)) D.bosses.push({ i: D.bosses.length, id: TOWER_MAROWAK, n: 'Marowak', route: true, scripted: true })`);
+  const o = [order(true), order(false)]; assert(o[0] === tid && o[1] === 'tower-marowak', J(o));
+});

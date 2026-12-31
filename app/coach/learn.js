@@ -12,9 +12,12 @@
  *   - a team that beat it: where the longer search starts one of its two looks. Never a pick by itself: it's played
  *     against the others on the same dice.
  *   - a snag: something it can do without that failed in its last two runs of this version is left out from the start.
+ *   - (v166) who's in the way: a trainer without a plan of their own who cost the Coach's own run Pokémon, or ended it, is
+ *     planned for on that stretch from the next run on (lrnMeets), and one lost run is enough for the longer search.
+ * It can't learn a fight the game data doesn't have, a new way across a map, or a rule of the game: those are changes here.
  * Where: each page writes its own list in this browser (KEY + 'coach', KEY + 'you') and only reads the other's. Your page
  * also keeps the records in your account (logs/learned), one document a run, so they follow you to another device; the
- * Coach's page never touches your account. A classic script in the coach/ scripts' shared scope. */
+ * Coach's page never writes there (its runs are kept apart: archive.js). A classic script in the coach/ scripts' shared scope. */
 'use strict';
   const LRN = { KEY: 'rrcoach:learned:', OWN: 2, YOURS: 3, KEEP: 60, SIZE: 700000, cache: null };
   const lrnMine = () => (PLAYS ? 'coach' : 'you');
@@ -48,7 +51,7 @@
       if (c.ok) at(c.actual)[2]++; else { at(c.actual)[0]++; if (c.predicted) at(c.predicted)[1]++; }
     }
     return { tid: f.tid, n: f.fight || '', md: f.mode === 'normal' ? 'normal' : 'hardcore', cap: f.cap || null, won: f.result === 'won', at: f.started || 0,
-      six: (f.you || []).map(m => m.sp || m.name), fell: (f.faints || []).map(x => [x.name, x.cause || '']), mv };
+      leg: f.leg || null, map: f.map || null, un: f.un ? 1 : 0, six: (f.you || []).map(m => m.sp || m.name), fell: (f.faints || []).map(x => [x.name, x.cause || '']), mv };
   }
   /** One run's record. `fights`: its fight logs in short (lrnFight); `end`: { tid, n } of the fight it ended at, or null. */
   function lrnRecord(o) {
@@ -80,7 +83,7 @@
   function lrnHard(mode, tid) {
     const { runs, need } = lrnUse(), all = lrnFights(runs, mode, tid); if (!all.length || lrnDropped()[lrnKey('hard', tid)]) return null;
     const bad = all.filter(x => !x.f.won || x.f.fell.length), by = new Map();
-    if (bad.length < need) return null;
+    if (bad.length < need && !(PLAYS && all.some(x => !x.f.won || x.f.un))) return null;   // (v166) for the Coach's own play one run it ended is enough, or one Pokémon lost without a plan
     for (const { f } of bad) for (const c of new Set(f.fell.map(x => x[1].replace(/ \(critical hit\)$/, '')).filter(Boolean))) by.set(c, (by.get(c) || 0) + 1);
     return { key: lrnKey('hard', tid), faced: all.length, hurt: bad.length, ended: all.filter(x => !x.f.won).length, fell: [...by].sort((a, b) => b[1] - a[1]).slice(0, 2) };
   }
@@ -101,7 +104,41 @@
 
   // ---------------- the Coach's own runs (bot.js) ----------------
   /** A fight of the Coach's own run ended: into the record it keeps with the run. */
-  function lrnNote(doc) { if (!PLAYS) return; const f = lrnFight(doc); if (f) (S.run.lrn || (S.run.lrn = [])).push(f); }
+  function lrnNote(doc) {
+    if (!PLAYS) return;
+    if (!S.run.lrn) S.run.lrn = lrnLeft(S.run).filter(f => f.at !== doc.started);   // a run begun before the Coach learned: what's left of its fights
+    const f = lrnFight(Object.assign({ leg: typeof CP !== 'undefined' ? CP.leg : null, map: GL.st ? GL.st.g + '.' + GL.st.n : null, un: !lrnPlanned(doc.tid) }, doc)); if (f) S.run.lrn.push(f);
+  }
+  /** Whether Coach plays plans for that trainer before the fight anyway. */
+  const lrnPlanned = tid => typeof cpFoes !== 'function' || cpFoes().some(x => x[1] === 0x500 + tid) || CP_FIGHTS.some(f => (f.meet || []).includes(tid));
+  /** (v166) The fights this browser still has of a run (the last 25 battles), in short. They don't say what the run was on
+   *  its way to: the next fight on the list stands in for it. */
+  function lrnLeft(r) {
+    let all = []; try { all = JSON.parse(localStorage.getItem(LS_KEY + ':fights') || '[]'); } catch (e) { all = []; }
+    all = all.filter(f => f && f.run === r.no && (f.started || 0) >= (r.started || 0)).sort((a, b) => a.started - b.started);
+    let next = null; const out = [];
+    for (const f of all.slice().reverse()) { const un = !lrnPlanned(f.tid); if (!un && f.bi != null) { const L = CP_FIGHTS.find(x => x.bi != null && f.bi >= x.bi && f.bi <= x.bi + (x.set ? 2 : x.two ? 1 : 0)); if (L) next = 'b:' + L.bi; } out.unshift(lrnFight(Object.assign({}, f, { un, leg: un ? next : null }))); }
+    return out.filter(Boolean);
+  }
+  /** Runs that ended before the Coach learned from them: a record each, from what's left. */
+  function lrnCatchUp() {
+    if (!PLAYS) return;
+    const have = new Set(lrnRead('coach').map(r => r.id)), out = [];
+    for (const h of S.history) {
+      if (have.has(`coach-${h.started || 0}-${h.no || 0}`)) continue;
+      const fights = lrnLeft(h); if (!fights.length) continue;
+      const L = fights.filter(f => !f.won).pop();
+      out.push(Object.assign(lrnRecord({ src: 'coach', started: h.started, no: h.no, res: h.result, mins: h.mins, end: h.result === 'wipe' && L ? { tid: L.tid, n: L.n } : null, fights }), { at: h.ended || Date.now() }));
+    }
+    if (out.length) lrnWrite(out);
+  }
+  /** (v166) Who cost it Pokémon or the run on this leg (what Coach plays was on its way to: bot.js CP.leg) without a plan of
+   *  their own, in its last five runs: planned for before it sets out. As [{ b: the fight, map, past: who that run had met before them }], in the order they came. */
+  function lrnMeets(leg) {
+    const out = new Map(), off = lrnDropped();
+    for (const r of lrnUse().runs.slice(0, 5)) for (const f of r.fights) if (f.un && f.leg === leg && (!f.won || f.fell.length) && !out.has(f.tid) && !off[lrnKey('hard', f.tid)]) out.set(f.tid, { map: f.map, past: r.fights.slice(0, r.fights.indexOf(f)).map(x => x.tid) });
+    return [...out].slice(0, 6).map(([tid, x]) => Object.assign(x, { b: D.bosses.find(b => b.id === tid) })).filter(x => x.b);
+  }
   /** Its run is over (h: its place in the list of runs). */
   function lrnKeepOwn(h) {
     const L = GL.last, b = h.result === 'wipe' && L && L.result === 'lost' && L.t ? L.t.b : null;
@@ -157,7 +194,7 @@
     const n = lrnUse().runs.length;
     return `<section class="card lessons"><div class="lbl">${PLAYS ? 'What the Coach has learned' : 'From the Coach’s own runs'}</div>
       <ul class="small" style="margin:0;padding-left:1.1em">${L.slice(0, 12).map(x => `<li><span>${x.html}</span> <button class="btn small ghost" data-lrn="${esc(x.key)}">Drop</button></li>`).join('')}</ul>
-      <p class="small muted" style="margin:0">From ${n} run${n > 1 ? 's' : ''}${L.length > 12 ? `; ${L.length - 12} more in use` : ''}. Each held up in at least ${lrnUse().need} of them.</p></section>`;
+      <p class="small muted" style="margin:0">From ${n} run${n > 1 ? 's' : ''}${L.length > 12 ? `; ${L.length - 12} more in use` : ''}. ${PLAYS ? 'A fight that ended a run counts at once; the rest held up in two or more runs, or cost a Pokémon in a fight it had no plan for.' : `Each held up in at least ${lrnUse().need} of them.`}</p></section>`;
   }
   /** The threat check's line for a fight (plan.js), or ''. */
   function lrnLine(b) {

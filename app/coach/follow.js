@@ -1050,5 +1050,6 @@
     S.fightLogs = null;
     lrnNote(doc);   // (v154) the Coach's own runs learn from it (learn.js)
     store.saveFight(doc);
+    if (PLAYS) arcRun();   // (v166) and how the run stands
   }
 

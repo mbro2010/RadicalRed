@@ -291,8 +291,8 @@
    *  outside the owner's account), one small write to their own private space tells. */
   let accountP = null;
   const REFUSED = ['invalid_argument', 'not_granted', 'permission_denied', 'unauthenticated', 'not_writer'];
-  function account() {
-    if (PLAYS) return Promise.resolve({ db: null, id: null, writable: false, why: null });
+  const account = () => (PLAYS ? Promise.resolve({ db: null, id: null, writable: false, why: null }) : accountReal());   // Coach plays keeps its run in this browser; only copies of it go to the account (archive.js)
+  function accountReal() {
     if (!accountP) accountP = (async () => {
       let db = null, user = null;
       try { if (window.claude && claude.use) { [db, user] = await Promise.all([claude.use('db'), claude.use('user')]); } } catch (e) { db = null; }
@@ -426,6 +426,7 @@
     fightsCol() { return this.col.doc('logs').collection('fights'); },
     saveFight(doc) {
       if (S.example) return this.fq;
+      if (PLAYS) arcFight(doc);
       if (this.mode !== 'db') {
         try { const k = LS_KEY + ':fights', all = JSON.parse(localStorage.getItem(k) || '[]').filter(d => d.key !== doc.key); all.push(doc); localStorage.setItem(k, JSON.stringify(all.slice(-25))); } catch (e) { /* storage blocked */ }
         return this.fq;
@@ -444,6 +445,7 @@
       if (S.example) return this.rq;
       const id = `run-${no}-${page}`, body = { run: no, page, updated: Date.now(), v: 1, ev: plain(ev) };
       if (this.mode !== 'db') {
+        if (PLAYS) arcLog(no, page, body);
         try { localStorage.setItem(LS_KEY + ':runlog:' + id, JSON.stringify(body)); } catch (e) { /* storage blocked */ }
         return this.rq;
       }

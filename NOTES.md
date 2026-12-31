@@ -15,6 +15,18 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
+**v166 (built on v165, not published): Coach plays' runs are saved to the account and taught from.** The player's words: "Yes, save its runs" and "My goal is that it automatically learns
+from its runs and makes improvements automatically". This version includes v154's lessons (they were never live).
+- **Saved** (`coach/archive.js`): `data/users/<id>/logs/coachruns`, documents `c<started>` (kind `run`), `c<started>-f-<key>` (kind `fight`) and `c<started>-l-<page>` (kind `log`). To read a run: query `rid` = `c<started>`.
+  Nothing of the player's own (`logs/fights`, `logs/runs`, the documents above) is read or written by it, and Coach plays still keeps its run in the browser. Each document waits in an outbox (IndexedDB
+  `rrcoach-outbox`) until either page reaches the account, so it works too where `plays.html` has no account: the player's page sends it. The newest 25 runs keep battles and logs. What the browser still
+  has of runs played before this version goes too, once, when either page opens (`arcOld`).
+- **Learned from one run now**, for the Coach's own play: a fight that ended a run, or a trainer without a plan of their own who cost it Pokémon. The first gets the longer plan search; the second is
+  planned for on that stretch (`lrnMeets`, `CP.leg`), in the order the lost run met them. Runs lost before this version get a record from the last 25 battles (`lrnCatchUp`). The player's own coach still waits for three runs.
+- **Can't learn:** a fight the game data doesn't have (Marowak's ghost needed v165), a new way across a map, a rule of the game. Those are changes here, found by reading the saved runs.
+- Checked in the real game from a kept save: a run lost on purpose to a trainer in the tower was saved and recorded; the same stretch with that record plans for that trainer, then for Marowak; without it, for Marowak only.
+  Whether lessons make runs go further isn't shown: up to Brock they made no difference (v154), and longer stretches haven't been compared.
+
 **v165 (built, NOT published; it waits for the player's word): Coach plays plans for whoever stops it on the way.**
 - **Marowak's ghost** (Pokémon Tower 6F) wasn't on `CP_FIGHTS`: after Ruth it set the party up for the Grunt on 7F and met Marowak on the stairs with that team. It is a step of its own now (`cpGhost`, done once var 0x4059 is set), with the fight in `meet`.
 - **`meet`** on a step or fight: who can't be walked around on the way to it, in order. `cpNextMeet` gives the next one still ahead and `cpReady` plans, sets up and heals for it; a plan that fails is left out (it doesn't stop the run), and natures aren't changed for them (no Center near). Routes 12 and 13 (ten), Lewis in the
