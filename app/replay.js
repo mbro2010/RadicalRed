@@ -17,7 +17,7 @@
   const short = n => String(n || '').replace(/ \(.*\)$/, '');
   const speciesId = n => { const s = D.species.find(x => x && x.n === n) || D.species.find(x => x && norm(x.n) === norm(n)); return s ? s.i : null; };
   const moveId = n => { const m = D.moves.find(x => x && (x.f === n || x.n === n)) || D.moves.find(x => x && norm(x.f) === norm(n)); return m ? m.i : null; };
-  const itemId = n => { if (!n) return null; for (const k in D.items) if (D.items[k] && D.items[k].n === n) return +k; return null; };
+  const itemId = n => { if (!n) return null; for (const k in D.items) if (D.items[k] && D.items[k].n === n) return +k; for (const k in D.items) if (D.items[k] && norm(D.items[k].n) === norm(n)) return +k; return null; };   // (v169) "Silver Powder" is SilverPowder in the data
   const natId = n => { const i = D.natures.findIndex(x => x.n === n); return i >= 0 ? i : 0; };
   const FRUSTRATION = moveId('Frustration');
   const STAT_KEYS = ['atk', 'def', 'spa', 'spd', 'spe', 'acc', 'eva'];
@@ -59,9 +59,12 @@
     const out = new Map(); let last = null, m;
     for (const l of lines || []) {
       if ((m = /^(?:Your|Boss) (.+?) uses /.exec(l))) { last = m[1]; continue; }
+      if ((m = /^(?:The opposing )?(.+?) used /.exec(l))) { last = m[1]; continue; }   // (v169) the game's own text
       if (l === 'A critical hit!' && last) { if (!out.has(last)) out.set(last, 'crit'); continue; }
       if ((m = /^(.+?)'s attack misses /.exec(l))) { out.set(m[1], 'miss'); continue; }
-      if ((m = /^(.+?) is paralyzed! It can't move!$/.exec(l))) { out.set(m[1], 'par'); continue; }
+      if ((m = /^(?:The opposing )?(.+?)[’']s attack missed!$/.exec(l))) { out.set(m[1], 'miss'); continue; }
+      if ((m = /^(?:The opposing )?(.+?) avoided the attack!$/.exec(l)) && last && last !== m[1]) { out.set(last, 'miss'); continue; }
+      if ((m = /^(?:The opposing )?(.+?) is paralyzed! It can[’']t move!$/.exec(l))) { out.set(m[1], 'par'); continue; }
       if ((m = /^(.+?) is fast asleep\.$/.exec(l))) { out.set(m[1], 'slp'); continue; }
       if ((m = /^(.+?) flinched and couldn't move!$/.exec(l))) { out.set(m[1], 'flinch'); continue; }
       if ((m = /^(.+?) loses \d+% \(hurt itself in confusion\)$/.exec(l))) out.set(m[1], 'conf');
@@ -179,13 +182,16 @@
     SIM.begin(st, SIM.expectedDice());
     for (const t of turns) {
       if (st.over) break;
+      asLogged(st, t, t === turns[0]);
       // what each side did, in slot order
       const acts = { p: [], a: [] };
-      let unread = null;
+      let unread = null; const silent = {};
       for (const sd of ['p', 'a']) {
         const labels = (sd === 'p' ? t.you : t.foe) || [];
         SIM.actives(st, sd).forEach((m, k) => {
           const x = parseAct(st, sd, labels[k]);
+          // (v169) knocked out before it could act: the log has nothing for it (whatever it meant to do, it didn't)
+          if (!x.a && !labels[k] && !doubles && ((t.hp || {})[sd] || [])[st[sd].team.indexOf(m)] === 0) { const w = parseAct(st, sd, sd === 'a' ? (t.pred || [])[0] : null).a || { type: 'move', id: m.moves[0].id != null ? m.moves[0].id : m.moves[0] }; acts[sd][k] = w; silent[sd] = true; return; }
           if (!x.a) { unread = unread || labels[k] || '(nothing)'; return; }
           acts[sd][k] = x.a;
         });
@@ -196,7 +202,7 @@
       for (const sd of ['p', 'a']) SIM.actives(st, sd).forEach((m, k) => { const f = oc.get(m.name) || oc.get(short(m.name)); if (f && acts[sd][k]) acts[sd][k] = Object.assign({}, acts[sd][k], { outcome: f }); });
       res.turns++;
       // the AI: would it have done that?
-      if (!doubles && acts.a[0]) {
+      if (!doubles && acts.a[0] && !silent.a) {
         const odds = aiOdds(st, o.samples), k = keyOf(acts.a[0]);
         const ranked = [...odds.entries()].sort((x, y) => y[1].p - x[1].p);
         const p = (odds.get(k) || { p: 0 }).p, topP = ranked.length ? ranked[0][1].p : 0;
@@ -239,6 +245,19 @@
     }
     res.ok = !res.why;
     return res;
+  }
+  /** (v169) Where the turn began, as the log has it: at what HP it went in (the first turn: later ones have the turn before's end), and with which status and stat changes ("+1 Atk, -2 Def").
+   *  The replay had to work those out itself, and one miss (a Growl's drop, a party that didn't start full) spoiled every
+   *  damage range after it. */
+  const STAGE = { Atk: 'atk', Def: 'def', SpA: 'spa', SpD: 'spd', Spe: 'spe', Acc: 'acc', Eva: 'eva' };
+  function asLogged(st, t, first) {
+    for (const sd of ['p', 'a']) ((t.start || {})[sd] || []).forEach((s, k) => {
+      const m = SIM.actives(st, sd)[k]; if (!s || !m || norm(short(m.name)) !== norm(short(s.n))) return;
+      if (s.st !== undefined || s.b !== undefined || s.hp != null) { const w = s.st || ''; if (w !== (m.status || '')) { m.status = w; if (w === 'slp') m.sleep = 2; if (w === 'tox') m.toxic = 0; } }
+      if (first && s.hp > 0) m.hp = Math.max(1, Math.round(m.maxHp * s.hp / 100));
+      for (const x in m.boosts) m.boosts[x] = 0;
+      for (const [, n, w] of String(s.b || '').matchAll(/([+-]\d) (\w+)/g)) if (STAGE[w]) m.boosts[STAGE[w]] = +n;
+    });
   }
   /** One line per part: "The AI: 9 of 12 its first pick (2 possible, 1 it wouldn't make) · ..." */
   function summary(r) {

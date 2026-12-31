@@ -495,7 +495,7 @@
     let hits = 1;
     if (o.hits) hits = o.hits;
     else if (base && base.multihit) hits = typeof base.multihit === 'number' ? base.multihit : (attSpec.ab === 'Skill Link' ? base.multihit[1] : base.multihit[0] + 1);
-    let rolls = first.rolls.slice();
+    let rolls = first.rolls.slice(), strike1 = null;
     if (hits > 1) {
       // later hits land on a target that's no longer at full HP (Multiscale)
       const later = (def.ab === 'Multiscale' || def.ab === 'Shadow Shield') ? rrd.rolls(att, Object.assign({}, def, { hp: def.maxHP - 1 }), m, fo) : first;
@@ -503,14 +503,14 @@
     } else if (att.ab === 'Parental Bond' && !PB_BANNED.has(m.i) && !o.multi) {
       // the game's IsMoveAffectedByParentalBond: every damaging move but the banned ones, and a spread move only when it
       // has one target (always in a single battle; in a double, when one foe is left, or one Pokemon besides the user)
-      const second = rrd.rolls(att, def, m, Object.assign({}, fo, { parentalBond: true }));
-      rolls = rolls.map((x, i) => x + second.rolls[i]);
+      const second = rrd.rolls(att, def.ab === 'Multiscale' || def.ab === 'Shadow Shield' ? Object.assign({}, def, { hp: def.maxHP - 1 }) : def, m, Object.assign({}, fo, { parentalBond: true }));
+      strike1 = rolls; rolls = rolls.map((x, i) => x + second.rolls[i]);   // (v169) strike1: the first of the two, the battle needs to know which one knocks out
     }
     const notes = first.notes.slice();
     if (att.ab === 'ORAORAORAORA!' && first.punch) { rolls = rolls.map(x => Math.floor(x * 1.5)); notes.push('ORAORAORAORA!: punches hit again for 50%'); }
     if (attSpec.ab === 'Striker' && rrd.has('kick', m.i)) notes.push('Striker: kicking move ×1.3');
     if (attSpec.ab === 'Iron Fist' && first.punch) notes.push('Iron Fist: punching move ×1.3 (Radical Red)');
-    return { rolls, eff: first.eff, type: first.moveType, hits, priority: m.r || 0, contact: first.contact, punch: first.punch, sound: first.sound, notes,
+    return { rolls, eff: first.eff, type: first.moveType, hits, priority: m.r || 0, contact: first.contact, punch: first.punch, sound: first.sound, notes, ...(strike1 ? { strike1 } : {}),
       ...(first.immune ? { immune: first.immune } : {}), ...(first.defOut != null ? { defOut: first.defOut, spdOut: first.spdOut } : {}) };
   }
 

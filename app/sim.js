@@ -1160,15 +1160,14 @@
     if (mm.eff === FUTURE) { if (targets[0]) futureAttack(st, user, targets[0], moveId, mm); else log(st, 'But there was no target'); return; }
     if (!targets.length) { log(st, 'But there was no target'); cancelLock(user); return; }
     const spread = targets.length > 1 ? 0.75 : 1;
-    let total = 0, anyHit = false;
+    let total = 0, anyHit = false, twice = false;
     for (const t of targets) {
       if (user.fainted) break;
       const r = hitOne(st, user, t, moveId, mm, rng, ctx, zk, spread, tg);
-      total += r.dealt; anyHit = anyHit || r.hit;
+      total += r.dealt; anyHit = anyHit || r.hit; if (user.ability === 'Parental Bond' && r.strikes === 2) twice = true;
     }
     if (user.ability === 'Gulp Missile' && (mm.name === 'Surf' || mm.name === 'Dive') && !user.fainted && !user.gulp) user.gulp = user.hp > user.maxHp / 2 ? 'arrokuda' : 'pikachu';
     if (mm.name === 'Spit Up' && user.stockpile) { const k = user.stockpile; user.stockpile = 0; applyBoosts(st, user, { def: -k, spd: -k }); }
-    if (user.charged && mm.type === 'Electric') user.charged = 0;
     if (mm.sound && itemName(user) === 'Throat Spray' && !user.fainted && total > 0) { consume(user); applyBoosts(st, user, { spa: 1 }); }
     // once per move: attacker items, recoil, drain
     if (!user.fainted && total > 0) {
@@ -1204,6 +1203,7 @@
     const sheer = sheerOn(user, moveId);
     const chanceOf = p => Math.min(1, (user.ability === 'Serene Grace' || st[user.side].rainbow ? 2 : 1) * p / 100);
     if (!sheer && HIT_SELF_UP[mm.eff] && mm.name !== 'Fell Stinger' && mm.name !== 'Mortal Spin' && roll(rng, chanceOf(mm.eff === 129 ? 100 : (mm.ec || 100)))) applyBoosts(st, user, HIT_SELF_UP[mm.eff]);
+    if (!sheer && twice && !user.fainted && mm.eff !== 129 && HIT_SELF_UP[mm.eff] && mm.name !== 'Fell Stinger' && mm.name !== 'Mortal Spin' && roll(rng, chanceOf(mm.ec || 100))) applyBoosts(st, user, HIT_SELF_UP[mm.eff]);   // (v169) the second strike's (seen in the game: Mega Kangaskhan's Power-Up Punch is +2)
     // (v136) Bad Company stops the drops of the game's two self-lowering effects (Close Combat, Superpower..., Overheat, Leaf Storm...)
     if (user.ability === 'Bad Company' && (mm.eff === 182 || mm.eff === 204)) { if (st.opts.record) log(st, `${user.name}'s Bad Company keeps its stats up`); }
     else if (SELF_DROP[mm.name]) applyBoosts(st, user, SELF_DROP[mm.name], 'self');
@@ -1287,7 +1287,9 @@
     if (target.movedThisTurn) atkSpec.movesLast = true; else atkSpec.movesFirst = true;
     const rr = E.rawRolls(atkSpec, specNow(target), moveId, Object.assign({ crit, hits, z: !!zk, bp: ctx.bp || 0, multi: spread < 1 }, fo, pairOpts(st, user, target, moveId, spread < 1)));
     const rolls = rr.rolls;
-    let dmg = rolls[rollIndex(rng, user.side, rolls.length)] || 0;
+    const ri = rollIndex(rng, user.side, rolls.length);
+    let dmg = rolls[ri] || 0;
+    const part1 = rr.strike1 && dmg > 0 ? rr.strike1[ri] / dmg : 1;   // (v169) Parental Bond: the first strike's share of it
     if (invulnMul > 1) dmg *= invulnMul;
     if (target.minimized && ROM_MINIMIZE.has(moveId)) dmg *= 2;
     if (target.glaiveRush) dmg *= 2;                     // Glaive Rush: hits on its user do double until it moves again
@@ -1312,7 +1314,7 @@
     }
     if (target.disguise) { target.disguise = false; dmg = Math.floor(target.maxHp / 8); log(st, `${target.name}'s disguise is busted`); }
     const fullHp = target.hp === target.maxHp;
-    if (fullHp && dmg >= target.hp && hits <= 1 && !FO.ko && (sturdyHolds(user, target, moveId) || itemName(target) === 'Focus Sash')) {
+    if (fullHp && dmg >= target.hp && hits <= 1 && !rr.strike1 && !FO.ko && (sturdyHolds(user, target, moveId) || itemName(target) === 'Focus Sash')) {
       dmg = target.hp - 1;
       if (itemName(target) === 'Focus Sash') { consume(target); log(st, `${target.name} hangs on with its Focus Sash`); }
       else log(st, `${target.name} endures with Sturdy`);
@@ -1328,6 +1330,9 @@
       if (sc.reflect || sc.light || sc.veil) { st[tside].screens = { reflect: 0, light: 0, veil: 0 }; log(st, `${user.name} shatters the screens`); }
     }
     const dealt = Math.min(target.hp, dmg);
+    // (v169) how many strikes land: what a strike brings (Rocky Helmet, Stamina, Power-Up Punch's boost under Parental Bond)
+    // comes once for each, and none follows the one that knocks out
+    const strikes = rr.strike1 ? (dmg * part1 >= target.hp ? 1 : 2) : hits > 1 ? Math.max(1, Math.min(hits, Math.ceil(target.hp / Math.max(1, dmg / hits)))) : 1;
     target.hp -= dealt;
     if (target.status === 'frz' && dealt > 0 && target.hp > 0 && (THAW_TARGET.has(moveId) || THAW_USER.has(moveId))) {
       target.status = ''; log(st, `${target.name}'s frostbite was cured!`, 'cure', target);
@@ -1345,7 +1350,7 @@
       if (rr.eff > 1) log(st, "It's super effective!", 'eff');
       else if (rr.eff > 0 && rr.eff < 1) log(st, "It's not very effective…", 'eff');
     }
-    if (hits > 1) log(st, `Hit ${hits} times!`);
+    if (hits > 1 || rr.strike1) log(st, `Hit ${strikes} times!`);
     // a Gem powers up one move of its type, then it's gone
     if (itemName(user) === rr.type + ' Gem' && !zk) { consume(user); log(st, `The ${rr.type} Gem strengthened ${user.name}'s power`); }
     // item and ability reactions on the target
@@ -1365,7 +1370,7 @@
       berryCheck(st, target);
     }
     // contact punishment
-    if (mm.contact && !user.fainted && dealt > 0) {
+    if (mm.contact && dealt > 0) for (let k = 0; k < strikes && !user.fainted; k++) {
       if (tItem === 'Rocky Helmet') hurt(st, user, Math.max(1, Math.floor(user.maxHp / 6)), 'Rocky Helmet');
       if (['Rough Skin', 'Iron Barbs'].includes(target.ability)) hurt(st, user, Math.max(1, Math.floor(user.maxHp / 8)), target.ability);
       if (!user.fainted) {
@@ -1380,7 +1385,7 @@
         if (['Gooey', 'Tangling Hair'].includes(target.ability)) applyBoosts(st, user, { spe: -1 }, 'foe');
       }
     }
-    if (dealt > 0) onHitAbility(st, user, target, moveId, mm, rr.type, dealt, crit, rng);
+    if (dealt > 0) onHitAbility(st, user, target, moveId, mm, rr.type, dealt, crit, rng, strikes);
     // Gulp Missile: a Cramorant that caught prey with Surf or Dive spits it at whoever hits it
     if (dealt > 0 && target.gulp && !user.fainted) {
       const g = target.gulp; target.gulp = null;
@@ -1399,7 +1404,7 @@
       if (mm.name === 'Freezy Frost') { for (const s2 of ['p', 'a']) for (const x of actives(st, s2)) x.boosts = { atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 }; log(st, 'All stat changes were eliminated'); }
       if (mm.name === 'Glaive Rush') user.glaiveRush = true;
     }
-    if (user.fainted || target.fainted || zk) return { dealt, hit: true };
+    if (user.fainted || target.fainted || zk) return { dealt, hit: true, strikes };
     // knock off
     if (mm.eff === 188 && target.item && target.ability !== 'Sticky Hold' && canLoseItem(target)) { log(st, `${target.name}'s ${tItem} is knocked off`); consume(target); }
     // item moves: Thief and Covet take it (if the user has none), Bug Bite and Pluck eat a berry, Incinerate burns a berry or a Gem
@@ -1425,7 +1430,8 @@
     // secondary effects
     const sheer = sheerOn(user, moveId);
     const shielded = NO_SECONDARY.has(target.ability) || itemName(target) === 'Covert Cloak';
-    const chanceOf = p => Math.min(1, (user.ability === 'Serene Grace' || st[user.side].rainbow ? 2 : 1) * p / 100);
+    // (v169) Parental Bond's two strikes each have their chance
+    const chanceOf = p => { const q = Math.min(1, (user.ability === 'Serene Grace' || st[user.side].rainbow ? 2 : 1) * p / 100); return rr.strike1 ? 1 - (1 - q) * (1 - q) : q; };
     if (!sheer && !shielded) {
       const ec = mm.ec || 0;
       const statusByEff = { 2: 'psn', 4: 'brn', 5: 'frz', 6: 'par', 209: 'tox' };
@@ -1446,7 +1452,7 @@
       const flinchP = mm.eff === 31 ? ec : (mm.eff === FAKE_OUT && mm.name === 'Fake Out' ? 100 : mm.name === 'Upper Hand' ? 100 : 0) + (['King\'s Rock', 'Razor Fang'].includes(itemName(user)) && mm.eff !== 31 ? 10 : 0);
       if (flinchP && !target.movedThisTurn && target.ability !== 'Inner Focus' && roll(rng, chanceOf(flinchP))) { target.flinch = true; }
       if ((mm.eff === 76 || mm.name === 'Axe Kick') && roll(rng, chanceOf(ec || 100))) confuse(st, target, rng, mm.name);
-      if (HIT_DROP[mm.eff] && roll(rng, chanceOf(ec || 100))) applyBoosts(st, target, { [HIT_DROP[mm.eff]]: mm.name === 'Acid Spray' || mm.name === 'Lumina Crash' ? -2 : -1 }, 'foe');
+      if (HIT_DROP[mm.eff] && roll(rng, chanceOf(ec || 100))) applyBoosts(st, target, { [HIT_DROP[mm.eff]]: mm.name === 'Acid Spray' || mm.name === 'Lumina Crash' ? -2 : rr.strike1 && (ec || 100) >= 100 ? -2 : -1 }, 'foe');
     }
     // binding moves hold the target for 4-5 turns (7 with Grip Claw), hurting it each turn; trapping moves keep it in
     if (mm.eff === BIND && mm.name !== 'Salt Cure' && !target.bound && !target.fainted) {
@@ -1463,7 +1469,7 @@
     if (mm.eff === 28 && bench(st, tside).length && target.ability !== 'Suction Cups') {
       switchIn(st, tside, forcedPick(st, tside, target.slot, rng), rng, 'forced out', target.slot);
     }
-    return { dealt, hit: true };
+    return { dealt, hit: true, strikes };
   }
 
   const shieldedBySub = (user, target, mm) => !!target.sub && target !== user && !mm.sound && user.ability !== 'Infiltrator';
@@ -1819,10 +1825,10 @@
   const NO_ABILITY_CHANGE = new Set(['Mummy', 'Lingering Aroma', 'Battle Bond', 'Comatose', 'Disguise', 'Multitype', 'Power Construct', 'RKS System', 'Schooling', 'Shields Down', 'Stance Change', 'Ice Face', 'Zen Mode']);
   /** The target's ability answering a hit that did damage (the engine's ABILITYEFFECT_MOVE_END list; Sand Spit and the
    *  Paldea abilities as their games have them). Contact punishment (Rough Skin, Static, ...) is handled before this. */
-  function onHitAbility(st, user, target, moveId, mm, type, dealt, crit, rng) {
+  function onHitAbility(st, user, target, moveId, mm, type, dealt, crit, rng, strikes) {
     const a = target.ability;
     if (!a || user === target) return;
-    const up = b => applyBoosts(st, target, b);
+    const up = b => applyBoosts(st, target, b), each = b => { for (let k = 0; k < (strikes || 1); k++) up(b); };   // each: once a strike
     const alive = !target.fainted;
     const halved = alive && target.hp < target.maxHp / 2 && target.hp + dealt > target.maxHp / 2;   // this hit took it below half
     switch (a) {
@@ -1831,13 +1837,13 @@
       case 'Toxic Debris':
         if (mm.cat === 'P' && st[user.side].hazards.tspikes < 2) { st[user.side].hazards.tspikes++; log(st, `Poison spikes were scattered on ${user.side === 'p' ? 'your' : 'their'} side (${target.name}'s Toxic Debris)`); }
         break;
-      case 'Weak Armor': if (alive && mm.cat === 'P') up({ def: -1, spe: 2 }); break;
-      case 'Stamina': if (alive) up({ def: 1 }); break;
-      case 'Water Compaction': if (alive && type === 'Water') up({ def: 2 }); break;
-      case 'Steam Engine': if (alive && (type === 'Water' || type === 'Fire')) up({ spe: 6 }); break;
-      case 'Justified': if (alive && type === 'Dark') up({ atk: 1 }); break;
-      case 'Rattled': if (alive && ['Dark', 'Bug', 'Ghost'].includes(type)) up({ spe: 1 }); break;
-      case 'Thermal Exchange': if (alive && type === 'Fire') up({ atk: 1 }); break;
+      case 'Weak Armor': if (alive && mm.cat === 'P') each({ def: -1, spe: 2 }); break;
+      case 'Stamina': if (alive) each({ def: 1 }); break;
+      case 'Water Compaction': if (alive && type === 'Water') each({ def: 2 }); break;
+      case 'Steam Engine': if (alive && (type === 'Water' || type === 'Fire')) each({ spe: 6 }); break;
+      case 'Justified': if (alive && type === 'Dark') each({ atk: 1 }); break;
+      case 'Rattled': if (alive && ['Dark', 'Bug', 'Ghost'].includes(type)) each({ spe: 1 }); break;
+      case 'Thermal Exchange': if (alive && type === 'Fire') each({ atk: 1 }); break;
       case 'Electromorphosis': if (alive) { target.charged = 2; log(st, `${target.name} is charged (Electromorphosis)`); } break;
       case 'Wind Power': if (alive && E.D.moveLists && (E.D.moveLists.wind || []).includes(moveId)) { target.charged = 2; log(st, `${target.name} is charged (Wind Power)`); } break;
       case 'Anger Point': if (alive && crit && target.boosts.atk < 6) { target.boosts.atk = 6; log(st, `${target.name}'s Anger Point maxed its Attack`); } break;
@@ -2009,7 +2015,7 @@
         if (x.magnetRise && --x.magnetRise === 0) log(st, `${x.name}'s electromagnetism wore off`);
         if (x.throatChop) x.throatChop--;
         if (x.healBlock && --x.healBlock === 0) log(st, `${x.name}'s Heal Block wore off`);
-        if (x.charged) x.charged--;
+        if (x.charged) x.charged--;   // (v169) only time ends it, not an Electric move (seen in the game: Bellibolt, hit and used Discharge, hit twice as hard the next turn too)
       }
       sd.wideGuard = false; sd.quickGuard = false;
       for (const m of sd.team) { m.flinch = false; m.hitThisTurn = false; m.hitPhysicalThisTurn = false; if (!m.protect && !m.endure) m.protectStreak = 0; m.protect = false; m.endure = false; m.movedThisTurn = false; m.redirect = null; m.helped = false; m.plannedAction = null; }
