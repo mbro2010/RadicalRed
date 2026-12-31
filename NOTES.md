@@ -28,7 +28,7 @@ from its runs and makes improvements automatically". This version includes v154'
 - Checked in the real game from a kept save: a run lost on purpose to a trainer in the tower was saved and recorded; the same stretch with that record plans for that trainer, then for Marowak; without it, for Marowak only.
   Whether lessons make runs go further isn't shown: up to Brock they made no difference (v154), and longer stretches haven't been compared.
 
-**v165 (built, NOT published; it waits for the player's word): Coach plays plans for whoever stops it on the way.**
+**v165 (live, version `1798685310-87f1`, 2026-12-31; rollback v164 `1798667284-d5d7`; release copy, without v154 and v166): Coach plays plans for whoever stops it on the way.**
 - **Marowak's ghost** (Pokémon Tower 6F) wasn't on `CP_FIGHTS`: after Ruth it set the party up for the Grunt on 7F and met Marowak on the stairs with that team. It is a step of its own now (`cpGhost`, done once var 0x4059 is set), with the fight in `meet`.
 - **`meet`** on a step or fight: who can't be walked around on the way to it, in order. `cpNextMeet` gives the next one still ahead and `cpReady` plans, sets up and heals for it; a plan that fails is left out (it doesn't stop the run), and natures aren't changed for them (no Center near). Routes 12 and 13 (ten), Lewis in the
   Mansion, four on Victory Road 3F; Kayden in Koga's Gym is a fight of its own. Found from the battle logs of kept saves: every battle without a plan. Ordinary route trainers still get none, and Snorlax is a wild battle.
@@ -37,7 +37,7 @@ from its runs and makes improvements automatically". This version includes v154'
 - **The PokéVial** was given up for the whole session after four heals at the same number of charges (`cpExtra` never forgot). On Victory Road 3F that meant walking out for a scratch, which puts the boulders back, round and round until it stopped. A spent charge clears the count now, and `cave` fights walk out only with a worn team. Out for natures (`CP.errand`), it has them changed before the boulders come first again.
 - Checked: release copy 634 tests, branch 641, 0 failed.
 
-**v164 (live, version `1798667284-d5d7`, 2026-12-30; rollback v162 `1798566855-4d23`; brought v163 with it): Coach plays picks things up, evolves with items and by the clock, and sells.** Release copy: v163 plus v164, without v154.
+**v164 (was live, version `1798667284-d5d7`, 2026-12-30; rollback v162 `1798566855-4d23`; brought v163 with it): Coach plays picks things up, evolves with items and by the clock, and sells.** Release copy: v163 plus v164, without v154.
 - **Items and TMs** (`loot` in hands.js): the nearest item ball, giver or hidden item, each with the tile to do it from. Item balls and givers are read by running their script with the save's own flags (`gives`: something handed over at once, or nothing: questions,
   prices, trades and fights are left). Hidden ones are bg events of kind 7 (item in bits 0 to 15, flag 0x3E8 plus bits 16 to 23). How far it goes (`REACH`, in steps): TMs and HMs (289 to 346, 376 to 445) 150, balls, medicine and berries 40, the rest 100. Never past a trainer who'd see it,
   over a ledge or through someone's trigger (`calm`); on maps whose switches go back when you leave, only on the same floor (`CP_STAY`). Three failed tries and it's left. The Tea keeps its own place (`CP_KEEP`).
