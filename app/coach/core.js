@@ -241,6 +241,7 @@
   /** The Move Relearner in your party menu (won for good in the Cerulean trial): true once the run has passed the trainer
    *  that opens the trial's house, false before, null when the world data can't tell. */
   function hasRelearner() {
+    if (PLAYS) return !!S.run.cpRelearn;   // (v168) Coach plays reads it from the game: only once its puzzle is won
     if (!FLOW || !FLOW.sideList) return null;
     const t = (FLOW.sideList().trials || []).find(x => x.tr === 6);
     if (!t || !t.open) return null;

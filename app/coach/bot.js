@@ -9,8 +9,8 @@
  * catch, no fight that can be walked around, and a lost battle ends the run. */
 'use strict';
   const CP = { on: false, busy: 0, say: '', why: null, over: false, timer: 0, thinking: false, tries: new Map(), last: '', wild: null, hunts: {}, answer: null, healed: 0, log: [], w: null, soft: null, skip: new Set() };
-  const CPF = { GRIND: 0x1032, CELADON: 0x896, DEX: 0x829, RUN: 0x914, REPEL: 0x1057, REPEL_ON: 0x1045, VIAL: 0x1047, CLOCK: 0x1058, ROD: 0x240, GLASSES: 0x996, BALL: 0x1CD, FOSSIL: [0x2F, 0x30], TICKET: 0x234, CELLS: 0x233, BILL: 2, CUT: 0x237, SWITCH: [0x10BD, 0x264], GOOD_ROD: 0x244, POSTER: 0x26D, LIFT: 0x2A5, KEYMAN: 0x500 + 368, FUJI: 0x23C, FLUTE: 0x23D, TEA: 0x2A6, CARD: 0x192, SNORLAX: 0x54, HELIX: 0x272, SURF: 0x239, TEETH: 0x189, STRENGTH: 0x23A, PUSH: 0x805, MANSION: 0x26C, SECRET: 0x1A8, CAVE: 0x979, HOLE: 0x58, QUIZ: [0x265, 0x267, 0x268], CODES: [['Woyaopp', 0x1040], ['SO2Toxic', 0x103F], ['EZCatch', 0x109D]] };
-  const CPI = { CANDY: 0x44, PARCEL: 349, REPEL: 0x56, ROD: 0x106, SCOPE: 0x167, RED: 48, BLUE: 49, YELLOW: 50, GREEN: 51, RIDER: 363 };
+  const CPF = { GRIND: 0x1032, CELADON: 0x896, DEX: 0x829, RUN: 0x914, REPEL: 0x1057, REPEL_ON: 0x1045, VIAL: 0x1047, CLOCK: 0x1058, ROD: 0x240, GLASSES: 0x996, BALL: 0x1CD, FOSSIL: [0x2F, 0x30], TICKET: 0x234, VOUCHER: 0x241, BIKE: 0x271, RELEARN: 0x1049, CELLS: 0x233, BILL: 2, CUT: 0x237, SWITCH: [0x10BD, 0x264], GOOD_ROD: 0x244, POSTER: 0x26D, LIFT: 0x2A5, KEYMAN: 0x500 + 368, FUJI: 0x23C, FLUTE: 0x23D, TEA: 0x2A6, CARD: 0x192, SNORLAX: 0x54, HELIX: 0x272, SURF: 0x239, TEETH: 0x189, STRENGTH: 0x23A, PUSH: 0x805, MANSION: 0x26C, SECRET: 0x1A8, CAVE: 0x979, HOLE: 0x58, QUIZ: [0x265, 0x267, 0x268], CODES: [['Woyaopp', 0x1040], ['SO2Toxic', 0x103F], ['EZCatch', 0x109D]] };
+  const CPI = { CANDY: 0x44, PARCEL: 349, REPEL: 0x56, ROD: 0x106, SCOPE: 0x167, RED: 48, BLUE: 49, YELLOW: 50, GREEN: 51, RIDER: 363, BIKE: 360 };
   /** Radical Red's variables: the time of day you set (1 day, 2 night, 0 the clock's), the PokéVial's uses left and how
    *  many a nurse fills it to, and whether you've been in Viridian's Pokémon Center. */
   const CPV = { CLOCK: 0x5132, VIAL: 0x5129, FULL: 0x512A, CENTER: 0x513B, RIVAL: 0x4031, LEAGUE: 0x513E, SHIP: 0x407E, ROCK1: 0x4064, ROCK2: 0x4065, ROCK3: 0x4067, ROCK4: 0x4066, GHOST: 0x4059 };
@@ -19,7 +19,7 @@
   const CANDY_MAX = 900;   // what the youngster gives before the bag is full (400 a talk, by the hundred)
   /** The maps it goes to: [group, number]. */
   const CPM = { ROOM: [4, 1], PALLET: [3, 0], LAB: [4, 3], ROUTE1: [3, 19], VIRIDIAN: [3, 1], MART: [5, 3], CENTER1: [5, 4], TEACHER: [5, 2], ROUTE22: [3, 41], ROUTE2: [3, 20], FOREST: [1, 0], PEWTER: [3, 2], CENTER2: [6, 5], MUSEUM: [6, 1], GYM: [6, 2], ROUTE21: [3, 39],
-    ROUTE3: [3, 21], ROUTE4: [3, 22], CENTER4: [16, 0], MOON1: [1, 1], MOONB1: [1, 2], MOONB2: [1, 3], CERULEAN: [3, 3], CENTER5: [7, 3], GYM2: [7, 5],
+    ROUTE3: [3, 21], ROUTE4: [3, 22], CENTER4: [16, 0], MOON1: [1, 1], MOONB1: [1, 2], MOONB2: [1, 3], CERULEAN: [3, 3], CENTER5: [7, 3], GYM2: [7, 5], BIKESHOP: [7, 6], TUTOR: [7, 8],
     ROUTE24: [3, 43], ROUTE25: [3, 44], COTTAGE: [30, 0], ROUTE5: [3, 23], ROUTE6: [3, 24], VERMILION: [3, 5], CENTER6: [9, 1], GURU2: [9, 0], ROUTE11: [3, 29], FANCLUB: [9, 3], DOCK: [1, 4], DIGLETT: [1, 36], ANNE1: [1, 5], ANNE2: [1, 6], CAPTAIN: [1, 11], GYM3: [9, 6],
     ROUTE9: [3, 27], ROUTE10: [3, 28], CENTER7: [21, 0], TUNNEL: [1, 81], LAVENDER: [3, 4], CENTER8: [8, 0], ROUTE8: [3, 26], ROUTE7: [3, 25], CELADON: [3, 6], CENTER9: [10, 12], GYM4: [10, 16], ROUTE16: [3, 34], TOWER3: [1, 90],
     CORNER: [10, 14], HIDEB4: [1, 45], TOWER5: [1, 92], TOWER7: [1, 94], FUJI: [8, 2], MANSION9: [10, 7], SAFFRON: [3, 10], CENTER10: [14, 6], SILPH5: [1, 51], SILPH7: [1, 53], SILPH11: [1, 57], GYM6: [14, 3],
@@ -175,6 +175,10 @@
   /** The PokéVial puzzle (rrdata's trial solutions: wins whatever the Shedinja do): who to enter, by their places in the
    *  menu, and what each does. Skarmory lays Spikes and makes room for Gible, whose Iron Barbs and the Spikes take five;
    *  Fletchling's Brave Bird takes the last. */
+  /** (v168) The Move Relearner's, in Cerulean City (the line from the same solutions, as rules: 9 of 10 tries win, a bad
+   *  roll loses, and it can be tried again for nothing): Buneary leads and
+   *  hands Fletchling its health back, Phanpy takes Pikachu. By species, the moves by number. */
+  const CP_TUTOR = { pick: [5, 1, 0], BUN: 480, FLE: 769, PHA: 231, FAKE: 252, WISH: 470, PUNCH: 371, BIRD: 361, QUAKE: 89, ARON: 382, PIKA: 1091, TIMBURR: 585 };
   const CP_PUZZLE = { pick: [1, 2, 5], SPIKES: { s: 227, id: 191 }, BARBS: { s: 496, id: 317 }, LAST: { s: 769, id: 361 } };
   /** The fights on the way (bosses by their place in the list): where each is, and who to talk to, or where to step (at)
    *  to start it (neither: they stop you). refill: a Pokémon Center is next door, so it goes in with the PokéVial full.
@@ -461,13 +465,14 @@
     if (CP.busy || cpBusy()) return;
     S.run.lvlAsked = capNow();   // it levels by itself (cpDecide): no need to ask
     if (GL.ask && GL.ask.kind !== 'lost') GL.ask = null;
-    const w = await PLAY.look({ flags: [CPF.GRIND, CPF.DEX, CPF.RUN, CPF.REPEL, CPF.REPEL_ON, CPF.VIAL, CPF.CLOCK, CPF.ROD, CPF.GLASSES, CPF.BALL, CPF.TICKET, CPF.CELLS, CPF.BILL, CPF.CUT, CPF.POSTER, CPF.LIFT, CPF.KEYMAN, CPF.FUJI, CPF.FLUTE, CPF.TEA, CPF.CARD, CPF.SNORLAX, CPF.HELIX, CPF.SURF, CPF.TEETH, CPF.STRENGTH, CPF.PUSH, CPF.MANSION, CPF.SECRET, CPF.CAVE, CPF.HOLE, CPF.CELADON, ...CPF.QUIZ, ...CPF.SWITCH, ...CPF.FOSSIL, ...CPF.CODES.map(c => c[1]), ...cpFoes().map(x => x[1])], vars: Object.values(CPV), items: [[0, CPI.CANDY], [1, CPI.PARCEL], [0, CPI.REPEL], [1, CPI.SCOPE], [0, CPI.RED], [0, CPI.BLUE], [0, CPI.YELLOW], [0, CPI.GREEN], ...CP_SELL.concat(CP_STONES.map(x => x[0])).map(i => [0, i])], loot: cpNear() });
+    const w = await PLAY.look({ flags: [CPF.GRIND, CPF.DEX, CPF.RUN, CPF.REPEL, CPF.REPEL_ON, CPF.VIAL, CPF.CLOCK, CPF.ROD, CPF.GLASSES, CPF.BALL, CPF.TICKET, CPF.VOUCHER, CPF.BIKE, CPF.RELEARN, CPF.CELLS, CPF.BILL, CPF.CUT, CPF.POSTER, CPF.LIFT, CPF.KEYMAN, CPF.FUJI, CPF.FLUTE, CPF.TEA, CPF.CARD, CPF.SNORLAX, CPF.HELIX, CPF.SURF, CPF.TEETH, CPF.STRENGTH, CPF.PUSH, CPF.MANSION, CPF.SECRET, CPF.CAVE, CPF.HOLE, CPF.CELADON, ...CPF.QUIZ, ...CPF.SWITCH, ...CPF.FOSSIL, ...CPF.CODES.map(c => c[1]), ...cpFoes().map(x => x[1])], vars: Object.values(CPV), items: [[0, CPI.CANDY], [1, CPI.PARCEL], [0, CPI.REPEL], [1, CPI.SCOPE], [1, CPI.BIKE], [0, CPI.RED], [0, CPI.BLUE], [0, CPI.YELLOW], [0, CPI.GREEN], ...CP_SELL.concat(CP_STONES.map(x => x[0])).map(i => [0, i])], loot: cpNear() });
     if (!CP.on || !w || GL.battle || CP.busy || cpBusy()) return;
     const title = !GL.st || GL.st.phase === 'title' || !w.me;
     if (title || !w.me.free) { cpTalk(title); return; }
     CP.waits = 0; CP.w = w;
     // (v160) the game's own record of who's beaten counts, should the run's be a step behind (the page was closed in between)
     const won = cpFoes().filter(([i, f]) => w.flags[f] && !S.run.beaten.includes(i)).map(x => x[0]);
+    if (!!w.flags[CPF.RELEARN] !== !!S.run.cpRelearn) { S.run.cpRelearn = !!w.flags[CPF.RELEARN]; store.saveRun(); }   // (v168)
     if (won.length) { S.run.beaten = [...new Set(S.run.beaten.concat(won))]; store.saveRun(); return; }
     cpDecide(w);
   }
@@ -486,12 +491,13 @@
       // the aide's three questions, and the PokéVial puzzle: Start Battle, and again until the tries are used up
       ['night specific evolution', 1], ['night-time encounters start', 0], ['final version', 2],
       ['What would you like to do', 3], ['Should a move be (deleted|forgotten)|delete an older move|delete a move', 1], ['stop (trying to teach|learning)', 0],
-      ['attempt this trial another time', (CP.tries.get('puzzle') || 0) < 4 ? 0 : 1], ['.', 0]];
+      ['attempt this trial another time', (CP.tries.get(GL.st && GL.st.g === CPM.TUTOR[0] ? 'tutor' : 'puzzle') || 0) < 4 ? 0 : 1], ['.', 0]];
   }
   /** The game is talking (or it's the title and Oak's welcome): through it. */
   function cpTalk(title) {
     if (title && !CP.titleAt) CP.titleAt = Date.now();
-    cpDo(title ? 'Starting a new game…' : CP.say || 'Talking…', { kind: 'through', pick: GL.st && [CPM.SILPH11, CPM.CAVE3].some(m => GL.st.g === m[0] && GL.st.n === m[1]) ? [0, 1, 2] : CP_PUZZLE.pick, one: CP.nat ? CP.nat.slot : null, answers: cpAnswers(), type: CP.type && CP.type.length ? CP.type : ['Coach', 'Terry'], limit: 60 * 300 });
+    const tutor = GL.st && GL.st.g === CPM.TUTOR[0] && GL.st.n === CPM.TUTOR[1];
+    cpDo(title ? 'Starting a new game…' : CP.say || 'Talking…', { kind: 'through', pick: tutor ? CP_TUTOR.pick : GL.st && [CPM.SILPH11, CPM.CAVE3].some(m => GL.st.g === m[0] && GL.st.n === m[1]) ? [0, 1, 2] : CP_PUZZLE.pick, one: CP.nat ? CP.nat.slot : null, answers: cpAnswers(), type: CP.type && CP.type.length ? CP.type : ['Coach', 'Terry'], limit: 60 * 300 });
     CP.type = null;
   }
   /** This run's starter: the best on the Coach's tier list (for this difficulty) that its runs haven't used yet; once all
@@ -516,6 +522,19 @@
     if (!(GL.st.balls > 0)) return false;
     const L = w.loot, left = c => !(S.run.enc || {})[c[0]] && (CP.hunts[c[0]] || 0) < 30 && !(CP_GONE[c[0]] && CP_GONE[c[0]](w));
     return CP_CATCH.some(c => left(c) && (L && c[1][0] === L.g && c[1][1] === L.n || at(c[1]) && !(c[2] && !S.run.beaten.includes(c[2])) && !(c[1] === CPM.TOWER3 && !w.items[CPI.SCOPE]) && !(c[3] && !w.flags[CPF.ROD])));
+  }
+
+  /** (v168) What makes the rest of the run easier, as soon as the game allows and wherever a run already is: the Move Relearner's
+   *  puzzle (Cerulean City, past Archer), the Bike Voucher from the Fan Club's chairman in Vermilion City (past Route 6's Jeff,
+   *  who stands on the way), the Bicycle for it in Cerulean City, and the bike on the Select button. Not from inside a dungeon, nor past Victory Road's gate. */
+  function cpErrands(w, at) {
+    if (w.items[CPI.BIKE] > 0 && w.select !== CPI.BIKE && cpExtra('select', 4)) { cpSay('Putting the Bicycle on the Select button…'); cpUse({ kind: 'use', id: CPI.BIKE, pocket: 1, reg: true }); return true; }
+    const B = S.run.beaten; if (w.me.g < 3 || CP_STAY.some(at) || B.includes(113) || cpCatchFirst(w, at)) return false;
+    const to = (key, max, say, map, id) => { if (!cpExtra(key, max)) return false; cpDo(say, { kind: 'talk', g: map[0], n: map[1], id, limit: 60 * 300 }); CP.soft = key; return true; };
+    if (B.includes(9) && !w.flags[CPF.RELEARN] && to('tutor', 10, 'The Move Relearner’s puzzle, in Cerulean City…', CPM.TUTOR, 2)) return true;
+    if (w.flags[CPF.BIKE]) return false;
+    if (w.flags[CPF.VOUCHER]) return to('bike', 10, 'The Bike Voucher for a Bicycle, in Cerulean City…', CPM.BIKESHOP, 1);
+    return w.flags[CPF.TICKET] && B.includes(23) && to('voucher', 10, 'The Bike Voucher, from Vermilion’s Fan Club…', CPM.FANCLUB, 1);
   }
 
   // ---------------- what to do next, from the game as it is ----------------
@@ -563,6 +582,7 @@
     }
     CP.tries.delete('lvl');
     if (cpBury()) return;
+    if (cpErrands(w, at)) return;
     if (cpEvolve(w) || !cpCatchFirst(w, at) && cpLoot(w)) return;   // (v164)
     // a catch in each area with grass, (v167) the one of the map it's on first
     for (const [area, map, after, water, first] of CP_CATCH.filter(c => at(c[1])).concat(CP_CATCH.filter(c => !at(c[1])))) {
@@ -787,8 +807,29 @@
     W.id = CP.pilot = PLAY.pilot(r.goal); W.at = Date.now();
     if (r.goal.kind === 'press') GL.seenAt = Date.now();
   }
+  /** (v168) The Move Relearner's puzzle: what to do with this Pokémon out against that one (`hurt`: Fletchling isn't at full health,
+   *  `fresh`: it has only just come in). { move } or { to: species }. */
+  function cpTutorAct(out, foe, up, hurt, fresh) {
+    const T = CP_TUTOR;
+    if (out === T.PHA) return { move: T.QUAKE };
+    if (out === T.FLE) return foe === T.TIMBURR && hurt && up(T.BUN) ? { to: T.BUN } : { move: T.BIRD };
+    if (foe === T.PIKA && up(T.PHA)) return { to: T.PHA };
+    return { move: fresh ? T.FAKE : foe === T.TIMBURR && up(T.FLE) ? T.WISH : T.PUNCH };
+  }
+  function cpTutor(B, st) {
+    cpSay('The Move Relearner’s puzzle…');
+    if (GL.pilot) pilotStop(null);
+    const W = cpTurn(B); if (!W) return;
+    if (!W.seen) { W.seen = true; CP.tries.set('tutor', (CP.tries.get('tutor') || 0) + 1); }
+    const T = CP_TUTOR, mon = s => GL.party.find(g => g && g.s === s && g.hp > 0), out = GL.mons[0] && GL.mons[0].s, foe = GL.mons[1] && GL.mons[1].s;
+    if (out !== W.out) { W.out = out; W.acts = 0; }
+    const menu = st.ctl === LIVE.CTL.ACTION || st.ctl === LIVE.CTL.MOVE, F = mon(T.FLE), a = cpTutorAct(out, foe, mon, F && F.hp < F.maxHp * 0.75, !W.acts);
+    const n = W.n; cpPress(W, a.to ? { kind: 'switch', pid: mon(a.to).pid } : { kind: 'move', id: a.move }, F || mon(T.BUN) || mon(T.PHA));
+    if (menu && W.n > n) W.acts++;
+  }
   /** The PokéVial puzzle's battle, with the three it lends (CP_PUZZLE). */
   function cpPuzzle(B, st) {
+    if (GL.st.g === CPM.TUTOR[0]) { cpTutor(B, st); return; }   // Cerulean City's; the other is Viridian City's
     cpSay('The PokéVial puzzle: Spikes, then Gible, then Fletchling…');
     if (GL.pilot) pilotStop(null);
     const W = cpTurn(B); if (!W) return;

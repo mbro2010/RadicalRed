@@ -10,7 +10,7 @@ try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game r
 try { self.importScripts('hands.js'); } catch (e) { /* no Coach plays then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v167';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v168';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -214,7 +214,7 @@ function look(m) {
     for (const f of m.flags || []) out.flags[f] = hands.flag(f);
     for (const v of m.vars || []) out.vars[v] = hands.rrVar(v);
     if (m.loot && out.me.free) out.loot = hands.loot(m.loot);   // (v164) what's worth picking up near here
-    out.money = rd32(sb1 + 0x290);
+    out.money = rd32(sb1 + 0x290); out.select = rd16(sb1 + 0x3D24);   // (v168) the Key Item on the Select button
     for (const [pocket, id] of m.items || []) out.items[id] = Math.max(0, bagFind(pocket, id).n || 0);
   } catch (e) { out.err = String(e && e.message || e); }
   return out;
@@ -824,7 +824,8 @@ function flyKeys(p, to, press, cb2, t) {
 }
 /** (v151) The goal { kind: 'use', id }: from the map, Start -> Bag -> the Items pocket -> that item -> Use, for one that
  *  works on the spot (a Repel). Done once there's one fewer; then it backs out as the candies do. (v152) `pocket` 1: a Key
- *  Item used on the map (the Old Rod): it isn't used up, so it's done once the map is back after Use.
+ *  Item used on the map (the Old Rod): it isn't used up, so it's done once the map is back after Use. (v168) `reg`: not used but put on
+ *  the Select button (Register, the line under Use), then out again.
  *  (v163) `fly`: the Poké Rider, to { g, n, at: [x, y] } (hands.js FLY): then the cursor of the fly map to that place and A. */
 /** (v164) { kind: 'shop', sell: [items], buy: [[row, item, how many]] }: someone in a shop has been spoken to ("May I help you?"
  *  Buy, Sell, See Ya!). Sells all it has of each item named (Down at one goes round to all of them), buys one at a time by its
@@ -885,13 +886,14 @@ function useKeys(p, g, press) {
   if (key && c.at < 0) { pilotEnd(false, 'none'); return 0; }
   if (g.fly && p.used && cb2 !== CA.CB2_BAG) return flyKeys(p, g.fly, press, cb2, t);
   if (key && p.used && cb2 !== CA.CB2_BAG) { if (cb2 === CA.CB2_FIELD || cb2 === PA.CB2_BATTLE) pilotEnd(true, 'done'); return 0; }
+  if (g.reg && !p.done && rd16(rd32(LA.SB1_PTR) + 0x3D24) === g.id) { p.done = true; p.why = 'done'; }
   if (!key && !p.done && c.n < p.n0) { p.done = true; p.why = 'done'; }
   if (!key && !p.done && c.n <= 0) { p.done = true; p.why = 'none'; }
   const move = (k, left) => { if (cursorPress(p, left) > 80) { pilotEnd(false, 'stuck'); return 0; } return press(k, 10); };
   if (cb2 === PA.CB2_BATTLE) { pilotEnd(false, 'battle'); return 0; }
   if (cb2 === CA.CB2_BAG) {
     if (has(CA.T_BAG_BUSY)) return 0;
-    if (has(CA.T_ITEM_MENU)) { if (p.done) return press(K.B, 16); if (rd(CA.MENU_CUR, 1)[0] !== 0) return move(K.UP); p.used = key; return press(K.A, 30); }
+    if (has(CA.T_ITEM_MENU)) { if (p.done) return press(K.B, 16); const row = g.reg ? 1 : 0, cur = rd(CA.MENU_CUR, 1)[0]; if (cur !== row) return move(cur < row ? K.DOWN : K.UP); p.used = key && !g.reg; return press(K.A, 30); }
     if (key && p.used) return 0;   // the bag closing
     if (!has(CA.T_BAG)) return press(K.B, 24);   // "... used the Repel": on
     if (p.done) return press(K.B, 40);

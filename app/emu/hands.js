@@ -71,14 +71,16 @@
   };
   // (v163) the Poké Rider (from Terry, once beaten by the Nugget Bridge in Cerulean City) flies you to a town you've been to, from anywhere outdoors in Kanto:
   // the town's flag, where you come down (all read in the game), and its place on the fly map (`at`: the page passes it on)
-  const RIDER = 363, FLY_COST = 120;   // menu, map and flight take about as long as running this many tiles
+  const RIDER = 363, FLY_COST = 120, FLY_BIKE = 200;   // menu, map and flight take about as long as running this many tiles
   const FLY = [[0x890, 0, 6, 8, [4, 11], 'Pallet Town'], [0x891, 1, 26, 27, [4, 8], 'Viridian City'], [0x892, 2, 17, 26, [4, 4], 'Pewter City'], [0x893, 3, 22, 20, [14, 3], 'Cerulean City'], [0x894, 4, 6, 5, [18, 6], 'Lavender Town'],
     [0x895, 5, 15, 7, [14, 9], 'Vermilion City'], [0x896, 6, 48, 12, [11, 6], 'Celadon City'], [0x897, 7, 25, 32, [12, 12], 'Fuchsia City'], [0x898, 8, 14, 12, [4, 14], 'Cinnabar Island'], [0x899, 9, 11, 7, [2, 3], 'Indigo Plateau'],
     [0x89A, 10, 24, 39, [14, 6], 'Saffron City'], [0x8A2, 22, 12, 6, [8, 3], 'Route 4'], [0x8A3, 28, 13, 21, [18, 3], 'Route 10']];
+  // (v168) the Bicycle on the Select button (Radical Red keeps that at 0x3D24 of the save block, not FireRed's 0x296): with B held twice as fast as running, on maps whose header lets you ride. Worth it from this many tiles on
+  const BICYCLE = 360, SELECTED = 0x3D24, RIDEABLE = 0x18, RIDE_MIN = 14;
   const outdoors = k => k >> 8 === 3 && ((k & 255) <= 10 || (k & 255) >= 19 && (k & 255) <= 44);
   // floor tiles that slide you: on until one turns you, one stops you, or something is in the way
   const SPIN = { 0x54: 'E', 0x55: 'W', 0x56: 'N', 0x57: 'S' }, SPIN_STOP = 0x58;
-  const SHUN = new Set([83, 84, 85, 86, 87].map(n => 256 + n));   // the Seafoam Islands: currents and holes carry you off the way (Cinnabar Island is also reached from Pallet Town)
+  const SHUN = new Set([83, 84, 85, 86, 87].map(n => 256 + n).concat(3 * 256 + 35));   // the Seafoam Islands: currents and holes carry you off the way (Cinnabar Island is also reached from Pallet Town); (v168) Cycling Road rolls you south
   const SURF = [0x824, 0x155];   // the Soul Badge and HM03: facing water and pressing A asks to surf
   const CARD_KEY = 0x192, KEY_DOORS = [0x27A, 0x28D];   // Silph Co.'s doors: each a sign whose script looks at its own flag, then for the Card Key
   // the bytes after each script command a map's own script can hold on the way in (tools/script_walk.py)
@@ -220,7 +222,7 @@
       return {
         g: s8(rd8(sb1 + 4)), n: s8(rd8(sb1 + 5)),
         x: s16(rd16(o + 0x10)) - 7, y: s16(rd16(o + 0x12)) - 7, px: s16(rd16(o + 0x14)) - 7, py: s16(rd16(o + 0x16)) - 7,
-        z: rd8(o + 0xB) & 15, face: FACE[rd8(o + 0x18) & 15] || 'S', surf: !!(rd8(A.AVATAR) & 8),
+        z: rd8(o + 0xB) & 15, face: FACE[rd8(o + 0x18) & 15] || 'S', surf: !!(rd8(A.AVATAR) & 8), ride: !!(rd8(A.AVATAR) & 6),
         moving: !!(rd32(o) & 0x40) && !(rd32(o) & 0x80),
         free: rd32(A.CB2) === A.CB2_OVERWORLD && !rd8(A.LOCKED) && rd8(A.SCRIPT) === 2,
       };
@@ -455,7 +457,7 @@
           sky = false;
           for (const f of FLY) {
             if (!flag(f[0])) continue;
-            const dk = 3 * 256 + f[1], t = ctx.tile(dk, f[2], f[3]), ns = [dk, f[2], f[3], t && t.elev !== 0 && t.elev !== 15 ? t.elev : 3, false], nkey = key(ns), nc = c + FLY_COST;
+            const dk = 3 * 256 + f[1], t = ctx.tile(dk, f[2], f[3]), ns = [dk, f[2], f[3], t && t.elev !== 0 && t.elev !== 15 ? t.elev : 3, false], nkey = key(ns), nc = c + (selected() ? FLY_BIKE : FLY_COST);
             if (!dist.has(nkey) || nc < dist.get(nkey)) { dist.set(nkey, nc); prev.set(nkey, [k, s, null, 'fly', f]); push([nc, ns]); }
           }
         }
@@ -600,6 +602,7 @@
       const o = boulder(gl.id, p);
       if (!o || (o.x === gl.x && o.y === gl.y)) { if (p.moving) return 0; end(true, 'pushed'); return 0; }
       if (p.moving || o.x !== o.px || o.y !== o.py) { gl.still = 0; return 0; }
+      if (riding() && select(gl, p, true)) return held;   // (v168) boulders are pushed on foot
       const at = [p.x, p.y, o.x, o.y].join();
       if (at !== gl.at) {
         if (!gl.way || !gl.way.length || gl.next !== at) { gl.way = pushWay(gl.id, gl.x, gl.y); if (!gl.way) { end(false, 'noway'); return 0; } }
@@ -630,7 +633,7 @@
     // 'through' (none came up: why 'nomenu'). Each ends with { ok, why } (why: 'arrived', 'blocked', 'noway',
     // 'script' when the game took over on the way, 'slow').
     let goal = null, held = 0, gap = 0, tap = 0, report = null;
-    function end(ok, why, extra) { const g = goal; goal = null; held = 0; report = Object.assign({ id: g && (g.hid != null ? g.hid : g.id), ok, why, at: where() }, extra || {}); }
+    function end(ok, why, extra) { const g = goal; goal = null; held = 0; report = Object.assign({ id: g && (g.hid != null ? g.hid : g.id), ok, why, at: where(), frames: g ? g.frames : 0 }, extra || {}); }
     function where() { try { const p = me(); return { g: p.g, n: p.n, x: p.x, y: p.y, face: p.face }; } catch (e) { return null; } }
     function start(g) { goal = Object.assign({ frames: 0, still: 0, plan: null, idx: 0, tries: 0, last: null, phase: 'go' }, g); held = 0; gap = 0; tap = 0; }
     function take() { const r = report; report = null; return r; }
@@ -700,6 +703,28 @@
       try { const k = gl.kind === 'push' ? pushing(gl, p) : gl.kind === 'talk' || gl.kind === 'look' ? facing(gl, p) : walking(gl, p); gl.off = 0; return k; }
       catch (e) { held = 0; if ((gl.off = (gl.off || 0) + 1) > 120) end(false, 'read', { err: String(e && e.message || e).slice(0, 120) }); return 0; }
     }
+    const selected = () => rd16(rd32(A.SB1) + SELECTED) === BICYCLE, riding = () => !!(rd8(A.AVATAR) & 6);
+    /** (v168) On to the Bicycle for a long stretch, and off it where it's in the way: before someone it slips past on foot
+     *  (to fish and to push boulders too: walking, pushing). true while it stops for that or presses Select. */
+    function saddle(gl, p, mk, i) {
+      const on = riding(); if (!on && (gl.foot || p.surf || !selected() || gl.kind === 'hunt' || gl.kind === 'pace')) return false;
+      if (on && !gl.calm || !on && gl.rideAt === mk + ':' + i) return false;
+      if (!on) {
+        if (!rd8(A.HEADER + RIDEABLE)) return false;
+        let n = i; const S = gl.plan, slow = sightTiles(mapOf(p.g, p.n), null, null);
+        for (; n < S.length && n - i < RIDE_MIN; n++) { const s = S[n]; if (s.kind === 'door' || s.kind === 'fly' || s.kind === 'slide') break; if (s.from[0] === mk && (slow.get(s.from[1] + ',' + s.from[2]) || []).some(e => e.turns)) break; }
+        if (n - i < RIDE_MIN) { gl.rideAt = mk + ':' + i; return false; }
+      }
+      return select(gl, p, on);
+    }
+    /** Select, once standing still. After three presses that did nothing it goes on foot. */
+    function select(gl, p, on) {
+      held = 0; if (p.moving) return true;
+      if (gl.selOn !== on) { gl.selOn = on; gl.sel = 0; }
+      if ((gl.sel || 0) >= 3 && !on) { gl.foot = true; return false; }
+      if ((gl.sel || 0) >= 6) return false;
+      gl.sel = (gl.sel || 0) + 1; gl.still = 0; press('SELECT', 24); return true;
+    }
     /** One frame of walking a goal: hold the key for the step that starts on the tile the player is on (or stepping
      *  to, so the next step's key is down as this one ends and the walk doesn't stop at corners); let go before the
      *  last tile so you don't walk past it. */
@@ -723,6 +748,7 @@
       if (done(mk, p.x, p.y)) {
         if (p.moving) { held = 0; return 0; }
         if (gl.near) {
+          if (riding() && select(gl, p, true)) return held;   // (v168) off the bike to fish
           const d = dirTo(p, gl.near[0], gl.near[1]);
           if (p.face !== d) { held = DKEY[d]; tap = 1; gap = 6; return held; }
         }
@@ -746,7 +772,8 @@
       }
       if (step.kind === 'slide' && p.moving && gl.last !== mk + ':' + p.x + ',' + p.y) { held = 0; return 0; }   // stand still first
       gl.calm = false;
-      if (step.kind === 'step' && !(gl.opts && gl.opts.trainers === 'fight') && slipping(gl, p, mk, p.x + DIRS[d][0], p.y + DIRS[d][1])) { gl.still = 0; held = 0; return 0; }
+      if (step.kind === 'step' && !(gl.opts && gl.opts.trainers === 'fight') && slipping(gl, p, mk, p.x + DIRS[d][0], p.y + DIRS[d][1])) { if (riding()) saddle(gl, p, mk, i); else held = 0; gl.still = 0; return held; }
+      if (saddle(gl, p, mk, i)) return held;
       if (step.kind === 'door') gl.doorAt = gl.frames;
       if (step.kind === 'door' && LIFTS[mk]) {   // out of a lift: only to the floor it was sent to last
         const to = gl.plan[i + 1] ? gl.plan[i + 1].from : gl.end, w = rd32(A.SB1) + 0x14;
@@ -763,9 +790,9 @@
       if (gl.still > 4 && !p.moving) {
         const [dx, dy] = DIRS[d], o = people().find(q => q.x === p.x + dx && q.y === p.y + dy && can(q.gfx, flag, mem));
         const g = !p.surf && liveGrid(), wet = g && SURFABLE.has(g.beh[p.x + dx + 7 + (p.y + dy + 7) * g.w]);
-        if ((o || wet || ctxDoor(mk, p.x + dx, p.y + dy)) && p.face === d) { gl.still = 0; gl.plan = null; return press('A', 30); }
+        if ((o || wet || ctxDoor(mk, p.x + dx, p.y + dy)) && p.face === d) { if (riding() && select(gl, p, true)) return held; gl.still = 0; gl.plan = null; return press('A', 30); }
       }
-      held = DKEY[d] | (gl.calm && flag(AUTO_RUN) ? KEY.B : 0);   // (v167) walking: someone who looks about turns round at once when a runner comes near
+      held = DKEY[d] | (gl.calm && flag(AUTO_RUN) || riding() ? KEY.B : 0);   // (v168) on the bike B is its fast gear, 4 frames a tile (6 without, 8 running); (v167) walking: someone who looks about turns round at once when a runner comes near
       return held;
     }
     // ---------------- what the game says ----------------
@@ -898,6 +925,8 @@
       if (gl.hidden && !(gl.opts && gl.opts.not)) gl.opts = Object.assign({}, gl.opts, { not: [gl.g * 256 + gl.n, tx, ty] });
       if (gl.hidden && here) {
         const m = mapOf(p.g, p.n), d3 = Math.abs(p.x - tx) + Math.abs(p.y - ty);
+        // (v168) off the bike in good time: on it a turn is a step, and here that's onto the spot (and your Pokémon is back beside you)
+        if (d3 <= 6 && riding() && select(gl, p, true)) { gl.foot = true; if (gl.sub) gl.sub.foot = true; return held; }
         if (d3 >= 3) gl.back = null;
         else if (!d3 || people().some(q => q.x === tx && q.y === ty && !m.objects.some(o => o.id === q.id))) gl.back = gl.back || { kind: 'go', g: gl.g, n: gl.n, off3: [tx, ty], plan: null, tries: 0, still: 0, opts: Object.assign({}, gl.opts, { not: null }) };
         if (gl.back) {
@@ -909,7 +938,7 @@
       const spot = gl.from || (gl.south ? [tx, ty + 1] : null);   // a sign you read from below; (v164) `from`: the tile to do it from
       if (!here || (spot ? p.x !== spot[0] || p.y !== spot[1] : !beside(p.g, p.n, p.x, p.y, tx, ty))) {
         // walk next to it first
-        if (!gl.sub || gl.sub.tx !== tx || gl.sub.ty !== ty) gl.sub = { tx, ty, kind: 'go', g: gl.g, n: gl.n, near: spot ? null : [tx, ty], x: spot && spot[0], y: spot && spot[1], plan: null, idx: 0, tries: 0, still: 0, opts: gl.opts };
+        if (!gl.sub || gl.sub.tx !== tx || gl.sub.ty !== ty) gl.sub = { tx, ty, kind: 'go', g: gl.g, n: gl.n, near: spot ? null : [tx, ty], x: spot && spot[0], y: spot && spot[1], plan: null, idx: 0, tries: 0, still: 0, foot: gl.foot, opts: gl.opts };
         if (gl.sub.tries > 40) { end(false, 'blocked'); return 0; }
         gl.sub.frames = gl.frames;
         const k = walking(gl.sub, p); if (gl.sub.doorAt) gl.doorAt = gl.sub.doorAt;   // (v164) a door on the way is waited for, as on any walk
@@ -919,6 +948,7 @@
       const d = dirTo(p, tx, ty);
       if (p.moving) return 0;
       if (p.face !== d) {
+        if (riding() && select(gl, p, true)) return held;   // (v168)
         if (gl.hidden && (gl.stood = (gl.stood || 0) + 1) < 16) return 0;   // (v164) straight off a step a turn is another step, and here that's onto the spot: stand first
         gl.stood = 0; held = DKEY[d]; tap = 2; gap = 8; return held;
       }
