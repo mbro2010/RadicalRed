@@ -59,6 +59,7 @@ test('v149 bot: one catch an area, everyone to the cap first, and no more huntin
   let g = run('next(here(3, 1, {}, { 68: 0 }))'); assert(g.kind === 'talk' && g.id === 6, 'Rare Candies first: ' + JSON.stringify(g));
   g = run('next(here(3, 1))'); assert(!g && run('lvls') === 1, 'then levels');
   run('GL.party[0].lv = 15; S.roster[0].lv = 15');
+  g = run('next(here(3, 1))'); assert(g.kind === 'hunt' && g.n === 1, 'the one of the city it is in (v167): ' + JSON.stringify(g)); run('S.run.enc = { "Viridian City": { r: "caught" } }');
   g = run('next(here(3, 1))'); assert(g.kind === 'go' && g.n === 19, 'Route 1: ' + JSON.stringify(g));
   g = run('next(here(3, 19))'); assert(g.kind === 'hunt' && g.n === 19, 'Route 1: ' + JSON.stringify(g));
   run('S.run.enc = { "Route 1": { r: "caught" }, "Pallet Town": { r: "caught" }, "Route 21": { r: "caught" }, "Viridian City": { r: "caught" }, "Route 22": { r: "failed" } }');

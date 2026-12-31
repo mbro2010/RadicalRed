@@ -88,6 +88,9 @@
   const BATTLE_LEN = { 0: 12, 1: 16, 2: 16, 3: 8, 4: 16, 5: 12, 6: 20, 7: 16, 8: 20, 9: 12 };
   // how far (in steps) it's worth going for something: a TM, HM or anything not named here 150 / 100; balls, medicine, berries and the
   // like, which the Coach hardly uses, only next to its way
+  // (v167) which ways someone can look, by how they move (tools/world_logic.py FACING; any other looks all round)
+  const LOOKS = { 7: 'N', 8: 'S', 9: 'W', 10: 'E', 13: 'SN', 14: 'WE', 15: 'NW', 16: 'NE', 17: 'SW', 18: 'SE', 19: 'SNW', 20: 'SNE', 21: 'NWE', 22: 'SWE' };
+  const AUTO_RUN = 0x914, SIGHT = 300, SLIP = 60, SLIP_WAIT = 600;
   const REACH = id => (id >= 2 && id <= 86 && !(id >= 48 && id <= 51) && id !== 68 || id >= 133 && id <= 175 ? 40 : id >= 289 && id <= 346 || id >= 376 && id <= 445 ? 150 : 100);
   const UNDEF = 0x3FF, WILD = 0x8000;   // WILD (v157): wild Pokémon appear there on foot (the tile's encounter type is 1): grass, and a cave's floor
 
@@ -269,36 +272,42 @@
       if (!t || !(t.script >= 0x08000000)) return null;
       return rd8(t.script) === 0x5C ? rd16(t.script + 2) : null;
     }
-    /** Tiles the undefeated trainers here can see: stepping on one starts their battle. */
-    function sightTiles(m, here, grid, avoid) {
+    /** (v167) The tiles the trainers of a map who haven't been beaten could see you on, from where they stand: 'x,y' → [{ id,
+     *  look, turns }] (look: the way they'd be facing for it; turns: they look about, so it can be crossed while they look
+     *  elsewhere). Those of the map you're on who are in view stand where the game has them; the others, and those of other
+     *  maps, where the map puts them (v160). Until v167 the ones out of view on your own map were left out, and the way led
+     *  right through them. */
+    function sightTiles(m, live, at) {
       const out = new Map();
-      for (const p of people()) {
-        if (!p.trainer || !p.sight) continue;
-        const tid = trainerOf(m, p.id);
-        if (tid != null && flag(0x500 + tid)) continue;
-        const [dx, dy] = DIRS[p.face];
-        for (let k = 1; k <= Math.min(p.sight, 8); k++) {
-          const x = p.x + dx * k, y = p.y + dy * k, vi = (x + 7) + (y + 7) * grid.w;
-          if (x + 7 < 0 || y + 7 < 0 || x + 7 >= grid.w || y + 7 >= grid.h || (grid.tiles[vi] >> 10 & 3)) break;
-          out.set(x + ',' + y, { id: p.id, tid });
+      for (const o of m.objects) {
+        if (!o.trainer || !o.sight) continue;
+        const q = live && live.find(l => l.id === o.id);
+        if (!q && o.flag && flag(o.flag)) continue;
+        const tid = trainerOf(m, o.id); if (tid != null && flag(0x500 + tid)) continue;
+        const [ox, oy] = q ? [q.x, q.y] : at && at.get(o.id) || [o.x, o.y], looks = o.trainer === 3 ? 'NSWE' : LOOKS[o.move] || 'NSWE', turns = looks.length > 1 && o.trainer !== 3;
+        for (const d of looks) for (let k = 1; k <= Math.min(o.sight, 8); k++) {
+          const x = ox + DIRS[d][0] * k, y = oy + DIRS[d][1] * k;
+          if (x < 0 || y < 0 || x >= m.w || y >= m.h || m.tiles[x + y * m.w] >> 10 & 3) break;
+          const key = x + ',' + y; if (!out.has(key)) out.set(key, []); out.get(key).push({ id: o.id, look: d, turns });
         }
       }
       return out;
     }
-    /** (v160) The same for a map you're not on, from the ROM: where its trainers stand and which way they look. */
-    function farSights(m) {
-      const out = new Set();
-      for (const o of m.objects) {
-        if (!o.trainer || !o.sight || o.flag && flag(o.flag)) continue;
-        const tid = trainerOf(m, o.id); if (tid != null && flag(0x500 + tid)) continue;
-        const looks = { 7: 'N', 8: 'S', 9: 'W', 10: 'E' }[o.move] || 'NSWE';
-        for (const d of looks) for (let k = 1; k <= Math.min(o.sight, 8); k++) {
-          const x = o.x + DIRS[d][0] * k, y = o.y + DIRS[d][1] * k;
-          if (x < 0 || y < 0 || x >= m.w || y >= m.h || m.tiles[x + y * m.w] >> 10 & 3) break;
-          out.add(x + ',' + y);
-        }
-      }
-      return out;
+    /** What a step into those tiles costs the search, in steps: a fight it could do without. Less for one it can slip past. */
+    const sightCost = (e, opts) => (e ? opts.sight || (e.some(x => !x.turns) ? SIGHT : SLIP) : 0);
+    /** (v167) Before a step into the sight of someone who looks about: wait outside it until they've just turned away (they
+     *  keep to a side for at least half a second, a step takes a quarter). true: wait. Not for ever: after a while on it goes. */
+    function slipping(gl, p, mk, x, y) {
+      const m = mapOf(p.g, p.n), all = m && sightTiles(m, people().filter(q => q.g === (p.g & 255) && q.n === (p.n & 255)));
+      const next = all && all.get(x + ',' + y); if (!next || next.some(e => !e.turns)) { gl.slip = null; return false; }
+      const now = all.get(p.x + ',' + p.y) || [], ids = next.map(e => e.id);
+      if (now.some(e => ids.includes(e.id))) { gl.calm = true; return false; }   // already in it: on, and out the other side
+      const face = next.map(e => (who(e.id, p) || {}).face || '-').join(''), key = mk + ':' + x + ',' + y;
+      if (!gl.slip || gl.slip.key !== key) gl.slip = { key, face, n: 0, go: 0 };
+      const looked = next.some((e, i) => face[i] === e.look), turned = face !== gl.slip.face; gl.slip.face = face;
+      gl.slip.n++; if (looked) gl.slip.go = 0; else if (turned) gl.slip.go = gl.slip.n + 16;   // long enough for the step to start
+      gl.calm = true;
+      return gl.slip.n <= SLIP_WAIT && (looked || !(gl.slip.n <= gl.slip.go));
     }
     /** Every way out of a tile: [direction, map, x, y, height, kind] (kind: step, jump, door, seam). */
     function exits(ctx, mk, x, y, z, surf) {
@@ -383,14 +392,13 @@
       const here = people().filter(q => q.g === (p.g & 255) && q.n === (p.n & 255)), occupied = new Set(), clear = new Set(), seen = new Map();
       const into = k => { let e = seen.get(k); if (!e) { const mm = mapOf(k >> 8, k & 255); try { e = entered(mm); } catch (x) { e = { at: new Map(), tiles: new Map() }; } seen.set(k, e); } return e; };
       const cuts = o => can(o.gfx, flag, mem);
-      const far = new Map(), sees = (k, x, y) => { let e = far.get(k); if (!e) { e = opts.trainers === 'fight' ? new Set() : farSights(mapOf(k >> 8, k & 255)); far.set(k, e); } return e.has(x + ',' + y); };
+      const far = new Map(), sees = (k, x, y) => { let e = far.get(k); if (!e) { const mm = mapOf(k >> 8, k & 255); e = opts.trainers === 'fight' || !mm ? new Map() : sightTiles(mm, k === mk ? here : null, into(k).at); far.set(k, e); } return e.get(x + ',' + y) || null; };
       // the Pokémon walking behind you isn't one of the map's own people, and it steps out of your way
       for (const q of here) { if (m && !m.objects.some(o => o.id === q.id)) continue; if (cuts(q)) { clear.add(q.x + ',' + q.y); continue; } occupied.add(q.x + ',' + q.y); if (q.px !== q.x || q.py !== q.y) occupied.add(q.px + ',' + q.py); }
       // (v160) those out of view aren't in memory: where the map puts them, or a way past a tree or a guard looks open until you get there
       if (m) { const at = into(mk).at; for (const o of m.objects) { if (here.some(q => q.id === o.id) || o.flag && flag(o.flag) || WANDERS.has(o.move)) continue; const [x, y] = at.get(o.id) || [o.x, o.y]; if (Math.abs(x - p.x) < 8 && Math.abs(y - p.y) < 6) continue; (cuts(o) ? clear : occupied).add(x + ',' + y); } }
-      const sights = opts.trainers === 'fight' ? new Map() : sightTiles(m, p, grid, opts);
       const ctx = {
-        canSurf: !!opts.surf || flag(SURF[0]) && !!mem.has && mem.has(SURF[1]), sights, sees, occupied, grid, home: mk,
+        canSurf: !!opts.surf || flag(SURF[0]) && !!mem.has && mem.has(SURF[1]), sees, occupied, grid, home: mk,
         opens: ctxDoor,
         clear: (k, x, y) => (k === mk ? clear.has(x + ',' + y) : mapOf(k >> 8, k & 255).objects.some(o => o.x === x && o.y === y && cuts(o))),
         map: k => (k === mk ? { w: m.w, h: m.h, warps: m.warps, warpAt: m.warpAt, connections: m.connections, live: true } : mapOf(k >> 8, k & 255)),
@@ -425,7 +433,7 @@
     }
     /** The cheapest way from where the player is to any place `done` accepts (A*-less Dijkstra: maps are small).
      *  (v163) With opts.fly and the Poké Rider, flying is a step of its own from the first place outdoors (kind 'fly').
-     *  Steps cost 1; a trainer's sight costs 40 (avoid unneeded fights), grass 2 (wild Pokémon; at 8 it went round a few tiles of the forest into a trainer's sight), a trigger tile 8. */
+     *  Steps cost 1; a trainer's sight SIGHT, or SLIP if they look about (v167; 40 before), grass 2, a trigger tile 8. */
     function findWay(done, opts = {}) {
       const { ctx, p, mk } = searchContext(opts);
       const start = [mk, p.x, p.y, p.z, p.surf];
@@ -460,12 +468,12 @@
           if (opts.calm && opts.wild && !surf) { const wm = mapOf(nk >> 8, nk & 255); if (wm && wm.wild[nx + ny * wm.w]) cost += opts.wild; }
           if (ctx.clear(nk, nx, ny) || ctx.opens(nk, nx, ny)) cost += 8;
           if (nk === mk) {
-            if (ctx.sights.has(nx + ',' + ny)) cost += opts.sight || 40;
             const t = ctx.tile(nk, nx, ny);
             if (t && GRASS.has(t.beh)) cost += opts.grass == null ? 2 : opts.grass;
             const mm = mapOf(nk >> 8, nk & 255);
             if (mm.coords.some(cv => cv.x === nx && cv.y === ny)) cost += 8;
-          } else if (ctx.sees(nk, nx, ny)) cost += opts.sight || 40;
+          }
+          cost += sightCost(ctx.sees(nk, nx, ny), opts);
           const ns = [nk, nx, ny, nz, surf];
           const nkey = key(ns), nc = c + cost;
           if (!dist.has(nkey) || nc < dist.get(nkey)) { dist.set(nkey, nc); prev.set(nkey, [k, s, d, kind, via]); push([nc, ns]); }
@@ -567,7 +575,7 @@
         if (!t || t.mt === UNDEF || t.col || SURFABLE.has(t.beh) || LEDGE[t.beh]) continue;
         if (!(x === o.x && y === o.y) && !me_ && ctx.occupied.has(x + ',' + y)) continue;
         open[i] = m.warpAt.has(x + ',' + y) && !me_ && !ARROW[t.beh] ? 2 : 1; lv[i] = t.elev;
-        if (ctx.sights.has(x + ',' + y)) seen[i] = 1;
+        if (ctx.sees(mk, x, y)) seen[i] = 1;
       }
       const level = (a, b) => !lv[a] || !lv[b] || lv[a] === 15 || lv[b] === 15 || lv[a] === lv[b];
       const goal = tx + ty * w, step = { N: -w, S: w, W: -1, E: 1 };
@@ -636,14 +644,14 @@
       return !!m && m.beh[(x + tx) / 2 + (y + ty) / 2 * m.w] === COUNTER;
     }
     /** The ways from (x, y) that stay in the grass of map (g, n), on tiles you can stand on and with nothing that starts there. */
-    function grassWays(g, n, x, y, bare) {   // bare: on plain ground instead (behaviour 0)
-      const m = mapOf(g, n), ok = (a, b) => a >= 0 && b >= 0 && a < m.w && b < m.h && (bare ? m.beh[a + b * m.w] === 0 && !m.wild[a + b * m.w] : !!m.wild[a + b * m.w]) && !(m.tiles[a + b * m.w] >> 10 & 3) && !m.warpAt.has(a + ',' + b) && !m.coords.some(c => c.x === a && c.y === b);
+    function grassWays(g, n, x, y, bare, shy) {   // bare: on plain ground instead (behaviour 0); shy (v167): the tiles trainers see, left out
+      const m = mapOf(g, n), ok = (a, b) => !(shy && shy.has(a + ',' + b)) && a >= 0 && b >= 0 && a < m.w && b < m.h && (bare ? m.beh[a + b * m.w] === 0 && !m.wild[a + b * m.w] : !!m.wild[a + b * m.w]) && !(m.tiles[a + b * m.w] >> 10 & 3) && !m.warpAt.has(a + ',' + b) && !m.coords.some(c => c.x === a && c.y === b);
       return m && ok(x, y) ? Object.keys(DIRS).filter(d => ok(x + DIRS[d][0], y + DIRS[d][1])) : [];
     }
     function targetOf(gl) {
       const mk = gl.g * 256 + gl.n;
       if (gl.off3) return (k, x, y) => k === mk && Math.abs(x - gl.off3[0]) + Math.abs(y - gl.off3[1]) >= 3;
-      if (gl.kind === 'hunt' || gl.kind === 'pace') return (k, x, y) => k === mk && grassWays(gl.g, gl.n, x, y, gl.kind === 'pace').length > 0;
+      if (gl.kind === 'hunt' || gl.kind === 'pace') { const shy = gl.bold ? null : gl.shy || (gl.shy = sightTiles(mapOf(gl.g, gl.n), null, null)); return (k, x, y) => k === mk && grassWays(gl.g, gl.n, x, y, gl.kind === 'pace', shy).length > 0; }
       if (gl.near) {
         const [tx, ty] = gl.near;
         return (k, x, y) => k === mk && beside(gl.g, gl.n, x, y, tx, ty);
@@ -654,7 +662,8 @@
     }
     function replan(gl, p) {
       const done = targetOf(gl);
-      const way = findWay(done, gl.opts || {});
+      let way = findWay(done, gl.opts || {});
+      if (!way && !gl.bold && (gl.kind === 'hunt' || gl.kind === 'pace')) { gl.bold = true; way = findWay(targetOf(gl), gl.opts || {}); }   // (v167) none out of trainers' sight
       if (!way) return false;
       gl.plan = way.steps; gl.end = way.end; gl.idx = 0; gl.planAt = p.g * 256 + p.n;
       return true;
@@ -704,7 +713,7 @@
       if ((gl.kind === 'hunt' || gl.kind === 'pace') && done(mk, p.x, p.y)) {   // to and fro between two tiles of grass
         const at = p.x + ',' + p.y;
         if (at !== gl.paceAt || gl.still > 45) {
-          const ways = grassWays(p.g, p.n, p.x, p.y, gl.kind === 'pace'), back = gl.pace && OPP[gl.pace];
+          const ways = grassWays(p.g, p.n, p.x, p.y, gl.kind === 'pace', gl.bold ? null : gl.shy), back = gl.pace && OPP[gl.pace];
           gl.pace = gl.still > 45 ? ways[(ways.indexOf(gl.pace) + 1) % ways.length] : ways.includes(back) ? back : ways[0];
           gl.paceAt = at; gl.still = 0;
         } else gl.still++;
@@ -736,6 +745,8 @@
         end(false, 'fly', { to: { g: 3, n: step.via[1], at: step.via[4], name: step.via[5] } }); return 0;
       }
       if (step.kind === 'slide' && p.moving && gl.last !== mk + ':' + p.x + ',' + p.y) { held = 0; return 0; }   // stand still first
+      gl.calm = false;
+      if (step.kind === 'step' && !(gl.opts && gl.opts.trainers === 'fight') && slipping(gl, p, mk, p.x + DIRS[d][0], p.y + DIRS[d][1])) { gl.still = 0; held = 0; return 0; }
       if (step.kind === 'door') gl.doorAt = gl.frames;
       if (step.kind === 'door' && LIFTS[mk]) {   // out of a lift: only to the floor it was sent to last
         const to = gl.plan[i + 1] ? gl.plan[i + 1].from : gl.end, w = rd32(A.SB1) + 0x14;
@@ -754,7 +765,7 @@
         const g = !p.surf && liveGrid(), wet = g && SURFABLE.has(g.beh[p.x + dx + 7 + (p.y + dy + 7) * g.w]);
         if ((o || wet || ctxDoor(mk, p.x + dx, p.y + dy)) && p.face === d) { gl.still = 0; gl.plan = null; return press('A', 30); }
       }
-      held = DKEY[d];
+      held = DKEY[d] | (gl.calm && flag(AUTO_RUN) ? KEY.B : 0);   // (v167) walking: someone who looks about turns round at once when a runner comes near
       return held;
     }
     // ---------------- what the game says ----------------

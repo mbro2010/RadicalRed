@@ -236,7 +236,8 @@
     if (CP.did && CP.did.why === 'noway') return press(2, 16, CPM.MANSION2);   // turned over, but on the wrong side of the doors
     return [say, cpGo(CPM.MANSIONB)];
   }
-  /** The first three doors of Cinnabar's Gym open for a quiz (cpAnswers has the answers), the last three for a win. */
+  /** The first three doors of Cinnabar's Gym open for a quiz (cpAnswers has the answers), the last three for a win (v167: their
+   *  quizzes are in the ROM, but no sign for them can be read from inside the rooms: tried in the game). */
   function cpQuiz(w) {
     const i = CPF.QUIZ.findIndex(f => !w.flags[f]), [x, y] = [[22, 10], [15, 2], [13, 10]][i];
     return [`Cinnabar Gym’s quiz, door ${i + 1}…`, cpLookAt(CPM.GYM7, x, y, true)];
@@ -509,6 +510,14 @@
     try { if (set) localStorage.setItem(LS_KEY + ':starters', JSON.stringify(set)); return JSON.parse(localStorage.getItem(LS_KEY + ':starters') || '[]'); } catch (e) { return set || []; }
   }
 
+  /** (v167) An area's encounter comes before its items: nothing is picked up on a map whose encounter is still to come (it's
+   *  there again afterwards), nor anywhere while the one of the map it's on can be had now. */
+  function cpCatchFirst(w, at) {
+    if (!(GL.st.balls > 0)) return false;
+    const L = w.loot, left = c => !(S.run.enc || {})[c[0]] && (CP.hunts[c[0]] || 0) < 30 && !(CP_GONE[c[0]] && CP_GONE[c[0]](w));
+    return CP_CATCH.some(c => left(c) && (L && c[1][0] === L.g && c[1][1] === L.n || at(c[1]) && !(c[2] && !S.run.beaten.includes(c[2])) && !(c[1] === CPM.TOWER3 && !w.items[CPI.SCOPE]) && !(c[3] && !w.flags[CPF.ROD])));
+  }
+
   // ---------------- what to do next, from the game as it is ----------------
   function cpDecide(w) {
     CP.nat = null;
@@ -554,9 +563,9 @@
     }
     CP.tries.delete('lvl');
     if (cpBury()) return;
-    if (cpEvolve(w) || cpLoot(w)) return;   // (v164)
-    // a catch in each area with grass
-    for (const [area, map, after, water, first] of CP_CATCH) {
+    if (cpEvolve(w) || !cpCatchFirst(w, at) && cpLoot(w)) return;   // (v164)
+    // a catch in each area with grass, (v167) the one of the map it's on first
+    for (const [area, map, after, water, first] of CP_CATCH.filter(c => at(c[1])).concat(CP_CATCH.filter(c => !at(c[1])))) {
       if (after && !S.run.beaten.includes(after)) continue;
       if (map === CPM.TOWER3 && !w.items[CPI.SCOPE]) continue;   // a ghost dodges every ball until the Silph Scope shows what it is
       if ((S.run.enc || {})[area] || (CP.hunts[area] || 0) >= 30 || (CP_GONE[area] && CP_GONE[area](w)) || (water && !w.flags[CPF.ROD])) continue;

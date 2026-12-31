@@ -43,7 +43,7 @@ test('v152 bot: the plan\'s natures from the man right of the nurse, one Pokémo
   assert(/setupParty\(res, b\.i, \{ natDone: 'man' \}\)/.test(read('coach/bot.js')) && /nats: !!\(opt && opt\.natDone === 'man'\)/.test(read('coach/setup.js')), 'the set-up leaves them to him');
 });
 test('v152 bot: Pallet Town by the Old Rod, from the water\'s edge, and Route 21\'s grass', () => {
-  const run = bot(); run(MON + 'S.run.enc = { "Route 1": { r: "caught" } }; used = null; PLAY.pilot = g => { used = g; return 7; }');
+  const run = bot(); run(MON + 'S.run.enc = { "Route 1": { r: "caught" }, "Viridian City": { r: "caught" } }; used = null; PLAY.pilot = g => { used = g; return 7; }');
   let g = run('next(here(3, 1))'); assert(g.kind === 'go' && g.g === 3 && g.n === 0, J(g));
   g = run('next(here(3, 0))'); assert(g.kind === 'go' && g.near.join() === '9,17' && run('used') === null, 'to the water: ' + J(g));
   run('w = here(3, 0); w.me.x = 9; w.me.y = 16'); g = run('next(w)'); assert(!g && run('used.kind') === 'use' && run('used.id') === 0x106 && run('used.pocket') === 1 && run('CP.hunts["Pallet Town"]') === 1, 'then the rod');

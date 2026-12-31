@@ -15,6 +15,15 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
+**v167 (built on v166, not published): Coach plays leaves out the battles it can, and an area's encounter comes before its items.** The player's words: "make the coach skip skippable or avoidable battles. It priritizes getting items first then back tracking sometimes for encounters."
+- **Trainers out of view** (hands.js `sightTiles`): the way across the map you're on knew only the trainers in memory (those in view), and it is worked out once, on arrival. The others were walked straight into. It takes them from the map now, on every map, with the ways each can look (`LOOKS`).
+- **A trainer's sight costs 300 steps** (`SIGHT`, 40 before), so it goes round wherever there's a way round. Hunting for a wild Pokémon keeps to grass nobody watches too, unless there is none.
+- **Those who look about** (`slipping`): it stops outside their sight, waits until they've just turned away and *walks* past (B with Auto Run on). Running doesn't work: they turn to a runner who comes near at once. Up to 600 frames, then on it goes. They cost 60 steps (`SLIP`). Standing in line with them for several tiles can still start a battle.
+- **Order** (`cpCatchFirst`): nothing is picked up on a map whose encounter is still to come, nor anywhere while the encounter of the map it's on can be had; and of several open encounters the one of this map comes first. An encounter given up on, or no Balls, holds nothing back.
+- **Every fight on the list stays.** Each was left out in turn on the game's maps: all stand on the only way, start by a tile on it, or open a door. Derek and Lucy (Cinnabar's Gym): the ROM has quizzes for their doors, but no sign for them can be read from inside (tried in the game); Naomi's sight lies across the only way to the stairs; the ten on Routes 12 and 13 (`meet`) can't be gone round either.
+- Over the whole route, walked on the ROM's maps without playing: 48 battles off the list before, 31 now, 8 of those with someone who looks about; the distance is the same.
+- Tests: `v167.test.js`.
+
 **v166 (built on v165, not published): Coach plays' runs are saved to the account and taught from.** The player's words: "Yes, save its runs" and "My goal is that it automatically learns
 from its runs and makes improvements automatically". This version includes v154's lessons (they were never live).
 - **Saved** (`coach/archive.js`): `data/users/<id>/logs/coachruns`, documents `c<started>` (kind `run`), `c<started>-f-<key>` (kind `fight`) and `c<started>-l-<page>` (kind `log`). To read a run: query `rid` = `c<started>`.
