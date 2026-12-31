@@ -15,6 +15,14 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
+**v165 (built, NOT published; it waits for the player's word): Coach plays plans for whoever stops it on the way.**
+- **Marowak's ghost** (Pokémon Tower 6F) wasn't on `CP_FIGHTS`: after Ruth it set the party up for the Grunt on 7F and met Marowak on the stairs with that team. It is a step of its own now (`cpGhost`, done once var 0x4059 is set), with the fight in `meet`.
+- **`meet`** on a step or fight: who can't be walked around on the way to it, in order. `cpNextMeet` gives the next one still ahead and `cpReady` plans, sets up and heals for it; a plan that fails is left out (it doesn't stop the run), and natures aren't changed for them (no Center near). Routes 12 and 13 (ten), Lewis in the
+  Mansion, four on Victory Road 3F; Kayden in Koga's Gym is a fight of its own. Found from the battle logs of kept saves: every battle without a plan. Ordinary route trainers still get none, and Snorlax is a wild battle.
+- `CP_FIGHTS` is built before runs.js loads: no names from there in it (it stopped the whole page once; a test holds it).
+- **Giovanni in Cerulean Cave**: Lance (trainer 39) fights beside you, the only other partner battle in the scripts (var 0x5011 before a trainerbattle). The data had it as a single battle, so his three joined the run as gifts and were picked as switches, which the game refuses: stuck. `LANCE_CAVE` (runs.js) makes it what the Silph Co. battle is.
+- Checked: release copy 632 tests, branch 639, 0 failed.
+
 **v164 (live, version `1798667284-d5d7`, 2026-12-30; rollback v162 `1798566855-4d23`; brought v163 with it): Coach plays picks things up, evolves with items and by the clock, and sells.** Release copy: v163 plus v164, without v154.
 - **Items and TMs** (`loot` in hands.js): the nearest item ball, giver or hidden item, each with the tile to do it from. Item balls and givers are read by running their script with the save's own flags (`gives`: something handed over at once, or nothing: questions,
   prices, trades and fights are left). Hidden ones are bg events of kind 7 (item in bits 0 to 15, flag 0x3E8 plus bits 16 to 23). How far it goes (`REACH`, in steps): TMs and HMs (289 to 346, 376 to 445) 150, balls, medicine and berries 40, the rest 100. Never past a trainer who'd see it,

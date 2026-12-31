@@ -13,7 +13,7 @@
   const CPI = { CANDY: 0x44, PARCEL: 349, REPEL: 0x56, ROD: 0x106, SCOPE: 0x167, RED: 48, BLUE: 49, YELLOW: 50, GREEN: 51, RIDER: 363 };
   /** Radical Red's variables: the time of day you set (1 day, 2 night, 0 the clock's), the PokéVial's uses left and how
    *  many a nurse fills it to, and whether you've been in Viridian's Pokémon Center. */
-  const CPV = { CLOCK: 0x5132, VIAL: 0x5129, FULL: 0x512A, CENTER: 0x513B, RIVAL: 0x4031, LEAGUE: 0x513E, SHIP: 0x407E, ROCK1: 0x4064, ROCK2: 0x4065, ROCK3: 0x4067, ROCK4: 0x4066 };
+  const CPV = { CLOCK: 0x5132, VIAL: 0x5129, FULL: 0x512A, CENTER: 0x513B, RIVAL: 0x4031, LEAGUE: 0x513E, SHIP: 0x407E, ROCK1: 0x4064, ROCK2: 0x4065, ROCK3: 0x4067, ROCK4: 0x4066, GHOST: 0x4059 };
   /** The skills menu's lines (L on the map). */
   const CPS = { RUN: 0, REPEL: 1, VIAL: 2, CLOCK: 3 };
   const CANDY_MAX = 900;   // what the youngster gives before the bag is full (400 a talk, by the hundred)
@@ -182,6 +182,7 @@
    *  after the catches down there (only Cut needs her badge), and Lt. Surge after Route 9's two, who stand in the way to the
    *  grass there, Route 10 and Rock Tunnel. `set`: the rival's three teams, by the starter he took. `with`: who fights beside them. `two`: one of two teams (the League). `do`: something to get done rather than a fight, by
    *  the flags it sets (all of `done`); do(w) gives the next thing to do in it. Bugsy and Whitney can be walked around. */
+  const CP_VICTORY = [393, 403, 394, 404];   // Victory Road 3F, in the order you come past them
   const CP_FIGHTS = [{ bi: 3, to: CPM.PEWTER, from: CPM.FOREST }, { bi: 4, to: CPM.PEWTER, from: CPM.FOREST }, { bi: 5, to: CPM.MUSEUM, id: 6, refill: true }, { bi: 6, to: CPM.GYM, id: 1, refill: true },
     { bi: 7, to: CPM.ROUTE3, id: 4, refill: true }, { bi: 8, to: CPM.MOONB2, at: [14, 11], refill: true }, { bi: 9, to: CPM.MOONB2, at: [5, 7] },
     { bi: 10, set: true, to: CPM.CERULEAN, at: [23, 6], refill: true }, { bi: 13, to: CPM.ROUTE24, id: 6, refill: true }, { bi: 14, to: CPM.ROUTE24, id: 5 }, { bi: 15, to: CPM.ROUTE24, id: 4 }, { bi: 16, to: CPM.ROUTE24, id: 3 }, { bi: 17, to: CPM.ROUTE24, id: 2 }, { bi: 18, to: CPM.ROUTE24, at: [11, 15] },
@@ -191,10 +192,11 @@
     { bi: 30, to: CPM.GYM3, id: 5, refill: true }, { do: cpSwitches, done: CPF.SWITCH }, { bi: 31, to: CPM.GYM3, id: 1, refill: true }, { bi: 34, to: CPM.TUNNEL, id: 1, refill: true }, { bi: 35, to: CPM.ROUTE10, id: 3 }, { bi: 36, to: CPM.ROUTE8, id: 9, refill: true },
     { bi: 37, to: CPM.GYM4, id: 8, refill: true }, { bi: 38, to: CPM.GYM4, id: 7, refill: true },
     // Team Rocket's Hideout under the Game Corner (the poster, the Lift Key from a Grunt on B4F, the Silph Scope), then the
-    // Pokémon Tower: Ruth on 5F, Marowak's ghost on the stairs of 6F (cpBattle plays it out), the three Grunts and Mr. Fuji
+    // Pokémon Tower: Ruth on 5F, Marowak's ghost on the stairs of 6F, the three Grunts and Mr. Fuji. (v165) `meet`: who stops
+    // you on the way to something: planned for like the rest, one after the other, before it walks on
     { bi: 40, to: CPM.CORNER, id: 11, refill: true }, { do: cpPoster, done: [CPF.POSTER] }, { do: cpLiftKey, done: [CPF.LIFT] },
     { bi: 41, to: CPM.HIDEB4, id: 6, refill: true }, { bi: 42, to: CPM.HIDEB4, id: 5 }, { bi: 43, to: CPM.HIDEB4, id: 1, refill: true }, { do: cpScope, item: CPI.SCOPE },
-    { bi: 44, to: CPM.TOWER5, id: 1, refill: true }, { bi: 45, to: CPM.TOWER7, id: 2, refill: true }, { bi: 46, to: CPM.TOWER7, id: 3 }, { bi: 47, to: CPM.TOWER7, id: 4 }, { do: cpFuji, done: [CPF.FUJI, CPF.FLUTE] },
+    { bi: 44, to: CPM.TOWER5, id: 1, refill: true }, { do: cpGhost, meet: ['tower-marowak'], refill: true, past: 45, done: w => w.vars[CPV.GHOST] >= 1 }, { bi: 45, to: CPM.TOWER7, id: 2, refill: true }, { bi: 46, to: CPM.TOWER7, id: 3 }, { bi: 47, to: CPM.TOWER7, id: 4 }, { do: cpFuji, done: [CPF.FUJI, CPF.FLUTE] },
     // the Tea lets you past Saffron's guards; Silph Co. by its lift: the Card Key on 5F, the rival by 7F's far corner, and
     // from there the tile up to 11F, Archer and Ariana (with Brendan) and Giovanni
     { do: cpTea, done: [CPF.TEA] }, { do: cpCard, done: [CPF.CARD] }, { bi: 69, set: true, to: CPM.SILPH7, at: [2, 5], refill: true },
@@ -202,16 +204,16 @@
     // Fuchsia's Gym opens once Lt. Surge, Misty and Brock have been beaten again. Snorlax on Route 12, Brendan before the
     // Safari Zone, Koga, then Surf from the Secret House and Strength from the Warden (his teeth lie in the Safari Zone)
     { bi: 80, to: CPM.GYM3, id: 1, refill: true }, { bi: 79, to: CPM.GYM2, id: 3, refill: true }, { bi: 78, to: CPM.GYM, id: 1, refill: true }, { do: cpSnorlax, done: [CPF.SNORLAX] },
-    { bi: 85, to: CPM.FUCHSIA, at: [24, 6], refill: true }, { bi: 87, to: CPM.GYM5, id: 7, refill: true }, { do: cpSafari, done: [CPF.TEETH, CPF.SURF] }, { do: cpWarden, done: [CPF.STRENGTH] },
+    { bi: 85, to: CPM.FUCHSIA, at: [24, 6], refill: true, meet: [285, 477, 233, 300, 467, 466, 268, 301, 195, 302] }, { bi: 86, to: CPM.GYM5, id: 1, refill: true }, { bi: 87, to: CPM.GYM5, id: 7, refill: true }, { do: cpSafari, done: [CPF.TEETH, CPF.SURF] }, { do: cpWarden, done: [CPF.STRENGTH] },
     // Cinnabar Island: May before the Mansion, its Secret Key, the Gym's quiz doors, Blaine
-    { bi: 92, to: CPM.CINNABAR, at: [8, 4], refill: true }, { do: cpMansion, done: w => w.flags[CPF.SECRET] && !(w.me.g === CPM.MANSIONB[0] && w.me.n === CPM.MANSIONB[1]) }, { do: cpQuiz, done: CPF.QUIZ }, { bi: 98, to: CPM.GYM7, id: 5, refill: true }, { bi: 99, to: CPM.GYM7, id: 6 }, { bi: 100, to: CPM.GYM7, id: 7 }, { bi: 101, to: CPM.GYM7, id: 8, refill: true },
+    { bi: 92, to: CPM.CINNABAR, at: [8, 4], refill: true }, { do: cpMansion, meet: [219], done: w => w.flags[CPF.SECRET] && !(w.me.g === CPM.MANSIONB[0] && w.me.n === CPM.MANSIONB[1]) }, { do: cpQuiz, done: CPF.QUIZ }, { bi: 98, to: CPM.GYM7, id: 5, refill: true }, { bi: 99, to: CPM.GYM7, id: 6 }, { bi: 100, to: CPM.GYM7, id: 7 }, { bi: 101, to: CPM.GYM7, id: 8, refill: true },
     // what happened at Viridian's Gym door sends you to Cerulean Cave; past Giovanni there Clair is in that Gym
     { do: cpGymDoor, done: [CPF.CAVE] }, { bi: 103, to: CPM.CAVE1, id: 13, refill: true }, { bi: 102, to: CPM.CAVE2, id: 14 }, { bi: 104, with: 105, to: CPM.CAVE1, at: [3, 6] }, { bi: 106, to: CPM.CAVE3, at: [7, 15] }, { bi: 109, to: CPM.GYM8, id: 8, refill: true },
     // the way to the League: the rival on Route 22, Brendan before Victory Road, its boulders on their switches (the game puts
     // them back when you leave: `past` that fight they don't matter)
     { bi: 110, set: true, to: CPM.ROUTE22, at: [33, 5], refill: true }, { bi: 113, to: CPM.ROUTE23, at: [5, 29] },
-    { do: cpRock1, past: 120, done: w => w.vars[CPV.ROCK1] === 100 }, { bi: 114, to: CPM.VICTORY1, id: 2 }, { bi: 115, to: CPM.VICTORY1, id: 1 }, { do: cpRock2, past: 120, done: w => w.vars[CPV.ROCK2] === 100 }, { do: cpRock3, past: 120, done: w => w.vars[CPV.ROCK3] === 100 },
-    { do: cpHole, past: 120, done: w => !w.flags[CPF.HOLE] }, { do: cpRock4, past: 120, done: w => w.vars[CPV.ROCK4] === 100 }, { bi: 120, to: CPM.VICTORY3, id: 11 },
+    { do: cpRock1, past: 120, done: w => w.vars[CPV.ROCK1] === 100 }, { bi: 114, to: CPM.VICTORY1, id: 2 }, { bi: 115, to: CPM.VICTORY1, id: 1 }, { do: cpRock2, past: 120, done: w => w.vars[CPV.ROCK2] === 100 }, { do: cpRock3, meet: CP_VICTORY, past: 120, done: w => w.vars[CPV.ROCK3] === 100 },
+    { do: cpHole, meet: CP_VICTORY, past: 120, done: w => !w.flags[CPF.HOLE] }, { do: cpRock4, meet: CP_VICTORY, past: 120, done: w => w.vars[CPV.ROCK4] === 100 }, { bi: 120, to: CPM.VICTORY3, id: 11 },
     // the Elite Four, each with two teams (which one is settled as you come into the League), and the Champion
     { bi: 121, two: true, to: CPM.LORELEI, id: 1, refill: true }, { bi: 123, two: true, to: CPM.BRUNO, id: 1 }, { bi: 125, two: true, to: CPM.AGATHA, id: 1 }, { bi: 127, two: true, to: CPM.LANCE, id: 1 }, { bi: 129, set: true, to: CPM.CHAMPION }];
   // to someone, or to a tile with something on it, from any map (some maps are in two parts: "to the map" isn't enough)
@@ -240,7 +242,16 @@
     return [`Cinnabar Gym’s quiz, door ${i + 1}…`, cpLookAt(CPM.GYM7, x, y, true)];
   }
   /** Every fight on the list: the boss and the game's flag for that trainer. */
-  const cpFoes = () => CP_FIGHTS.filter(f => f.bi != null).flatMap(f => (f.set ? [0, 1, 2] : f.two ? [0, 1] : [0]).map(k => f.bi + k)).map(i => [i, 0x500 + D.bosses[i].id]);
+  const cpFoes = () => CP_FIGHTS.filter(f => f.bi != null).flatMap(f => (f.set ? [0, 1, 2] : f.two ? [0, 1] : [0]).map(k => f.bi + k)).concat(CP_FIGHTS.flatMap(f => f.meet || []).map(cpMeets).filter(b => b && !b.scripted).map(b => b.i)).filter((i, k, a) => a.indexOf(i) === k).map(i => [i, 0x500 + D.bosses[i].id]);
+  /** (v165) The fight a `meet` names, by the game's number for the trainer; and the next one still ahead on the way to f
+   *  (none once it's on the map f is on: whoever is left was walked past). */
+  const cpMeets = id => D.bosses.find(b => b.id === id && (!b.route || b.scripted)) || null;
+  function cpNextMeet(f, at) {
+    if (!f.meet || (f.to && at(f.to))) return null;
+    return f.meet.map(cpMeets).find(b => b && !(b.scripted ? (S.run.tr || {})[b.id] === 'won' : S.run.beaten.includes(b.i))) || null;
+  }
+  /** Marowak's ghost stands on the stairs up to 7F: the way there starts it. */
+  function cpGhost() { return ['Up the Pokémon Tower, to the ghost on the stairs…', cpGo(CPM.TOWER7)]; }
   function cpGymDoor() { return ['To Viridian City’s Gym…', cpGo(CPM.VIRIDIAN, { x: 39, y: 10 })]; }
   /** A boulder on to its switch: Strength first (it lasts until you leave the map). */
   const cpPush = (w, at, say, map, id, x, y) => [say, at(map) && w.flags[CPF.PUSH] ? { kind: 'push', id, x, y } : cpTalkTo(map, id)];
@@ -562,6 +573,8 @@
     if (cpRepel(w, true)) return;
     let f = CP_FIGHTS.find(x => (x.item ? !w.items[x.item] : x.do ? !S.run.beaten.includes(x.past) && !(typeof x.done === 'function' ? x.done(w) : x.done.every(k => w.flags[k])) : !(x.set ? [0, 1, 2] : x.two ? [0, 1] : x.with ? [0, x.with - x.bi] : [0]).some(k => S.run.beaten.includes(x.bi + k))));
     if (!f) { if (!cpTried('nofight', 20)) return; return; }
+    const met = cpNextMeet(f, at);
+    if (met && cpReady({ bi: met.i, refill: f.do && f.refill, meet: true, cave: f.do && !f.refill, nat: f.refill && f.do }, met, here)) return;
     if (f.do) {
       if (cpWorn(0.5) && cpHeal(here)) return;
       const [say, goal] = f.do(w, at);
@@ -572,7 +585,7 @@
     if (f.set) f = Object.assign({}, f, { bi: f.bi + 2 - Math.min(2, w.vars[CPV.RIVAL]) });   // the rival's team follows your starter's ball
     if (f.two) f = Object.assign({}, f, { bi: f.bi + (w.vars[CPV.LEAGUE] === 1 ? 1 : 0) });
     const b = D.bosses[f.bi];
-    if (cpReady(f, b, here)) return;
+    if (!met && cpReady(f, b, here)) return;
     // the forest before Anne (she gives the Infinite Repel): the ordinary one from Viridian City, used where the grass
     // that can't be walked round begins (its 100 steps are enough from there)
     if (at(CPM.FOREST) && w.items[CPI.REPEL] > 0 && !w.flags[CPF.REPEL]) {
@@ -692,14 +705,14 @@
   /** Healed, planned and set up for the next fight. true while there's still something to do for that. */
   function cpReady(f, b, here) {
     const inForest = here[0] === 1 && here[1] === 0, second = f.bi === 4 && inForest;   // between the forest's two fights: only a worn team goes back
-    if (second ? cpWorn(0.6) : cpHurt() && !(inForest && !cpWorn(0.6))) { if (cpHeal(here)) return true; }   // (nothing to heal with in the League: on to the plan)
+    if (second ? cpWorn(0.6) : (f.cave ? cpWorn(0.5) : cpHurt()) && !(inForest && !cpWorn(0.6))) { if (cpHeal(here)) return true; }   // (nothing to heal with in the League: on to the plan)
     CP.tries.delete('heal');
     // a Center next door (or on the way): there with the PokéVial full
     if (f.refill && !cpCenterAt(here) && !(here[0] === 1 && here[1] > 0) && cpVialUsed(CP.w) && cpExtra('refill:' + f.bi, 4)) { cpDo('To the Pokémon Center, to fill up the PokéVial…', cpToCenter(here)); return true; }
     const k0 = S.planBoss; S.planBoss = b.i; const key = planKey(); S.planBoss = k0;
     let res = null; try { res = planNowFor(key); } catch (e) { res = null; }
     if (!res) {
-      if (cpTried('plan:' + b.i, 3, 'The fight plan failed.')) return true;
+      if (f.meet ? !cpExtra('plan:' + b.i, 3) : cpTried('plan:' + b.i, 3, 'The fight plan failed.')) return !f.meet;   // (v165) without a plan for someone on the way: on as it is
       cpSay(`Planning for ${b.n}…`); CP.planning = true;
       S.planBoss = b.i; lockPlan(b.i);
       // (v154) a fight that took Pokémon in two runs or more gets the longer search, one half of it from a six that won
@@ -713,7 +726,7 @@
       done.set(sig, (done.get(sig) || 0) + 1);
       cpSay(`Setting the party up for ${b.n}…`); setupParty(res, b.i, { natDone: 'man' }); return true;
     }
-    return cpNatures(res, b, here);
+    return f.meet && !f.nat ? false : cpNatures(res, b, here);   // (v165) no way back to a Pokémon Center for each of a route's
   }
 
   // ---------------- in battle ----------------
@@ -722,7 +735,7 @@
     if (B.trial && !(B.kind === 'wild')) { cpPuzzle(B, st); return; }
     const wild = B.kind === 'wild';
     if (!wild) {
-      cpSay(`Battling ${B.t && B.t.b ? B.t.b.n : 'a trainer'}…`);
+      cpSay(`Battling ${B.t && B.t.b ? B.t.b.n : B.scripted ? 'Marowak’s ghost' : 'a trainer'}…`);
       if (!GL.pilot) { if (CP.pilots !== B) { CP.pilots = B; CP.starts = 0; } if (++CP.starts > 40) { cpStop('The Coach is stuck in this battle.', null); return; } pilotStart(); return; }
       if (GL.pilot.paused) cpAnswer(GL.textNow);
       return;

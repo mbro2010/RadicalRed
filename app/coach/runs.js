@@ -410,8 +410,15 @@
     { s: 312, lv: 55, rel: null, iv: [31, 31, 31, 31, 31, 31], nat: 15, ab: 'Intimidate', it: 147, mv: [362, 459, 202, 78] },
     { s: 372, lv: 55, rel: null, iv: [31, 31, 31, 31, 31, 31], nat: 10, ab: 'Punk Rock', it: 217, mv: [53, 57, 374, 304] },
     { s: 279, lv: 55, rel: null, iv: [31, 30, 31, 30, 31, 30], nat: 10, ab: 'Unburden', it: 554, mv: [72, 225, 374, 237] }] };
+  // (v165) Giovanni in Cerulean Cave, alone against you and Lance (trainer 39 in the same tables, the same in both modes)
+  const LANCE_CAVE = { n: 'Lance', cls: 'Champion', bring: 3, party: [
+    { s: 1179, lv: 83, rel: null, iv: [31, 31, 31, 31, 31, 31], nat: 11, ab: 'Clear Body', it: 213, mv: [615, 685, 85, 53] },
+    { s: 536, lv: 83, rel: null, iv: [31, 31, 31, 31, 31, 31], nat: 15, ab: 'Telepathy', it: 711, mv: [692, 370, 449, 53] },
+    { s: 397, lv: 82, rel: null, iv: [31, 31, 31, 31, 31, 31], nat: 11, ab: 'Intimidate', it: 569, mv: [38, 358, 53, 304] }] };
   const DOUBLE_PAIRS = [[126, 'Ann', 482, 'Brooks'], [134, 'Edmond', 135, 'Trevor'], [53, 'Archer', 54, 'Ariana', BRENDAN_SILPH]];
   function pairDoubles(D) {
+    const cave = D.bosses.find(x => x.id === 69 && x.n === 'Giovanni' && !x.route);
+    if (cave && !cave.ally) Object.assign(cave, { dbl: 1, ndbl: 1, bring: LANCE_CAVE.bring, ally: { n: LANCE_CAVE.n, cls: LANCE_CAVE.cls, party: LANCE_CAVE.party.map(m => Object.assign({}, m)) } });
     for (const [ia, na, ib, nb, ally] of DOUBLE_PAIRS) {
       const a = D.bosses.find(x => x.id === ia && x.n === na && !x.route), b = D.bosses.find(x => x.id === ib && x.n === nb && !x.route);
       if (!a || !b || a.dbl || a.ndbl) continue;
