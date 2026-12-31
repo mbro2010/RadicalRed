@@ -74,3 +74,20 @@ test('v166 lessons: where the full battle logs are gone, the run log still says 
   assert(J(r.fights.slice(1).map(f => f.tid)) === J(ids) && J(r.fights[1].fell) === J([['Pidgey', 'Grubbin\'s Bug Bite (critical hit)'], ['Pidgey', '']]), J(r.fights[1]));
   assert(ids.every(i => run(`!!lrnHard("normal", ${i})`)) && run('lrnList().filter(x => x.key.startsWith("hard")).length') === 1, 'planned for longer, whichever team they have; said once');
 });
+/** Two browsers, one account: logs/learned of the account in memory. */
+const device = (acct, rec, up) => {
+  const pg = nextPage({ COACH_PLAYS: true, setTimeout: () => 0 }); pg.box.acct = acct; pg.box.up = up; pg.box.L1 = rec ? J({ v: 1, runs: rec }) : null;
+  pg.run(`S.run.mode = 'normal'; if (L1) localStorage.setItem(LRN.KEY + 'coach', L1); LRN.cache = null;
+    accountReal = async () => (up.on ? { writable: true, id: 'me', db: { collection: p => ({ orderBy: () => ({ limit: () => ({ get: async () => ({ docs: [...acct].map(([id, b]) => ({ id, data: () => b })) }) }) }), doc: id => ({ set: async b => { if (p !== 'data/users/me/logs/learned') throw 0; up.n++; acct.set(id, b); } }) }) } } : { writable: false })`);
+  return pg;
+};
+test('v166 sharing: what Coach plays learned on one device counts on another, each run once, and only its own runs go up', async () => {
+  const rec = (id, src, tid) => ({ id, src, no: 1, at: 1, res: 'wipe', fights: [{ tid, n: 'S', md: 'normal', won: false, at: 1, six: [], fell: [['Pidgey', 'Tackle']], mv: {} }], snags: [], got: [] });
+  const acct = new Map(), up = { on: true, n: 0 }, a = device(acct, [rec('coach-1-1', 'coach', 104), rec('you-1-1', 'you', 105)], up), b = device(acct, [rec('coach-2-1', 'coach', 106)], up);
+  await a.run('lrnSync()'); await b.run('lrnSync()'); await a.run('lrnSync()'); await b.run('lrnSync()');
+  assert([...acct.keys()].sort().join() === 'coach-1-1,coach-2-1' && up.n === 2, [...acct.keys()].join() + up.n);
+  assert(b.run('lrnHard("normal", 104).faced') === 1 && a.run('lrnHard("normal", 106).faced') === 1 && b.run('lrnRuns().length') === 2);
+  a.box.L1 = J({ v: 1, runs: [Object.assign(rec('coach-1-1', 'coach', 107), { at: 9 })] }); a.run("localStorage.setItem(LRN.KEY + 'coach', L1); LRN.cache = null"); await a.run('lrnSync()'); await b.run('lrnSync()');
+  assert(up.n === 3 && b.run('!!lrnHard("normal", 107) && !lrnHard("normal", 104) && lrnRuns().length') === 2, 'played further since: the newer record on both');
+  up.on = false; const c = device(acct, [rec('coach-3-1', 'coach', 104)], up); await c.run('lrnSync()'); assert(c.run('lrnRuns().length') === 1 && !!c.run('lrnHard("normal", 104)') && up.n === 3, 'without the account: this browser\'s own');
+});

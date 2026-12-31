@@ -16,8 +16,8 @@
  *     planned for on that stretch from the next run on (lrnMeets), and one lost run is enough for the longer search.
  * It can't learn a fight the game data doesn't have, a new way across a map, or a rule of the game: those are changes here.
  * Where: each page writes its own list in this browser (KEY + 'coach', KEY + 'you') and only reads the other's. Your page
- * also keeps the records in your account (logs/learned), one document a run, so they follow you to another device; the
- * Coach's page never writes there (its runs are kept apart: archive.js). A classic script in the coach/ scripts' shared scope. */
+ * also keeps the records in your account (logs/learned), one document a run, so they follow you to another device, and so
+ * does the Coach's page with its own (v166). A classic script in the coach/ scripts' shared scope. */
 'use strict';
   const LRN = { KEY: 'rrcoach:learned:', OWN: 2, YOURS: 3, KEEP: 60, SIZE: 700000, cache: null };
   const lrnMine = () => (PLAYS ? 'coach' : 'you');
@@ -150,12 +150,12 @@
     if (!PLAYS) return;
     const have = new Set(lrnRead('coach').map(r => r.id)), out = [];
     for (const h of S.history) {
-      if (have.has(`coach-${h.started || 0}-${h.no || 0}`)) continue;
+      if (have.has(`coach-${h.started || 0}-${h.no || 0}`) || (h.started === S.run.started && !S.run.cpOver)) continue;   // (or still going on)
       const fights = lrnLeft(h); if (!fights.length) continue;
       const L = fights.filter(f => !f.won).pop();
       out.push(Object.assign(lrnRecord({ src: 'coach', started: h.started, no: h.no, res: h.result, mins: h.mins, end: h.result === 'wipe' && L ? { tid: L.tid, n: L.n } : null, fights }), { at: h.ended || Date.now() }));
     }
-    if (out.length) lrnWrite(out);
+    if (out.length) { lrnWrite(out); lrnSync(); }
   }
   /** (v166) Who cost it Pokémon or the run on this leg (what Coach plays was on its way to: bot.js CP.leg) without a plan of
    *  their own, in its last five runs: planned for before it sets out. As [{ b: the fight, map, past: who that run had met before them }], in the order they came. */
@@ -167,7 +167,7 @@
   /** Its run is over (h: its place in the list of runs). */
   function lrnKeepOwn(h) {
     const L = GL.last, b = h.result === 'wipe' && L && L.result === 'lost' && L.t ? L.t.b : null;
-    lrnWrite([lrnRecord({ src: 'coach', started: S.run.started, no: h.no, res: h.result, mins: h.mins, end: b ? { tid: b.id, n: b.n } : null, fights: S.run.lrn || [], snags: S.run.cpSnags || [], got: S.run.cpGot || [] })]);
+    lrnWrite([lrnRecord({ src: 'coach', started: S.run.started, no: h.no, res: h.result, mins: h.mins, end: b ? { tid: b.id, n: b.n } : null, fights: S.run.lrn || [], snags: S.run.cpSnags || [], got: S.run.cpGot || [] })]); lrnSync();
   }
   /** What to leave out from the start: it failed in both of the last two runs of this version, and didn't work in either. */
   function lrnSnags() {
@@ -186,20 +186,29 @@
       lrnWrite([r]); await lrnSync();
     } catch (e) { /* the run ends all the same */ }
   }
-  /** Your page and your account (logs/learned): records only one of them has go to the other. */
-  let lrnBusy = false;
+  /** This page and your account (logs/learned): records only one of them has go to the other. (v166) Coach plays does it too,
+   *  so what it learned on one device counts on the next: it sends its own runs only, and without the account it goes on
+   *  with what this browser has (your page sends those when it's opened). */
+  let lrnBusy = false, lrnAgain = false;
   async function lrnSync() {
-    if (PLAYS || S.example || store.mode !== 'db' || lrnBusy) return;
+    if (S.example || (!PLAYS && store.mode !== 'db')) return;
+    if (lrnBusy) { lrnAgain = true; return; }
     lrnBusy = true;
     try {
-      const col = store.col.doc('logs').collection('learned'), snap = await col.orderBy('at', 'desc').limit(LRN.KEEP).get(), there = new Set(), got = [];
-      for (const d of snap.docs) { const b = plain(d.data()); there.add(d.id); try { got.push(JSON.parse(b.rec)); } catch (e) { /* not one of ours */ } }
+      let col = null;
+      if (PLAYS) { const a = await accountReal(); if (!a.writable) return; col = a.db.collection('data/users/' + a.id + '/logs/learned'); } else col = store.col.doc('logs').collection('learned');
+      const snap = await col.orderBy('at', 'desc').limit(LRN.KEEP).get(), there = new Map(), got = [];
+      for (const d of snap.docs) { const b = plain(d.data()); there.set(d.id, b.at || 0); try { got.push(JSON.parse(b.rec)); } catch (e) { /* not one of ours */ } }
       const here = lrnRuns(), oldest = got.length >= LRN.KEEP ? Math.min(...got.map(r => r.at || 0)) : 0;
-      for (const r of here) if (!there.has(r.id) && (r.at || 0) >= oldest) await col.doc(r.id).set({ at: r.at || 0, src: r.src, v: 1, rec: JSON.stringify(r) });
-      const have = new Set(here.map(r => r.id)), news = got.filter(r => r && r.id && Array.isArray(r.fights) && !have.has(r.id));
+      for (const r of here) if ((!PLAYS || r.src === 'coach') && (there.has(r.id) ? there.get(r.id) < (r.at || 0) : (r.at || 0) >= oldest)) await col.doc(r.id).set({ at: r.at || 0, src: r.src, v: 1, rec: JSON.stringify(r) });
+      const have = new Map(here.map(r => [r.id, r.at || 0])), news = got.filter(r => r && r.id && Array.isArray(r.fights) && (!have.has(r.id) || have.get(r.id) < (r.at || 0)));   // (v166) a run recorded, then played further: its newer record
       if (news.length) lrnWrite(news);
-    } catch (e) { /* the next visit tries again */ } finally { lrnBusy = false; }
+    } catch (e) { /* the next visit tries again */ } finally { lrnBusy = false; if (lrnAgain) { lrnAgain = false; setTimeout(lrnSync, 1000); } }
   }
+
+  /** (v166) Coach plays opened: runs that ended before it learned from them, then the account, before anything is pressed. */
+  function lrnOpen() { if (!D || !E || !store.ready) { setTimeout(lrnOpen, 1000); return; } lrnCatchUp(); lrnSync(); }
+  if (PLAYS && window.addEventListener) window.addEventListener('load', () => setTimeout(lrnOpen, 1500));
 
   // ---------------- on the page ----------------
   /** The lessons in use, in words: [{ key, html }], hard fights first. */

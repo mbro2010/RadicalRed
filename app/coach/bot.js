@@ -341,11 +341,11 @@
   /** You pressed a button: the controls are yours. */
   function cpKeys() { if (CP.on) cpStop('You have the controls.', 'Carry on lets the Coach go on from here.'); }
   async function cpStart(fresh) {
-    if (CP.on) return;
+    if (CP.on || CP.opening) return;
     if (!ensurePlay() || !store.ready) { cpSay('One moment…'); setTimeout(() => cpStart(fresh), 500); return; }   // the page is still opening
     if (!fresh && cpFurther()) { S.run.cpOver = false; S.run.cpMore = true; store.saveRun(); }   // (v157) one that ended at an earlier badge goes on from there
     if (S.run.cpOver || (!PLAY.inGame && !S.roster.length)) fresh = true;   // nothing to carry on: a new game, with a run of its own
-    if (fresh) cpFresh();
+    if (fresh) { CP.opening = true; cpSay('One moment…'); try { await Promise.race([lrnSync(), new Promise(r => setTimeout(r, 4000))]); } finally { CP.opening = false; } cpFresh(); }   // (v166) with what its runs on your other devices taught, if the account answers
     if (fresh || !PLAY.inGame) { if (!(await PLAY.playsStart(fresh))) { cpSay('Pick your game file first.'); return; } }
     Object.assign(CP, { on: true, over: false, busy: 0, thinking: false, last: '', why: null });
     CP.tries.clear(); CP.skip.clear(); CP.ask = false;
