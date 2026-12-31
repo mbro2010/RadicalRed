@@ -22,6 +22,7 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
 - **Order** (`cpCatchFirst`): nothing is picked up on a map whose encounter is still to come, nor anywhere while the encounter of the map it's on can be had; and of several open encounters the one of this map comes first. An encounter given up on, or no Balls, holds nothing back.
 - **Every fight on the list stays.** Each was left out in turn on the game's maps: all stand on the only way, start by a tile on it, or open a door. Derek and Lucy (Cinnabar's Gym): the ROM has quizzes for their doors, but no sign for them can be read from inside (tried in the game); Naomi's sight lies across the only way to the stairs; the ten on Routes 12 and 13 (`meet`) can't be gone round either.
 - Over the whole route, walked on the ROM's maps without playing: 48 battles off the list before, 31 now, 8 of those with someone who looks about; the distance is the same.
+- **Checked**: 656 tests, 0 failed; the gate against v165: no turn changed, only the known Falkner turn 1 case blocks. In the real game, not strengthened, the same kept saves on v166 and v167: clearly fewer battles off the list on both stretches, about 1 to 2% less money, as many encounters. Faints happened in planned fights on both; too few runs to say the runs go further. The item order showed no saving in distance.
 - Tests: `v167.test.js`.
 
 **v166 (built on v165, not published): Coach plays' runs are saved to the account and taught from.** The player's words: "Yes, save its runs" and "My goal is that it automatically learns
