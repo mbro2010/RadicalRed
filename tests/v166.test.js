@@ -65,3 +65,12 @@ test('v166 lessons: someone who cost a run Pokémon without a plan is planned fo
   run(`if (!D.bosses.some(b => b.id === TOWER_MAROWAK)) D.bosses.push({ i: D.bosses.length, id: TOWER_MAROWAK, n: 'Marowak', route: true, scripted: true })`);
   const o = [order(true), order(false)]; assert(o[0] === tid && o[1] === 'tower-marowak', J(o));
 });
+test('v166 lessons: where the full battle logs are gone, the run log still says who, with whom and who fell', () => {
+  const run = bot(), nm = run('D.bosses[CP_FIGHTS.find(x => x.set).bi].n'), ids = run('(b => [0, 1, 2].map(k => D.bosses[b + k].id))(CP_FIGHTS.find(x => x.set).bi)');
+  const ev = (f, o, at) => [{ at, k: 'fight', f, kind: 'trainer', area: 'Nowhere', team: ['Pidgey Lv 12 Bold @Oran Berry: Tackle (100%)'] }, Object.assign({ at: at + 1, k: 'fightEnd', f, res: 'won', turns: 2, faints: [], log: at + '-g1' }, o)];
+  run.call(null, `localStorage.setItem(LS_KEY + ':runlog:run-1-0', ${J(J({ ev: [].concat(ev('Brock', {}, 200), ev('Nobody Known', {}, 250), ev(nm, { res: 'lost', faints: ['Pidgey (Grubbin\'s Bug Bite (critical hit)) turn 3', 'Pidgey turn 4'] }, 300)) }))});
+    S.history = [{ id: 'h', no: 1, started: 100, ended: 400, result: 'wipe', mode: 'normal' }]; LRN.cache = null; lrnCatchUp()`);
+  const r = run('lrnRead("coach")')[0]; assert(r && r.fights.length === 4 && r.fights[0].won && J(r.fights[0].six) === '["Pidgey"]', J(r));
+  assert(J(r.fights.slice(1).map(f => f.tid)) === J(ids) && J(r.fights[1].fell) === J([['Pidgey', 'Grubbin\'s Bug Bite (critical hit)'], ['Pidgey', '']]), J(r.fights[1]));
+  assert(ids.every(i => run(`!!lrnHard("normal", ${i})`)) && run('lrnList().filter(x => x.key.startsWith("hard")).length') === 1, 'planned for longer, whichever team they have; said once');
+});

@@ -111,14 +111,39 @@
   }
   /** Whether Coach plays plans for that trainer before the fight anyway. */
   const lrnPlanned = tid => typeof cpFoes !== 'function' || cpFoes().some(x => x[1] === 0x500 + tid) || CP_FIGHTS.some(f => (f.meet || []).includes(tid));
-  /** (v166) The fights this browser still has of a run (the last 25 battles), in short. They don't say what the run was on
-   *  its way to: the next fight on the list stands in for it. */
+  /** (v166) The fights this browser still has of a run, in short: the full logs of the last 25 battles, and the rest from its
+   *  run log (who, the six, who fell to what; not what each of theirs used). They don't say what the run was on its way
+   *  to: the next fight on the list stands in for it. */
   function lrnLeft(r) {
     let all = []; try { all = JSON.parse(localStorage.getItem(LS_KEY + ':fights') || '[]'); } catch (e) { all = []; }
-    all = all.filter(f => f && f.run === r.no && (f.started || 0) >= (r.started || 0)).sort((a, b) => a.started - b.started);
+    all = all.filter(f => f && f.run === r.no && (f.started || 0) >= (r.started || 0));
+    const have = new Set(all.map(f => f.key)); all = all.concat(lrnLogged(r).filter(f => !have.has(f.key))).sort((a, b) => a.started - b.started);
     let next = null; const out = [];
-    for (const f of all.slice().reverse()) { const un = !lrnPlanned(f.tid); if (!un && f.bi != null) { const L = CP_FIGHTS.find(x => x.bi != null && f.bi >= x.bi && f.bi <= x.bi + (x.set ? 2 : x.two ? 1 : 0)); if (L) next = 'b:' + L.bi; } out.unshift(lrnFight(Object.assign({}, f, { un, leg: un ? next : null }))); }
+    for (const f of all.slice().reverse()) { const un = !lrnPlanned(f.tid), L = !un && f.bi != null && lrnStop(f.bi); if (L) next = 'b:' + L.bi; out.unshift(lrnFight(Object.assign({}, f, { un, leg: un ? next : null }))); }
     return out.filter(Boolean);
+  }
+  /** The entry of the page's list a fight belongs to (a rival has three teams, one entry). */
+  const lrnStop = bi => CP_FIGHTS.find(x => x.bi != null && bi >= x.bi && bi <= x.bi + (x.set ? 2 : x.two ? 1 : 0));
+  /** A run's trainer fights from its run log, as fight logs. The log has names only: a name on the list is its first fight not
+   *  yet had (a rival: each of the three teams it may have been), someone else goes by the area too. Unclear ones are left out. */
+  function lrnLogged(r) {
+    const ev = []; try { for (let p = 0; p < 200; p++) { const L = JSON.parse(localStorage.getItem(`${LS_KEY}:runlog:run-${r.no}-${p}`) || 'null'); if (!L) break; ev.push(...(L.ev || [])); } } catch (e) { /* what was read so far */ }
+    const list = cpFoes().map(x => D.bosses[x[0]]), used = new Set(), out = []; let go = null;
+    for (const e of ev) {
+      if ((e.at || 0) < (r.started || 0)) continue;
+      if (e.k === 'fight') { go = e; continue; }
+      if (e.k !== 'fightEnd' || !go || go.f !== e.f) continue;
+      const g = go; go = null; if (g.kind !== 'trainer' || e.trial || !['won', 'lost'].includes(e.res)) continue;
+      const first = list.find(b => b.n === e.f && !used.has(b.i)), L = first && lrnStop(first.i), mine = !first ? [] : L && L.set ? [0, 1, 2].map(k => D.bosses[L.bi + k]) : [first];
+      const others = D.bosses.filter(b => b.n === e.f && !list.includes(b) && !b.scripted && b.partOf == null && (b.areas || []).includes(g.area));
+      const who = first && !others.length ? mine : !first && others.length === 1 ? others : [];
+      for (const b of who) {
+        used.add(b.i);
+        out.push({ key: e.log || null, started: e.log ? parseInt(e.log, 10) || e.at : e.at, tid: b.id, bi: b.i, fight: b.n, mode: r.mode || 'normal', result: e.res, you: (g.team || []).map(t => ({ sp: String(t).replace(/ Lv \d+.*$/, '') })),
+          faints: (e.faints || []).map(x => { const m = /^(.*?)(?: \((.*)\))?(?: turn \d+)?$/.exec(x) || []; return { name: m[1] || x, cause: m[2] || '' }; }) });
+      }
+    }
+    return out;
   }
   /** Runs that ended before the Coach learned from them: a record each, from what's left. */
   function lrnCatchUp() {
@@ -186,7 +211,7 @@
       if (H) hard.push({ key: H.key, n: H.hurt, html: `${who} took Pokémon${H.ended ? ` or ended the run (${H.ended}×)` : ''} in ${H.hurt} of ${H.faced} runs${H.fell.length ? `, mostly with ${H.fell.map(x => esc(x[0])).join(' and ')}` : ''}.` });
       for (const x of lrnHabits(mode, f.tid)) hab.push({ key: x.key, n: x.runs, html: `${who}’s <b>${esc(x.mon.replace(/\b\w/g, c => c.toUpperCase()))}</b> used ${esc(x.move)} when the Coach expected something else, in ${x.runs} runs. The Coach now leans towards it.` });
     }
-    const by = (a, b) => b.n - a.n; return hard.sort(by).concat(hab.sort(by));
+    const by = (a, b) => b.n - a.n, once = new Set(); return hard.sort(by).concat(hab.sort(by)).filter(x => !once.has(x.html) && once.add(x.html));   // (a rival's three teams read the same)
   }
   function lrnCardHTML() {
     if (S.example) return '';

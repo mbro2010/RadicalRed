@@ -22,9 +22,9 @@ from its runs and makes improvements automatically". This version includes v154'
   `rrcoach-outbox`) until either page reaches the account, so it works too where `plays.html` has no account: the player's page sends it. The newest 25 runs keep battles and logs. What the browser still
   has of runs played before this version goes too, once, when either page opens (`arcOld`).
 - **Learned from one run now**, for the Coach's own play: a fight that ended a run, or a trainer without a plan of their own who cost it Pokémon. The first gets the longer plan search; the second is
-  planned for on that stretch (`lrnMeets`, `CP.leg`), in the order the lost run met them. Runs lost before this version get a record from the last 25 battles (`lrnCatchUp`). The player's own coach still waits for three runs.
+  planned for on that stretch (`lrnMeets`, `CP.leg`), in the order the lost run met them. Runs lost before this version get a record from the last 25 battles, and from the run log for those before them (`lrnCatchUp`, `lrnLogged`: no moves used there, and a trainer whose name isn't clear is left out). The player's own coach still waits for three runs.
 - **Can't learn:** a fight the game data doesn't have (Marowak's ghost needed v165), a new way across a map, a rule of the game. Those are changes here, found by reading the saved runs.
-- 648 tests pass; the gate against v164: no turn changed, and only the known Falkner turn 1 case blocks.
+- 649 tests pass; the gate against v164: no turn changed, and only the known Falkner turn 1 case blocks.
 - Checked in the real game from a kept save: a run lost on purpose to a trainer in the tower was saved and recorded; the same stretch with that record plans for that trainer, then for Marowak; without it, for Marowak only.
   Whether lessons make runs go further isn't shown: up to Brock they made no difference (v154), and longer stretches haven't been compared.
 
