@@ -13,7 +13,7 @@
   const CPI = { CANDY: 0x44, PARCEL: 349, REPEL: 0x56, ROD: 0x106, SCOPE: 0x167, RED: 48, BLUE: 49, YELLOW: 50, GREEN: 51, RIDER: 363, BIKE: 360 };
   /** Radical Red's variables: the time of day you set (1 day, 2 night, 0 the clock's), the PokéVial's uses left and how
    *  many a nurse fills it to, and whether you've been in Viridian's Pokémon Center. */
-  const CPV = { CLOCK: 0x5132, VIAL: 0x5129, FULL: 0x512A, CENTER: 0x513B, RIVAL: 0x4031, LEAGUE: 0x513E, SHIP: 0x407E, ROCK1: 0x4064, ROCK2: 0x4065, ROCK3: 0x4067, ROCK4: 0x4066, GHOST: 0x4059 };
+  const CPV = { CLOCK: 0x5132, VIAL: 0x5129, FULL: 0x512A, CENTER: 0x513B, RIVAL: 0x4031, LEAGUE: 0x513E, SHIP: 0x407E, ROCK1: 0x4064, ROCK2: 0x4065, ROCK3: 0x4067, ROCK4: 0x4066, GHOST: 0x4059, LABEGG: 0x5128 };
   /** The skills menu's lines (L on the map). */
   const CPS = { RUN: 0, REPEL: 1, VIAL: 2, CLOCK: 3 };
   const CANDY_MAX = 900;   // what the youngster gives before the bag is full (400 a talk, by the hundred)
@@ -400,6 +400,7 @@
     if (cpSentBack(m)) return;
     if (CP.soft) {   // something it can do without: left out after a few tries
       const k = CP.soft; CP.soft = null;
+      if (m.why === 'lift' && cpExtra('lift:' + k, 12)) { CP.tries.set('x:' + k, (CP.tries.get('x:' + k) || 1) - 1); CP.floor = m.row; cpDo(CP.say, { kind: 'look', x: m.panel[0], y: m.panel[1] }); return; }   // (v172) by a lift: its panel, as below
       if (m.why === 'script' && (CP.waylaid = (CP.waylaid || 0) + 1) < 60) CP.tries.set('x:' + k, (CP.tries.get('x:' + k) || 1) - 1);   // a wild Pokémon on the way: not its fault
       if (m.why === 'ask' || m.why === 'menu' || m.why === 'typing') { CP.skip.add(k); PLAY.hands({ kind: 'press', key: 'B' }); }
       return;
@@ -465,7 +466,7 @@
     if (CP.busy || cpBusy()) return;
     S.run.lvlAsked = capNow();   // it levels by itself (cpDecide): no need to ask
     if (GL.ask && GL.ask.kind !== 'lost') GL.ask = null;
-    const w = await PLAY.look({ flags: [CPF.GRIND, CPF.DEX, CPF.RUN, CPF.REPEL, CPF.REPEL_ON, CPF.VIAL, CPF.CLOCK, CPF.ROD, CPF.GLASSES, CPF.BALL, CPF.TICKET, CPF.VOUCHER, CPF.BIKE, CPF.RELEARN, CPF.CELLS, CPF.BILL, CPF.CUT, CPF.POSTER, CPF.LIFT, CPF.KEYMAN, CPF.FUJI, CPF.FLUTE, CPF.TEA, CPF.CARD, CPF.SNORLAX, CPF.HELIX, CPF.SURF, CPF.TEETH, CPF.STRENGTH, CPF.PUSH, CPF.MANSION, CPF.SECRET, CPF.CAVE, CPF.HOLE, CPF.CELADON, ...CP_EGGS.map(x => x[0]), ...CPF.QUIZ, ...CPF.SWITCH, ...CPF.FOSSIL, ...CPF.CODES.map(c => c[1]), ...cpFoes().map(x => x[1])], vars: Object.values(CPV), items: [[0, CPI.CANDY], [1, CPI.PARCEL], [0, CPI.REPEL], [1, CPI.SCOPE], [1, CPI.BIKE], [1, CPI.RIDER], [0, CPI.RED], [0, CPI.BLUE], [0, CPI.YELLOW], [0, CPI.GREEN], ...CP_SELL.concat(CP_STONES.map(x => x[0])).map(i => [0, i])], loot: cpNear() });
+    const w = await PLAY.look({ flags: [CPF.GRIND, CPF.DEX, CPF.RUN, CPF.REPEL, CPF.REPEL_ON, CPF.VIAL, CPF.CLOCK, CPF.ROD, CPF.GLASSES, CPF.BALL, CPF.TICKET, CPF.VOUCHER, CPF.BIKE, CPF.RELEARN, CPF.CELLS, CPF.BILL, CPF.CUT, CPF.POSTER, CPF.LIFT, CPF.KEYMAN, CPF.FUJI, CPF.FLUTE, CPF.TEA, CPF.CARD, CPF.SNORLAX, CPF.HELIX, CPF.SURF, CPF.TEETH, CPF.STRENGTH, CPF.PUSH, CPF.MANSION, CPF.SECRET, CPF.CAVE, CPF.HOLE, CPF.CELADON, ...CP_EGGS.map(x => x[0]), CP_LABEGG.ERIKA, CP_LABEGG.GONE, CP_LAPRAS, ...CPF.QUIZ, ...CPF.SWITCH, ...CPF.FOSSIL, ...CPF.CODES.map(c => c[1]), ...cpFoes().map(x => x[1])], vars: Object.values(CPV), items: [[0, CPI.CANDY], [1, CPI.PARCEL], [0, CPI.REPEL], [1, CPI.SCOPE], [1, CPI.BIKE], [1, CPI.RIDER], [0, CPI.RED], [0, CPI.BLUE], [0, CPI.YELLOW], [0, CPI.GREEN], ...CP_SELL.concat(CP_STONES.map(x => x[0])).map(i => [0, i])], loot: cpNear() });
     if (!CP.on || !w || GL.battle || CP.busy || cpBusy()) return;
     const title = !GL.st || GL.st.phase === 'title' || !w.me;
     if (title || !w.me.free) { cpTalk(title); return; }
@@ -485,7 +486,7 @@
       // the fossil trader's list (v162)
       ['Which fossil', CP.fossil || 0],
       // (v172) the egg seller: yes, then the Paldean Egg (its 42 do better against the run's big fights than the Wonder Egg's 257 to 338)
-      ['egg sent to me', 0], ['Which one would you like', 1],
+      ['egg sent to me', 0], ['Which one would you like', 1], ['Which Shard are you', CP.shard || 0],
       // Cinnabar Gym's quiz; Bill's boat trip can wait
       ['Caterpie evolves', 0], ['nine certified', 1], ['Poliwag evolves three', 1], ['One Island|Sevii Islands', 1],
       // the Nature Change man: his first service, yes, then the nature on his list
@@ -539,43 +540,80 @@
     return w.flags[CPF.TICKET] && B.includes(23) && to('voucher', 10, 'The Bike Voucher, from Vermilion’s Fan Club…', CPM.FANCLUB, 1);
   }
 
-  /** (v172) Eggs. Someone in Cerulean, Vermilion and Pewter City each sells one, once, for $5,000: [flag once sold, map, who]. An
-   *  egg hatches within 20 to 40 steps, at level 1, as the encounter of the place it hatches in, and never in the PC. So it
-   *  waits there, and hatches where nothing wild lives (CP_NEST, in the order they open): one more Pokémon for the run, and
-   *  no area's own encounter given up for it. Cerulean City keeps its fishing: the Underground Path opens just after. */
-  const CP_EGGS = [[0x97E, [7, 2], 2], [0x97F, CPM.VERMILION, 9], [0x99E, CPM.PEWTER, 9]], EGG_PRICE = 5000;
-  const CP_NEST = [['Underground Path', [1, 30], w => S.run.beaten.includes(22)], ['Lavender Town', CPM.LAVENDER, w => S.run.beaten.includes(35)], ['Rocket Hideout', [1, 42], w => w.flags[CPF.POSTER]],
-    ['Saffron City', CPM.SAFFRON, w => w.flags[CPF.TEA]], ['Silph Co.', [1, 47], w => w.flags[CPF.TEA]]];
-  /** The eggs in the party, by number. */
+  /** (v172) Eggs. One hatches within 20 to 40 steps, at level 1, as the encounter of the place it hatches in, and never in
+   *  the PC. So it waits there and hatches where nothing wild lives (CP_NEST, in the order they open): one more Pokémon for
+   *  the run, and no area's own encounter given up for it. Cerulean City keeps its fishing: the Underground Path opens just
+   *  after. Who has eggs: someone in Cerulean and in Vermilion City (and Pewter City) sells one, once, for $5,000 [flag once
+   *  sold, map, who]; the collector in Celadon Mansion gives a starter's egg for a Red, Blue or Green Shard, as often as you
+   *  like; and once Erika is beaten there's one for nothing in Celadon's Pokémon Center. */
+  const CP_EGGS = [[0x97E, [7, 2], 2], [0x97F, CPM.VERMILION, 9]], EGG_PRICE = 5000, CP_COLLECTOR = [10, 7], CP_LABEGG = { ERIKA: 0x823, GONE: 0x1043 }, CP_LAPRAS = 0x246;
+  /** The collector's shards, in the order of his list, and the nine starters each stands for. */
+  const CP_STARTERS = [[CPI.RED, [155, 443, 551, 761, 1105, 942, 4, 924, 280]], [CPI.BLUE, [158, 446, 554, 1108, 945, 7, 283, 927, 764]], [CPI.GREEN, [152, 440, 758, 1102, 939, 277, 1, 548, 921]]];
+  const cpIsStarter = s => CP_STARTERS.some(x => x[1].includes(s));
+  const CP_NEST = [['Underground Path', [1, 30], w => S.run.beaten.includes(22)], ['Lavender Town', CPM.LAVENDER, w => S.run.beaten.includes(35)],
+    ['Celadon City', CP_COLLECTOR, w => S.run.beaten.includes(36)],   // his own starter egg, hatched right there
+    ['Rocket Hideout', [1, 42], w => w.flags[CPF.POSTER]], ['Saffron City', CPM.SAFFRON, w => w.flags[CPF.TEA]]];   // Silph Co. has the Lapras
+  /** The eggs in the party: [{ pid, s }]. */
   function cpEggsHere() {
     const b = GL.partyBytes, out = []; if (!b) return out;
-    for (let o = 0; o + 100 <= b.length; o += 100) if ((b[o + 32] | b[o + 33] << 8) && b[o + 19] & 4) out.push((b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0);
+    for (let o = 0; o + 100 <= b.length; o += 100) { const s = b[o + 32] | b[o + 33] << 8; if (s && b[o + 19] & 4) out.push({ s, pid: (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0 }); }
     return out;
   }
+  /** Which shard: the colour whose nine starters add most to the team and box over the big fights left (the same ranking as
+   *  a route's catch), one a step, each takes a moment. Its row in his list; -1: no shard; null: still at it. */
+  function cpShard(w) {
+    let best = -1, top = -Infinity;
+    for (const [row, [id, list]] of CP_STARTERS.entries()) {
+      if (!(w.items[id] > 0)) continue;
+      const a = { n: 'starter eggs ' + row, parts: [{ k: { land: { any: list.map(s => [s, 5, 5, 100 / 9]) } } }] }, known = CATCH.has(catchKey(a));
+      let v = 0; try { v = (catchFor(a).pick || {}).expect || 0; } catch (e) { v = 0; }
+      if (!known && CATCH.has(catchKey(a))) { cpSay('Weighing up the starter eggs…'); return null; }
+      if (v > top) { top = v; best = row; }
+    }
+    return best;
+  }
   function cpEggs(w, at) {
-    const mine = cpEggsHere(), box = (GL.pc || []).filter(g => g.egg), left = CP_NEST.filter(n => !(S.run.enc || {})[n[0]] && !CP.skip.has('hatch:' + n[0]) && !CP.skip.has('nest:' + n[0]));
-    const nest = left.find(n => n[2](w)), here = left.find(n => at(n[1])), party = GL.party.filter(Boolean), last = party[party.length - 1], full = party.length + mine.length >= 6;
+    const B = S.run.beaten, mine = cpEggsHere(), box = (GL.pc || []).filter(g => g.egg), enc = S.run.enc || {}, left = CP_NEST.filter(n => !enc[n[0]] && !CP.skip.has('hatch:' + n[0]) && !CP.skip.has('nest:' + n[0]));
+    const party = GL.party.filter(Boolean), last = party[party.length - 1], full = party.length + mine.length >= 6, own = n => n[1] === CP_COLLECTOR;
     const move = steps => { cpUse({ kind: 'party', steps }); return true; };
+    const room = key => { if (!cpExtra('room:' + key, 3)) return false; cpSay('Making room for an egg…'); return move([{ op: 'deposit', pid: last.pid }]); };
+    const ask = (key, say, map, id, max) => { if (party.length < 2) return false; if (full) return room(key); if (!cpExtra(key, max || 8)) return false; cpDo(say, { kind: 'talk', g: map[0], n: map[1], id, limit: 60 * 300 }); CP.soft = key; return true; };
     if (mine.length) {
+      const here = left.find(n => at(n[1]) && (!own(n) || cpIsStarter(mine[0].s)));
       if (here && cpExtra('hatch:' + here[0], 12)) { cpDo(`Hatching the egg in ${here[0]}…`, { kind: 'pace', hatch: true, g: here[1][0], n: here[1][1] }); CP.soft = 'hatch:' + here[0]; return true; }
-      if (!party.length || !cpExtra('egg:' + mine[0], 4)) return false;
-      cpSay('Keeping the egg in the PC, for where it counts most…'); return move([{ op: 'deposit', pid: mine[0] }]);
+      if (!party.length || !cpExtra('egg:' + mine[0].pid, 4)) return false;
+      cpSay('Keeping the egg in the PC, for where it counts most…'); return move([{ op: 'deposit', pid: mine[0].pid }]);
     }
-    const inside = w.me.g < 3 && !here || CP_STAY.some(at) || S.run.beaten.includes(113);
-    if (box.length && nest && !inside) {
-      if (!at(nest[1])) { if (!cpExtra('nest:' + nest[0], 12)) return false; if (cpRepel(w, true)) return true; cpDo(`To ${nest[0]}, to hatch an egg: no wild Pokémon there, so one more for the team…`, cpGo(nest[1])); CP.soft = 'nest:' + nest[0]; return true; }
-      if (!cpExtra('egg:' + box[0].pid, 4)) return false;
-      cpSay(`The egg out of the PC, to hatch in ${nest[0]}…`);
-      return move((full ? [{ op: 'deposit', pid: last.pid }] : []).concat([{ op: 'withdraw', pid: box[0].pid }]));
+    // Silph Co.'s encounter is the Lapras someone on 7F hands over once the rival there is beaten
+    const silph = w.me.g === 1 && w.me.n >= 47 && w.me.n <= 58;
+    if (B.includes(69) && !B.includes(113) && !enc['Silph Co.'] && !w.flags[CP_LAPRAS] && (silph || w.me.g >= 3) && cpExtra('lapras', 8)) { cpDo('The Lapras in Silph Co.…', { kind: 'talk', g: CPM.SILPH7[0], n: CPM.SILPH7[1], id: 2, limit: 60 * 300 }); CP.soft = 'lapras'; return true; }
+    if (w.me.g < 3 && !left.some(n => at(n[1])) || CP_STAY.some(at) || B.includes(113)) return false;
+    for (const nest of left.filter(n => n[2](w))) {
+      const egg = !own(nest) && (box.find(g => !cpIsStarter(g.s)) || box[0]);
+      if (egg) {
+        if (!at(nest[1])) { if (!cpExtra('nest:' + nest[0], 12)) continue; if (cpRepel(w, true)) return true; cpDo(`To ${nest[0]}, to hatch an egg: no wild Pokémon there, so one more for the team…`, cpGo(nest[1])); CP.soft = 'nest:' + nest[0]; return true; }
+        if (!cpExtra('egg:' + egg.pid, 4)) continue;
+        cpSay(`The egg out of the PC, to hatch in ${nest[0]}…`);
+        return move((full ? [{ op: 'deposit', pid: last.pid }] : []).concat([{ op: 'withdraw', pid: egg.pid }]));
+      }
+      if (!B.includes(36)) continue;   // on the way to Celadon City: the bought ones (below)
+      if (!own(nest) && w.flags[CP_LABEGG.ERIKA] && !(w.flags[CP_LABEGG.GONE] && w.vars[CPV.LABEGG]) && !CP.skip.has('labegg')) {
+        // he comes up to you as you walk in, or stands there when you had no room
+        if (full) { if (room('labegg')) return true; }
+        else if (w.vars[CPV.LABEGG] ? ask('labegg', 'The egg in Celadon’s Pokémon Center…', CPM.CENTER9, 6) : cpExtra('labegg', 8)) {
+          if (!w.vars[CPV.LABEGG]) { cpDo('The egg in Celadon’s Pokémon Center…', cpGo(at(CPM.CENTER9) ? CPM.CELADON : CPM.CENTER9)); CP.soft = 'labegg'; }
+          return true;
+        }
+      }
+      if (CP.skip.has('starter:' + nest[0])) continue;
+      const row = cpShard(w); if (row == null) return true;
+      if (row >= 0 && ask('starter:' + nest[0], 'A starter’s egg for a shard, in Celadon City…', CP_COLLECTOR, 6)) { CP.shard = row; return true; }
     }
-    // one for each place left, bought when it's in that town, or from any town once it flies
-    if (inside || box.length >= left.length || !(w.money >= EGG_PRICE)) return false;
-    const town = w.me.g === 3 && w.me.n <= 10, fly = town && w.items[CPI.RIDER] > 0;
-    const shop = CP_EGGS.find(([f, m]) => !w.flags[f] && !CP.skip.has('seller:' + f) && (at(m) || m === CP_EGGS[0][1] && at(CPM.CERULEAN) || fly && (m !== CPM.VERMILION || S.run.beaten.includes(23))));
-    if (!shop || party.length < 2) return false;
-    if (full) { if (!cpExtra('room:' + shop[0], 3)) return false; cpSay('Making room for an egg…'); return move([{ op: 'deposit', pid: last.pid }]); }
-    if (!cpExtra('seller:' + shop[0], 6)) return false;
-    cpDo('Buying an egg…', { kind: 'talk', g: shop[1][0], n: shop[1][1], id: shop[2], limit: 60 * 300 }); CP.soft = 'seller:' + shop[0]; return true;
+    // the two bought ones, for the places before Celadon City: when it's in that town, or from any town once it flies
+    if (B.includes(36) || box.length >= left.filter(n => CP_NEST.indexOf(n) < 2).length || !(w.money >= EGG_PRICE)) return false;
+    const fly = w.me.g === 3 && w.me.n <= 10 && w.items[CPI.RIDER] > 0;
+    const shop = CP_EGGS.find(([f, m]) => !w.flags[f] && !CP.skip.has('seller:' + f) && (at(m) || m === CP_EGGS[0][1] && at(CPM.CERULEAN) || fly && (m !== CPM.VERMILION || B.includes(23))));
+    return !!shop && ask('seller:' + shop[0], 'Buying an egg…', shop[1], shop[2], 6);
   }
 
   // ---------------- what to do next, from the game as it is ----------------

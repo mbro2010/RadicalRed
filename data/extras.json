@@ -38,7 +38,7 @@
    "id": "egg-seller",
    "kind": "gift",
    "name": "Egg seller",
-   "what": "Sells one egg: a Wonder Egg (a random first-form Pokémon, even Cosmog) or a Paldean Egg (a Paldean Pokémon). It hatches within 20 to 40 steps, at level 1, as the encounter of the place it hatches in, and not while it’s in the PC. Hatched where nothing wild lives (Underground Path, Lavender Town, Rocket Hideout, Saffron City, Silph Co.), it’s one more Pokémon for your run.",
+   "what": "Sells one egg: a Wonder Egg (a random first-form Pokémon, even Cosmog) or a Paldean Egg (a Paldean Pokémon). It hatches within 20 to 40 steps, at level 1, as the encounter of the place it hatches in, and not while it’s in the PC. Hatched where nothing wild lives (Underground Path, Lavender Town, Rocket Hideout, Saffron City), it’s one more Pokémon for your run.",
    "takes": "$5,000",
    "map": [
     3,
@@ -55,7 +55,7 @@
    "id": "egg-seller",
    "kind": "gift",
    "name": "Egg seller",
-   "what": "Sells one egg: a Wonder Egg (a random first-form Pokémon, even Cosmog) or a Paldean Egg (a Paldean Pokémon). It hatches within 20 to 40 steps, at level 1, as the encounter of the place it hatches in, and not while it’s in the PC. Hatched where nothing wild lives (Underground Path, Lavender Town, Rocket Hideout, Saffron City, Silph Co.), it’s one more Pokémon for your run.",
+   "what": "Sells one egg: a Wonder Egg (a random first-form Pokémon, even Cosmog) or a Paldean Egg (a Paldean Pokémon). It hatches within 20 to 40 steps, at level 1, as the encounter of the place it hatches in, and not while it’s in the PC. Hatched where nothing wild lives (Underground Path, Lavender Town, Rocket Hideout, Saffron City), it’s one more Pokémon for your run.",
    "takes": "$5,000",
    "map": [
     3,
@@ -157,7 +157,7 @@
    "id": "egg-seller",
    "kind": "gift",
    "name": "Egg seller",
-   "what": "Sells one egg: a Wonder Egg (a random first-form Pokémon, even Cosmog) or a Paldean Egg (a Paldean Pokémon). It hatches within 20 to 40 steps, at level 1, as the encounter of the place it hatches in, and not while it’s in the PC. Hatched where nothing wild lives (Underground Path, Lavender Town, Rocket Hideout, Saffron City, Silph Co.), it’s one more Pokémon for your run.",
+   "what": "Sells one egg: a Wonder Egg (a random first-form Pokémon, even Cosmog) or a Paldean Egg (a Paldean Pokémon). It hatches within 20 to 40 steps, at level 1, as the encounter of the place it hatches in, and not while it’s in the PC. Hatched where nothing wild lives (Underground Path, Lavender Town, Rocket Hideout, Saffron City), it’s one more Pokémon for your run.",
    "takes": "$5,000",
    "map": [
     7,
