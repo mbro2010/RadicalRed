@@ -235,10 +235,10 @@ async function plan(app, judge, b, seed, o) {
   return out;
 }
 async function casePlan(app, c, o) {
-  const P = []; for (const seed of c.seeds || [11, 22, 33]) P.push(await o.plan(app, c.box, seed, { needless: !!c.noNeedless }));
+  const P = []; for (const seed of c.seeds || [11, 22, 33]) P.push(await o.plan(app, c.box, seed, Object.assign({ needless: !!c.noNeedless }, c.judge === 'new' ? { judge: o.now } : {})));   // judge: 'new' where the live version's own battles are what was wrong
   const low = Math.min(...P.map(x => x.clean)), avg = mean(P.map(x => x.clean)), nn = P.flatMap(x => x.needless || []);
   const ok = (c.minClean == null || low >= c.minClean) && (c.avgClean == null || avg >= c.avgClean) && (!c.noNeedless || !nn.length);
-  return { ok, says: `nobody faints ${P.map(x => pc(x.clean)).join(', ')}%; changes ${P.map(x => x.changes).join(', ')}${c.noNeedless ? `; buy nothing: ${nn.length ? nn.join(', ') : 'none'}` : ''}` };
+  return { ok, says: `nobody faints ${P.map(x => pc(x.clean)).join(', ')}%${c.judge === 'new' ? `, won ${P.map(x => pc(x.win)).join(', ')}% (on the new version's battles; leads ${P.map(x => x.lead).join(', ')})` : ''}; changes ${P.map(x => x.changes).join(', ')}${c.noNeedless ? `; buy nothing: ${nn.length ? nn.join(', ') : 'none'}` : ''}` };
 }
 
 // ---- the verdicts (plain numbers in, so the tests can check them) ----
@@ -262,6 +262,7 @@ async function run(set, o) {
   const ctx = {
     crew: { run: j => cached([ids[j.app], j], () => jobs.run(j)) },
     table: c => cached(['table', ids[live], c.pos, 400], () => jobs.run({ kind: 'table', app: live, pos: c.pos, n: 400 })),
+    now,
     plan: (app, b, seed, m) => { const battles = 1000, judge = (m && m.judge) || live, k = ['plan', ids[app], ids[judge], b, seed, !!(m && m.needless), battles, lanes]; return cached(k, () => { if (judge === live) fresh.add(app + '|' + b.id + '|' + seed); return plan(app, judge, b, seed, { lanes, battles, needless: m && m.needless }); }); },
   };
   try {
