@@ -21,6 +21,7 @@ show: it is kinder than the real game, doubles most of all, so use it to rank we
 - **Charge** (Electromorphosis, Wind Power, Charge): using an Electric move doesn't end it, only time does.
 - **Replaying logs** (`app/replay.js`): reads the game's own battle text (critical hits, misses, paralysis), the stat changes, status and first HP each turn starts with, items by the game's spelling, and a turn where someone was knocked out before it acted. Many more logged turns can be checked.
 - **Checked**: replayed saved battles of one run: what's left out of range is doubles and things the log doesn't say. Easy fights' odds don't move. A case for the bad pick is in the private gate set. How well the odds hold in *hard* fights still isn't known: there are too few of them.
+- **The gate against v167** (v168 and v169 together): 118 turns, 2 picks changed, none worse. The Falkner turn 1 case still blocks, and isn't a worsening: v167 and v169 make the same twelve picks there, 5.6 points behind the best where 5 is the limit. 672 tests, 0 failed.
 - Tests: `v169.test.js`.
 
 **v168 (built on v167, not published): Coach plays wins the Move Relearner's puzzle, gets the Bicycle and rides it.** The player's words: "the coach doesn't do the move relearner puzzle and it doesn't pick up the bike voucher. It should get that and get the bike to navigate faster asap."
