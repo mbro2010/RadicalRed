@@ -29,7 +29,7 @@
     // yes/no box and the naming screen, and the naming screen's own state (a pointer: +0x1800 what's typed, +0x1E10
     // what it's doing, 2 when it takes keys, +0x1E22 its page of keys, +0x1E23 its cursor's sprite)
     // the party menu (its cursor: 0-5 the Pokémon, two to a row, 6 OK, 7 Cancel) and Radical Red's own variables (0x5000 on)
-    CB2_PARTY: 0x0811EBA1, CB2_BAG: 0x08107EE1, T_PICK: 0x0811FB29, T_PICKED: 0x090B6231, PARTY_SLOT: 0x0203B0A9, VARS: 0x0203B374,
+    PARTY: 0x02024284, CB2_PARTY: 0x0811EBA1, CB2_BAG: 0x08107EE1, T_PICK: 0x0811FB29, T_PICKED: 0x090B6231, PARTY_SLOT: 0x0203B0A9, VARS: 0x0203B374,
     // (v152) the game's own variables (from 0x4000) in the save block, the ordinary Repel's steps left among them, and Infinite Repel being on
     VARS_SB1: 0x1000, REPEL_STEPS: 0x4020, REPEL_ON: 0x1045, LOOKING: 0x1048,
     TEXT: 0x02021D18, MENU: 0x0203ADE4, T_CHOICE: 0x0809CC99, T_YESNO: 0x0809CE55, T_LIST: 0x080CBB29, T_LISTMENU: 0x08106ECD, T_NAMING: 0x0809DD89, NAMING: 0x0203998C,
@@ -703,6 +703,8 @@
       try { const k = gl.kind === 'push' ? pushing(gl, p) : gl.kind === 'talk' || gl.kind === 'look' ? facing(gl, p) : walking(gl, p); gl.off = 0; return k; }
       catch (e) { held = 0; if ((gl.off = (gl.off || 0) + 1) > 120) end(false, 'read', { err: String(e && e.message || e).slice(0, 120) }); return 0; }
     }
+    /** (v172) An egg in the party: `pace` with `hatch` walks until there's none (20 to 40 steps; the game's own scene ends it). */
+    const eggs = () => [0, 1, 2, 3, 4, 5].some(i => rd16(A.PARTY + 100 * i + 32) && rd8(A.PARTY + 100 * i + 19) & 4);
     const selected = () => rd16(rd32(A.SB1) + SELECTED) === BICYCLE, riding = () => !!(rd8(A.AVATAR) & 6);
     /** (v168) On to the Bicycle for a long stretch, and off it where it's in the way: before someone it slips past on foot
      *  (to fish and to push boulders too: walking, pushing). true while it stops for that or presses Select. */
@@ -738,7 +740,7 @@
       // (v152) never to and fro in the grass with a Repel working: nothing would come. The page turns it off first, or
       // walks it off ({ kind: 'pace' }: up and down out of the grass until the ordinary one's steps are used up)
       if (gl.kind === 'hunt' && mk === gl.g * 256 + gl.n && (flag(A.REPEL_ON) || repelSteps())) { if (p.moving) { held = 0; return 0; } end(false, 'repel', { steps: repelSteps() }); return 0; }
-      if (gl.kind === 'pace' && !repelSteps()) { if (p.moving) { held = 0; return 0; } end(true, 'off'); return 0; }
+      if (gl.kind === 'pace' && (gl.hatch ? !eggs() : !repelSteps())) { if (p.moving) { held = 0; return 0; } end(true, 'off'); return 0; }
       if ((gl.kind === 'hunt' || gl.kind === 'pace') && done(mk, p.x, p.y)) {   // to and fro between two tiles of grass
         const at = p.x + ',' + p.y;
         if (at !== gl.paceAt || gl.still > 45) {

@@ -48,7 +48,7 @@ SIGNS = [
      'Answer three questions: Pancham (no night evolution), 5 PM (night encounters start), Never'),
     ('running-shoes', 'item', 'Running Shoes', r"switched shoes with the Running Shoes", 'Run with B.', "Oak's Aide catches up with you"),
     ('egg-seller', 'gift', 'Egg seller', r"I have an egg sent to me by a",
-     'Sells one egg: a Wonder Egg (a random first-form Pokémon, even Cosmog) or a Paldean Egg (a Paldean Pokémon).', '$5,000'),
+     'Sells one egg: a Wonder Egg (a random first-form Pokémon, even Cosmog) or a Paldean Egg (a Paldean Pokémon). It hatches within 20 to 40 steps, at level 1, as the encounter of the place it hatches in, and not while it’s in the PC. Hatched where nothing wild lives (Underground Path, Lavender Town, Rocket Hideout, Saffron City, Silph Co.), it’s one more Pokémon for your run.', '$5,000'),
     ('ev-reducer', 'service', 'EV reducer', r"subtract EVs", 'Takes EVs off a stat or resets them all.', 'Nothing'),
     ('ability-swap', 'service', 'Ability swapper', r"swap to a Pokémon's hidden ability",
      'Swaps a Pokémon between its hidden ability and a normal one.', 'A Bottle Cap'),

@@ -37,7 +37,7 @@
       const pid = (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0, it = u16(o + 0x1E);
       // (v75) and the rest of it (level, moves, IVs, where it was met...) for the Coach's team, where it reads
       const full = typeof SR !== 'undefined' && SR && SR.readPacked ? SR.readPacked(b, o) : null;
-      out.push(Object.assign(full || {}, { pid, s: u16(o + 0x1C), it: it || 0, boxNo: bx + 1, slot: j, full: !!full }));
+      out.push(Object.assign(full || {}, { pid, s: u16(o + 0x1C), it: it || 0, boxNo: bx + 1, slot: j, full: !!full, egg: !!(b[o + 0x13] & 4) }));
     }
     return out;
   }
