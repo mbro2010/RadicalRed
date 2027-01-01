@@ -20,7 +20,7 @@ test('v165 bot: Marowak’s ghost is planned for after Ruth, before the way up t
   assert(J(run('asked')) === '["tower-marowak"]' && /ghost on the stairs/.test(run('did')[0][0]), J(run('did')));
 });
 test('v165 bot: those on the way are planned for in turn, and no longer once past them', () => {
-  const run = bot(); run(MON); const i = run('CP_FIGHTS.findIndex(f => f.bi === 85)'), W = (g, n) => `here(${g}, ${n}, ${FL()}, { 359: 1 }, { 0x4059: 1 })`; run(upTo(i));
+  const run = bot(); run(MON); const i = run('CP_FIGHTS.findIndex(f => f.bi === 85)'), W = (g, n) => `here(${g}, ${n}, Object.assign(${FL()}, { 0x246: 1 }), { 359: 1 }, { 0x4059: 1 })`; run(upTo(i));   // 0x246: Silph Co.'s Lapras taken (v172 goes for it first)
   const ask = (g, n) => { run(`asked = []; cpDecide(${W(g, n)})`); return run('asked')[0]; };
   assert(ask(3, 30) === 285, 'Luca first: ' + J(run('asked'))); run('S.run.beaten.push(cpMeets(285).i)'); assert(ask(3, 30) === 477);
   assert(ask(3, 7) === 57, 'in Fuchsia City: Brendan’s own plan');
