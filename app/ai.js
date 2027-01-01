@@ -21,7 +21,7 @@
   const canSwitch = H.canSwitch || (() => true);
   const NO_TRACE = H.NO_TRACE || new Set();   // locked in, bound, trapped or kept in by an ability: no switching
   /** The abilities the Pokemon had before the AI's temporary Mega Evolution (tempMega), while it's in place. */
-  const PRE_MEGA = new WeakMap();
+  const PRE_MEGA = new WeakMap(), MEGA_SPE = new WeakMap();
   // doubles: bonus for the best attack by its knockout points (gDoublesDamageViabilityMapping), per doubles fighting style
   const DMAP = {
     dAllOut: [0, 9, 9, 9, 9, 10, 11, 11, 13, 14, 16, 17, 19], dSetup: [0, 4, 4, 4, 4, 9, 11, 11, 12, 13, 15, 16, 19],
@@ -959,6 +959,16 @@
     }
     return 0;
   }
+  /** (v173) Doubles: a side's average Speed (rounded down), what the game weighs Trick Room by. A Pokemon expected to Mega Evolve counts with the
+   *  Mega's own Speed here, unlike when it's about who moves first. */
+  function sideSpeed(st, side) {
+    const of = m => {
+      const mega = MEGA_SPE.get(m), was = m.speRaw; if (mega == null) return speed(st, m);
+      m.speRaw = mega; try { return speed(st, m); } finally { m.speRaw = was; }
+    };
+    const out = actives(st, side).filter(m => !m.fainted);
+    return out.length ? Math.floor(out.reduce((t, m) => t + of(m), 0) / out.length) : 0;
+  }
   /** AIScript_Negatives: moves that would fail, be absorbed or backfire. */
   function negatives(c, id) {
     const { st, me, foe } = c, mm = meta(id), n = mm.name, e = mm.eff;
@@ -1085,6 +1095,11 @@
     if (e === 65) return (n === 'Aurora Veil' ? (st[me.side].screens.veil || !/Snow|Hail/.test(st.weather || '')) : st[me.side].screens.reflect) ? -10 : 0;
     if (e === 111) return me.protectStreak > 0 ? -10 : 0;
     if (e === 84) return hasType(foe, 'Grass') || foe.seeded ? -10 : 0;
+    if (c.doubles && e === 228 && n === 'Trick Room') {
+      // (v173) the two sides' average Speeds decide, and it isn't for both of them in one turn
+      const us = sideSpeed(st, me.side), them = sideSpeed(st, foe.side);
+      return ((st.trickRoom ? us < them : us > them) ? -10 : 0) + (c.partner && meta(c.partner.id).name === n ? -10 : 0);
+    }
     if (e === 228 && n === 'Trick Room') return (st.trickRoom ? c.meSpe < c.foeSpe : c.meSpe > c.foeSpe) ? -10 : 0;
     if (e === 239 && n === 'Tailwind') return st[me.side].tailwind || st.trickRoom > 1 ? -10 : 0;
     if (e === 98) return me.destinyBond ? -10 : 0;
@@ -1255,6 +1270,8 @@
       // against a team with physical attacks (0x090D4132)
       const x = { dUtility: 16, dAllOut: 18 }[cls];
       if (x && me.ability === 'Intimidate' && bench(st, me.side).length && alive(st, foe.side).some(m => m.moves.some(y => meta(y).cat === 'P'))) add(x, 'bring Intimidate back later');
+    } else if (c.doubles && e === 153) {
+      if (st.trickRoom) add(9, 'bring in a slow attacker while Trick Room is up');   // (v173) whoever is out, and nothing otherwise
     } else if ((e === 127 && ['U-turn', 'Volt Switch', 'Flip Turn', 'Parting Shot'].includes(n)) || e === 153) {   // EFFECT_TELEPORT goes to the same PIVOT_CHECK in trainer battles
       const p = shouldPivot(c, id);
       if (p === 'now') add(9, 'pivot out (wants to switch)');
@@ -1292,7 +1309,8 @@
     } else if (e === 49 || e === 118 || e === 166) {
       if (!foe.confused && foe.ability !== 'Own Tempo') add(statusBonus(c, e === 49 ? 1 : 1), 'confusion');
     } else if (e === 228 && n === 'Trick Room') {
-      if (!st.trickRoom && c.meSpe < c.foeSpe) add(statusBonus(c, 3), 'Trick Room');
+      if (c.doubles) { if (!st.trickRoom && sideSpeed(st, me.side) < sideSpeed(st, foe.side)) add(/^dTR/.test(cls) ? 19 : statusBonus(c, 3), 'Trick Room'); }   // (v173) above nearly any attack
+      else if (!st.trickRoom && c.meSpe < c.foeSpe) add(statusBonus(c, 3), 'Trick Room');
     } else if (e === 239 && n === 'Lucky Chant') {
       add(statusBonus(c, 1), 'Lucky Chant');   // EFFECT_TEAM_EFFECTS in singles
     } else if (n === 'Charge' && usable(me, st).some(x => meta(x).cat !== 'X' && meta(x).type === 'Electric' && c.dmg(me, foe, x) > 0)) {
@@ -2179,13 +2197,13 @@
       const spe = m.speRaw || E.rawStats(m.spec).spe;   // the Speed it has now (a live battle's reading if there is one)
       m.spec = Object.assign({}, m.spec, { s: to, ab });
       m.types = s.t.slice(); m.typesChanged = false; m.ability = ab;
-      m.speRaw = spe;
+      m.speRaw = spe; MEGA_SPE.set(m, E.rawStats(m.spec).spe);
     }
     return undo;
   }
   function undoTempMega(undo) {
     for (const u of undo.reverse()) {
-      PRE_MEGA.delete(u.m);
+      PRE_MEGA.delete(u.m); MEGA_SPE.delete(u.m);
       Object.assign(u.m, { spec: u.spec, types: u.types, ability: u.ability, typesChanged: u.typesChanged });
       if (u.hadSpe) u.m.speRaw = u.speRaw; else delete u.m.speRaw;
     }
@@ -2247,19 +2265,21 @@
         if (dbg) res.dbg = dbg;
         return res;
       },
-      /** Doubles: both slots, the first slot first so the second knows which foe its partner is knocking out. */
+      /** Doubles: the faster of the two chooses first (equal: the left one), by its Speed as it is, whatever Trick Room does,
+       *  and the other one knows that choice: which foe its partner is knocking out (v173: 0x09068738, the game's own rule;
+       *  before, the left one always went first). The answers are in slot order. */
       chooseAll(st, side, rng, peek, explain) { return asMega(st, side, () => pol.chooseAllNow(st, side, rng, peek, explain)); },
       chooseAllNow(st, side, rng, peek, explain) {
         const out = [];
         let first = null;
-        st[side].slots.forEach((idx, slot) => {
-          const m = st[side].team[idx];
-          if (!m || m.fainted) return;
+        const up = st[side].slots.map((idx, slot) => ({ m: st[side].team[idx], slot })).filter(x => x.m && !x.m.fainted);
+        if (up.length > 1 && speed(st, up[1].m) > speed(st, up[0].m)) up.reverse();
+        for (const { m, slot } of up) {
           const a = chooseDoubles(st, side, rng, slot, first, explain || o.explain, peek);
-          out.push(a);
+          out.push({ a, slot });
           if (!first && a.type === 'move') first = { m, id: a.id, foe: a.targetKey };
-        });
-        return out;
+        }
+        return out.sort((x, y) => x.slot - y.slot).map(x => x.a);
       },
       replace(st, side, rng, why, slot) {
         // a pivot goes to the Pokemon the switch check picked, unless it's gone or the foe it was picked against has changed

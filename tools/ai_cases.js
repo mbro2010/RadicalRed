@@ -61,7 +61,7 @@ function levelMoves(s, lv) {
 const attacks = mv => mv.some(id => { const m = E.mv(id); return m && m.k !== 'X' && m.p > 1; });
 const POOL = D.species.filter(s => s && s.s && s.t && s.t.every(t => TYPE_ID[t] != null) && s.a && s.a[0] && D.learn[s.i] && !/Mega|Primal|Gmax|Eternamax|Ultra/.test(s.n));
 const MAX_CAP = +(maxCapArg || 100);   // only fights up to this level cap
-const fights = D.bosses.map((b, i) => i).filter(i => { const b = D.bosses[i]; return !b.route && !!b.dbl === DOUBLES && !/ & /.test(b.n) && b.party && b.party.length && b.cap && b.cap <= MAX_CAP; });
+const fights = D.bosses.map((b, i) => i).filter(i => { const b = D.bosses[i]; return !b.route && !!b.dbl === DOUBLES && !/ & /.test(b.n) && b.party && b.party.length && b.cap && b.cap <= MAX_CAP && (!process.env.ONLY || new RegExp(process.env.ONLY).test(b.n)); });   // ONLY=name: those fights alone
 
 function playerSpec(lv, k) {
   for (let tries = 0; tries < 50; tries++) {
@@ -76,7 +76,7 @@ function gameSide(m) {
   const spec = m.spec, st = E.rawStats(Object.assign({}, spec, { ab: null }));
   const b = m.boosts || {};
   return {
-    species: spec.s, level: spec.lv, nature: spec.nat || 0, stats: [st.hp, st.atk, st.def, st.spe, st.spa, st.spd],
+    species: spec.s, level: spec.lv, nature: spec.nat || 0, iv: spec.iv || null, stats: [st.hp, st.atk, st.def, st.spe, st.spa, st.spd],
     hp: m.hp, moves: m.moves.slice(0, 4), types: m.types.map(t => TYPE_ID[t]), ability: abilityId(m.ability), abilityName: m.ability,
     item: m.item || 0, status1: m.status === 'slp' ? Math.max(1, m.sleep || 2) : STATUS_BITS[m.status || ''],
     stages: { atk: b.atk || 0, def: b.def || 0, spa: b.spa || 0, spd: b.spd || 0, spe: b.spe || 0 },
@@ -102,6 +102,7 @@ function doublesCase(i) {
     if (chance(0.12)) { m.status = pick(['par', 'brn', 'psn', 'slp']); if (m.status === 'slp') m.sleep = 2; }
   }
   if (later && chance(0.1)) { const m = pick(out); m.hp = 0; m.fainted = true; }
+  if (later && chance(0.15)) st.trickRoom = 1 + Math.floor(rnd() * 4);
   const act = sd => [0, 1].map(k => { const t = st[sd].slots[k], m = t != null && st[sd].team[t]; return m && !m.fainted ? t : null; });
   let coach, seeded = [];
   try {
@@ -109,7 +110,7 @@ function doublesCase(i) {
     coach = st.policies.a.chooseAll(st, 'a', SIM.expectedDice(), true, true).map(r => ({ key: key(r), style: r.style, targets: (r.byTarget || []).map(x => ({ slot: x.slot, scores: x.scores, facts: x.facts })) }));
     for (let s = 1; s <= 24; s++) seeded.push(st.policies.a.chooseAll(st, 'a', SIM.mulberry32(1000 * i + s), true).map(key));
   } catch (e) { coach = { error: String(e && e.stack || e) }; }
-  return { id: i, double: true, mode: MODE, boss: bi, tid: b.id, name: b.n, turn: st.turn, weather: WX[st.weather] || '', weatherPerm: !!st.weather,
+  return { id: i, double: true, mode: MODE, boss: bi, tid: b.id, name: b.n, turn: st.turn, weather: WX[st.weather] || '', weatherPerm: !!st.weather, trick: st.trickRoom || 0,
     p: st.p.team.map(gameSide), pActive: act('p'), a: st.a.team.map(gameSide), aActive: act('a'), coach, seeded };
 }
 

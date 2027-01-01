@@ -35,7 +35,9 @@ G_BATTLE_RESOURCES, G_ACTIVE_BATTLER, G_BATTLE_BUFFER_B = 0x02023FF4, 0x02023BC4
 G_ABSENT, G_RANDOM_TURN = 0x02023D70, 0x02023E80
 G_BANK_TARGET, G_CHOSEN_ACTION, G_CHOSEN_MOVES, OPPONENT_B = 0x02023D6C, 0x02023D7C, 0x02023DC4, 0x02038838   # (doubles)
 MOVES_TABLE = 0x091521D0                        # gBattleMoves, 12 bytes each: PP at +4
+SPEED_CALC = 0x0906F284                          # (doubles: who chooses first)
 PARTNER_KO_POINTS, MOVE_TARGET_FLAGS = 0x090E0DF4, 0x0907645C   # (doubles)
+TRICK_ROOM = 0x3                                # gNewBS: turns of Trick Room left
 BS_MON_TO_SWITCH, BS_SWITCHOUT_INDEX = 0x5C, 0x92
 NEW_BS, BATTLE_STRUCT, RESOURCES, SCRATCH = 0x02008000, 0x02014000, 0x02018000, 0x0201F000   # the (unused) heap
 # gBattleWeather: temporary and permanent bits (CFRU)
@@ -70,6 +72,8 @@ class AIOracle(GBA):
             tried.append(got)
             if got == b['ability']: break
         b['_pers'] = pers
+        if b.get('iv'):                                         # HP Atk Def SpA SpD Spe: a Mega's stats are worked out from them
+            for field, v in zip((0x27, 0x28, 0x29, 0x2B, 0x2C, 0x2A), b['iv']): self.set_mon(mon, field, v, 1)
         for i in range(4):
             mv = b['moves'][i] if i < len(b['moves']) else 0
             self.set_mon(mon, 0x0D + i, mv, 2)
@@ -189,6 +193,7 @@ class AIOracle(GBA):
         temp, perm = WEATHER[case.get('weather') or '']
         self.w16(G_BATTLE_WEATHER, perm if case.get('weatherPerm') else temp)
         self.w8(G_TERRAIN, TERRAIN[case.get('terrain') or ''])
+        if case.get('trick'): self.w8(NEW_BS + TRICK_ROOM, case['trick'])
         self.w32(BATTLE_RANDOM_STATE, seed); self.w32(RNG, seed ^ 0x5A5A5A5A)
         self.w16(G_RANDOM_TURN, seed & 0xFFFF)
         self.w8(G_ACTIVE_BATTLER, 1)
@@ -198,9 +203,11 @@ class AIOracle(GBA):
 
     def decide2(self, case, seed):
         """Both of theirs, in the game's order: [{ action, to, pick, target, scores }], None for an empty spot."""
-        warn, out = self.setup2(case, seed), []
-        for bank in (1, 3):
-            if self.r8(G_ABSENT) & (1 << bank): out.append(None); continue
+        warn, got = self.setup2(case, seed), {}
+        up = [b for b in (1, 3) if not self.r8(G_ABSENT) & (1 << b)]
+        # BankCanChooseAction (0x09068738): of two, the faster one chooses first, equal ones left first
+        if len(up) > 1 and self.call(SPEED_CALC, 3) > self.call(SPEED_CALC, 1): up.reverse()
+        for bank in up:
             self.w8(G_ACTIVE_BATTLER, bank)
             self.call(AI_TRY_SWITCH_OR_USE_ITEM)
             action, to = self.r8(G_BATTLE_BUFFER_B + 0x200 * bank + 1), self.r8(BATTLE_STRUCT + BS_MON_TO_SWITCH + bank)
@@ -214,7 +221,7 @@ class AIOracle(GBA):
             pick = self.call(AI_CHOOSE) & 0xFF
             self.mu.hook_del(hook)
             target = self.r8(G_BANK_TARGET)
-            out.append({'action': action, 'to': to, 'pick': pick, 'target': target, 'scores': by, 'style': self.r8(NEW_BS + 0x888 + bank),
+            got[bank] = ({'action': action, 'to': to, 'pick': pick, 'target': target, 'scores': by, 'style': self.r8(NEW_BS + 0x888 + bank),
                 # by the other side's bank: the move it's expected to use, the strongest move either way, and the knockouts either way
                 'vs': {f: {'predicted': self.r16(NEW_BS + 0x1EE + 2 * (4 * f + bank)), 'mine': self.r16(NEW_BS + 0x22E + 2 * (4 * bank + f)), 'theirs': self.r16(NEW_BS + 0x22E + 2 * (4 * f + bank)),
                            'kos': [self.r8(NEW_BS + a + x) for a in (0x820, 0x830) for x in (4 * bank + f, 4 * f + bank)]} for f in (0, 2)}})
@@ -224,8 +231,8 @@ class AIOracle(GBA):
                 mv = self.r16(G_BATTLE_MONS + 0x58 * bank + 0x0C + 2 * pick)
                 self.w8(BATTLE_STRUCT + 0x80 + bank, pick); self.w16(G_CHOSEN_MOVES + 2 * bank, mv); self.w8(BATTLE_STRUCT + 0x0C + bank, target)
                 # when this one's move knocks its target out, the game works out its partner's knockout points again
-                self.call(PARTNER_KO_POINTS, mv, bank, target, self.call(MOVE_TARGET_FLAGS, mv, bank) & 0xFF, stack=(1,))
-        return {'seed': seed, 'both': out, 'warn': warn}
+                self.call(PARTNER_KO_POINTS, bank, target, mv, self.call(MOVE_TARGET_FLAGS, mv, bank) & 0xFF, stack=(1,))
+        return {'seed': seed, 'both': [got.get(1), got.get(3)], 'order': up, 'warn': warn}
 
     def internals(self):
         """What the switch check worked out (gNewBS->ai, CFRU's struct AIScript): the predicted moves (0xFFFF = a
