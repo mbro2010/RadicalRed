@@ -9,3 +9,5 @@
 .cp .nx-start > .nx-go:not(.nx-go-wait), .cp .nx-others-btn, .cp .nx-others, .cp .nx-runline { display: none; }
 .cp-bar a.btn { color: inherit; text-decoration: none; }
 .cp-run-t { font-size: 18px; }
+/* (v170) the video that keeps the screen on where the browser's own lock is refused: behind the game, never in the way */
+.cp-awake { position: fixed; left: 0; top: 0; width: 100%; height: 100%; object-fit: fill; z-index: -1; pointer-events: none; }
