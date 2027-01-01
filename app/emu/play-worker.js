@@ -10,7 +10,7 @@ try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game r
 try { self.importScripts('hands.js'); } catch (e) { /* no Coach plays then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v170';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v171';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -64,7 +64,14 @@ function present() {
 
 /** Whether the game's sound is played now: at the console's own speed only (fast-forward, a save written at full
  *  speed and the start pressed through the title are silent). */
-const audible = () => audioOn && speed === 1 && !maxSpeed && !saving && !bootFrames;
+const audible = () => audioOn && speed === 1 && !maxSpeed && !rushing() && !saving && !bootFrames;
+
+/** (v171) The Coach is setting your party up (the steps, the Rare Candies, a move picked): that part runs as fast as the
+ *  device can, whatever the speed is set to, and ends by itself with the goal. The presses go by the game's own frames, so
+ *  none is missed however fast or slow it goes. The picture changes at most four times a second meanwhile: the menus'
+ *  fades and the evolutions would flicker otherwise, and the ones in between needn't be drawn (SKIP). */
+const RUSH = { KINDS: ['party', 'candy', 'forget'], SHOW: 250, BUDGET: 14, SKIP: 7, shown: 0 };
+const rushing = () => !!pilot && !keys && RUSH.KINDS.includes(pilot.goal.kind);
 
 function flushAudio(rate) {
   if (!audioLen) return;
@@ -100,20 +107,22 @@ function runOne() {
 function tick(now, refreshed) {
   if (!running || !core) return;
   saving = core.saveBusy();
-  const flat = maxSpeed || saving || bootFrames > 0;
+  const rush = rushing(), flat = maxSpeed || rush || saving || bootFrames > 0;
   if (now - due > 120) due = now;   // fell behind (a hidden page, a slow phone): carry on from here, don't race
   let n = 0;
-  const t0 = performance.now(), budget = flat ? 11 : 30, cap = flat ? 64 : 4 * speed;
+  const t0 = performance.now(), budget = rush ? RUSH.BUDGET : flat ? 11 : 30, cap = flat ? 64 : 4 * speed;
+  if (core.skipFrames) core.skipFrames(rush ? RUSH.SKIP : 0);
   try {
-    if (flat) { while (n < cap && performance.now() - t0 < budget) { runOne(); n++; if (saving && !maxSpeed && !bootFrames && !core.saveBusy()) break; } due = performance.now(); }
+    if (flat) { while (n < cap && performance.now() - t0 < budget) { runOne(); n++; if (rush ? !rushing() : saving && !maxSpeed && !bootFrames && !core.saveBusy()) break; } due = performance.now(); }
     else if (speed > 1 && refreshed) { n = fastFrames(); due = now; }
     else while (due <= now + 2 && n < cap) { for (let i = 0; i < speed; i++) runOne(); due += FRAME_MS; n += speed; }
-    if (n) { present(); flushAudio(core.x.emu_audio_rate()); }
+    if (n && !(rush && rushing() && t0 - RUSH.shown < RUSH.SHOW)) { RUSH.shown = t0; present(); }
+    if (n) { flushAudio(core.x.emu_audio_rate()); }
   } catch (e) { running = false; fail('run', e); return; }
   if (!flat && performance.now() - t0 > FRAME_MS) slowTicks++;
   if (now - secondStart >= 1000) {
     // msPerFrame is what one frame costs this device: 16.7 ms would be just fast enough, 4 ms leaves room for 4x
-    post({ type: 'stats', fps: framesThisSecond * 1000 / (now - secondStart), msPerFrame: framesThisSecond ? emuMs / framesThisSecond : 0, slow: slowTicks, speed: maxSpeed ? 'max' : speed, saving });
+    post({ type: 'stats', fps: framesThisSecond * 1000 / (now - secondStart), msPerFrame: framesThisSecond ? emuMs / framesThisSecond : 0, slow: slowTicks, speed: maxSpeed || rush ? 'max' : speed, saving });
     framesThisSecond = 0; slowTicks = 0; emuMs = 0; secondStart = now;
   }
 }
@@ -1607,10 +1616,10 @@ function loop() {
   const id = ++loopId;
   if (typeof self.requestAnimationFrame === 'function' && ctx) {
     pace.last = 0;
-    const step = t => { if (id !== loopId || !running) return; noteRefresh(t); tick(performance.now(), true); self.requestAnimationFrame(step); };
+    const step = t => { if (id !== loopId || !running) return; if (rushing()) pace.last = 0; else noteRefresh(t); tick(performance.now(), true); self.requestAnimationFrame(step); };
     self.requestAnimationFrame(step);
   } else {
-    const step = () => { if (id !== loopId || !running) return; tick(performance.now(), false); setTimeout(step, maxSpeed || bootFrames ? 0 : Math.max(1, Math.min(8, due - performance.now() - 1))); };
+    const step = () => { if (id !== loopId || !running) return; tick(performance.now(), false); setTimeout(step, maxSpeed || bootFrames || rushing() ? 0 : Math.max(1, Math.min(8, due - performance.now() - 1))); };
     setTimeout(step, 0);
   }
 }

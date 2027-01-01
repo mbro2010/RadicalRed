@@ -706,8 +706,9 @@
     const selected = () => rd16(rd32(A.SB1) + SELECTED) === BICYCLE, riding = () => !!(rd8(A.AVATAR) & 6);
     /** (v168) On to the Bicycle for a long stretch, and off it where it's in the way: before someone it slips past on foot
      *  (to fish and to push boulders too: walking, pushing). true while it stops for that or presses Select. */
+    let offAt = '';
     function saddle(gl, p, mk, i) {
-      const on = riding(); if (!on && (gl.foot || p.surf || !selected() || gl.kind === 'hunt' || gl.kind === 'pace')) return false;
+      const on = riding(); if (!on && (offAt === p.g + ':' + p.n + ':' + p.x + ',' + p.y || gl.foot || p.surf || !selected() || gl.kind === 'hunt' || gl.kind === 'pace')) return false;
       if (on && !gl.calm || !on && gl.rideAt === mk + ':' + i) return false;
       if (!on) {
         if (!rd8(A.HEADER + RIDEABLE)) return false;
@@ -723,6 +724,9 @@
       if (gl.selOn !== on) { gl.selOn = on; gl.sel = 0; }
       if ((gl.sel || 0) >= 3 && !on) { gl.foot = true; return false; }
       if ((gl.sel || 0) >= 6) return false;
+      // (v171) where it got off for something (a tree to cut, water, a door) it stays off until it has moved on, whatever
+      // goal comes next: with a long road behind a tree it got on again before it cut it, and off, and on, for good
+      offAt = on ? p.g + ':' + p.n + ':' + p.x + ',' + p.y : '';
       gl.sel = (gl.sel || 0) + 1; gl.still = 0; press('SELECT', 24); return true;
     }
     /** One frame of walking a goal: hold the key for the step that starts on the tile the player is on (or stepping

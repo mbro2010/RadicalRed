@@ -514,7 +514,7 @@
       const g = GL.party.find(x => x && x.pid === C.pid);
       if (C.used > 0 || (g && g.lv > C.from)) V.levelled.push(C.pid);
       if (why === 'cap' && g && g.lv < capNow()) { V.refused.push([C.pid, g.lv]); lvlRefuse(g.lv); }
-      setTimeout(setupLvlNext, 600); return;
+      setTimeout(setupLvlNext, 300); return;
     }
     if (['you', 'stop', 'battle', 'gone', 'nocandy', 'replaced'].includes(why)) { setupLvlEnd(why); return; }
     setupLvlMiss(C.pid, why);

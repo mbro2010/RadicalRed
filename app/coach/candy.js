@@ -77,7 +77,7 @@
     GL.candy = { pid, name: gameName(g), from: g.lv, s0: g.s, to, auto: !!auto, busy: null, paused: null, used: 0, speed: PLAY.speed, at: Date.now(),
       moves: !!opts.moves, lvl: !!opts.lvl, setup: !!opts.setup, stay: !!opts.stay, item: opts.item || 0, manual: false, picked: 0 };
     if (PLAY.speed < 3) PLAY.setSpeed(3);
-    if (!GL.candyTimer) GL.candyTimer = setInterval(() => { if (GL.candy) candyStep(); else { clearInterval(GL.candyTimer); GL.candyTimer = 0; } }, 500);
+    if (!GL.candyTimer) GL.candyTimer = setInterval(() => { if (GL.candy) candyStep(); else { clearInterval(GL.candyTimer); GL.candyTimer = 0; } }, 150);
     candyGo();
   }
   /** One goal for the game thread: candies up to the next stop. */
@@ -203,7 +203,7 @@
   // with the Coach's pick in a note, and that Pokémon's later moves are yours too.
   const MOVE_KEEP = 4;   // the summary screen's row for the new move itself
   async function candyChoose(C) {
-    if (C.choosing || Date.now() - C.pausedAt < 1500) return;   // the party read after the level-up first
+    if (C.choosing || Date.now() - C.pausedAt < 400) return;   // the party read after the level-up first (v171: 400 ms is 20 game frames or more even at 1x; it's read every 8)
     C.choosing = true;
     try {
       const g = candyMon(C.pid);
@@ -367,7 +367,7 @@
     GL.lvl = { to, speed: PLAY.speed, census: GL.pc ? setupCensus() : null, sp0, tried: new Set(), levelled: [], picked: 0, used: 0,
       phase: 'party', turn: null, turns: 0, busy: null, stop: null, n: 0, total, unknown: who.unknown, at: Date.now(), lastStep: Date.now(), skipped: [] };
     if (PLAY.speed < 3) PLAY.setSpeed(3);
-    if (!GL.lvlTimer) GL.lvlTimer = setInterval(() => { if (GL.lvl) lvlTick(); else { clearInterval(GL.lvlTimer); GL.lvlTimer = 0; } }, 500);
+    if (!GL.lvlTimer) GL.lvlTimer = setInterval(() => { if (GL.lvl) lvlTick(); else { clearInterval(GL.lvlTimer); GL.lvlTimer = 0; } }, 200);
     paintSoon(true);
     lvlTick();
   }

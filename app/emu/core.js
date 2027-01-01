@@ -88,6 +88,9 @@
     /** Runs one frame (1/59.73 s of game time) with the buttons in `keys` held. */
     frame(keys) { this.x.emu_run_frame(keys | 0); }
 
+    /** (v171) Makes the picture of one frame in n + 1 only (0: every one). The game itself runs the same. */
+    skipFrames(n) { if (this.x.emu_frameskip && n !== this.skipping) { this.skipping = n; this.x.emu_frameskip(n); } }
+
     reset() { this.x.emu_reset(); }
 
     /** The screen as RGBA into `out` (240*160*4 bytes), opaque. */

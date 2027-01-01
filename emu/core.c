@@ -132,6 +132,17 @@ EXPORT(emu_run_frame) void emuRunFrame(uint32_t keys) {
 	core->runFrame(core);
 }
 
+/* (v171) Draw one frame in n + 1 only: the game runs the same, its picture is just not made. 0 draws them all. */
+EXPORT(emu_frameskip) void emuFrameskip(int n) {
+	if (core) {
+		struct GBA* gba = core->board;
+		gba->video.frameskip = n;
+		if (gba->video.frameskipCounter > n) {
+			gba->video.frameskipCounter = n;
+		}
+	}
+}
+
 EXPORT(emu_reset) void emuReset(void) {
 	if (core) {
 		core->reset(core);

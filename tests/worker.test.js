@@ -72,6 +72,22 @@ test('play worker: fast-forward shows the same number of frames in every picture
   }
 });
 
+test('v171 play worker: the party set-up and its Rare Candies run as fast as they can, whatever the speed, with four pictures a second', async () => {
+  for (const speed of [1, 3]) for (const kind of ['party', 'candy', 'forget', 'move']) {
+    const w = workerSandbox(); await w.send({ type: 'init', canvas: w.canvas });
+    const core = fakeCore(), skips = []; core.skipFrames = n => { if (skips[skips.length - 1] !== n) skips.push(n); };
+    w.set('core', core); w.get('pilotKeys = () => 0'); w.send({ type: 'speed', speed }); w.send({ type: 'run', on: true });
+    for (let i = 0; i < 30; i++) w.refresh(1000 / 60);
+    w.get(`pilot = { id: 1, goal: { kind: '${kind}' } }`);
+    const f0 = core.frameCount(), p0 = w.box.presents; for (let i = 0; i < 60; i++) w.refresh(1000 / 60);
+    const ran = core.frameCount() - f0, shown = w.box.presents - p0;
+    if (kind === 'move') { assert(ran < 62 * speed && shown > 50 && !skips.includes(7), `a battle keeps its speed: ${ran}, ${shown}`); continue; }
+    assert(ran > 60 * 30 && shown >= 3 && shown <= 5, `${kind} at ${speed}x: ${ran} frames, ${shown} pictures`);
+    assert(skips[skips.length - 1] === 7, 'the pictures in between are not drawn');
+    w.get('pilot = null'); const f1 = core.frameCount(), p1 = w.box.presents; for (let i = 0; i < 60; i++) w.refresh(1000 / 60);
+    assert(core.frameCount() - f1 < 62 * speed + 4 && w.box.presents - p1 > 50 && skips[skips.length - 1] === 0, 'its own speed again once it is over');
+  }
+});
 test('play worker: at normal speed the game keeps to the clock (one frame a refresh at 60 Hz, one every second refresh at 120 Hz)', async () => {
   for (const hz of [60, 120]) {
     const w = workerSandbox();
