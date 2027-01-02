@@ -15,7 +15,7 @@
   'use strict';
   const K = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
   const GBA_FPS = 59.7275;
-  const APP_VERSION = 'v174';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
+  const APP_VERSION = 'v175';   // shown in the menus and Settings with the game thread's own (emu/play-worker.js)
   const LOCAL_ONLY = 'Saved in this browser only, not your Claude account. Browsers can clear that (Safari on iPhone may when it closes).';
 
   // ---------------- this browser's storage (IndexedDB), with an in-memory stand-in where it's blocked ----------------
@@ -100,7 +100,6 @@
     let worker = null, workerReady = null, canvas = null, ctx2d = null;
     let playing = false, running = false, wantRun = false, loading = false;
     let padKeys = 0, kbKeys = 0, gpKeys = 0, sentKeys = -1;
-    let pilotNow = null;             // (v174) the Coach's goal on the game thread, for the cover (coach/cover.js)
     let ff = 1, ffHold = false;      // the game speed you picked (1, 2 or 3); held fast-forward (Space, a pad's R2) is 2x
     const settings = { sound: true, volume: 0.8, pad: true, over: false, skipIntro: true, instantText: true };
     let actx = null, anode = null;
@@ -508,8 +507,7 @@
         case 'pc': onPc(m).catch(() => {}); break;
         case 'note': note(m.message); break;
         case 'live': if (env.onLive) { try { env.onLive(m); } catch (e) { /* the Coach's trouble never stops the game */ } } break;
-        case 'pilotAt': if (pilotNow && pilotNow.id === m.id) pilotNow.at = Date.now(); break;   // (v174) one step further
-        case 'pilot': if (pilotNow && pilotNow.id === m.id) pilotNow = null; if (env.onPilot) { try { env.onPilot(m); } catch (e) { /* see above */ } } break;
+        case 'pilot': if (env.onPilot) { try { env.onPilot(m); } catch (e) { /* see above */ } } break;
         case 'hands': if (env.onHands) { try { env.onHands(m); } catch (e) { /* see above */ } } break;   // Coach plays
         case 'look': if (pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } break;
         case 'rec': if (env.onRec) { try { env.onRec(m); } catch (e) { /* see above */ } } break;   // (v89) the cheat codes
@@ -1437,12 +1435,9 @@
       pilot(goal) {
         if (!worker || view !== 'game') return 0;
         const id = ++snapId;
-        pilotNow = goal ? { id, kind: goal.kind, at: Date.now() } : null;
         worker.postMessage({ type: 'pilot', id, goal: goal || null });
         return id;
       },
-      /** (v174) The goal the game thread is on ({ id, kind, at: when it last got a step further }), or null. */
-      get pilotNow() { return view === 'game' ? pilotNow : null; },
       /** (v159) The Coach is about to set the party up: the game as it is now is kept as a second resume point. */
       mark() { if (view === 'game') markBefore(); },
       /** Coach plays: one goal for the hands (emu/hands.js: walk, talk, answer), or null to stop. Returns its id; the

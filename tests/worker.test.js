@@ -72,20 +72,33 @@ test('play worker: fast-forward shows the same number of frames in every picture
   }
 });
 
-test('v171 play worker: the party set-up and its Rare Candies run as fast as they can, whatever the speed, with four pictures a second', async () => {
-  for (const speed of [1, 3]) for (const kind of ['party', 'candy', 'forget', 'move']) {
+test('v175 play worker: the party set-up and its Rare Candies run at 5x whatever the speed, drawn as they go; an evolution shows four pictures a second', async () => {
+  for (const hz of [60, 120]) for (const speed of [1, 3]) for (const kind of ['party', 'candy', 'forget', 'move', 'evolving']) {
     const w = workerSandbox(); await w.send({ type: 'init', canvas: w.canvas });
     const core = fakeCore(), skips = []; core.skipFrames = n => { if (skips[skips.length - 1] !== n) skips.push(n); };
+    if (kind === 'evolving') core.read = (a, l) => { const b = new Uint8Array(l); if (a === 0x030030F4 && l === 4) b.set([0x11, 0xE7, 0x0C, 0x08]); return b; };
     w.set('core', core); w.get('pilotKeys = () => 0'); w.send({ type: 'speed', speed }); w.send({ type: 'run', on: true });
-    for (let i = 0; i < 30; i++) w.refresh(1000 / 60);
-    w.get(`pilot = { id: 1, goal: { kind: '${kind}' } }`);
-    const f0 = core.frameCount(), p0 = w.box.presents; for (let i = 0; i < 60; i++) w.refresh(1000 / 60);
-    const ran = core.frameCount() - f0, shown = w.box.presents - p0;
-    if (kind === 'move') { assert(ran < 62 * speed && shown > 50 && !skips.includes(7), `a battle keeps its speed: ${ran}, ${shown}`); continue; }
-    assert(ran > 60 * 30 && shown >= 3 && shown <= 5, `${kind} at ${speed}x: ${ran} frames, ${shown} pictures`);
-    assert(skips[skips.length - 1] === 7, 'the pictures in between are not drawn');
-    w.get('pilot = null'); const f1 = core.frameCount(), p1 = w.box.presents; for (let i = 0; i < 60; i++) w.refresh(1000 / 60);
-    assert(core.frameCount() - f1 < 62 * speed + 4 && w.box.presents - p1 > 50 && skips[skips.length - 1] === 0, 'its own speed again once it is over');
+    const secs = n => { const f = core.frameCount(), p = w.box.presents; for (let i = 0; i < n * hz; i++) w.refresh(1000 / hz); return [(core.frameCount() - f) / n / 59.7275, (w.box.presents - p) / n]; };
+    secs(1);
+    w.get(`pilot = { id: 1, goal: { kind: '${kind === 'evolving' ? 'candy' : kind}' } }`);
+    const [ran, shown] = secs(4), at = `${kind} at ${hz} Hz, ${speed}x: ${ran.toFixed(2)}x, ${shown} pictures`;
+    if (kind === 'move') { assert(Math.abs(ran / speed - 1) < 0.05 && !skips.includes(4), `a battle keeps its speed: ${at}`); continue; }
+    assert(Math.abs(ran / 5 - 1) < 0.03, at);
+    assert(kind === 'evolving' ? shown >= 3 && shown <= 5 : shown > 50, at);
+    assert(skips[skips.length - 1] === 4, 'the frames in between are not drawn');
+    w.get('pilot = null'); const [after] = secs(2);
+    assert(Math.abs(after / speed - 1) < 0.07 && skips[skips.length - 1] === 0, `its own speed again once it is over: ${after}`);
+  }
+});
+test('v175 play worker: a device too slow for 5x sets the party up as fast as it can, and still shows it', async () => {
+  for (const [ms, least] of [[5, 2.7], [8, 1.9]]) {
+    const w = workerSandbox(); await w.send({ type: 'init', canvas: w.canvas });
+    const core = fakeCore(), f = core.frame; core.frame = () => { f(); w.box.clock += ms; };
+    w.set('core', core); w.get('pilotKeys = () => 0'); w.send({ type: 'run', on: true });
+    w.get(`pilot = { id: 1, goal: { kind: 'party' } }`);
+    const t0 = w.box.clock; let p = 0; while (w.box.clock - t0 < 4000) { w.refresh(1000 / 60 - w.box.clock % (1000 / 60)); p++; }
+    const x = core.frameCount() / ((w.box.clock - t0) / 1000) / 59.7275, pics = w.box.presents / 4;
+    assert(x > least && x < 1000 / 59.7275 / ms + 0.1 && pics >= 14, `${ms} ms a frame: ${x.toFixed(2)}x, ${pics} pictures a second`);
   }
 });
 test('play worker: at normal speed the game keeps to the clock (one frame a refresh at 60 Hz, one every second refresh at 120 Hz)', async () => {
