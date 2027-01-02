@@ -11,7 +11,7 @@ test('coach: the UI scripts load in order in one shared scope, each name declare
   const coachOf = page => [...fs.readFileSync(path.join(APP, page), 'utf8').matchAll(/<script src="(coach\/[^"]+\.js)"><\/script>/g)].map(m => m[1]);
   // index.html, the old layout (old.html) while it is kept, and Coach plays (plays.html), the only one with the Coach's own player (bot.js, awake.js)
   for (const page of ['index.html', 'plays.html', 'old.html'].filter(p => fs.existsSync(path.join(APP, p)))) {
-    const list = coachOf(page), want = onDisk.filter(f => page === 'plays.html' || !['coach/bot.js', 'coach/awake.js'].includes(f));
+    const list = coachOf(page), want = onDisk.filter(f => page === 'plays.html' || !['coach/bot.js', 'coach/awake.js', 'coach/cover.js'].includes(f));
     assert(list.length === want.length && want.every(f => list.includes(f)), page + ' loads every coach file: ' + list.join(', '));
     assert(list[0] === 'coach/core.js' && list[list.length - 1] === 'coach/runs.js', page + ': core.js first, runs.js last: ' + list.join(', '));
     assert(!/<script src="app\.js">/.test(fs.readFileSync(path.join(APP, page), 'utf8')), page + ': the old single file is gone');

@@ -15,6 +15,13 @@ too. The walking coach came back in v149 as "Coach plays" (below).
 batch). The results, findings and the scripts that made them are in the private data repo, `sim-runs/github-full100*`. Keep figures out of this public file. What the simulator can't
 show: it is kinder than the real game, doubles most of all, so use it to rank weak spots and compare versions, never as the player's own chances. No fix from it without the player's word.
 
+**v174 (built, not published: waits for the player's word): on Coach plays a card covers the game while the party is set up at full speed.** Asked for by the player, who found the jumping picture no fun to watch (so this is an exception to "nothing covers the game").
+
+- `coach/cover.js` (plays.html only): "Setting Up Fight. One moment" for the set-up's steps, one Pokémon in or out of the PC, and an evolution stone; "Leveling up Pokemon. One moment" for the Rare Candies, the moves picked between them and the PC moves of a levelling round. Three dots that fade in turn. Under the speed key, the tap-to-stop banner and the touch pad; touches go through it. Checked ten times a second (well under 0.01 ms each); nothing waits for it.
+- Gone at once (under 0.1 s) when the job ends or is stopped, a battle starts, or a move or an evolution is the player's to settle; and after 10 s without a step further (the game thread now posts `pilotAt` with each step; `PLAY.pilotNow`), back when it moves on. A step that fails and is tried again by itself stays covered.
+- In the real game: three runs, set-ups and levelling at phone and tablet sizes, both ways up; Stop, a button, the banner and a game standing still. Longest wait for one step there 2.9 s. Not tested: a real phone or tablet.
+- Tests: `v174.test.js`.
+
 **v173 (live, version `1798820916-19b1`, 2027-01-01; rollback v172 `1798810517-e4e1`): in a double battle the boss's two choose in the game's order, and Trick Room and Teleport are worth what the game gives them.** The player's words: "The run lost at Sabrina which stunk."
 
 - **The cause.** The game lets the boss's FASTER Pokémon choose first (0x09068738, by Speed as it is, whatever Trick Room does; equal: the left one), and the other one chooses knowing that pick: it leaves alone a foe its partner is already knocking out. The Coach always had the left one choose first, so with a faster partner on the right it expected the wrong attack from both, turn after turn. Seen in the real game: the right one's pick is written to memory before the left one's.

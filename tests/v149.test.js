@@ -3,7 +3,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const { test, assert } = require('./lib');
 const { nextPage } = require('./page');
 const APP = path.join(__dirname, '../app'), read = f => fs.readFileSync(path.join(APP, f), 'utf8');
-const P2 = '<script src="coach/awake.js"></script>\n<script src="coach/bot.js"></script>\n';
+const P2 = '<script src="coach/awake.js"></script>\n<script src="coach/cover.js"></script>\n<script src="coach/bot.js"></script>\n';
 
 test('v149 page: plays.html is index.html plus its own lines, so the two never drift apart', () => {
   const want = read('index.html').split('\n');

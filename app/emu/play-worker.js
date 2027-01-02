@@ -10,7 +10,7 @@ try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game r
 try { self.importScripts('hands.js'); } catch (e) { /* no Coach plays then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v173';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v174';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -589,7 +589,7 @@ function pilotKeys() {
   // (v125) the time is counted from the last step done (a set-up's step, a candy's level): a long set-up at fast-forward
   // (25 steps for Terry, Dec 20) ran past four minutes of game time in all and stopped 'slow' with its TMs not taught
   const prog = `${p.si || 0}|${p.stepsDone || 0}|${p.lvSeen == null ? '' : p.lvSeen}`;
-  if (prog !== p.progAt) { p.progAt = prog; p.frames = 0; }
+  if (prog !== p.progAt) { if (p.progAt != null && RUSH.KINDS.includes(g.kind)) post({ type: 'pilotAt', id: p.id }); p.progAt = prog; p.frames = 0; }
   if (p.frames > 60 * (g.kind === 'shop' ? 180 : g.kind === 'candy' || g.kind === 'forget' ? 240 : g.kind === 'party' ? 120 : g.fly ? 60 : 30)) { pilotEnd(false, 'slow', { done: p.stepsDone }); return 0; }
   const press = (k, gap) => { p.key = k; p.hold = 2; p.gap = gap || 8; p.presses++; return k; };
   if (g.kind === 'candy') return candyKeys(p, g, press);
