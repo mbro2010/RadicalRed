@@ -10,7 +10,7 @@ try { self.importScripts('pc.js'); } catch (e) { /* no PC check then; the game r
 try { self.importScripts('hands.js'); } catch (e) { /* no Coach plays then; the game runs all the same */ }
 const { GBACore, W, H } = self.RRCore;
 const FRAME_MS = 1000 / 59.7275;
-const ENGINE_VERSION = 'v175';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
+const ENGINE_VERSION = 'v176';   // the page shows it beside its own (play.js APP_VERSION): a stale copy shows as older
 
 let core = null, booting = null;
 let canvas = null, ctx = null, image = null, pixels32 = null;
@@ -191,6 +191,7 @@ function handsKeys() {
   let k = 0, r = null;
   try { k = hands.busy() ? hands.keys() : 0; r = hands.take(); } catch (e) { hands.stop('error'); r = hands.take(); }   // the hands never stop the game
   if (r) post(Object.assign({ type: 'hands' }, r));
+  if (!pilot && hands.busy()) handsFrozen();   // (v176)
   return k;
 }
 /** (v150) Battle messages, brisk while the Coach plays: a message that waits for a button gets its B at once, and the
@@ -508,6 +509,10 @@ function pilotEnd(ok, why, more) {
     const on = why !== 'you' && why !== 'replaced' && (p.froze || 0) < FROZE.TRIES;
     if (thaw(p, on) && on) return;
   }
+  // (v176) the Rare Candies, ended by a menu that answered nothing: out of it and on, or out of it at least
+  if (p.goal && ['candy', 'forget'].includes(p.goal.kind) && !ok && ['stuck', 'slow'].includes(why) && p.still >= FROZE.SURE && (p.froze || 0) < FROZE.TRIES && pilotUnstick(p)) return;
+  // the map that stays locked a whole minute with no scene on, or doesn't open the Start menu
+  if (p.goal && ['party', 'candy'].includes(p.goal.kind) && !ok && why === 'busy' && (p.froze || 0) < FROZE.TRIES) { p.noScene = true; if (pilotUnstick(p)) return; }
   pilot = null;
   // (v142) a set-up's answer comes after the party and the PC as they are now, so the page compares the plan with this
   // and not with a read from before the last step; at: the step it was on when it ended
@@ -521,7 +526,11 @@ function pilotEnd(ok, why, more) {
 // the longest wait in a set-up is about two seconds) goes back to it and tries that step again, a little later each time.
 // A set-up only opens menus, so nothing but its own presses since then is undone. More than TRIES times at one step:
 // left to the set-up's own limits, which end it back at the kept moment.
-const FROZE = { STILL: 1200, SURE: 180, TRIES: 2 };
+// (v176) It happened again, in the Rare Candies' party menu (which nothing guarded) and in the PC, and the kept moment froze
+// again too. So the second time at a step, and for the Rare Candies at once, the game leaves the menu its own way: back
+// to the map with what it calls when any menu closes (CB2_ReturnToField, 0x080567DD), from any of them, answering or not
+// (unstick). That sets up the map, its tasks and its palettes anew, and keeps the party, the boxes and the bag as they are.
+const FROZE = { STILL: 1200, SURE: 180, TRIES: 2, BACK: 0x080567DD, STATE: 0x03003528, FADE: 0x02037AB8, SCRIPT: 0x03000EA8, hs: null, hn: 0 };
 /** What moves when a menu takes a button: which screen, its tasks, every cursor the set-up uses. */
 function menuSig() {
   const h = [rd32(LA.CB2), activeTasks().join()];
@@ -539,12 +548,14 @@ function keepBefore(p) {
   p.keptAt = p.si; p.froze = 0;
   try { p.kept = { state: core.saveState(), at: pilotCopy(p) }; } catch (e) { p.kept = null; }   // no memory for it: as before v159
 }
+const newPilot = (id, goal) => ({ id, goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0, locked: 0, si: 0, stepsDone: 0, idle: 0, gone: 0, pages: 0, boxes: 0, pcMenuMoves: 0, pcArmed: null, rlOdd: 0, rlSince: 0, rlSt: -1, rlTries: 0 });
 function pilotCopy(p) { const o = {}; for (const k in p) if (k !== 'kept' && k !== 'goal' && k !== 'seen') o[k] = p[k] && typeof p[k] === 'object' ? JSON.parse(JSON.stringify(p[k])) : p[k]; return o; }
 /** Back to the kept moment: the game, and (again: true) the set-up as it was then. false: there is none, or it won't load. */
 function thaw(p, again) {
   const k = p.kept; if (!k || !core) return false;
   const log = (p.seen = p.seen || []);
   if (log.length < 6) log.push({ at: p.si, cb2: rd32(LA.CB2).toString(16), act: rd(CA.PARTY_ACTION, 1)[0], tasks: activeTasks().map(t => t.toString(16)).join() });   // for the run log: where it froze
+  frozeNote('back');
   try { core.loadState(k.state); } catch (e) { p.kept = null; return false; }
   if (!again) return true;
   const keep = { goal: p.goal, kept: k, seen: p.seen, froze: (p.froze || 0) + 1, presses: p.presses };
@@ -552,13 +563,56 @@ function thaw(p, again) {
   Object.assign(p, pilotCopy(k.at), keep, { key: 0, hold: 0, gap: 40 + 37 * keep.froze, still: 0, sig: null });
   return true;
 }
-/** Every frame of a set-up: true when the game was frozen and has just gone back. */
+/** Everyone in the party and the boxes: a Pokémon on its way between the two is in neither. */
+function everyone() {
+  const out = [], R = self.RRPC;
+  for (let s = 0; s < 6; s++) { const x = rd32(LA.PARTY + 100 * s); if (x) out.push(x); }
+  if (R) for (let b = 0; b < R.BOXES; b++) { const d = rd(R.LAYOUT.box[b], R.PER_BOX * R.MON); for (let s = 0; s < R.PER_BOX; s++) { const o = R.MON * s; if (d[o + 0x1C] | d[o + 0x1D] << 8) out.push((d[o] | d[o + 1] << 8 | d[o + 2] << 16 | d[o + 3] << 24) >>> 0); } }
+  return out;
+}
+/** Where the game froze, for the run log: the screen, its tasks, its fade, its own view of the buttons, and who held what. */
+function frozeNote(how) {
+  const hex = (a, n) => Array.from(rd(a, n)).map(x => x.toString(16).padStart(2, '0')).join('');
+  post({ type: 'froze', how, goal: pilot ? pilot.goal.kind : 'hands', at: pilot ? pilot.si : 0, cb2: rd32(LA.CB2).toString(16), tasks: activeTasks().map(t => t.toString(16)).join(), act: rd(CA.PARTY_ACTION, 1)[0], slot: rd(PA.PARTY_SLOT, 1)[0], fade: hex(FROZE.FADE, 12), main: hex(0x030030F0, 64), keys });
+}
+/** (v176) Out of a menu that answers nothing, to the map. false: not one of those, or a Pokémon is between the party and a box. */
+function unstick(p) {
+  const cb2 = rd32(LA.CB2), t = activeTasks();
+  if (!core.iwram || rd(LA.MAIN_STATE, 1)[0] & 2) return false;   // in a battle
+  const menu = [PA.CB2_PARTY, CA.CB2_BAG, PM.CB2_POUCH, PC.CB2].includes(cb2) || (cb2 === CA.CB2_FIELD && (t.includes(CA.T_START) || (!!p && p.noScene && rd(FROZE.SCRIPT, 1)[0] === 2)));   // (2: no script runs)
+  if (!menu || (cb2 === PA.CB2_PARTY && rd(PA.PARTY_SLOT - 1, 1)[0] & 15)) return false;   // a script's own party menu: it waits for its answer
+  if (cb2 === PC.CB2) { if (p ? !p.all : !(t.includes(PC.T_MAIN) || t.includes(PC.T_MENU))) return false; if (p) { const now = new Set(everyone()); if (!p.all.every(x => now.has(x))) return false; } }
+  frozeNote('map');
+  const w = core.iwram(), e = core.ewram(), put = (m, o, v) => { for (let i = 0; i < 4; i++) m[o + i] = v >>> 8 * i & 0xFF; };
+  put(w, LA.CB2 - 0x03000000, FROZE.BACK); w[FROZE.STATE - 0x03000000] = 0; e[FROZE.FADE + 7 - 0x02000000] &= 0x7F;
+  let n = 0; for (let s = 0; s < 6; s++) if (rd32(LA.PARTY + 100 * s)) n++;   // the PC counts the party only on its way out
+  e[LA.PARTY_N - 0x02000000] = n;
+  return true;
+}
+/** The goal at hand out of the frozen menu, and on from the map with what it had done. */
+function pilotUnstick(p) {
+  if (!unstick(p)) return false;
+  const keep = { si: p.si, stepsDone: p.stepsDone, presses: p.presses, used: p.used, lv0: p.lv0, lvSeen: p.lvSeen, sp0: p.sp0, missed: p.missed, nolearn: p.nolearn, kept: p.kept, keptAt: p.keptAt, seen: p.seen, all: p.all, done: p.done, why: p.why, froze: (p.froze || 0) + 1, gap: 90 };
+  const q = newPilot(p.id, p.goal); for (const x of Object.keys(p)) delete p[x];
+  for (const k in keep) if (keep[k] !== undefined) q[k] = keep[k];
+  Object.assign(p, q); return true;
+}
+/** The same for the hands, who get out of whatever menu a page closed half way left open: one that answers nothing. */
+function handsFrozen() {
+  const cb2 = rd32(LA.CB2); if (![PA.CB2_PARTY, CA.CB2_BAG, PC.CB2].includes(cb2)) { FROZE.hs = null; FROZE.hn = 0; return; }
+  if (core.frameCount() % 4) return;
+  const sig = menuSig(); if (sig !== FROZE.hs) { FROZE.hs = sig; FROZE.hn = 0; return; }
+  if ((FROZE.hn += 4) >= FROZE.STILL) { FROZE.hn = 0; unstick(null); }
+}
+/** Every frame of a set-up, and (v176) of the Rare Candies: true when the game was frozen and has just gone back. */
 function frozen(p) {
   if (p.frames % 4) return false;
   const sig = menuSig();
   if (sig !== p.sig) { p.sig = sig; p.still = 0; return false; }
   p.still = (p.still || 0) + 4;
-  return p.still >= FROZE.STILL && (p.froze || 0) < FROZE.TRIES && thaw(p, true);
+  if (p.still < FROZE.STILL || (p.froze || 0) >= FROZE.TRIES || rd32(LA.CB2) === CA.CB2_EVO) return false;   // (an evolution plays by itself)
+  if (p.goal.kind !== 'party') return pilotUnstick(p);
+  return (p.froze ? pilotUnstick(p) : false) || thaw(p, true);
 }
 /** One step on a grid of two columns toward `want`: the column first, then the row. */
 function gridKey(at, want) {
@@ -585,7 +639,8 @@ function pilotKeys() {
   const p = pilot, K = PA.K, g = p.goal;
   p.frames++;
   if (g.kind === 'replay') return replayKeys(p, g);
-  if (g.kind === 'party' && frozen(p)) return 0;
+  if (g.kind === 'party' && !p.all && g.steps.some(x => x.op === 'deposit' || x.op === 'withdraw')) p.all = everyone();
+  if ((g.kind === 'party' || g.kind === 'candy' || g.kind === 'forget') && frozen(p)) return 0;
   if (p.hold > 0) { p.hold--; return p.key; }
   if (p.gap > 0) { p.gap--; return 0; }
   // (v125) the time is counted from the last step done (a set-up's step, a candy's level): a long set-up at fast-forward
@@ -1228,6 +1283,24 @@ function boxRoom(b) {
   for (let s = 0; s < R.PER_BOX; s++) if (R.slot(d, R.MON * s) === 'empty') n++;
   return n;
 }
+/** (v176) The PC doesn't take the last Pokémon of the party that can fight (the rest fainted or eggs): "That's your last
+ *  Pokémon!", and the step stood there until it ran out. Levelling kept the lead back, a fainted one after a hard battle,
+ *  so it put in everyone who could still fight. Whether this slot's Pokémon is that one. */
+function lastFit(slot) {
+  const fit = s => { const a = LA.PARTY + 100 * s; return !!rd32(a) && !!rd16(a + 86) && !(rd(a + 19, 1)[0] & 4); };
+  return fit(slot) && ![0, 1, 2, 3, 4, 5].some(s => s !== slot && fit(s));
+}
+/** The PC step to do before this one then: the next withdrawal there's room for, or deposit of someone else. -1: none. */
+function pcSooner(steps, i) {
+  const room = [0, 1, 2, 3, 4, 5].some(s => !rd32(LA.PARTY + 100 * s)), seen = new Set([steps[i].pid]);
+  for (let j = i + 1; j < steps.length; j++) {
+    const s = steps[j]; if (s.op !== 'deposit' && s.op !== 'withdraw') return -1;
+    if (seen.has(s.pid)) return -1; seen.add(s.pid);
+    const at = pcPartySlot(s.pid);
+    if (s.op === 'withdraw' ? at < 0 && room && !!boxOf(s.pid) : at >= 0 && !lastFit(at)) return j;
+  }
+  return -1;
+}
 /** The keys in the PC for a deposit or withdrawal (or out, once there's none to do). */
 function pcKeys(p, s, has, press, move) {
   const K = PA.K, area = rd(PC.AREA, 1)[0], pos = rd(PC.POS, 1)[0], cur = rd(PC.CUR_BOX, 1)[0];
@@ -1433,6 +1506,11 @@ function setupKeys(p, g, press) {
       if (!inParty && !boxOf(s.pid)) { if (++p.gone > 180) { p.done = true; p.why = 'nomon'; } break; }   // moving between the two: wait
       p.gone = 0;
       if (!inParty && s.op === 'withdraw' && [0, 1, 2, 3, 4, 5].every(i => rd32(LA.PARTY + 100 * i))) { p.done = true; p.why = 'full'; break; }
+      if (inParty && s.op === 'deposit' && !p.pcArmed && lastFit(pcPartySlot(s.pid))) {   // (v176)
+        const j = pcSooner(g.steps, p.si);
+        if (j < 0) { p.done = true; p.why = 'last'; break; }
+        g.steps.splice(p.si, 0, g.steps.splice(j, 1)[0]); continue;
+      }
       if (inParty !== (s.op === 'withdraw')) break;
       p.si++; p.stepsDone++; p.moves = 0; continue;
     }
@@ -1670,7 +1748,7 @@ self.onmessage = async ev => {
       case 'keys': keys = m.keys | 0; keysAt = performance.now(); if (keys && pilot && !m.beat) pilotEnd(false, 'you'); if (keys && hands) hands.stop('you'); break;
       case 'pilot':
         if (pilot) pilotEnd(false, 'replaced');
-        if (m.goal && core) pilot = { id: m.id, goal: m.goal, hold: 0, gap: 0, key: 0, frames: 0, presses: 0, moves: 0, out: 0, wait: 0, opens: 0, locked: 0, si: 0, stepsDone: 0, idle: 0, gone: 0, pages: 0, boxes: 0, pcMenuMoves: 0, pcArmed: null, rlOdd: 0, rlSince: 0, rlSt: -1, rlTries: 0 };
+        if (m.goal && core) pilot = newPilot(m.id, m.goal);
         break;
       case 'hands':
         if (!handsNow()) { post({ type: 'hands', id: m.id, ok: false, why: 'nogame' }); break; }

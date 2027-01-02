@@ -19,6 +19,7 @@
     stuck: 'a menu’s cursor didn’t move', menu: 'a menu wasn’t the one expected', party: 'the party menu was in another mode', slow: 'it took too long',
     gone: 'the game isn’t up', you: 'you pressed a button', stop: 'you stopped it', full: 'your party was full',
     left: 'some of it didn’t take in the game, even tried again',
+    last: 'the PC doesn’t take your last Pokémon that can fight',
     nopc: 'the PC isn’t on the Start menu yet', pcfull: 'every PC box is full',
     relearnodd: 'the Move Relearner’s screen didn’t go the way the Coach expected', pickodd: 'the Coach couldn’t work the screen that picks the move to forget (pick it yourself, or press B)',
     tmodd: 'the TM Case went a way the Coach didn’t expect',

@@ -315,6 +315,31 @@
     await ref.delete().catch(() => {});
     return true;
   }
+  /** (v176) Something into this browser's storage. Coach plays' logs, plans and recordings once filled it, and the run's own
+   *  record was then silently not saved any more: reopened, the run was an hour back. When it's full, Coach plays makes
+   *  room with what it can best do without (lsRoom), as often as it takes. false when it still doesn't fit. */
+  function lsPut(key, val) {
+    for (let n = 0; ; n++) {
+      try { localStorage.setItem(key, val); return true; } catch (e) { if (!PLAYS || n > 400 || !lsRoom(key)) return false; }
+    }
+  }
+  /** One thing less of Coach plays' own in the storage, for `key` to fit: the recordings, earlier runs' logs and plans, the
+   *  older half of the battles, this run's older plans and log pages (all but a page's place, so the next ones keep theirs).
+   *  The account has the battles and the logs (archive.js). A recording only ever takes another's place. false: nothing left. */
+  function lsRoom(key) {
+    const pre = LS_KEY + ':', no = (S.run && S.run.no) || 0, get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+    const keys = Object.keys(localStorage).filter(k => k.startsWith(pre) && k !== key), num = k => (/(\d+)(?:-(\d+))?$/.exec(k) || []).slice(1).map(x => +x || 0);
+    const old = l => l.sort((a, b) => num(a)[0] - num(b)[0] || num(a)[1] - num(b)[1]), drop = k => { localStorage.removeItem(k); return true; };
+    const trk = old(keys.filter(k => k.startsWith(pre + 'trk:'))); if (trk.length) return drop(trk[0]);
+    if (key.startsWith(pre + 'trk:')) return false;
+    const logs = old(keys.filter(k => k.startsWith(pre + 'runlog:'))), plans = old(keys.filter(k => k.startsWith(pre + 'plans:')));
+    const was = logs.concat(plans).filter(k => num(k)[0] < no); if (was.length) return drop(was[0]);
+    const fk = pre + 'fights', f = key !== fk && get(fk);
+    if (Array.isArray(f) && f.length > 6) { localStorage.removeItem(fk); try { localStorage.setItem(fk, JSON.stringify(f.slice(-Math.ceil(f.length / 2)))); } catch (e) { /* not even that */ } return true; }
+    for (const k of plans) { const p = get(k), ids = p ? Object.keys(p).sort((a, b) => (p[a].updated || 0) - (p[b].updated || 0)) : []; if (ids.length > 3) { delete p[ids[0]]; localStorage.removeItem(k); try { localStorage.setItem(k, JSON.stringify(p)); } catch (e) { /* not even that */ } return true; } }
+    for (const k of logs.slice(0, -1)) { const L = get(k); if (L && !L.cut) { localStorage.removeItem(k); try { localStorage.setItem(k, JSON.stringify({ run: L.run, page: L.page, cut: (L.ev || []).length, ev: [] })); } catch (e) { /* not even that */ } return true; } }
+    return false;
+  }
   const store = {
     mode: 'loading', ready: false, col: null, unsub: null, timer: null, note: '', why: null,
     loaded: false,
@@ -354,7 +379,7 @@
       } else {
         this.mode = 'local'; this.why = a.why;
         this.ready = true;
-        try { const v = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); if (v) { S.roster = v.roster || []; S.history = v.history || []; S.run = Object.assign(newRun(S.history.length + 1), v.run || {}); ADV.setOptions({ tutors: S.run.tutors }); } } catch (e) { /* storage blocked */ }
+        try { const v = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); if (v) { S.roster = v.roster || []; S.history = v.history || []; this.savedAt = (v.run || {}).saved || 0; S.run = Object.assign(newRun(S.history.length + 1), v.run || {}); ADV.setOptions({ tutors: S.run.tutors }); } } catch (e) { /* storage blocked */ }
         render();
         dropLoaners();
         runLogOpen();
@@ -400,7 +425,12 @@
     remember(id, v) { const a = (this.mine.get(id) || []).concat([v]).slice(-12); this.mine.set(id, a); },
     async put(id, body) { this.remember(id, canon(body)); await this.col.doc(id).set(body); },
     async drop(id) { this.remember(id, null); await this.col.doc(id).delete(); },
-    saveLocal() { try { localStorage.setItem(LS_KEY, JSON.stringify({ roster: S.roster, run: S.run, history: S.history })); } catch (e) { this.note = 'This browser blocked saving.'; } },
+    saveLocal() {
+      if (PLAYS && typeof ARC !== 'undefined' && ARC.back) S.run.saved = Date.now();   // once it's known to be up to the account's (arcBack)
+      if (lsPut(LS_KEY, JSON.stringify({ roster: S.roster, run: S.run, history: S.history }))) { if (this.full) { this.full = 0; this.note = ''; } return; }
+      this.note = 'This browser blocked saving.';
+      if (PLAYS && !(Date.now() - (this.full || 0) < 300000)) { this.full = Date.now(); flash('The Coach can’t save its run on this device: the browser’s storage is full or blocked. Make some space before you close it.'); }
+    },
     async saveHist(h) {
       if (this.mode === 'db') { try { const body = plain(Object.assign({}, h, { id: undefined })); await this.put('hist-' + h.id, body); } catch (e) { flash('Couldn’t save the run to your history (' + e.code + ').'); } }
       else this.saveLocal();
@@ -429,7 +459,7 @@
       if (S.example) return this.fq;
       if (PLAYS) arcFight(doc);
       if (this.mode !== 'db') {
-        try { const k = LS_KEY + ':fights', all = JSON.parse(localStorage.getItem(k) || '[]').filter(d => d.key !== doc.key); all.push(doc); localStorage.setItem(k, JSON.stringify(all.slice(-25))); } catch (e) { /* storage blocked */ }
+        try { const k = LS_KEY + ':fights', all = JSON.parse(localStorage.getItem(k) || '[]').filter(d => d.key !== doc.key); all.push(doc); lsPut(k, JSON.stringify(all.slice(-25))); } catch (e) { /* storage blocked */ }
         return this.fq;
       }
       const body = plain(doc);
@@ -447,7 +477,7 @@
       const id = `run-${no}-${page}`, body = { run: no, page, updated: Date.now(), v: 1, ev: plain(ev) };
       if (this.mode !== 'db') {
         if (PLAYS) arcLog(no, page, body);
-        try { localStorage.setItem(LS_KEY + ':runlog:' + id, JSON.stringify(body)); } catch (e) { /* storage blocked */ }
+        lsPut(LS_KEY + ':runlog:' + id, JSON.stringify(body));
         return this.rq;
       }
       this.rq = this.rq.then(() => this.runsCol().doc(id).set(body)).catch(e => {
@@ -467,7 +497,7 @@
           const pre = LS_KEY + ':trk:', mine = Object.keys(localStorage).filter(k => k.startsWith(pre)).sort((a, b) => (JSON.parse(localStorage.getItem(a)).updated || 0) - (JSON.parse(localStorage.getItem(b)).updated || 0));
           let size = mine.reduce((n, k) => n + localStorage.getItem(k).length, 0);
           for (const k of mine) if (k !== pre + id && (size > 1e6 || +k.slice(pre.length).split('-')[1] < no - 2)) { size -= localStorage.getItem(k).length; localStorage.removeItem(k); }
-          localStorage.setItem(pre + id, JSON.stringify(body));
+          lsPut(pre + id, JSON.stringify(body));
         } catch (e) { /* storage blocked */ }
         return this.tq;
       }
@@ -483,7 +513,7 @@
       if (S.example || no == null) return this.pq;
       const id = `plan-${no}-${mode}-${bi}`, body = { run: no, bi, mode, updated: Date.now(), v: 1, res: plain(res) };
       if (this.mode !== 'db') {
-        try { const k = LS_KEY + ':plans:' + no, all = JSON.parse(localStorage.getItem(k) || '{}'); all[id] = body; localStorage.setItem(k, JSON.stringify(all)); } catch (e) { /* storage blocked */ }
+        try { const k = LS_KEY + ':plans:' + no, all = JSON.parse(localStorage.getItem(k) || '{}'); all[id] = body; lsPut(k, JSON.stringify(all)); } catch (e) { /* storage blocked */ }
         return this.pq;
       }
       this.pq = this.pq.then(() => this.plansCol().doc(id).set(body)).catch(() => { /* the plan still works on this page */ });
@@ -500,7 +530,7 @@
     async loadRunLog(no) {
       let pages = [];
       if (this.mode !== 'db') {
-        for (let p = 0; p < 200; p++) { let v = null; try { v = JSON.parse(localStorage.getItem(LS_KEY + ':runlog:' + `run-${no}-${p}`) || 'null'); } catch (e) { v = null; } if (!v) break; pages.push(v); }
+        for (let p = 0; p < 200; p++) { let v = null; try { v = JSON.parse(localStorage.getItem(LS_KEY + ':runlog:' + `run-${no}-${p}`) || 'null'); } catch (e) { v = null; } if (!v) break; if (v.cut) v.ev = Array.from({ length: v.cut }, () => ({ at: 0, k: 'cut' })); pages.push(v); }
       } else {
         const snap = await this.runsCol().orderBy('updated', 'desc').limit(80).get();
         pages = snap.docs.map(d => plain(d.data())).filter(d => d && d.run === no);
@@ -543,6 +573,7 @@
     if (!RLOG.timer) RLOG.timer = setTimeout(runLogFlush, 3000);
   }
   /** The Coach opened (once a page load): which version, so a review knows what was running. */
+  const APP_VERSION_OF = () => (typeof APP_VERSION !== 'undefined' ? APP_VERSION : (PLAY && PLAY.version) || null);
   function runLogOpen() {
     if (RLOG.opened) return; RLOG.opened = true;
     runLog('open', { v: typeof APP_VERSION !== 'undefined' ? APP_VERSION : (PLAY && PLAY.version) || null });
@@ -693,7 +724,7 @@
   let PLAY = null;
   function ensurePlay() {
     // the layout (index.html, app/next/) adds its own options, such as how the start screen looks
-    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay(Object.assign({ D, SR, onLive, onView, account, onPilot, onKeys, onRec, plays: PLAYS, onHands: m => { if (typeof cpHands === 'function') cpHands(m); } }, window.RRNext ? RRNext.playEnv : null)); } catch (e) { PLAY = null; } }
+    if (!PLAY && window.createPlay) { try { PLAY = window.createPlay(Object.assign({ D, SR, onLive, onView, account, onPilot, onKeys, onRec, onFroze: m => runLog('froze', Object.assign({}, m, { type: undefined, v: APP_VERSION_OF() })), plays: PLAYS, onHands: m => { if (typeof cpHands === 'function') cpHands(m); } }, window.RRNext ? RRNext.playEnv : null)); } catch (e) { PLAY = null; } }
     return PLAY;
   }
   // ---------------- the Play page's panel: the live strip, the tabs, and the screen open in them ----------------

@@ -516,6 +516,7 @@
     if (B.trial) { if (result === 'lost') addNote('Trial lost: it was fought with lent Pokémon, so your run goes on. Try it again any time.', null); return; }
     if (result === 'lost' && encountersOn()) GL.ask = { kind: 'lost', html: `You lost${B.t ? ` to ${esc(B.t.b.n)}` : ''}. In a nuzlocke that ends the run.`, buttons: [['endrun', 'Record the end of this run', true], ['dismiss', 'Not now']] };
     markFainted(B);
+    if (PLAYS) arcRun();   // (v176) who fell is in the account's copy too: it used to go before they were marked
   }
   /** Your Pokémon at 0 HP: fainted is gone in a nuzlocke. */
   function markFainted(B) {
@@ -1040,7 +1041,7 @@
       it: g.it ? E.itemName(g.it) || null : null, mv: g.mv.map(mvName), hp: g.maxHp, iv: g.iv.slice(), ev: g.ev.slice(), exact: true }));
     const doc = { key: B.started + '-g' + (S.run.no || 0), v: 1, run: S.run.no || null, mode: B.mode || modeNow(), fight: b.n, cls: b.cls || null, bi: b.i, tid: b.id,
       route: !!b.route, cap: capNow(), doubles: !!B.double, wx: (GL.st && GL.st.wx) || null, ai: B.scripted ? 1 : 7, started: B.started, from: 'game',
-      you: team(B.partyEnd || GL.party.filter(Boolean)), foe: team(B.foeEnd && B.foeEnd.length ? B.foeEnd : GL.enemy), turns: B.turns,
+      you: team(B.partyEnd || GL.party.filter(Boolean)).map((x, i) => Object.assign(x, { pid: (B.partyEnd || GL.party.filter(Boolean))[i].pid || null })), foe: team(B.foeEnd && B.foeEnd.length ? B.foeEnd : GL.enemy), turns: B.turns,
       result: result === 'won' ? 'won' : result === 'lost' ? 'lost' : 'ended', updated: now, ended: now,
       faints: faintsOf(B),
       checks: B.checks.map(c => ({ t: c.turn, mon: c.mon, predicted: c.predicted, actual: c.actual, ok: !!c.ok, flagged: !!c.flagged })) };

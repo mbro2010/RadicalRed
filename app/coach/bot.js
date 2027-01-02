@@ -351,6 +351,7 @@
     if (!fresh && cpFurther()) { S.run.cpOver = false; S.run.cpMore = true; store.saveRun(); }   // (v157) one that ended at an earlier badge goes on from there
     if (S.run.cpOver || (!PLAY.inGame && !S.roster.length)) fresh = true;   // nothing to carry on: a new game, with a run of its own
     if (fresh) { CP.opening = true; cpSay('One moment…'); try { await Promise.race([lrnSync(), new Promise(r => setTimeout(r, 4000))]); } finally { CP.opening = false; } cpFresh(); }   // (v166) with what its runs on your other devices taught, if the account answers
+    else if (!ARC.back) { CP.opening = true; cpSay('One moment…'); try { await Promise.race([arcBack(), new Promise(r => setTimeout(r, 8000))]); } catch (e) { /* as it is here */ } finally { CP.opening = false; } }   // (v176) the record here can be behind the account's
     if (fresh || !PLAY.inGame) { if (!(await PLAY.playsStart(fresh))) { cpSay('Pick your game file first.'); return; } }
     Object.assign(CP, { on: true, over: false, busy: 0, thinking: false, last: '', why: null });
     CP.tries.clear(); CP.skip.clear(); CP.ask = false;
@@ -371,7 +372,7 @@
     const no = S.roster.length || S.history.length ? Math.max(S.run.no || 0, ...S.history.map(h => h.no || 0)) + 1 : 1;
     S.roster = []; const off = S.run.memo && S.run.memo.lrnOff; S.run = newRun(no, { mode: 'normal', memo: off ? { v: 1, habits: {}, at: {}, seeded: true, lrnOff: off } : null });
     S.plans = {}; S.planBoss = null;
-    S.run.started = Date.now();
+    S.run.started = Date.now(); ARC.back = true;
     S.run.skipped = [0];   // the rival's early battle on Route 22 can be walked around
     syncMode();   // Normal's teams and level caps (the page may have opened on the other difficulty)
     CP.hunts = {}; CP.healed = 0; CP.stocked = false; CP.noFly = false; CP.flights = 0; CP.back = null;
@@ -649,6 +650,7 @@
       if (x.have(w) || at(CPM.FOREST) || S.run.beaten.includes(3) || !cpExtra(x.key, (x.max || 3) + (at(x.map) ? 0 : 3))) continue;
       cpDo(x.say, at(x.map) && x.id ? { kind: 'talk', id: x.id } : cpGo(x.map)); CP.soft = x.key; return;
     }
+    if (cpBury()) return;   // (v176) first: a fainted lead stood in levelling's way
     // everyone to the level cap
     if (!GL.pc) return;   // the PC is read every few seconds
     const under = lvlWho(lvlTop());
@@ -660,7 +662,6 @@
       cpSay(`Rare Candies: everyone to level ${lvlTop()}…`); lvlStart(); return;
     }
     CP.tries.delete('lvl');
-    if (cpBury()) return;
     if (cpEggs(w, at)) return;   // (v172)
     if (cpErrands(w, at)) return;
     if (cpEvolve(w) || !cpCatchFirst(w, at) && cpLoot(w)) return;   // (v164)
